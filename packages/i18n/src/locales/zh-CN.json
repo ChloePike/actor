@@ -3022,5 +3022,9 @@
   "admin.charts.frequency": "更新频率",
   "admin.charts.frequencyValue": "粉丝榜实时，上升榜每小时",
   "admin.charts.minFollowers": "上榜最少粉丝数",
-  "admin.charts.allowNsfw": "NSFW 账号可以上榜"
+  "admin.charts.allowNsfw": "NSFW 账号可以上榜",
+  "admin.cost.reuse": "素材复用率",
+  "admin.cost.reuseNote": "聊天发出的 {n} 张里取自素材库的比例",
+  "admin.cost.hitRate": "聊天里发图的命中率",
+  "admin.cost.hitRateNote": "{n} 次要图里最终发出的比例"
 }

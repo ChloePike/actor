@@ -5,6 +5,7 @@
  * by the 10-minute cron; each overrun is recorded once per day and emailed to admins.
  */
 import type { CostAlertView, CostBudget, CostReport, ModelPrice, ModelUsageRow } from "@app/contracts";
+import { idFloor } from "@app/core";
 import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import type { ModelCall } from "@app/model";
 import type { Ctx } from "../context.ts";
@@ -131,7 +132,9 @@ export async function dismissAlert(ctx: Ctx, alertDay: string, scope: string): P
 /** Cost over the UTC days from..to (inclusive) */
 export async function costReport(ctx: Ctx, from: string, to: string): Promise<CostReport> {
   const db = ctx.db.get("core");
-  const [daily, byRoute, top, dau, open] = await Promise.all([
+  const start = Date.parse(`${from}T00:00:00Z`);
+  const end = Date.parse(`${to}T00:00:00Z`) + 86_400_000;
+  const [daily, byRoute, top, dau, open, sends, gens] = await Promise.all([
     many<{ day: string; cost: number; calls: number }>(db, "SELECT day, SUM(cost_micros) AS cost, SUM(calls) AS calls FROM model_usage_daily WHERE day >= ? AND day <= ? GROUP BY day ORDER BY day", from, to),
     many<{ purpose: string; model: string; calls: number; failures: number; input: number; output: number; cost: number }>(
       db,
@@ -143,6 +146,9 @@ export async function costReport(ctx: Ctx, from: string, to: string): Promise<Co
     many<{ character_id: string; cost: number }>(db, "SELECT character_id, SUM(cost_micros) AS cost FROM character_cost_daily WHERE day >= ? AND day <= ? GROUP BY character_id ORDER BY cost DESC LIMIT 20", from, to),
     one<{ n: number | null }>(db, "SELECT AVG(value) AS n FROM stats_daily WHERE metric = 'dau' AND day >= ? AND day <= ?", from, to),
     alerts(ctx, from),
+    one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM character_asset_sends INDEXED BY character_asset_sends_time WHERE created_at >= ? AND created_at < ?", start, end),
+    // Generation ids are time-ordered: the range is a primary key range
+    one<{ n: number; sent: number | null }>(db, "SELECT COUNT(*) AS n, SUM(status = 'sent') AS sent FROM chat_asset_generations WHERE id >= ? AND id < ?", idFloor(start), idFloor(end)),
   ]);
   const names = top.length ? new Map((await many<{ id: string; username: string | null }>(db, `SELECT id, username FROM accounts WHERE id IN (${placeholders(top.length)})`, ...top.map((t) => t.character_id))).map((a) => [a.id, a.username])) : new Map<string, string | null>();
   return {
@@ -151,6 +157,7 @@ export async function costReport(ctx: Ctx, from: string, to: string): Promise<Co
     topCharacters: top.map((t) => ({ character: { id: t.character_id, username: names.get(t.character_id) ?? null }, cost: cents(t.cost) })),
     alerts: open,
     avgDau: Math.round(dau?.n ?? 0),
+    assets: { sent: sends?.n ?? 0, generated: gens?.sent ?? 0, requests: (sends?.n ?? 0) - (gens?.sent ?? 0) + (gens?.n ?? 0) },
   };
 }
 

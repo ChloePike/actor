@@ -3022,5 +3022,9 @@
   "admin.charts.frequency": "Updates",
   "admin.charts.frequencyValue": "Most followed live, rising hourly",
   "admin.charts.minFollowers": "Fewest followers to be listed",
-  "admin.charts.allowNsfw": "NSFW accounts can be listed"
+  "admin.charts.allowNsfw": "NSFW accounts can be listed",
+  "admin.cost.reuse": "Asset reuse",
+  "admin.cost.reuseNote": "Share of {n} chat photos taken from the library",
+  "admin.cost.hitRate": "Chat photo hit rate",
+  "admin.cost.hitRateNote": "Share of {n} photo requests that got a photo"
 }

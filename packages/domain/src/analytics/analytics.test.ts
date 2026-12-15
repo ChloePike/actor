@@ -1,5 +1,6 @@
 import type { ModelCall } from "@app/model";
 import { describe, expect, it } from "vitest";
+import { newId } from "@app/core";
 import { testCtx, testEnv } from "../testing/index.ts";
 import { callCostMicros, checkBudgets, costReport, dashboard, dayStart, exportCsv, flushUsage, recordActive, rollup } from "./index.ts";
 
@@ -26,6 +27,14 @@ describe("model cost", () => {
     const report = await costReport(ctx, today, today);
     expect(report.byRoute).toEqual([{ purpose: "reply", model: "m", calls: 4, failures: 1, inputTokens: 30, outputTokens: 30, cost: 130 }]);
     expect(report.topCharacters.map((c) => [c.character.id, c.cost])).toEqual([["c1", 70], ["c2", 60]]);
+
+    // Chat photos: two from the library, one generated and sent, one generation that failed
+    const send = env.core.prepare("INSERT INTO character_asset_sends (user_id, asset_id, created_at) VALUES (?, ?, ?)");
+    for (const [u, a] of [["u1", "a1"], ["u2", "a1"], ["u1", "g1"]]) send.run(u!, a!, T0);
+    const gen = env.core.prepare("INSERT INTO chat_asset_generations (id, user_id, character_id, conversation_id, price, status, created_at) VALUES (?, 'u1', 'c1', 'dm', 0, ?, ?)");
+    gen.run(newId(T0), "sent", T0);
+    gen.run(newId(T0 + 1), "failed", T0);
+    expect((await costReport(ctx, today, today)).assets).toEqual({ sent: 3, generated: 1, requests: 4 });
 
     const first = await checkBudgets(ctx);
     expect(first.map((a) => [a.scope, a.character?.id ?? null]).sort()).toEqual([["character", "c1"], ["character", "c2"], ["total", null]]);

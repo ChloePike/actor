@@ -27,6 +27,7 @@ export default function Costs() {
   const q = useQuery({ queryKey: ["costs", from, to], queryFn: () => adminApi<CostReport>("/costs", { query: { from: from!, to: to! } }), enabled: !!from });
   const usd = (c: number) => money(c, "USD", locale);
   const n = (v: number) => v.toLocaleString(locale);
+  const pct = (v: number) => v.toLocaleString(locale, { style: "percent", maximumFractionDigits: 0 });
   const dismiss = useMutation({
     mutationFn: (a: CostAlertView) => adminApi(`/costs/alerts/${a.day}/${a.scope === "total" ? "total" : a.character!.id}/dismiss`, { method: "POST" }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["costs"] }),
@@ -41,7 +42,7 @@ export default function Costs() {
       <PageHeader>
         {picker}
       </PageHeader>
-      <QueryView query={q} skeleton={<DashSkeleton stats={3} />}>
+      <QueryView query={q} skeleton={<DashSkeleton stats={5} />}>
         {(r) => {
           const total = r.daily.reduce((s, d) => s + d.cost, 0);
           const calls = r.daily.reduce((s, d) => s + d.calls, 0);
@@ -61,6 +62,8 @@ export default function Costs() {
                 <Stat label={t("admin.cost.total")} value={usd(total)} />
                 <Stat label={t("admin.cost.calls")} value={n(calls)} />
                 <Stat label={t("admin.cost.perDau")} value={r.avgDau ? usd(total / r.daily.length / r.avgDau) : "—"} note={t("admin.cost.avgDau", { n: n(r.avgDau) })} />
+                <Stat label={t("admin.cost.reuse")} value={r.assets.sent ? pct((r.assets.sent - r.assets.generated) / r.assets.sent) : "—"} note={t("admin.cost.reuseNote", { n: n(r.assets.sent) })} />
+                <Stat label={t("admin.cost.hitRate")} value={r.assets.requests ? pct(r.assets.sent / r.assets.requests) : "—"} note={t("admin.cost.hitRateNote", { n: n(r.assets.requests) })} />
               </div>
               {r.daily.length > 1 ? (
                 <div className="adm-grid2">

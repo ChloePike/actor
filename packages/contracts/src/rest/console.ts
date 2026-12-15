@@ -326,6 +326,12 @@ export interface CostReport {
   alerts: CostAlertView[];
   /** Average DAU over the range, for cost per active account */
   avgDau: number;
+  /**
+   * Chat photo requests to Characters over the range: sent = photos sent (library or generated), generated = generated
+   * for a request and sent, requests = library hits plus generation attempts. Reuse = (sent - generated) / sent;
+   * hit rate = sent / requests.
+   */
+  assets: { sent: number; generated: number; requests: number };
 }
 
 // ---------- Staff inbox ----------
