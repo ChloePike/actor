@@ -1,12 +1,8 @@
+import type { ChatStoryRef as StoryRef } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { useState } from "react";
 
-export interface StoryRef {
-  storyId: string;
-  authorId: string;
-  previewUrl: string;
-  nsfw: boolean;
-}
+export type { StoryRef };
 
 /** Shown above a chat message that replies to a Story. The preview stops loading once the Story is gone. */
 export function StoryQuote({ story, mine }: { story: StoryRef; mine: boolean }) {

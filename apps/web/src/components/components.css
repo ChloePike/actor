@@ -152,3 +152,4 @@ span.story-ov__option { cursor: default; }
 .ep[aria-current] { background: var(--primary); color: var(--on-primary); }
 .ep--locked { color: var(--text-muted); }
 .ep i { position: absolute; right: 4px; top: 4px; display: flex; }
+.chat__peer { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; font-size: 17px; }

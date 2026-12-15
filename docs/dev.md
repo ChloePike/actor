@@ -70,7 +70,9 @@ realtime, `PLAYBACK_SECRET` between api and web. The examples already do.
 ## What does not work locally
 
 - Workers AI (Character replies, AI moderation): it only runs remotely. The binding is removed in dev unless
-  `CLOUDFLARE_API_TOKEN` is set, so those jobs fail and retry. Setting the token uses (and bills) a real account.
+  `CLOUDFLARE_API_TOKEN` is set, and setting the token uses (and bills) a real account. The example jobs `.dev.vars`
+  sets `MODEL_PROVIDER=scripted` instead: every model call gets a canned answer (`ScriptedProvider` in
+  `packages/model`), so replies, memory, moderation and recommendation embeddings run end to end offline.
 - Transcoding: the ffmpeg container needs Docker and a long image build, so it is left out in dev. Run
   `DEV_CONTAINERS=1 pnpm dev:jobs` with Docker running to include it (not exercised yet). `cf build` of jobs always
   needs Docker.

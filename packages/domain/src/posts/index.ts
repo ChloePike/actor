@@ -214,7 +214,7 @@ export async function edit(ctx: Ctx, actorId: string, postId: string, text: stri
   const p = await one<{ author_id: string; kind: PostRow["kind"]; media: string; status: string }>(db, "SELECT author_id, kind, media, status FROM posts WHERE id = ?", postId);
   if (!p || (p.status !== "published" && p.status !== "scheduled") || p.kind === "repost") throw new AppError("not_found");
   if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
-  if (!(await entitlementsOf(ctx, actorId))?.editContent) throw new AppError("forbidden", "editing requires membership");
+  if (!(await entitlementsOf(ctx, actorId))?.editContent) throw new AppError("tier_required", "editing requires membership");
   if (!text.trim() && p.media === "[]") throw new AppError("bad_request", "empty post");
   await run(
     db,

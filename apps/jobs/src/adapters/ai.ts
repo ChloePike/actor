@@ -1,6 +1,6 @@
 import { MODERATION_LABELS, type ConfigCache, type ModerationLabel, type Moderator } from "@app/core";
 import { applyConfig, CONFIG_KEYS, type VectorStore } from "@app/harness";
-import { createModel, readModelConfig, type ModelCall, type ModelProvider } from "@app/model";
+import { createModel, readModelConfig, ScriptedProvider, type ModelCall, type ModelProvider } from "@app/model";
 
 /**
  * Every model call of the jobs Worker goes through this one provider (packages/model): routes per purpose come from
@@ -9,6 +9,7 @@ import { createModel, readModelConfig, type ModelCall, type ModelProvider } from
  */
 export async function modelFor(env: Env, config: ConfigCache): Promise<ModelProvider> {
   await harnessConfig(config);
+  if (env.MODEL_PROVIDER === "scripted") return new ScriptedProvider();
   return createModel(await readModelConfig((key, fallback) => config.get(key, fallback)), {
     ai: env.AI as unknown as { run(model: string, input: Record<string, unknown>): Promise<unknown> },
     apiKey: env.LLM_API_KEY || undefined,

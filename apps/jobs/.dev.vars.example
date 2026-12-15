@@ -1,7 +1,10 @@
 # Copy to .dev.vars for `pnpm dev:jobs`. Local values only.
 PAYMENT_PROVIDER=sandbox
+# Canned model answers (Character replies, memory, moderation); remove to use Workers AI with CLOUDFLARE_API_TOKEN
+MODEL_PROVIDER=scripted
 R2_ACCOUNT_ID=
 R2_ACCESS_KEY_ID=
 R2_SECRET_ACCESS_KEY=
 PAYMENT_API_KEY=
-PAYMENT_WEBHOOK_SECRET=
+# Signs sandbox checkout callbacks (and Stripe webhooks in production); any value works locally
+PAYMENT_WEBHOOK_SECRET=local-dev-webhook-secret

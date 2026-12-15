@@ -60,6 +60,9 @@ export const worker = defineWorker({
     MAIL_FROM: bindings.text(process.env.MAIL_FROM ?? "no-reply@example.com"),
     // "sandbox" settles instantly (local dev only); unset disables payments
     PAYMENT_PROVIDER: bindings.text(process.env.PAYMENT_PROVIDER ?? "none"),
+    // "scripted" answers every model call with canned text (local dev, where Workers AI is unavailable); otherwise the
+    // per-purpose routes of admin config apply
+    MODEL_PROVIDER: bindings.text(process.env.MODEL_PROVIDER ?? "routes"),
     R2_ACCESS_KEY_ID: bindings.secret(),
     R2_SECRET_ACCESS_KEY: bindings.secret(),
     R2_ACCOUNT_ID: bindings.secret(),

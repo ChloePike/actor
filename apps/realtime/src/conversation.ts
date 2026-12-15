@@ -6,6 +6,7 @@
 import type { RealtimeEnv } from "./env.ts";
 import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
+import type { ChatHistory } from "@app/contracts";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
 import { AppError, newId } from "@app/core";
@@ -75,9 +76,13 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   }
 
   /** Called once by the API when the chat is created */
-  init(members: Array<{ accountId: string; kind: "human" | "character" }>): void {
+  /**
+   * `conversationId` is the name the object was reached by. A Durable Object cannot rely on `ctx.id.name` (it is unset
+   * when the stub comes from another Worker), and every job and frame needs the name to reach this object again.
+   */
+  init(conversationId: string, members: Array<{ accountId: string; kind: "human" | "character" }>): void {
     for (const m of members) this.sql.exec("INSERT OR IGNORE INTO members (account_id, kind) VALUES (?, ?)", m.accountId, m.kind);
-    this.sql.exec("INSERT OR IGNORE INTO meta (k, v) VALUES ('id', ?)", this.ctx.id.name ?? "");
+    this.sql.exec("INSERT INTO meta (k, v) VALUES ('id', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v WHERE meta.v = ''", conversationId);
   }
 
   private members(): Member[] {
@@ -85,7 +90,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   }
 
   private conversationId(): string {
-    return this.ctx.id.name ?? (this.sql.exec("SELECT v FROM meta WHERE k = 'id'").toArray()[0]?.v as string) ?? "";
+    return (this.sql.exec("SELECT v FROM meta WHERE k = 'id'").toArray()[0]?.v as string | undefined) || this.ctx.id.name || "";
   }
 
   async send(senderId: string, msg: OutgoingMessage): Promise<SendResult> {
@@ -225,7 +230,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   }
 
   /** History page for scrolling up, newest first */
-  page(accountId: string, beforeSeq: number | null, limit: number) {
+  page(accountId: string, beforeSeq: number | null, limit: number): Omit<ChatHistory, "peer"> {
     if (!this.members().some((m) => m.account_id === accountId)) return { messages: [], readUpTo: {} as Record<string, number> };
     const rows = beforeSeq
       ? this.sql.exec("SELECT seq, id, sender_id, content, charged, created_at FROM messages WHERE seq < ? ORDER BY seq DESC LIMIT ?", beforeSeq, limit).toArray()

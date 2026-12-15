@@ -100,5 +100,27 @@ export interface ConversationSummary {
   unread: boolean;
 }
 
+/** A Story a chat message replies to, frozen on the message */
+export interface ChatStoryRef { storyId: string; authorId: string; previewUrl: string; nsfw: boolean }
+
+export interface ChatMessageView {
+  seq: number;
+  id: string;
+  senderId: string;
+  text: string;
+  media: Array<{ key: string; kind: number; width: number; height: number }>;
+  mediaRemoved: boolean;
+  story: ChatStoryRef | null;
+  charged: number;
+  createdAt: number;
+}
+
+/** GET /chat/conversations/:id/messages: newest first; readUpTo per member; peer is the other member of a DM */
+export interface ChatHistory {
+  messages: ChatMessageView[];
+  readUpTo: Record<string, number>;
+  peer: AccountSummary | null;
+}
+
 /** POST /oauth/authorize/validate */
 export interface ConsentInfo { clientName: string; scopes: string[]; firstParty: boolean }

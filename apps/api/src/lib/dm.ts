@@ -15,6 +15,6 @@ export async function openDm(c: Context<AppEnv>, meId: string, otherId: string):
   const blocked = await ctx.db.get("core").prepare("SELECT 1 FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'").bind(otherId, meId).first();
   if (blocked) throw new AppError("forbidden");
   const id = "dm-" + (await sha256Hex([meId, otherId].sort().join(":"))).slice(0, 32);
-  await c.env.CONVERSATION.getByName(id).init(rows.map((r) => ({ accountId: r.id, kind: r.kind })));
+  await c.env.CONVERSATION.getByName(id).init(id, rows.map((r) => ({ accountId: r.id, kind: r.kind })));
   return id;
 }

@@ -44,8 +44,8 @@ function devVars(): Record<string, string> {
  * - D1 bindings get the fixed local IDs.
  * - Text bindings take their value from `.dev.vars` when it names them (the plugin only reads secrets from it),
  *   so PUBLIC_ORIGIN, PAYMENT_PROVIDER etc. can point at localhost.
- * - Workers AI only runs remotely, which needs Cloudflare credentials and bills the account: it is dropped
- *   unless CLOUDFLARE_API_TOKEN is set, so jobs that call it fail and retry locally.
+ * - Workers AI and Vectorize only run remotely, which needs Cloudflare credentials and bills the account: they are
+ *   dropped unless CLOUDFLARE_API_TOKEN is set. Without Vectorize, recall and recommendations use their fallbacks.
  * - The ffmpeg container needs Docker and a long image build: it is dropped unless DEV_CONTAINERS=1.
  */
 function localConfig(config: LoadedConfig): LoadedConfig {
@@ -53,7 +53,7 @@ function localConfig(config: LoadedConfig): LoadedConfig {
   const vars = devVars();
   const env: Record<string, AnyBinding> = {};
   for (const [key, binding] of Object.entries(config.worker.env ?? {}) as [string, AnyBinding][]) {
-    if (binding.type === "ai" && !process.env.CLOUDFLARE_API_TOKEN) continue;
+    if ((binding.type === "ai" || binding.type === "vectorize") && !process.env.CLOUDFLARE_API_TOKEN) continue;
     if (binding.type === "d1" && binding.name && LOCAL_D1_IDS[binding.name]) env[key] = { ...binding, id: LOCAL_D1_IDS[binding.name] };
     else if (binding.type === "text" && vars[key] !== undefined) env[key] = { ...binding, value: vars[key] } as AnyBinding;
     else env[key] = binding;

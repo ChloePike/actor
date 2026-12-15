@@ -19,4 +19,5 @@ R2_ACCOUNT_ID=
 R2_ACCESS_KEY_ID=
 R2_SECRET_ACCESS_KEY=
 PAYMENT_API_KEY=
-PAYMENT_WEBHOOK_SECRET=
+# Signs sandbox checkout callbacks (and Stripe webhooks in production); any value works locally
+PAYMENT_WEBHOOK_SECRET=local-dev-webhook-secret

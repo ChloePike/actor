@@ -1,5 +1,6 @@
 import { useT } from "@app/i18n/react";
-import { Composer, MessageBubble, MessageMeta, type MessageStatus } from "@app/ui";
+import type { ChatHistory } from "@app/contracts";
+import { Avatar, Composer, MessageBubble, MessageMeta, NameLine, type MessageStatus } from "@app/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ErrorCode } from "@app/contracts/realtime";
@@ -17,7 +18,8 @@ export default function Chat() {
   const t = useT();
   const { id = "" } = useParams();
   const { me } = useSession();
-  const history = useApi<{ messages: Array<{ seq: number; id: string; senderId: string; text: string; createdAt: number; story: StoryRef | null; mediaRemoved: boolean }>; readUpTo: Record<string, number> }>(["chat", id], `/chat/conversations/${id}/messages`);
+  const history = useApi<ChatHistory>(["chat", id], `/chat/conversations/${id}/messages`);
+  const peer = history.data?.peer;
   const [live, setLive] = useState<Msg[]>([]);
   const [peerRead, setPeerRead] = useState(0);
   const [payment, setPayment] = useState<number | null>(null);
@@ -36,7 +38,8 @@ export default function Chat() {
         if (f.body.case === "chatMessage" && f.body.value.conversationId === id) {
           const m = f.body.value;
           setLive((list) => {
-            const rest = list.filter((x) => x.key !== m.clientId);
+            // The optimistic copy is keyed by clientId; a frame can arrive twice (ack and fan-out), so drop both keys.
+            const rest = list.filter((x) => x.key !== m.clientId && x.key !== m.messageId);
             return [...rest, { key: m.messageId, seq: Number(m.seq), senderId: m.senderId, text: m.content?.text ?? "", createdAt: Number(m.createdAtMs), story: m.content?.story ?? null }];
           });
           realtime.send({ case: "markRead", value: { conversationId: id, upToSeq: m.seq } });
@@ -52,7 +55,10 @@ export default function Chat() {
     return [...base, ...live.filter((m) => !seen.has(m.key))].sort((a, b) => (a.seq || Infinity) - (b.seq || Infinity));
   }, [history.data, live]);
 
-  useEffect(() => bottom.current?.scrollIntoView({ block: "end" }), [messages.length]);
+  // Braces matter: newer browsers return a Promise from scrollIntoView, and an effect may only return a cleanup.
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: "end" });
+  }, [messages.length]);
 
   const send = async (text: string, maxPrice = 0) => {
     const clientId = crypto.randomUUID();
@@ -76,7 +82,19 @@ export default function Chat() {
 
   return (
     <div style={{ display: "flex", flexDirection: "column", minHeight: "100dvh" }}>
-      <PageHeader back title={t("messages.title")} />
+      <PageHeader
+        back
+        title={
+          peer ? (
+            <Link to={`/u/${peer.username}`} className="chat__peer">
+              <Avatar src={peer.avatar} size={28} alt={peer.displayName} />
+              <NameLine name={peer.displayName} verified={peer.verified} ai={peer.kind === "character"} />
+            </Link>
+          ) : (
+            t("messages.title")
+          )
+        }
+      />
       <div className="grow" style={{ display: "flex", flexDirection: "column", gap: 4, padding: 16 }}>
         {history.isPending ? <ListSkeleton rows={4} /> : null}
         {messages.map((m) => {

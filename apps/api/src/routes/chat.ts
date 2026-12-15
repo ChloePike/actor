@@ -1,4 +1,4 @@
-import type { ConversationSummary } from "@app/contracts";
+import type { ChatHistory, ConversationSummary } from "@app/contracts";
 import * as accounts from "@app/domain/accounts";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
@@ -27,7 +27,9 @@ export const chatRoutes = router()
     const me = viewerOf(c);
     const before = c.req.query("before");
     const page = await c.env.CONVERSATION.getByName(c.req.param("id")).page(me.id, before ? Number(before) : null, limitOf(c, 40, 100));
-    return c.json(page);
+    const peerId = Object.keys(page.readUpTo).find((id) => id !== me.id);
+    const peer = peerId ? ((await accounts.summaries(c.get("ctx"), [peerId])).get(peerId) ?? null) : null;
+    return c.json({ ...page, peer } satisfies ChatHistory);
   })
   .get("/pricing/:accountId", async (c) => {
     const r = await c.get("ctx").db.get("core").prepare("SELECT start_price, per_message, exempt_followed FROM message_pricing WHERE account_id = ?").bind(c.req.param("accountId")).first();
