@@ -1,7 +1,8 @@
 import { useT } from "@app/i18n/react";
 import { Button, Chip, EmptyState, Icon, MenuRow, Points, Tabs, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import type { MessageKey } from "@app/i18n";
 import { OrderStatus } from "../components/OrderStatus.tsx";
 import { Empty, ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
@@ -21,7 +22,8 @@ type OrderItem = { kind: "points"; sku: string } | { kind: "subscription"; planI
 /** Creates the order and leaves for the provider's hosted checkout; the provider sends the user back with ?order= */
 function useCheckout() {
   return useMutation({
-    mutationFn: (item: OrderItem) => api<{ orderId: string; redirectUrl: string }>("/me/orders", { method: "POST", body: item }),
+    // locale names the purchase on the provider's checkout page
+    mutationFn: (item: OrderItem) => api<{ orderId: string; redirectUrl: string }>("/me/orders", { method: "POST", body: { item, locale: document.documentElement.lang } }),
     onSuccess: (r) => window.location.assign(r.redirectUrl),
   });
 }
@@ -167,7 +169,7 @@ export function CreatorProgram() {
 }
 
 interface Payout { id: string; points: number; amountMinor: number; currency: string; status: "requested" | "approved" | "processing" | "paid" | "rejected" | "failed"; note: string | null; createdAt: number }
-interface PayoutMethod { method: "bank" | "wallet"; masked: string }
+interface PayoutMethod { method: "bank_account" | "card"; masked: string; ready: boolean }
 
 export function Wallet() {
   const t = useT();
@@ -212,7 +214,6 @@ function WithdrawForm({ earnings, minPoints }: { earnings: number; minPoints: nu
   const n = Math.floor(Number(points)) || 0;
   const method = useApi<{ method: PayoutMethod | null }>(["payout-method"], "/me/payout-method");
   const quote = useApi<{ amountMinor: number; feeMinor: number; currency: string }>(["payout-quote", n], `/me/payouts/quote?points=${n}`);
-  const [editing, setEditing] = useState(false);
   const submit = useMutation({
     mutationFn: () => api<{ id: string }>("/me/payouts", { method: "POST", body: { points: n }, idempotencyKey: key }),
     onSuccess: () => {
@@ -224,7 +225,7 @@ function WithdrawForm({ earnings, minPoints }: { earnings: number; minPoints: nu
   if (method.isPending) return <ListSkeleton rows={2} lines={1} avatar={0} />;
   if (method.error) return <ErrorView error={method.error} onRetry={() => void method.refetch()} />;
   const m = method.data?.method;
-  if (!m || editing) return <PayoutMethodForm onDone={() => setEditing(false)} />;
+  if (!m?.ready) return <PayoutSetup pending={!!m} />;
   return (
     <section className="page-section stack">
       <TextField label={t("wallet.points")} type="number" inputMode="numeric" value={points} onChange={setPoints} />
@@ -236,8 +237,7 @@ function WithdrawForm({ earnings, minPoints }: { earnings: number; minPoints: nu
       ) : null}
       <div className="row">
         <span className="grow muted">{t("wallet.method")}</span>
-        <span>{t("wallet.methodMasked", { method: t(`wallet.method.${m.method}`), last4: m.masked })}</span>
-        <Button size="sm" variant="secondary" onClick={() => setEditing(true)}>{t("wallet.changeMethod")}</Button>
+        <span>{m.masked ? t("wallet.methodMasked", { method: t(`wallet.method.${m.method}`), last4: m.masked }) : t(`wallet.method.${m.method}`)}</span>
       </div>
       <span className="muted">{t("wallet.minimum", { n: minPoints })}</span>
       <Button block disabled={submit.isPending || n < minPoints || n > earnings} onClick={() => submit.mutate()}>{t("wallet.submit")}</Button>
@@ -246,30 +246,32 @@ function WithdrawForm({ earnings, minPoints }: { earnings: number; minPoints: nu
   );
 }
 
-function PayoutMethodForm({ onDone }: { onDone: () => void }) {
+/** Payout details are entered on the provider's page; on return (?setup=1) the status is refreshed once */
+function PayoutSetup({ pending }: { pending: boolean }) {
   const t = useT();
   const qc = useQueryClient();
-  const [kind, setKind] = useState<PayoutMethod["method"]>("bank");
-  const [name, setName] = useState("");
-  const [account, setAccount] = useState("");
-  const save = useMutation({
-    mutationFn: () => api<PayoutMethod>("/me/payout-method", { method: "PUT", body: { method: kind, details: { name, account } } }),
-    onSuccess: () => {
+  const [params, setParams] = useSearchParams();
+  const returned = params.get("setup") === "1";
+  const refresh = useMutation({
+    mutationFn: () => api<{ method: PayoutMethod | null }>("/me/payout-method/refresh", { method: "POST" }),
+    onSettled: () => {
+      setParams({}, { replace: true });
       void qc.invalidateQueries({ queryKey: ["payout-method"] });
-      onDone();
     },
   });
+  useEffect(() => {
+    if (returned && !refresh.isPending) refresh.mutate();
+  }, [returned]); // once per return from the provider
+  const setup = useMutation({
+    mutationFn: () => api<{ redirectUrl: string }>("/me/payout-method/setup", { method: "POST" }),
+    onSuccess: (r) => window.location.assign(r.redirectUrl),
+  });
+  if (refresh.isPending) return <ListSkeleton rows={1} lines={1} avatar={0} />;
   return (
     <section className="page-section stack">
-      <div className="row">
-        {(["bank", "wallet"] as const).map((k) => (
-          <Chip key={k} selected={kind === k} onClick={() => setKind(k)}>{t(`wallet.method.${k}`)}</Chip>
-        ))}
-      </div>
-      <TextField label={t("wallet.accountName")} value={name} onChange={setName} autoComplete="name" />
-      <TextField label={t("wallet.accountNumber")} value={account} onChange={setAccount} inputMode="numeric" />
-      <Button block disabled={save.isPending || !name.trim() || account.replace(/\s/g, "").length < 4} onClick={() => save.mutate()}>{t("common.save")}</Button>
-      {save.error ? <ErrorView error={save.error} /> : null}
+      {pending ? <span className="muted">{t("wallet.setupPending")}</span> : null}
+      <Button block disabled={setup.isPending} onClick={() => setup.mutate()}>{t(pending ? "wallet.setupResume" : "wallet.setup")}</Button>
+      {setup.error ? <ErrorView error={setup.error} /> : null}
     </section>
   );
 }

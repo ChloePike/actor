@@ -17,8 +17,13 @@ export interface PaymentProvider {
   createCheckout(input: { orderId: string; amountMinor: number; currency: string; description: string; returnUrl: string }): Promise<{ redirectUrl: string; providerRef: string }>;
   /** Verify the signature and parse; throws AppError("bad_request") on a bad signature. null = event we ignore */
   parseWebhook(req: Request): Promise<PaymentEvent | null>;
-  /** Hand payout details to the provider; we only keep its reference and a masked label */
-  registerPayoutDestination(input: { accountId: string; details: Record<string, string> }): Promise<{ providerRef: string; masked: string }>;
+  /**
+   * Payout details are collected on the provider's own page (we never see them). Pass the existing
+   * reference to resume an unfinished onboarding.
+   */
+  startPayoutOnboarding(input: { accountId: string; providerRef: string | null; returnUrl: string }): Promise<{ providerRef: string; redirectUrl: string }>;
+  /** Whether the destination can receive payouts yet, with a label for the UI (masked may be empty) */
+  payoutDestination(providerRef: string): Promise<{ ready: boolean; method: string; masked: string }>;
   payout(input: { payoutId: string; amountMinor: number; currency: string; destinationRef: string }): Promise<{ providerRef: string; status: "paid" | "processing" }>;
 }
 

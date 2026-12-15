@@ -22,6 +22,9 @@ INSERT INTO plans (id, tier, period, period_days, price_minor, currency) VALUES
 
 CREATE INDEX subscriptions_active ON subscriptions (account_id, status, current_start, current_end);
 
+-- Payout details are collected on the provider's page; ready once the provider can pay out to it
+ALTER TABLE payout_methods ADD COLUMN ready INTEGER NOT NULL DEFAULT 0;
+
 -- Payout destination is frozen at request time; note holds the rejection or failure reason
 ALTER TABLE payouts ADD COLUMN destination_ref TEXT;
 ALTER TABLE payouts ADD COLUMN note TEXT;

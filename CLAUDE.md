@@ -85,8 +85,15 @@ payments (provider-agnostic, see below).
 ### Payments (how it works)
 
 - Port: `PaymentProvider` in `packages/core/src/ports.ts`; adapters in `packages/core/src/payments.ts`, selected by the
-  `PAYMENT_PROVIDER` binding (api and jobs). `sandbox` settles instantly and is for local dev only; anything else
-  unknown disables payments. **The real local provider is not chosen yet**: add one adapter, nothing else changes.
+  `PAYMENT_PROVIDER` binding (api and jobs): `stripe` (current choice) or `sandbox` (settles instantly, local dev
+  only); anything else disables payments. Secrets: `PAYMENT_API_KEY` (Stripe secret key), `PAYMENT_WEBHOOK_SECRET`
+  (signing secret of the webhook endpoint `https://<host>/api/v1/payments/webhook/stripe`; subscribe it to
+  `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+  `checkout.session.expired`, `charge.refunded`).
+- Stripe: Checkout Sessions (order id = `client_reference_id`, copied into PaymentIntent metadata for refunds);
+  payouts via Connect Express accounts (onboarding on Stripe's page, `POST /me/payout-method/setup`, refreshed on
+  return) and transfers to the connected account. Only full refunds revoke an order. Connect must be enabled on the
+  Stripe account before payouts work.
 - Orders: `POST /me/orders` (points pack or plan; price resolved on the server, frozen on the order as `quantity`)
   -> provider-hosted checkout -> `POST /payments/webhook/:provider` -> `commerce.applyPaymentEvent`.
   Every step is idempotent (ledger `idem_key`, subscription id = order id, `payment_events`), so redelivery is safe.
@@ -99,9 +106,9 @@ payments (provider-agnostic, see below).
 - Tests: `packages/domain/src/commerce/payments.test.ts` runs the real migrations on `node:sqlite` via a D1 shim.
 
 Open items (roughly in priority order):
-1. Choose the local payment provider and write its adapter (checkout, webhook signature, payout destination, payout).
-   Also: monthly granted points should expire at month end (spec) and are not yet separated from bought points;
-   provider-side refunds from the admin console need a `refund` method on the port.
+1. Payments follow-ups: monthly granted points should expire at month end (spec) and are not yet separated from
+   bought points; refunds from the admin console need a `refund` method on the port; tier entitlements not yet
+   enforced: chat per day, editing, priority placement.
 2. Signed playback URLs for paid episodes (currently public media-origin URLs).
 3. HLS playback outside Safari (load hls.js on demand in `screens/Watch.tsx`), vertical swipe drama feed for the "For you" tab.
 4. Story viewer and story composer with uploads (`/me/uploads` presign -> direct R2 PUT -> `/me/uploads/complete`).
@@ -115,8 +122,6 @@ Open items (roughly in priority order):
 
 Known issues:
 - `scripts/migrate.sh --local` fails: `cf d1 migrations apply` wants a database ID, not a name, even with `--local`.
-- Tier entitlements in config (`tiers` 1-3: Basic/Plus/Premium, blue check from tier 1) do not match the spec and
-  boards (two paid tiers, Basic and Blue; blue check only on Blue). The seeded plans use tiers 1 and 2.
 
 ## Design sources
 

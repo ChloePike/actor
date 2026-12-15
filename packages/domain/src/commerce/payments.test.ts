@@ -4,9 +4,10 @@ import { sandboxPaymentProvider, type Job } from "@app/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
-import { applyPaymentEvent, balance, createOrder, processPayout, requestPayout, reviewPayout, setPayoutMethod, settlePayout, subscriptionTick, subscriptionsOf, transfer } from "./index.ts";
+import { applyPaymentEvent, balance, createOrder, processPayout, requestPayout, reviewPayout, refreshPayoutMethod, settlePayout, startPayoutSetup, subscriptionTick, subscriptionsOf, transfer } from "./index.ts";
 
 const DAY = 86_400_000;
+const opts = { returnUrl: (id: string) => `https://app.test/points?order=${id}`, describe: () => "item" };
 const migrations = new URL("../../../db/migrations/", import.meta.url).pathname;
 
 /** Just enough of D1 over node:sqlite: batch() is one transaction, like D1 */
@@ -81,7 +82,7 @@ const paid = (orderId: string, amountMinor: number, eventId = `e_${orderId}`) =>
 
 describe("orders", () => {
   it("credits a top-up once, however often the webhook is delivered", async () => {
-    const { orderId, redirectUrl } = await createOrder(ctx, "u1", { kind: "points", sku: "p1200" }, (id) => `https://app.test/points?order=${id}`);
+    const { orderId, redirectUrl } = await createOrder(ctx, "u1", { kind: "points", sku: "p1200" }, opts);
     expect(redirectUrl).toContain("/api/v1/payments/sandbox/checkout?");
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 999));
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 999));
@@ -91,14 +92,14 @@ describe("orders", () => {
   });
 
   it("ignores a payment whose amount does not match the order", async () => {
-    const { orderId } = await createOrder(ctx, "u1", { kind: "points", sku: "p500" }, () => "");
+    const { orderId } = await createOrder(ctx, "u1", { kind: "points", sku: "p500" }, opts);
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 1));
     expect((await balance(ctx, "u1")).balance).toBe(0);
     expect(orderStatus(orderId)).toBe("pending");
   });
 
   it("refund takes back only the unspent part of a top-up", async () => {
-    const { orderId } = await createOrder(ctx, "u1", { kind: "points", sku: "p500" }, () => "");
+    const { orderId } = await createOrder(ctx, "u1", { kind: "points", sku: "p500" }, opts);
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 499));
     commerce.raw.exec("UPDATE points_balance SET balance = 200 WHERE account_id = 'u1'");
     const refund = { ...paid(orderId, 499, "r1"), status: "refunded" as const };
@@ -112,7 +113,7 @@ describe("orders", () => {
 describe("subscriptions", () => {
   it("stacks renewals, starts upgrades now, grants monthly points and expires", async () => {
     const buy = async (planId: string, price: number, c = ctx) => {
-      const { orderId } = await createOrder(c, "u1", { kind: "subscription", planId }, () => "");
+      const { orderId } = await createOrder(c, "u1", { kind: "subscription", planId }, opts);
       await applyPaymentEvent(c, "sandbox", paid(orderId, price));
     };
     await buy("basic_month", 299);
@@ -142,7 +143,7 @@ describe("subscriptions", () => {
 
   it("never touches a gold check", async () => {
     core.raw.exec("UPDATE accounts SET verified = 'gold' WHERE id = 'u1'");
-    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "blue_month" }, () => "");
+    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "blue_month" }, opts);
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 799));
     expect([tier(), verified()]).toEqual([2, "gold"]);
     await subscriptionTick(at(ctx.now + 31 * DAY));
@@ -153,7 +154,8 @@ describe("subscriptions", () => {
 describe("payouts", () => {
   beforeEach(async () => {
     commerce.raw.exec("INSERT INTO points_balance (account_id, balance, earnings, updated_at) VALUES ('u1', 0, 8000, 0)");
-    await setPayoutMethod(ctx, "u1", "bank", { account: "1234 5678 2208" });
+    await startPayoutSetup(ctx, "u1", "https://app.test/wallet?setup=1");
+    await refreshPayoutMethod(ctx, "u1");
   });
 
   it("debits earnings on request and pays after approval", async () => {
@@ -165,6 +167,11 @@ describe("payouts", () => {
     await processPayout(ctx, id);
     const row = commerce.raw.prepare("SELECT status, amount_minor, destination_ref FROM payouts WHERE id = ?").get(id);
     expect(row).toEqual({ status: "paid", amount_minor: 5000, destination_ref: "sbx_dest_u1" });
+  });
+
+  it("refuses until the payout method is ready", async () => {
+    commerce.raw.exec("UPDATE payout_methods SET ready = 0");
+    await expect(requestPayout(ctx, "u1", 5000, "k0")).rejects.toMatchObject({ code: "bad_request" });
   });
 
   it("refuses below the minimum or above earnings", async () => {

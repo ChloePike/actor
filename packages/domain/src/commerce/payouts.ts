@@ -14,20 +14,28 @@ function toPayout(r: PayoutRow) {
   return { id: r.id, accountId: r.account_id, points: r.points, amountMinor: r.amount_minor, feeMinor: r.fee_minor, currency: r.currency, status: r.status, note: r.note, createdAt: r.created_at, updatedAt: r.updated_at };
 }
 
-export async function payoutMethod(ctx: Ctx, accountId: string): Promise<{ method: string; masked: string } | null> {
-  return one<{ method: string; masked: string }>(ctx.db.get("commerce"), "SELECT method, masked FROM payout_methods WHERE account_id = ?", accountId);
+export async function payoutMethod(ctx: Ctx, accountId: string): Promise<{ method: string; masked: string; ready: boolean } | null> {
+  const r = await one<{ method: string; masked: string; ready: number }>(ctx.db.get("commerce"), "SELECT method, masked, ready FROM payout_methods WHERE account_id = ?", accountId);
+  return r && { method: r.method, masked: r.masked, ready: !!r.ready };
 }
 
-/** Details go to the provider; we store only its reference and a masked label */
-export async function setPayoutMethod(ctx: Ctx, accountId: string, method: string, details: Record<string, string>): Promise<{ method: string; masked: string }> {
-  const { providerRef, masked } = await ctx.payments.registerPayoutDestination({ accountId, details: { ...details, method } });
-  await run(
-    ctx.db.primary("commerce"),
-    `INSERT INTO payout_methods (account_id, method, provider_ref, masked, updated_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT(account_id) DO UPDATE SET method = excluded.method, provider_ref = excluded.provider_ref, masked = excluded.masked, updated_at = excluded.updated_at`,
-    accountId, method, providerRef, masked, ctx.now,
-  );
-  return { method, masked };
+/** Starts (or resumes) onboarding on the provider's page; details never pass through us */
+export async function startPayoutSetup(ctx: Ctx, accountId: string, returnUrl: string): Promise<{ redirectUrl: string }> {
+  const db = ctx.db.primary("commerce");
+  const existing = await one<{ provider_ref: string }>(db, "SELECT provider_ref FROM payout_methods WHERE account_id = ?", accountId);
+  const { providerRef, redirectUrl } = await ctx.payments.startPayoutOnboarding({ accountId, providerRef: existing?.provider_ref ?? null, returnUrl });
+  if (!existing) await run(db, "INSERT INTO payout_methods (account_id, method, provider_ref, masked, ready, updated_at) VALUES (?, '', ?, '', 0, ?)", accountId, providerRef, ctx.now);
+  return { redirectUrl };
+}
+
+/** Called when the user returns from onboarding */
+export async function refreshPayoutMethod(ctx: Ctx, accountId: string) {
+  const db = ctx.db.primary("commerce");
+  const row = await one<{ provider_ref: string }>(db, "SELECT provider_ref FROM payout_methods WHERE account_id = ?", accountId);
+  if (!row) return null;
+  const d = await ctx.payments.payoutDestination(row.provider_ref);
+  await run(db, "UPDATE payout_methods SET method = ?, masked = ?, ready = ?, updated_at = ? WHERE account_id = ?", d.method, d.masked, d.ready ? 1 : 0, ctx.now, accountId);
+  return { method: d.method, masked: d.masked, ready: d.ready };
 }
 
 /** Quote shown on the withdraw form and charged on request */
@@ -46,8 +54,8 @@ export async function requestPayout(ctx: Ctx, accountId: string, points: number,
   const quote = await payoutQuote(ctx, points);
   if (!Number.isInteger(points) || points < quote.minPoints) throw new AppError("bad_request", "below minimum payout", { minPoints: quote.minPoints });
   const db = ctx.db.primary("commerce");
-  const dest = await one<{ provider_ref: string }>(db, "SELECT provider_ref FROM payout_methods WHERE account_id = ?", accountId);
-  if (!dest) throw new AppError("bad_request", "no payout method");
+  const dest = await one<{ provider_ref: string }>(db, "SELECT provider_ref FROM payout_methods WHERE account_id = ? AND ready = 1", accountId);
+  if (!dest) throw new AppError("bad_request", "payout method not set up");
 
   // A retried request returns the payout the first attempt created (checked first: by then the debit no longer fits)
   const idem = `payout:${accountId}:${idemKey}`;

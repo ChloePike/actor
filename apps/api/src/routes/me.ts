@@ -4,6 +4,7 @@ import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as media from "@app/domain/media";
 import { many, run } from "@app/db";
+import { createT, resolveLocale, type MessageKey } from "@app/i18n";
 import { router } from "../lib/app.ts";
 import { viewerOf } from "../lib/guards.ts";
 import { body, limitOf } from "../lib/validate.ts";
@@ -40,20 +41,31 @@ export const meRoutes = router()
   })
   .post("/orders", async (c) => {
     const me = viewerOf(c);
-    const item = await body(c, v.variant("kind", [v.object({ kind: v.literal("points"), sku: v.string() }), v.object({ kind: v.literal("subscription"), planId: v.string() })]));
-    const back = item.kind === "points" ? "/points" : "/membership";
-    return c.json(await commerce.createOrder(c.get("ctx"), me.id, item, (id) => `${c.env.PUBLIC_ORIGIN}${back}?order=${id}`), 201);
+    const input = await body(c, v.object({
+      item: v.variant("kind", [v.object({ kind: v.literal("points"), sku: v.string() }), v.object({ kind: v.literal("subscription"), planId: v.string() })]),
+      locale: v.optional(v.string()),
+    }));
+    const t = createT(resolveLocale(input.locale));
+    const back = input.item.kind === "points" ? "/points" : "/membership";
+    return c.json(
+      await commerce.createOrder(c.get("ctx"), me.id, input.item, {
+        returnUrl: (id) => `${c.env.PUBLIC_ORIGIN}${back}?order=${id}`,
+        describe: (o) => (o.kind === "points" ? t("checkout.points", { n: o.points }) : t("checkout.plan", { tier: t(`membership.tier${o.tier}` as MessageKey), period: t(o.period === "month" ? "membership.monthly" : "membership.yearly") })),
+      }),
+      201,
+    );
   })
   .get("/orders/:id", async (c) => c.json(await commerce.getOrder(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
   .get("/subscriptions", async (c) => c.json({ items: await commerce.subscriptionsOf(c.get("ctx"), viewerOf(c).id) }))
   .get("/payout-method", async (c) => c.json({ method: await commerce.payoutMethod(c.get("ctx"), viewerOf(c).id) }))
-  .put("/payout-method", async (c) => {
+  // Payout details are entered on the provider's onboarding page; the user comes back to /wallet?setup=1
+  .post("/payout-method/setup", async (c) => {
     const me = viewerOf(c);
-    const input = await body(c, v.object({ method: v.picklist(["bank", "wallet"]), details: v.record(v.string(), v.pipe(v.string(), v.maxLength(200))) }));
     const ctx = c.get("ctx");
     await creator.requireCanWithdraw(ctx, me.id);
-    return c.json(await commerce.setPayoutMethod(ctx, me.id, input.method, input.details));
+    return c.json(await commerce.startPayoutSetup(ctx, me.id, `${c.env.PUBLIC_ORIGIN}/wallet?setup=1`));
   })
+  .post("/payout-method/refresh", async (c) => c.json({ method: await commerce.refreshPayoutMethod(c.get("ctx"), viewerOf(c).id) }))
   .get("/payouts", async (c) => {
     const ctx = c.get("ctx");
     const me = viewerOf(c);

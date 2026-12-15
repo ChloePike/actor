@@ -32,17 +32,22 @@ export async function catalog(ctx: Ctx): Promise<{ packs: PointsPack[]; plans: P
 export type OrderItem = { kind: "points"; sku: string } | { kind: "subscription"; planId: string };
 
 /** Records a pending order, then asks the provider for a hosted checkout */
-export async function createOrder(ctx: Ctx, accountId: string, item: OrderItem, returnUrl: (orderId: string) => string): Promise<{ orderId: string; redirectUrl: string }> {
+/** What the provider's checkout page names the purchase; built by the caller in the buyer's language */
+export type Describe = (o: { kind: "points"; points: number } | { kind: "subscription"; tier: number; period: Plan["period"] }) => string;
+
+export async function createOrder(ctx: Ctx, accountId: string, item: OrderItem, opts: { returnUrl: (orderId: string) => string; describe: Describe }): Promise<{ orderId: string; redirectUrl: string }> {
   const { packs, plans } = await catalog(ctx);
-  let sku: string, quantity: number, amountMinor: number, currency: string;
+  let sku: string, quantity: number, amountMinor: number, currency: string, description: string;
   if (item.kind === "points") {
     const pack = packs.find((p) => p.sku === item.sku);
     if (!pack) throw new AppError("not_found");
     [sku, quantity, amountMinor, currency] = [pack.sku, pack.points, pack.priceMinor, pack.currency];
+    description = opts.describe({ kind: "points", points: pack.points });
   } else {
     const plan = plans.find((p) => p.id === item.planId);
     if (!plan) throw new AppError("not_found");
     [sku, quantity, amountMinor, currency] = [plan.id, plan.periodDays, plan.priceMinor, plan.currency];
+    description = opts.describe({ kind: "subscription", tier: plan.tier, period: plan.period });
   }
 
   const orderId = newId(ctx.now);
@@ -52,7 +57,7 @@ export async function createOrder(ctx: Ctx, accountId: string, item: OrderItem, 
     "INSERT INTO orders (id, account_id, kind, sku, quantity, amount_minor, currency, status, provider, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
     orderId, accountId, item.kind, sku, quantity, amountMinor, currency, ctx.payments.id, ctx.now,
   );
-  const { redirectUrl, providerRef } = await ctx.payments.createCheckout({ orderId, amountMinor, currency, description: `${item.kind}:${sku}`, returnUrl: returnUrl(orderId) });
+  const { redirectUrl, providerRef } = await ctx.payments.createCheckout({ orderId, amountMinor, currency, description, returnUrl: opts.returnUrl(orderId) });
   await run(db, "UPDATE orders SET provider_ref = ? WHERE id = ?", providerRef, orderId);
   return { orderId, redirectUrl };
 }

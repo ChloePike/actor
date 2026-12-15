@@ -83,7 +83,7 @@ Still to do in the dashboard: bind the media domain to the R2 bucket; verify the
 
 ## Not wired up yet
 
-- Local payment provider: the provider is not chosen yet. Orders, the webhook route, subscriptions and payouts are built against the `PaymentProvider` port; a real provider is one adapter in `packages/core/src/payments.ts`. `PAYMENT_PROVIDER=sandbox` settles instantly for local development.
+- Payments: Stripe (Checkout, Connect Express payouts) behind the `PaymentProvider` port in `packages/core/src/payments.ts`; `PAYMENT_PROVIDER=sandbox` settles instantly for local development. Stripe keys and the webhook endpoint still need to be set up in the Stripe dashboard.
 - Memory system: `MemoryProvider` is only an interface; it currently uses an empty implementation (`apps/jobs/src/adapters/ai.ts`).
 - Image processing and image moderation, HLS playback in the browser (outside Safari, hls.js must be loaded on demand), the Story viewer, and full admin pages are currently skeletons.
 - Accounts with very large follower counts still use fan-out on write; this can later be changed to merge on read.

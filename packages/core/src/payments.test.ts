@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { hmacHex, stripeEventToPayment, stripeForm, stripePaymentProvider, verifyStripeSignature } from "./payments.ts";
+
+const SECRET = "whsec_test";
+
+async function signed(body: string, t: number) {
+  return `t=${t},v1=${await hmacHex(SECRET, `${t}.${body}`)}`;
+}
+
+describe("stripe webhook signature", () => {
+  const body = '{"id":"evt_1"}';
+  it("accepts a fresh signature, also among several v1 entries", async () => {
+    expect(await verifyStripeSignature(SECRET, await signed(body, 1000), body, 1010)).toBe(true);
+    expect(await verifyStripeSignature(SECRET, `t=1000,v1=${"0".repeat(64)},${(await signed(body, 1000)).split(",")[1]}`, body, 1000)).toBe(true);
+  });
+  it("rejects a tampered body, a stale timestamp or a missing header", async () => {
+    expect(await verifyStripeSignature(SECRET, await signed(body, 1000), '{"id":"evt_2"}', 1000)).toBe(false);
+    expect(await verifyStripeSignature(SECRET, await signed(body, 1000), body, 1000 + 301)).toBe(false);
+    expect(await verifyStripeSignature(SECRET, "", body, 1000)).toBe(false);
+  });
+});
+
+describe("stripe events", () => {
+  const session = (o: Record<string, unknown>) => ({ client_reference_id: "ord_1", amount_total: 999, currency: "usd", ...o });
+  it("maps checkout and refund events to order events", () => {
+    expect(stripeEventToPayment({ id: "e1", type: "checkout.session.completed", data: { object: session({ payment_status: "paid" }) } })).toEqual({ kind: "order", eventId: "e1", orderId: "ord_1", status: "paid", amountMinor: 999, currency: "USD" });
+    expect(stripeEventToPayment({ id: "e2", type: "checkout.session.completed", data: { object: session({ payment_status: "unpaid" }) } })).toBeNull();
+    expect(stripeEventToPayment({ id: "e3", type: "checkout.session.async_payment_succeeded", data: { object: session({}) } })?.status).toBe("paid");
+    expect(stripeEventToPayment({ id: "e4", type: "checkout.session.expired", data: { object: session({}) } })?.status).toBe("failed");
+    expect(stripeEventToPayment({ id: "e5", type: "charge.refunded", data: { object: { refunded: true, amount: 999, currency: "usd", metadata: { order_id: "ord_1" } } } })?.status).toBe("refunded");
+    expect(stripeEventToPayment({ id: "e6", type: "charge.refunded", data: { object: { refunded: false, amount: 999, currency: "usd", metadata: { order_id: "ord_1" } } } })).toBeNull();
+    expect(stripeEventToPayment({ id: "e7", type: "customer.created", data: { object: {} } })).toBeNull();
+  });
+});
+
+describe("stripe api calls", () => {
+  it("encodes nested params", () => {
+    expect(stripeForm({ a: 1, b: { c: "x y", d: { 0: { e: true } } }, skip: undefined })).toEqual(["a=1", "b%5Bc%5D=x%20y", "b%5Bd%5D%5B0%5D%5Be%5D=true"]);
+  });
+
+  it("creates a checkout session with the order as reference and idempotency key", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetcher = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ id: "cs_1", url: "https://checkout.stripe.com/c/cs_1" }));
+    }) as unknown as typeof fetch;
+    const p = stripePaymentProvider("sk_test", SECRET, fetcher);
+    const r = await p.createCheckout({ orderId: "ord_1", amountMinor: 999, currency: "USD", description: "1200 points", returnUrl: "https://app.test/points?order=ord_1" });
+    expect(r).toEqual({ redirectUrl: "https://checkout.stripe.com/c/cs_1", providerRef: "cs_1" });
+    const body = new URLSearchParams(String(calls[0]?.init.body));
+    expect(calls[0]?.url).toBe("https://api.stripe.com/v1/checkout/sessions");
+    expect((calls[0]?.init.headers as Record<string, string>)["idempotency-key"]).toBe("checkout:ord_1");
+    expect(body.get("client_reference_id")).toBe("ord_1");
+    expect(body.get("line_items[0][price_data][currency]")).toBe("usd");
+    expect(body.get("line_items[0][price_data][unit_amount]")).toBe("999");
+    expect(body.get("payment_intent_data[metadata][order_id]")).toBe("ord_1");
+  });
+
+  it("surfaces Stripe errors", async () => {
+    const fetcher = (async () => new Response(JSON.stringify({ error: { code: "amount_too_small", message: "too small" } }), { status: 400 })) as unknown as typeof fetch;
+    await expect(stripePaymentProvider("sk_test", SECRET, fetcher).payout({ payoutId: "po_1", amountMinor: 1, currency: "USD", destinationRef: "acct_1" })).rejects.toThrow(/amount_too_small/);
+  });
+});
