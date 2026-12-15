@@ -1,4 +1,4 @@
-import { BLUE_TIER, effectiveTier, type CostBudget, type DramaCategory, type DramaPriceBounds, type ModelPrice, type TierEntitlements } from "@app/contracts";
+import { BLUE_TIER, effectiveTier, type CostBudget, type DramaCategory, type DramaPriceBounds, type ModelPrice, type PayoutNetworks, type TierEntitlements } from "@app/contracts";
 import type { ConfigSource } from "@app/core";
 import { many, one, run, stmt, batch } from "@app/db";
 import { HARNESS_DEFAULTS } from "@app/harness/config";
@@ -54,7 +54,7 @@ export const INITIATE_DEFAULTS: InitiateSettings = { gapHours: { low: 72, normal
  * Numbers are reasonable placeholders; all are editable in the admin console and apply immediately.
  */
 export const CONFIG_DEFAULTS = {
-  /** US cents per point (display and payout conversion) */
+  /** US cents per point (display and payout conversion; payouts are in USD stablecoins) */
   "points.usd_cents_per_point": 1,
   /** Platform cut in percent per category; gold check accounts use gold_cuts. Per-account overrides: cut_overrides */
   "commerce.cuts": { tip: 20, message: 20, drama: 20 } as Record<string, number>,
@@ -67,12 +67,31 @@ export const CONFIG_DEFAULTS = {
   ],
   /** Bounds on creator drama pricing, in points (DramaPriceBounds); maxFreeEpisodes null = no limit */
   "drama.pricing_bounds": { episodePrice: { min: 5, max: 200 }, seriesPrice: { min: 100, max: 1200 }, maxFreeEpisodes: null } satisfies DramaPriceBounds,
-  /** Minimum payout, in points */
-  "payout.min_points": 5000,
-  /** Payout currency; amounts are points x points.usd_cents_per_point */
-  "payout.currency": "USD",
-  /** Payout fee, percent of the amount */
+  /** Payout fee, percent of the amount (per-account overrides: cut_overrides "payout") */
   "payout.fee_pct": 0,
+  /**
+   * Stablecoin payout networks by id (PayoutNetwork): tokens paid there, smallest payout in points, a flat network fee
+   * in USD cents and the explorer link for a transaction hash. Removing a network stops new payout methods on it.
+   */
+  "payout.crypto.networks": {
+    ethereum: { name: "Ethereum", family: "evm", tokens: ["USDC", "USDT"], minPoints: 20_000, feeMinor: 500, explorer: "https://etherscan.io/tx/{tx}" },
+    base: { name: "Base", family: "evm", tokens: ["USDC"], minPoints: 5000, feeMinor: 10, explorer: "https://basescan.org/tx/{tx}" },
+    arbitrum: { name: "Arbitrum One", family: "evm", tokens: ["USDC", "USDT"], minPoints: 5000, feeMinor: 20, explorer: "https://arbiscan.io/tx/{tx}" },
+    polygon: { name: "Polygon", family: "evm", tokens: ["USDC", "USDT"], minPoints: 5000, feeMinor: 10, explorer: "https://polygonscan.com/tx/{tx}" },
+    bsc: { name: "BNB Smart Chain", family: "evm", tokens: ["USDC", "USDT"], minPoints: 5000, feeMinor: 20, explorer: "https://bscscan.com/tx/{tx}" },
+    tron: { name: "Tron", family: "tron", tokens: ["USDT"], minPoints: 5000, feeMinor: 200, explorer: "https://tronscan.org/#/transaction/{tx}" },
+    solana: { name: "Solana", family: "solana", tokens: ["USDC", "USDT"], minPoints: 5000, feeMinor: 10, explorer: "https://solscan.io/tx/{tx}" },
+  } as PayoutNetworks,
+  /**
+   * Days an earnings credit is held before it can be withdrawn (refund and dispute window): hold_days for established
+   * payees, new_hold_days for a payee (a Character's owner) younger than new_account_days or never paid out yet.
+   * Stablecoin payouts cannot be reversed.
+   */
+  "payout.hold_days": 14,
+  "payout.new_hold_days": 30,
+  "payout.new_account_days": 90,
+  /** Hours before a changed payout address can be used */
+  "payout.address_change_hold_hours": 48,
   /**
    * Entitlements per tier, from the functional spec: 0 not subscribed / 1 Basic / 2 Blue.
    * chatPerDay null = unlimited. Gold check accounts get Blue entitlements (see BLUE_TIER).

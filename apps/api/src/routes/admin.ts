@@ -1,4 +1,5 @@
-import { DecideCreator, PayoutAction, PlanInput, SetConfig, type AdminOrderView, type AdminPayoutView, type ConfigEntry, type CreatorApplication } from "@app/contracts";
+import { DecideCreator, PayoutAction, PlanInput, validPayoutNetworks, SetConfig, SuspendCreator, type AdminOrderView, type AdminPayoutView, type ConfigEntry, type CreatorApplication, type CreatorMember, type Page } from "@app/contracts";
+import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import { deleteConfig, setConfig } from "@app/domain/config";
 import * as commerce from "@app/domain/commerce";
@@ -6,10 +7,20 @@ import * as creator from "@app/domain/creator";
 import * as recommend from "@app/domain/recommend";
 import { many, one } from "@app/db";
 import * as v from "valibot";
-import { router } from "../lib/app.ts";
+import type { Context } from "hono";
+import { router, type AppEnv } from "../lib/app.ts";
 import { audit } from "../lib/audit.ts";
 import { staffOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
+
+async function setCreatorSuspended(c: Context<AppEnv>, suspended: boolean) {
+  const me = staffOf(c);
+  const { reason } = await body(c, SuspendCreator);
+  const ctx = c.get("ctx");
+  const id = c.req.param("id")!;
+  if (await creator.setSuspended(ctx, me.id, id, suspended, reason)) await audit(ctx.db.primary("core"), me.id, suspended ? "creator.suspend" : "creator.reinstate", id, reason);
+  return c.body(null, 204);
+}
 
 /** Config, creator program and commerce. Accounts, moderation and OIDC clients live in admin-*.ts. */
 
@@ -22,6 +33,7 @@ export const adminRoutes = router()
   .put("/config/:key", async (c) => {
     const me = staffOf(c);
     const { value } = await body(c, SetConfig);
+    if (c.req.param("key") === "payout.crypto.networks" && !validPayoutNetworks(value)) throw new AppError("bad_request");
     const ctx = c.get("ctx");
     const db = ctx.db.primary("core");
     const before = await one<{ value: string }>(db, "SELECT value FROM config WHERE key = ?", c.req.param("key"));
@@ -57,9 +69,20 @@ export const adminRoutes = router()
     await creator.decide(c.get("ctx"), me.id, c.req.param("id"), approve, note);
     return c.body(null, 204);
   })
+  .get("/creators", async (c) => {
+    staffOf(c);
+    const { status, cursor } = query(c, v.object({ status: v.optional(v.picklist(["approved", "suspended"]), "approved"), cursor: v.optional(v.string()) }));
+    const ctx = c.get("ctx");
+    const page = await creator.members(ctx, status, cursor, limitOf(c, 50, 100));
+    const names = await accounts.usernames(ctx, page.items.map((m) => m.accountId));
+    return c.json({ items: page.items.map((m): CreatorMember => ({ ...m, username: names.get(m.accountId) ?? null })), next: page.next } satisfies Page<CreatorMember>);
+  })
+  // Remove a member from the program, or reinstate one; the reason is kept in the audit log
+  .post("/creators/:id/suspend", (c) => setCreatorSuspended(c, true))
+  .post("/creators/:id/reinstate", (c) => setCreatorSuspended(c, false))
   .get("/payouts", async (c) => {
     staffOf(c);
-    const { status } = query(c, v.object({ status: v.optional(v.picklist(["requested", "approved", "processing", "paid", "rejected", "failed"]), "requested") }));
+    const { status } = query(c, v.object({ status: v.optional(v.picklist(["requested", "approved", "processing", "sent", "rejected", "failed"]), "requested") }));
     const ctx = c.get("ctx");
     const rows = await commerce.payoutQueue(ctx, status, c.req.query("after") ?? null, limitOf(c, 50, 200));
     const names = await accounts.usernames(ctx, rows.map((p) => p.accountId));
@@ -67,13 +90,15 @@ export const adminRoutes = router()
   })
   .post("/payouts/:id", async (c) => {
     const me = staffOf(c);
-    const { action, note } = await body(c, PayoutAction);
+    const { action, note, txHash } = await body(c, PayoutAction);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
-    // paid / failed settle a transfer the provider never reported back on
+    // sent records the transaction staff sent from the treasury; failed returns the points
     if (action === "approve" || action === "reject") await commerce.reviewPayout(ctx, id, action === "approve", note ?? null);
-    else await commerce.settlePayout(ctx, id, action, note ?? null);
-    await audit(ctx.db.primary("core"), me.id, `payout.${action}`, id, note ?? null);
+    else if (action === "failed") await commerce.failPayout(ctx, id, note ?? null);
+    else if (txHash) await commerce.markSent(ctx, id, txHash, note ?? null);
+    else throw new AppError("tx_hash_invalid");
+    await audit(ctx.db.primary("core"), me.id, `payout.${action}`, id, txHash ? { txHash, note: note ?? null } : (note ?? null));
     return c.body(null, 204);
   })
   .get("/orders", async (c) => {

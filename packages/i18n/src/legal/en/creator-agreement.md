@@ -46,14 +46,13 @@ affect a membership already approved.
 when the requirements are met. We notify you of the decision in the app. After a rejection you can apply again once
 the waiting period shown on the Creator Program page has passed.
 
-2.4 The information you give us, and the information you give our payment provider, must be true and kept up to
-date.
+2.4 The information you give us, including your payout address, must be true and kept up to date.
 
 ## 3. What the program unlocks
 
 While your membership is approved, you can:
 
-- use the wallet and request payouts of your Earnings;
+- use the wallet and request payouts of your Earnings and of your Characters' Earnings;
 - receive tips on your Account and your Characters, their posts, Stories and drama episodes;
 - set paid message prices for your Account and for each of your Characters;
 - set paid pricing for drama series you own;
@@ -75,26 +74,39 @@ The rate that applies is the one of the receiving account at the time of the tra
 are shown on the [Creator Program page](/creator), and the payout fee in the [wallet](/wallet). A change of rates
 applies only to transactions made after the change.
 
-4.4 Earnings are not a deposit or a debt owed to you until they are paid out under section 5. Their value in money is
+4.4 Earnings of a Character belong to the Character's owner. Only you, as the owner, can withdraw them, to your own
+payout address; your Members cannot.
+
+4.5 Earnings are not a deposit or a debt owed to you until they are paid out under section 5. Their value in money is
 set only when you request a payout.
 
 ## 5. Payouts
 
-5.1 Payouts are made through Stripe Connect. To receive payouts you must open a connected account through Stripe's
-onboarding pages and accept Stripe's terms for connected accounts. Your bank and identity details are given to
-Stripe, not to us. Payouts are only available where Stripe Connect supports your country.
+5.1 Payouts are made in the stablecoins USDC or USDT, on the blockchain networks listed in the [wallet](/wallet). Not
+every token is available on every network. To receive payouts you set a payout address in the wallet: a network, a
+token and an address on that network that you control. You are responsible for the address being correct and able to
+receive that token on that network. A transfer sent to the address you gave cannot be reversed or recovered by us.
 
-5.2 The wallet shows, before you confirm a payout: the minimum payout, the payout currency, the amount your Earnings
-convert to at our current conversion rate, and the payout fee, if any. These values are set by us and may change; the
-values shown when you request a payout apply to that payout.
+5.2 When you set a new payout address or change it, we notify you in the app, and a changed address can only be used
+after a waiting period shown in the wallet. This protects you if someone else gets access to your account.
 
-5.3 When you request a payout, the points are taken from your Earnings at once. Our staff review every payout request
-before it is sent. We may hold or reject a request, in particular while we investigate suspected fraud, payments that
-were reversed or disputed, open reports about your content, a breach of this Agreement, or a legal requirement. If we
-reject a request, or the transfer fails, the points are returned to your Earnings.
+5.3 Every Earnings credit is first held for a holding period before it can be withdrawn. The holding period that
+applies to you, and the reason for it, are shown in the [wallet](/wallet), together with the Earnings still held and
+when the next part becomes available. New accounts and creators who have not received a payout yet may have a longer
+holding period. A change of the holding period applies only to Earnings credited after the change.
 
-5.4 After approval, the transfer is handed to Stripe. When the money reaches your bank depends on Stripe and your
-bank. We are not responsible for delays or fees charged by Stripe or your bank.
+5.4 The wallet shows, before you confirm a payout: the minimum payout for the network, the amount your Earnings convert
+to at our current conversion rate, the payout fee, if any, and the network fee. These values are set by us and may
+change; the values shown when you request a payout apply to that payout.
+
+5.5 When you request a payout, the points are taken from your available Earnings at once. Our staff review every
+payout request and send approved payouts from our own wallet; the transaction ID is then shown in your wallet. We may
+hold or reject a request, in particular while we investigate suspected fraud, payments that were reversed or
+disputed, open reports about your content, a breach of this Agreement, or a legal requirement. If we reject a request,
+or the transfer fails, the points are returned to your Earnings.
+
+5.6 We are not responsible for the time a network takes to confirm a transfer, for fees charged by an exchange or
+wallet you use, or for changes in the value of a stablecoin.
 
 ## 6. Refunds, reversals and chargebacks
 
@@ -105,14 +117,23 @@ series.
 
 6.2 Tips and paid messages are not refunded through the platform once they are sent.
 
-6.3 If a payment that funded Earnings is refunded, reversed, charged back or found to be fraudulent, or Earnings were
-credited by mistake, we may deduct the affected Earnings from your earnings balance, hold or reject pending payouts,
-and recover amounts already paid out.
+6.3 If a purchase of points or a subscription is refunded, or the payer disputes the card payment with their bank
+(a chargeback), the payer's unspent points are taken back first. For the part the payer already spent, we deduct the
+Earnings that came from that spending from the accounts that received them, starting with the most recent
+transactions after the purchase. Earnings still held are deducted first, then available Earnings.
+
+6.4 A deduction can make your earnings balance negative, for example when the Earnings were already paid out. While it
+is negative you cannot request payouts; later Earnings cover it first. We may also recover the amount in other ways
+allowed by law.
+
+6.5 Every deduction is recorded in your wallet history and we notify you of it in the app. We may also deduct Earnings
+that were credited by mistake or that came from payments found to be fraudulent, and hold or reject pending payouts
+while we check them.
 
 ## 7. Taxes
 
 You are responsible for any taxes, duties and reporting that apply to your Earnings and payouts in your country. We
-or Stripe may collect tax information from you and report payouts to tax authorities where the law requires it, and
+may collect tax information from you and report payouts to tax authorities where the law requires it, and
 we may withhold amounts where the law requires it.
 
 ## 8. Your content and your Characters
@@ -163,18 +184,19 @@ under this Agreement; we do not pay studios.
 
 11.1 We may suspend or remove your membership if you breach this Agreement or our rules, if we suspect fraud or
 abuse, if required by law, or if we discontinue the program. We will tell you in the app, with the reason where we are
-allowed to.
+allowed to. We may reinstate a removed membership; we tell you in the app when we do.
 
 11.2 After removal, you can no longer receive tips or charge for messages or drama. Earnings already credited to you
-can still be withdrawn, unless held or deducted under sections 5.3 and 6.
+and your Characters can still be withdrawn, unless held or deducted under sections 5 and 6.
 
 11.3 You can leave the program at any time by contacting us at {{contact_email}}. Section 11.2 applies.
 
 ## 12. Changes to this Agreement
 
-We may change this Agreement. Each version has a version identifier. When a change materially affects your rights,
-we will tell you in the app in advance and ask you to accept the new version. If you do not accept it, we may end
-your membership under section 11, with the consequences in section 11.2.
+We may change this Agreement, including the rates, fees, holding periods and networks referred to in it. Each version
+has a version identifier. We announce changes in the app before they take effect. You do not need to accept the
+Agreement again: by continuing to use the creator program after a change takes effect, you accept the changed
+Agreement. If you do not agree, you can leave the program under section 11.3.
 
 ## 13. Liability
 

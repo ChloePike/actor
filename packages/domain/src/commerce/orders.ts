@@ -9,8 +9,9 @@ import { batch, many, one, run, stmt } from "@app/db";
 import type { TierEntitlements } from "../config/index.ts";
 import * as characters from "../characters/index.ts";
 import type { Ctx } from "../context.ts";
+import * as moderation from "../moderation/index.ts";
+import { recoverSpent } from "./earnings.ts";
 import { credit } from "./index.ts";
-import { settlePayout } from "./payouts.ts";
 
 const DAY_MS = 86_400_000;
 const GRANT_EVERY_MS = 30 * DAY_MS;
@@ -74,12 +75,15 @@ export async function getOrder(ctx: Ctx, accountId: string, orderId: string): Pr
 export async function applyPaymentEvent(ctx: Ctx, provider: string, evt: PaymentEvent): Promise<void> {
   const db = ctx.db.primary("commerce");
   if (await one(db, "SELECT 1 FROM payment_events WHERE provider = ? AND event_id = ?", provider, evt.eventId)) return;
-  if (evt.kind === "order") await applyOrderEvent(ctx, provider, evt);
-  else await settlePayout(ctx, evt.payoutId, evt.status);
-  await run(db, "INSERT OR IGNORE INTO payment_events (provider, event_id, order_id, received_at) VALUES (?, ?, ?, ?)", provider, evt.eventId, evt.kind === "order" ? evt.orderId : evt.payoutId, ctx.now);
+  await applyOrderEvent(ctx, provider, evt);
+  await run(db, "INSERT OR IGNORE INTO payment_events (provider, event_id, order_id, received_at) VALUES (?, ?, ?, ?)", provider, evt.eventId, evt.orderId, ctx.now);
 }
 
-async function applyOrderEvent(ctx: Ctx, provider: string, evt: Extract<PaymentEvent, { kind: "order" }>): Promise<void> {
+/**
+ * A full refund and a card dispute both take back what the order bought (revoke). A dispute the payer won also
+ * restricts the payer's account; one we won restores nothing by itself (staff can grant points).
+ */
+async function applyOrderEvent(ctx: Ctx, provider: string, evt: PaymentEvent): Promise<void> {
   const db = ctx.db.primary("commerce");
   const order = await one<OrderRow>(db, "SELECT * FROM orders WHERE id = ?", evt.orderId);
   if (!order || order.provider !== provider) {
@@ -97,9 +101,17 @@ async function applyOrderEvent(ctx: Ctx, provider: string, evt: Extract<PaymentE
     await run(db, "UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ? AND status IN ('pending', 'failed')", ctx.now, order.id);
   } else if (evt.status === "failed") {
     await run(db, "UPDATE orders SET status = 'failed' WHERE id = ? AND status = 'pending'", order.id);
-  } else if (order.status === "paid") {
-    await revoke(ctx, order);
+  } else if (evt.status === "refunded") {
+    if (order.status !== "paid") return;
+    await revoke(ctx, order, "refund");
     await run(db, "UPDATE orders SET status = 'refunded' WHERE id = ? AND status = 'paid'", order.id);
+  } else {
+    // The close of a dispute may be the first event we see of it
+    if (order.status === "paid") {
+      await revoke(ctx, order, "dispute");
+      await run(db, "UPDATE orders SET status = 'disputed' WHERE id = ? AND status = 'paid'", order.id);
+    }
+    if (evt.status === "dispute_lost") await moderation.penalize(ctx, null, order.account_id, { kind: "restrict", reason: "chargeback", note: order.id });
   }
 }
 
@@ -160,10 +172,12 @@ async function fulfill(ctx: Ctx, order: OrderRow): Promise<void> {
 }
 
 /**
- * Refund: take back what is left of a top-up (points already spent stay spent) or end the period now.
- * Periods queued after a refunded one move up by the time it no longer covers, so membership has no gap.
+ * Refund or dispute: take back what is left of a top-up or end the period now. Periods queued after a revoked one move
+ * up by the time it no longer covers, so membership has no gap. Points of the order the payer already spent are taken
+ * back from the payees they went to (recoverSpent): for a top-up whatever its unspent part does not cover, for a period
+ * the part of its grants already used.
  */
-async function revoke(ctx: Ctx, order: OrderRow): Promise<void> {
+async function revoke(ctx: Ctx, order: OrderRow, source: "refund" | "dispute"): Promise<void> {
   const db = ctx.db.primary("commerce");
   if (order.kind === "character_slot") {
     await characters.revokePaidPeriod(ctx, order.account_id, order.id, order.sku);
@@ -171,20 +185,24 @@ async function revoke(ctx: Ctx, order: OrderRow): Promise<void> {
   }
   if (order.kind === "subscription") {
     const sub = await one<{ current_start: number; current_end: number }>(db, "SELECT current_start, current_end FROM subscriptions WHERE id = ? AND status = 'active'", order.id);
-    if (!sub) return;
-    const removed = Math.max(0, sub.current_end - Math.max(ctx.now, sub.current_start));
-    await batch(db, [
-      stmt(db, "UPDATE subscriptions SET status = 'canceled', current_end = MIN(current_end, ?) WHERE id = ?", ctx.now, order.id),
-      stmt(
-        db,
-        "UPDATE subscriptions SET current_start = current_start - ?1, current_end = current_end - ?1 WHERE account_id = ?2 AND status = 'active' AND id <> ?3 AND current_start >= ?4",
-        removed, order.account_id, order.id, sub.current_end,
-      ),
-      // The period's grant window ends with it
-      stmt(db, "UPDATE point_grants SET expires_at = MIN(expires_at, ?) WHERE account_id = ? AND subscription_id = ? AND remaining > 0", ctx.now, order.account_id, order.id),
-    ]);
-    await expireGrants(ctx, order.account_id);
-    await syncTier(ctx, order.account_id);
+    if (sub) {
+      const removed = Math.max(0, sub.current_end - Math.max(ctx.now, sub.current_start));
+      await batch(db, [
+        stmt(db, "UPDATE subscriptions SET status = 'canceled', current_end = MIN(current_end, ?) WHERE id = ?", ctx.now, order.id),
+        stmt(
+          db,
+          "UPDATE subscriptions SET current_start = current_start - ?1, current_end = current_end - ?1 WHERE account_id = ?2 AND status = 'active' AND id <> ?3 AND current_start >= ?4",
+          removed, order.account_id, order.id, sub.current_end,
+        ),
+        // The period's grant window ends with it
+        stmt(db, "UPDATE point_grants SET expires_at = MIN(expires_at, ?) WHERE account_id = ? AND subscription_id = ? AND remaining > 0", ctx.now, order.account_id, order.id),
+      ]);
+      await expireGrants(ctx, order.account_id);
+      await syncTier(ctx, order.account_id);
+    }
+    // Spent grant points: the expired remainder was taken by expireGrants (grant_expired rows), the rest was used
+    const used = await one<{ n: number | null }>(db, "SELECT SUM(points) - SUM(COALESCE((SELECT -delta FROM points_ledger WHERE idem_key = 'grant_expired:' || point_grants.id), 0)) - SUM(remaining) AS n FROM point_grants WHERE subscription_id = ?", order.id);
+    await recoverSpent(ctx, order, Math.max(0, used?.n ?? 0), source);
     return;
   }
   const key = `refund:${order.id}`;
@@ -199,8 +217,10 @@ async function revoke(ctx: Ctx, order: OrderRow): Promise<void> {
     ),
     stmt(db, "UPDATE points_balance SET balance = balance + (SELECT delta FROM points_ledger WHERE idem_key = ?), updated_at = ? WHERE account_id = ? AND changes() = 1", key, ctx.now, order.account_id),
   ]).catch((e: unknown) => {
-    if (!String(e).includes("idem_key")) throw e; // already refunded
+    if (!String(e).includes("idem_key")) throw e; // already taken back
   });
+  const taken = await one<{ delta: number }>(db, "SELECT delta FROM points_ledger WHERE idem_key = ?", key);
+  await recoverSpent(ctx, order, order.quantity + (taken?.delta ?? 0), source);
 }
 
 /** Membership tier = highest tier with a period covering now. accounts.tier is a cache read into access tokens. */

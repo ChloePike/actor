@@ -1,4 +1,4 @@
-import { CHARACTER_STYLES, COMMENT_LEVELS, MAX_REF_IMAGES, type CharacterSettings, type CharacterStatus, type CharacterStyle, type StudioCharacter, type MessagePricing, type UpdateCharacterInput } from "@app/contracts";
+import { CHARACTER_STYLES, COMMENT_LEVELS, MAX_REF_IMAGES, type CharacterSettings, type CharacterStatus, type CharacterStyle, type StudioCharacter, type MessagePricing, type PayoutList, type UpdateCharacterInput } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, Skeleton, Switch, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -113,6 +113,7 @@ export function CharacterSettingsIndex() {
                   <MenuLink icon="bookmark" label={t("assets.title")} onClick={() => navigate(`/studio/${id}/assets`)} />
                   {queue}
                   <MenuLink icon="trend" label={t("character.analytics")} onClick={() => navigate(`/studio/${id}/analytics`)} />
+                  {s.isOwner ? <CharacterEarnings id={id} /> : null}
                   <div className="set-sep" />
                   <MenuLink icon="people" label={t("character.publishing")} value={t(`character.mode.${s.publishMode}`)} onClick={() => navigate(`/studio/${id}/publishing`)} />
                   <MenuLink
@@ -405,4 +406,13 @@ export function CharacterSchedule() {
       </QueryView>
     </>
   );
+}
+
+/** Withdrawable and held earnings of a Character, for its owner; withdrawn from the wallet to the owner's address */
+function CharacterEarnings({ id }: { id: string }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const q = useApi<PayoutList>(["payouts", id], `/me/payouts?account=${encodeURIComponent(id)}`);
+  const value = q.data ? t("character.earnings.value", { available: q.data.earnings.available, pending: q.data.earnings.pending }) : undefined;
+  return <MenuLink icon="wallet" label={t("character.earnings")} value={value} onClick={() => navigate(`/wallet?account=${id}`)} />;
 }

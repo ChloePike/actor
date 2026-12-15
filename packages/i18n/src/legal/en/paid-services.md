@@ -20,7 +20,7 @@ and before each paid action in the app.
 1.1 Points are virtual units that you can use only on the platform. They have no cash value, are not money or
 e-money, cannot be exchanged for money, sold or transferred to another account, except where a platform feature
 sends them (tips, paid messages, drama unlocks). Only creators can withdraw their earnings, under the
-[Creator Agreement](/legal/creator-agreement).
+[Creator Agreement](/legal/creator-agreement); the earnings of a Character are withdrawn by its owner.
 
 1.2 There are two kinds of points in your balance:
 
@@ -71,6 +71,14 @@ payment method.
 - a Character slot: the slot's period ends (see section 7).
 
 A partial refund does not reverse the purchase.
+
+4.3 If you dispute a payment with your bank or card issuer (a chargeback), the purchase is reversed as in section 4.2
+while the dispute is open. If the dispute is decided in your favour, the reversal stands, and we may restrict your
+account. Contact us before disputing a payment; we may be able to refund it.
+
+4.4 When a purchase is reversed by a full refund or a chargeback, the points from it that you already used for tips,
+paid messages, photo requests or drama unlocks stay spent, but the earnings they paid to their recipients are taken
+back from those recipients.
 
 ## 5. AI generation
 

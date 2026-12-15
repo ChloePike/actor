@@ -1,5 +1,5 @@
 import type { StaffRole } from "@app/contracts";
-import { AppError, type ConfigCache, type DbSessions, type EventLog, type JobBus, type Logger, type MediaStore, type PaymentProvider, type VectorIndex } from "@app/core";
+import { AppError, type ConfigCache, type DbSessions, type EventLog, type JobBus, type Logger, type MediaStore, type PaymentProvider, type StablecoinPayouts, type VectorIndex } from "@app/core";
 import type { ModelProvider } from "@app/model";
 import type { RateLimiter } from "./moderation/limits.ts";
 import type { RecommendStore } from "./recommend/state.ts";
@@ -45,6 +45,8 @@ export interface Ctx {
   realtime: RealtimePort;
   media: MediaStore;
   payments: PaymentProvider;
+  /** Sends approved payouts (manualStablecoinPayouts: staff send them by hand) */
+  stablecoins: StablecoinPayouts;
   log: Logger;
   recommend?: RecommendPorts;
   /** Per-account action counters (UserHub); without it actions are not rate-limited */
