@@ -175,8 +175,9 @@ web `components/AiImage.tsx`, `CopyAssist.tsx`, `ImageEditor.tsx`, screen `/ai/i
   (`accounts.text_first`) at their frequency (`text_first_rate`: gaps in `character.initiate`), outside the harness
   quiet hours and their own notification quiet hours (`quiet_start`/`quiet_end`), never twice unanswered, never
   during owner takeover; read for pressure like the first text. Sometimes with a generated picture or a short video
-  (`character.video` job polls Hyperouter with backoff, copies the mp4 to R2, scans the thumbnail, refunds the points
-  on failure; it plays without HLS).
+  (it starts from a scanned frame: the first reference picture or a generated one; `character.video` polls Hyperouter
+  with backoff, copies the mp4 to R2, scans the thumbnail when the provider has one (Seedance has none), refunds the
+  video points on failure; it plays without HLS). The frame must be on a public URL, so this needs real R2.
 - Generated media (`packages/model/src/media.ts`, config `ai.media_models`, `ai.hyperouter`): images
   (`bytedance/seedream-5.0-flash`, with the reference pictures when set) and video (`bytedance/seedance-2.0-fast`,
   switchable to `alibaba/wan3.0`; `seconds` clamped to the route's range). The owner pays points per item

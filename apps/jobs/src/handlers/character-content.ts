@@ -146,6 +146,10 @@ async function startVideo(env: Env, ctx: Ctx, look: Look, t: { userId: string; c
   const points = (await generationPoints(ctx)).video;
   if ((await commerce.balance(ctx, look.ownerId)).balance < points) return;
   if (!(await characters.mayAct(ctx, look.characterId, "video", cap, look.timeZone))) return;
+  // Providers do not all return a thumbnail to scan, so the video starts from a picture that already passed the scan:
+  // the first reference picture (scanned on upload) or a generated one.
+  const frameKey = look.refImages[0] ?? (await generateImage(env, ctx, look, scene, { idemKey: `frame:${idem}`, size: "720x1280" }))?.key;
+  if (!frameKey) return;
   const key = `video:${idem}`;
   if (!(await charge(ctx, look, points, key))) return;
   const opts = { seconds: 5, resolution: "720p", ...(await ctx.config.get<Partial<{ seconds: number; resolution: string }>>("character.video", {})) };
@@ -155,11 +159,11 @@ async function startVideo(env: Env, ctx: Ctx, look: Look, t: { userId: string; c
       prompt: lookPrompt(look, scene.replace("selfie", "selfie video")),
       seconds: opts.seconds,
       resolution: opts.resolution,
-      firstFrame: look.refImages[0] ? ctx.media.publicUrl(look.refImages[0]) : undefined,
+      firstFrame: ctx.media.publicUrl(frameKey),
       idempotencyKey: key,
     });
     await ctx.jobs.dispatch(
-      { type: "character.video", characterId: look.characterId, userId: t.userId, conversationId: t.conversationId, videoId: v.id, points, attempt: 0 },
+      { type: "character.video", characterId: look.characterId, userId: t.userId, conversationId: t.conversationId, videoId: v.id, points, attempt: 0, frameKey },
       { delaySeconds: 30 },
     );
   } catch (e) {
@@ -177,7 +181,7 @@ const pollDelay = (attempt: number) => Math.min(300, 20 * 2 ** attempt);
 
 /**
  * A video for an initiated message: polled until the provider is done, copied to R2 at once (its link lasts minutes),
- * its thumbnail scanned like any image, then sent in the chat. Failure, timeout or a blocked result refund the points.
+ * its thumbnail scanned like any image (or, without one, its scanned first frame stands in), then sent in the chat. Failure, timeout or a blocked result refund the points.
  */
 export async function video(env: Env, job: Extract<Job, { type: "character.video" }>): Promise<void> {
   const ctx = jobCtx(env);
@@ -193,11 +197,16 @@ export async function video(env: Env, job: Extract<Job, { type: "character.video
   }
   if (v.status === "failed" || !p || p.review_status !== "approved" || p.paused) return giveUp();
   if (await one(env.DB_CORE, "SELECT 1 AS x FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'", job.userId, job.characterId)) return giveUp();
-  const [file, thumb] = await Promise.all([media.videoContent(job.videoId, "video"), media.videoContent(job.videoId, "thumbnail")]);
-  const [bytes, thumbBytes] = await Promise.all([fileBytes(file), fileBytes(thumb)]);
-  if (!(await imageAllowed(env, ctx, thumbBytes, `video:${job.videoId}`, p.owner_id))) return giveUp();
-  const info = await env.IMAGES.info(new Response(thumbBytes).body!).catch(() => null);
-  const size = info && "width" in info ? { width: info.width, height: info.height } : { width: 0, height: 0 };
+  // A missing thumbnail (Seedance has none) is fine when the video started from a scanned frame.
+  const [file, thumb] = await Promise.all([
+    media.videoContent(job.videoId, "video"),
+    media.videoContent(job.videoId, "thumbnail").then(fileBytes).catch(() => null),
+  ]);
+  const bytes = await fileBytes(file);
+  if (thumb ? !(await imageAllowed(env, ctx, thumb, `video:${job.videoId}`, p.owner_id)) : !job.frameKey) return giveUp();
+  const info = thumb ? await env.IMAGES.info(new Response(thumb).body!).catch(() => null) : null;
+  const frame = !info && job.frameKey ? await one<{ width: number; height: number }>(env.DB_CONTENT, "SELECT width, height FROM media WHERE key = ?", job.frameKey) : null;
+  const size = info && "width" in info ? { width: info.width, height: info.height } : frame ? { width: frame.width, height: frame.height } : { width: 0, height: 0 };
   const seconds = (await ctx.config.get<Partial<{ seconds: number }>>("character.video", {})).seconds ?? 5;
   const key = await storeMedia(env, ctx, job.characterId, bytes, "video", file.contentType || "video/mp4", { ...size, durationMs: seconds * 1000 });
   await env.CONVERSATION.getByName(job.conversationId).postAsCharacter(job.characterId, "", [

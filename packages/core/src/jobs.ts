@@ -31,7 +31,8 @@ export type Job =
   /** Texts a Character starts with people who chatted with it (characters.initiateTargets) */
   | { type: "character.initiate"; characterId: string }
   /** A video for an initiated message, polled until the provider is done; attempt counts the polls, points were charged */
-  | { type: "character.video"; characterId: string; userId: string; conversationId: string; videoId: string; points: number; attempt: number }
+  /** frameKey: the scanned picture the video starts from (absent on jobs queued before it existed) */
+  | { type: "character.video"; characterId: string; userId: string; conversationId: string; videoId: string; points: number; attempt: number; frameKey?: string }
   /** Pictures generated from the composer (domain/creation); the requester paid at the start */
   | { type: "creation.image"; id: string }
   /** A new photo of a Character for a fan's asset request that nothing in its library fit (chat.startAssetGeneration) */
