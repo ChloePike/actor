@@ -8,7 +8,7 @@ import type { Context } from "hono";
 import * as v from "valibot";
 import { router, type AppEnv } from "../lib/app.ts";
 import { audit } from "../lib/audit.ts";
-import { adminOf } from "../lib/guards.ts";
+import { staffOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
 
 /**
@@ -58,18 +58,18 @@ async function withChats(c: Context<AppEnv>, items: ReportView[]): Promise<Repor
 
 export const adminModerationRoutes = router()
   .get("/reports", async (c) => {
-    adminOf(c, "moderator");
+    staffOf(c);
     const { cursor, limit } = query(c, PageQuery);
     const page = await moderation.queue(c.get("ctx"), cursor, limit);
     return c.json({ ...page, items: await withChats(c, page.items) });
   })
   .get("/moderation/blocks", async (c) => {
-    adminOf(c, "moderator");
+    staffOf(c);
     const { cursor, limit } = query(c, PageQuery);
     return c.json(await moderation.blocks(c.get("ctx"), cursor, limit));
   })
   .post("/reports/:id", async (c) => {
-    const me = adminOf(c, "moderator");
+    const me = staffOf(c);
     const { action } = await body(c, ResolveReport);
     const ctx = c.get("ctx");
     await moderation.resolve(ctx, c.req.param("id"), action);
@@ -78,18 +78,18 @@ export const adminModerationRoutes = router()
   })
   // Current price bounds for the drama rules editor; saved like any config key ("drama.pricing_bounds").
   .get("/series/rules", async (c) => {
-    adminOf(c, "moderator");
+    staffOf(c);
     return c.json((await drama.priceBounds(c.get("ctx"))) satisfies DramaPriceBounds);
   })
   // Drama list for takedowns; removal and restore go through /content/series/:id like any moderated item.
   .get("/series", async (c) => {
-    adminOf(c, "moderator");
+    staffOf(c);
     const { status, cursor } = query(c, AdminSeriesQuery);
     return c.json((await drama.adminList(c.get("ctx"), status, cursor, limitOf(c, 50, 100))) satisfies Page<AdminSeriesView>);
   })
   // A group lives in its Conversation Durable Object: the object refuses everything while removed, D1 keeps the reports.
   .post("/content/group/:id", async (c) => {
-    const me = adminOf(c, "moderator");
+    const me = staffOf(c);
     const { action } = await body(c, ContentAction);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
@@ -100,7 +100,7 @@ export const adminModerationRoutes = router()
     return c.body(null, 204);
   })
   .post("/content/:kind/:id", async (c) => {
-    const me = adminOf(c, "moderator");
+    const me = staffOf(c);
     const kind = v.safeParse(ModeratedKind, c.req.param("kind"));
     if (!kind.success) throw new AppError("not_found");
     const { action } = await body(c, ContentAction);

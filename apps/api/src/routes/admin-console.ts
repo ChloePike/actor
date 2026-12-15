@@ -10,6 +10,7 @@ import {
   CostQuery,
   CreateFeaturedSlot,
   CreateOfficialCharacter,
+  DashboardExportQuery,
   DashboardQuery,
   FEATURED_PLACEMENTS,
   ReserveUsername,
@@ -23,6 +24,8 @@ import {
   ADMIN_CONTENT_KINDS,
   type AdminSubscriptionView,
   type Page,
+  type StaffInboxCount,
+  type StaffNoticeView,
   type TipLedgerRow,
 } from "@app/contracts";
 import { AppError } from "@app/core";
@@ -38,15 +41,17 @@ import * as system from "@app/domain/system";
 import { many, placeholders } from "@app/db";
 import { LOCALES, type Locale } from "@app/i18n";
 import type { Context } from "hono";
+import { stream } from "hono/streaming";
 import * as v from "valibot";
 import { router, type AppEnv } from "../lib/app.ts";
 import { audit } from "../lib/audit.ts";
-import { adminOf } from "../lib/guards.ts";
+import { staffOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
 
-/** Admin console modules: dashboard, accounts extras, Characters, content, settlement, models and costs, system. */
+/** Admin console modules: dashboard, accounts extras, Characters, content, settlement, models and costs, staff inbox, system. */
 
 const MAX_RANGE_DAYS = 92;
+const MAX_EXPORT_DAYS = 366;
 
 function param<S extends v.GenericSchema>(c: Context<AppEnv>, name: string, schema: S): v.InferOutput<S> {
   const r = v.safeParse(schema, c.req.param(name));
@@ -64,16 +69,32 @@ async function accountRef(c: Context<AppEnv>, ref: string) {
 export const adminConsoleRoutes = router()
   // ---------- Dashboard ----------
   .get("/dashboard", async (c) => {
-    adminOf(c);
+    staffOf(c);
     const { from, to } = query(c, DashboardQuery);
     const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
     if (!(days >= 0 && days < MAX_RANGE_DAYS)) throw new AppError("bad_request");
     return c.json(await analytics.dashboard(c.get("ctx"), from, to));
   })
+  .get("/dashboard/export", async (c) => {
+    staffOf(c);
+    const { table, from, to } = query(c, DashboardExportQuery);
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+    if (!(days >= 0 && days < MAX_EXPORT_DAYS)) throw new AppError("bad_request");
+    const ctx = c.get("ctx");
+    c.header("content-type", "text/csv; charset=utf-8");
+    c.header("content-disposition", `attachment; filename="${table}_${from}_${to}.csv"`);
+    return stream(
+      c,
+      async (s) => {
+        for await (const chunk of analytics.exportCsv(ctx, table, from, to)) await s.write(chunk);
+      },
+      (e) => ctx.log.error("export failed", { table, err: String(e) }),
+    );
+  })
 
   // Effective values of config keys (stored, else the default), read from the primary for the dedicated editors
   .get("/config-values", async (c) => {
-    adminOf(c);
+    staffOf(c);
     const keys = (c.req.query("keys") ?? "").split(",").filter(Boolean).slice(0, 50);
     if (!keys.length) return c.json({ values: {} });
     const rows = await many<{ key: string; value: string }>(c.get("ctx").db.primary("core"), `SELECT key, value FROM config WHERE key IN (${placeholders(keys.length)})`, ...keys);
@@ -84,7 +105,7 @@ export const adminConsoleRoutes = router()
 
   // ---------- Accounts ----------
   .post("/accounts/:id/points", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const { points, note } = await body(c, AdminGrantPoints);
     const key = c.req.header("idempotency-key");
     if (!key) throw new AppError("bad_request");
@@ -96,7 +117,7 @@ export const adminConsoleRoutes = router()
     return c.body(null, 204);
   })
   .put("/accounts/:id/tier", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const { tier, days, note } = await body(c, AdminSetTier);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
@@ -107,11 +128,11 @@ export const adminConsoleRoutes = router()
     return c.json({ tier: after });
   })
   .get("/reserved-usernames", async (c) => {
-    adminOf(c);
+    staffOf(c);
     return c.json(await accounts.reservedNames(c.get("ctx"), c.req.query("q") ?? "", c.req.query("cursor"), limitOf(c, 50, 100)));
   })
   .put("/reserved-usernames", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const { name, note } = await body(c, ReserveUsername);
     const ctx = c.get("ctx");
     await accounts.reserve(ctx, me.id, name, note ?? null);
@@ -119,7 +140,7 @@ export const adminConsoleRoutes = router()
     return c.body(null, 204);
   })
   .delete("/reserved-usernames/:name", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const ctx = c.get("ctx");
     const name = c.req.param("name").toLowerCase();
     await accounts.release(ctx, name);
@@ -129,12 +150,12 @@ export const adminConsoleRoutes = router()
 
   // ---------- Characters ----------
   .get("/characters", async (c) => {
-    adminOf(c, "moderator");
+    staffOf(c);
     const f = query(c, AdminCharacterQuery);
     return c.json(await characters.adminList(c.get("ctx"), f, limitOf(c, 50, 100)));
   })
   .put("/characters/:id/paused", async (c) => {
-    const me = adminOf(c, "moderator");
+    const me = staffOf(c);
     const { paused } = await body(c, SetPaused);
     const ctx = c.get("ctx");
     await characters.setPaused(ctx, c.req.param("id"), paused);
@@ -142,7 +163,7 @@ export const adminConsoleRoutes = router()
     return c.body(null, 204);
   })
   .put("/characters/:id/official", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const { official } = await body(c, SetOfficial);
     const ctx = c.get("ctx");
     await characters.setOfficial(ctx, c.req.param("id"), official);
@@ -150,7 +171,7 @@ export const adminConsoleRoutes = router()
     return c.body(null, 204);
   })
   .post("/characters", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const input = await body(c, CreateOfficialCharacter);
     const ctx = c.get("ctx");
     const id = await characters.createOfficial(ctx, me.id, input);
@@ -160,12 +181,12 @@ export const adminConsoleRoutes = router()
 
   // ---------- Content ----------
   .get("/content", async (c) => {
-    adminOf(c, "moderator");
+    staffOf(c);
     const f = query(c, AdminContentQuery);
     return c.json(await moderation.searchContent(c.get("ctx"), f, limitOf(c, 50, 100)));
   })
   .put("/content/:kind/:id/nsfw", async (c) => {
-    const me = adminOf(c, "moderator");
+    const me = staffOf(c);
     const kind = param(c, "kind", v.picklist(ADMIN_CONTENT_KINDS));
     const { nsfw } = await body(c, SetNsfw);
     const ctx = c.get("ctx");
@@ -174,12 +195,12 @@ export const adminConsoleRoutes = router()
     return c.body(null, 204);
   })
   .get("/featured", async (c) => {
-    adminOf(c);
+    staffOf(c);
     const { placement } = query(c, v.object({ placement: v.picklist(FEATURED_PLACEMENTS) }));
     return c.json({ items: await featured.slots(c.get("ctx"), placement) });
   })
   .post("/featured", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const input = await body(c, CreateFeaturedSlot);
     const ctx = c.get("ctx");
     const id = await featured.addSlot(ctx, me.id, input);
@@ -187,18 +208,18 @@ export const adminConsoleRoutes = router()
     return c.json({ id }, 201);
   })
   .delete("/featured/:id", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const ctx = c.get("ctx");
     await featured.removeSlot(ctx, c.req.param("id"));
     await audit(ctx.db.primary("core"), me.id, "featured.remove", c.req.param("id"), null);
     return c.body(null, 204);
   })
   .get("/charts/:chart/hidden", async (c) => {
-    adminOf(c);
+    staffOf(c);
     return c.json({ items: await featured.hidden(c.get("ctx"), param(c, "chart", v.picklist(CHARTS))) });
   })
   .put("/charts/:chart/:id", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const chart = param(c, "chart", v.picklist(CHARTS));
     const { hidden } = await body(c, SetChartHidden);
     const ctx = c.get("ctx");
@@ -209,15 +230,15 @@ export const adminConsoleRoutes = router()
     return c.body(null, 204);
   })
   .get("/drama/categories/:key", async (c) => {
-    adminOf(c);
+    staffOf(c);
     return c.json({ items: await drama.categoryAssignments(c.get("ctx"), c.req.param("key")) });
   })
   .get("/series/:id/categories", async (c) => {
-    adminOf(c);
+    staffOf(c);
     return c.json({ categories: await drama.seriesCategories(c.get("ctx"), c.req.param("id")) });
   })
   .put("/series/:id/categories", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const { categories } = await body(c, SetSeriesCategories);
     const ctx = c.get("ctx");
     await drama.setSeriesCategories(ctx, c.req.param("id"), categories);
@@ -227,7 +248,7 @@ export const adminConsoleRoutes = router()
 
   // ---------- Subscriptions and settlement ----------
   .get("/subscriptions", async (c) => {
-    adminOf(c);
+    staffOf(c);
     const f = query(c, AdminSubscriptionQuery);
     const ctx = c.get("ctx");
     const who = f.account ? await accounts.resolveRef(ctx, f.account) : null;
@@ -240,11 +261,11 @@ export const adminConsoleRoutes = router()
     } satisfies Page<AdminSubscriptionView>);
   })
   .get("/subscriptions/summary", async (c) => {
-    adminOf(c);
+    staffOf(c);
     return c.json(await commerce.subscriptionSummary(c.get("ctx")));
   })
   .get("/tips", async (c) => {
-    adminOf(c);
+    staffOf(c);
     const f = query(c, TipLedgerQuery);
     const ctx = c.get("ctx");
     const who = f.account ? await accounts.resolveRef(ctx, f.account) : null;
@@ -259,25 +280,41 @@ export const adminConsoleRoutes = router()
 
   // ---------- Models and costs ----------
   .get("/costs", async (c) => {
-    adminOf(c);
+    staffOf(c);
     const { days } = query(c, CostQuery);
     return c.json(await analytics.costReport(c.get("ctx"), Number(days)));
   })
   .post("/costs/alerts/:day/:scope/dismiss", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const ctx = c.get("ctx");
     await analytics.dismissAlert(ctx, c.req.param("day"), c.req.param("scope"));
     await audit(ctx.db.primary("core"), me.id, "cost_alert.dismiss", `${c.req.param("day")}:${c.req.param("scope")}`, null);
     return c.body(null, 204);
   })
 
+  // ---------- Staff inbox ----------
+  .get("/inbox", async (c) => {
+    const me = staffOf(c);
+    const { cursor } = query(c, v.object({ cursor: v.optional(v.string()) }));
+    return c.json((await system.staffInbox(c.get("ctx"), me, cursor, limitOf(c, 30, 100))) satisfies Page<StaffNoticeView>);
+  })
+  .get("/inbox/unread", async (c) => {
+    const me = staffOf(c);
+    return c.json({ unread: await system.staffUnread(c.get("ctx"), me) } satisfies StaffInboxCount);
+  })
+  .post("/inbox/read", async (c) => {
+    const me = staffOf(c);
+    await system.markStaffInboxRead(c.get("ctx"), me.id);
+    return c.body(null, 204);
+  })
+
   // ---------- System ----------
   .get("/staff", async (c) => {
-    adminOf(c);
+    staffOf(c);
     return c.json({ items: await accounts.staff(c.get("ctx")) });
   })
   .put("/staff", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const input = await body(c, SetStaffRole);
     const ctx = c.get("ctx");
     const target = await accountRef(c, input.account);
@@ -286,11 +323,11 @@ export const adminConsoleRoutes = router()
     return c.body(null, 204);
   })
   .get("/announcements", async (c) => {
-    adminOf(c);
+    staffOf(c);
     return c.json({ items: await system.announcements(c.get("ctx")) });
   })
   .post("/announcements", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const input = await body(c, AnnouncementInput);
     const ctx = c.get("ctx");
     const id = await system.saveAnnouncement(ctx, me.id, null, input);
@@ -298,7 +335,7 @@ export const adminConsoleRoutes = router()
     return c.json({ id }, 201);
   })
   .put("/announcements/:id", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const input = await body(c, AnnouncementInput);
     const ctx = c.get("ctx");
     await system.saveAnnouncement(ctx, me.id, c.req.param("id"), input);
@@ -306,18 +343,18 @@ export const adminConsoleRoutes = router()
     return c.body(null, 204);
   })
   .delete("/announcements/:id", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const ctx = c.get("ctx");
     await system.cancelAnnouncement(ctx, c.req.param("id"));
     await audit(ctx.db.primary("core"), me.id, "announcement.cancel", c.req.param("id"), null);
     return c.body(null, 204);
   })
   .get("/copy", async (c) => {
-    adminOf(c);
+    staffOf(c);
     return c.json({ items: await system.copyOverrides(c.get("ctx")) });
   })
   .put("/copy", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const { locale, key, value } = await body(c, CopyOverrideInput);
     if (!(locale in LOCALES) || !(key in LOCALES[locale as Locale].catalog)) throw new AppError("bad_request");
     const ctx = c.get("ctx");

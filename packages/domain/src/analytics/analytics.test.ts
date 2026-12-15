@@ -1,7 +1,7 @@
 import type { ModelCall } from "@app/model";
 import { describe, expect, it } from "vitest";
 import { testCtx, testEnv } from "../testing/index.ts";
-import { callCostMicros, checkBudgets, costReport, dashboard, dayStart, flushUsage, recordActive, rollup } from "./index.ts";
+import { callCostMicros, checkBudgets, costReport, dashboard, dayStart, exportCsv, flushUsage, recordActive, rollup } from "./index.ts";
 
 const DAY = 86_400_000;
 const T0 = Date.parse("2026-12-10T12:00:00Z");
@@ -53,5 +53,36 @@ describe("daily rollup", () => {
     expect(d0).toMatchObject({ day: "2026-12-10", signups: 2, dau: 2, wau: 2, retainedD1: 0.5 });
     expect(d1).toMatchObject({ day: "2026-12-11", signups: 0, dau: 1, wau: 2 });
     expect(dayStart("2026-12-10")).toBe(Date.parse("2026-12-10T00:00:00Z"));
+  });
+});
+
+describe("CSV export", () => {
+  const collect = async (gen: AsyncGenerator<string>) => {
+    let out = "";
+    for await (const chunk of gen) out += chunk;
+    return out;
+  };
+
+  it("pages through stats_daily in key order within the range", async () => {
+    const env = testEnv();
+    const add = env.core.prepare("INSERT INTO stats_daily (day, metric, value) VALUES (?, ?, ?)");
+    for (let i = 0; i < 1200; i++) add.run(`2026-12-${String(10 + (i % 3)).padStart(2, "0")}`, `m${String(i).padStart(4, "0")}`, i);
+    add.run("2026-12-13", "dau", 5);
+    const lines = (await collect(exportCsv(testCtx(env, null, T0), "stats", "2026-12-10", "2026-12-12"))).split("\r\n").filter(Boolean);
+    expect(lines[0]).toBe("day,metric,value");
+    expect(lines.length).toBe(1201);
+    expect(lines[1]).toBe("2026-12-10,m0000,0");
+    expect(lines.at(-1)).toBe("2026-12-12,m1199,1199");
+  });
+
+  it("writes model and Character costs in USD", async () => {
+    const env = testEnv();
+    const ctx = testCtx(env, null, T0);
+    env.core.prepare("INSERT INTO accounts (id, kind, username, status, created_at, updated_at) VALUES ('c1', 'character', 'cone', 'active', 0, 0)").run();
+    await flushUsage(ctx, [{ call: call({ model: "a,b", usage: { inputTokens: 10, outputTokens: 5, costUsd: 0.25 } }), characterId: "c1", at: T0 }]);
+    expect(await collect(exportCsv(ctx, "model_usage", "2026-12-10", "2026-12-10"))).toBe(
+      'day,purpose,model,calls,failures,input_tokens,output_tokens,cost_usd\r\n2026-12-10,reply,"a,b",1,0,10,5,0.250000\r\n',
+    );
+    expect(await collect(exportCsv(ctx, "character_cost", "2026-12-10", "2026-12-10"))).toBe("day,character_id,username,cost_usd\r\n2026-12-10,c1,cone,0.250000\r\n");
   });
 });

@@ -11,7 +11,7 @@ import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { dateTime } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
-import { useRole } from "../lib/session.tsx";
+import { useCan } from "../lib/session.tsx";
 
 const TABS = ["search", "featured", "charts", "categories"] as const;
 const KINDS: AdminContentKind[] = ["post", "story", "series"];
@@ -21,8 +21,8 @@ const DAY = 86_400_000;
 /** Content search with NSFW and removal fixes (moderators too); featured slots, charts and drama categories (admins). */
 export default function Content() {
   const t = useT();
-  const role = useRole();
-  const tabs = role === "admin" ? TABS : TABS.slice(0, 1);
+  const curation = useCan("curation");
+  const tabs = curation ? TABS : TABS.slice(0, 1);
   const [tab, setTab] = useState(0);
   return (
     <>

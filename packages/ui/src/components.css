@@ -134,4 +134,5 @@
 .sui-sidenav__item:hover{background:var(--surface)}
 .sui-sidenav__item[aria-current]{font-weight:700}
 .sui-sidenav__item:focus-visible{outline:2px solid var(--text);outline-offset:-2px}
+.sui-sidenav__item .sui-unread{margin-inline-start:auto}
 .sui-sidenav__footer{margin-top:auto;padding-top:16px}

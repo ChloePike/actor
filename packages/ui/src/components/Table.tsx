@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { cx } from "./cx.ts";
 import { Icon } from "./Icon.tsx";
+import { UnreadBadge } from "./Identity.tsx";
 import type { IconName } from "../icons.ts";
 
 export interface Column<T> {
@@ -51,7 +52,14 @@ export function Tag({ children, strong }: { children: ReactNode; strong?: boolea
   return <span className={cx("sui-tag", strong && "sui-tag--strong")}>{children}</span>;
 }
 
-export interface SideNavItem<K extends string> { key: K; label: string; icon: IconName }
+export interface SideNavItem<K extends string> {
+  key: K;
+  label: string;
+  icon: IconName;
+  /** Unread count shown after the label */
+  badge?: number;
+  badgeLabel?: string;
+}
 
 /** Vertical navigation for desktop consoles. Links are rendered by the app so this package stays router-agnostic. */
 export function SideNav<K extends string>({ title, items, active, renderLink, footer }: {
@@ -73,6 +81,7 @@ export function SideNav<K extends string>({ title, items, active, renderLink, fo
               <>
                 <Icon name={it.icon} size={20} strong={it.key === active} />
                 <span>{it.label}</span>
+                {it.badge ? <UnreadBadge count={it.badge} label={it.badgeLabel} /> : null}
               </>
             ),
           })}

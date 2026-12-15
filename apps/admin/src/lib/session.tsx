@@ -1,4 +1,4 @@
-import type { AdminTokenResponse, StaffRole } from "@app/contracts";
+import { staffCan, type AdminTokenResponse, type StaffArea, type StaffRole } from "@app/contracts";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { adminApi, onAuthChange, refresh, setSession } from "./api.ts";
 import { queryClient } from "./query.ts";
@@ -29,6 +29,11 @@ export function useSession(): SessionState {
 
 export function useRole(): StaffRole | null {
   return useSession().account?.role ?? null;
+}
+
+/** Whether the signed-in staff member's role holds a console area (STAFF_AREAS) */
+export function useCan(area: StaffArea): boolean {
+  return staffCan(useRole(), area);
 }
 
 export async function signOut(): Promise<void> {

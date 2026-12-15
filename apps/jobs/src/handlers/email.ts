@@ -1,5 +1,6 @@
 import type { Job } from "@app/core";
-import { many } from "@app/db";
+import { STAFF_AREAS } from "@app/contracts";
+import { many, placeholders } from "@app/db";
 import { createT, resolveLocale } from "@app/i18n";
 
 export async function sendOtp(env: Env, job: Extract<Job, { type: "email.otp" }>): Promise<void> {
@@ -12,11 +13,13 @@ export async function sendOtp(env: Env, job: Extract<Job, { type: "email.otp" }>
   });
 }
 
-/** Cost overrun mail to every active admin with an email identity, in their own language. */
+/** Cost overrun mail to every active staff member with the costs area and an email identity, in their own language. */
 export async function staffAlert(env: Env, job: Extract<Job, { type: "email.staff_alert" }>): Promise<void> {
+  const roles = ["admin", ...STAFF_AREAS.costs];
   const admins = await many<{ email: string; locale: string }>(
     env.DB_CORE,
-    "SELECT DISTINCT i.email, a.locale FROM accounts a JOIN identities i ON i.account_id = a.id WHERE a.role = 'admin' AND a.status = 'active' AND i.email IS NOT NULL",
+    `SELECT DISTINCT i.email, a.locale FROM accounts a JOIN identities i ON i.account_id = a.id WHERE a.role IN (${placeholders(roles.length)}) AND a.status = 'active' AND i.email IS NOT NULL`,
+    ...roles,
   );
   const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
   for (const a of admins) {

@@ -179,7 +179,7 @@ export interface IssuedSession {
 }
 
 export async function issueSession(ctx: Ctx, accountId: string, secret: string, meta: { userAgent?: string; country?: string }): Promise<IssuedSession> {
-  const acct = await one<{ tier: number; verified: string | null; role: "admin" | "moderator" | null }>(ctx.db.get("core"), "SELECT tier, verified, role FROM accounts WHERE id = ?", accountId);
+  const acct = await one<{ tier: number; verified: string | null; role: StaffRole | null }>(ctx.db.get("core"), "SELECT tier, verified, role FROM accounts WHERE id = ?", accountId);
   const sid = newId(ctx.now);
   const refresh = `${sid}.${randomToken(32)}`;
   await run(
@@ -213,7 +213,7 @@ export async function refreshSession(ctx: Ctx, refreshToken: string, secret: str
     await run(db, "UPDATE sessions SET revoked_at = ? WHERE id = ?", ctx.now, sid);
     throw new AppError("unauthorized");
   }
-  const acct = await one<{ tier: number; verified: string | null; role: "admin" | "moderator" | null; status: string }>(db, "SELECT tier, verified, role, status FROM accounts WHERE id = ?", row.account_id);
+  const acct = await one<{ tier: number; verified: string | null; role: StaffRole | null; status: string }>(db, "SELECT tier, verified, role, status FROM accounts WHERE id = ?", row.account_id);
   if (!acct || acct.status === "suspended" || acct.status === "deleted") throw new AppError("unauthorized");
   const next = `${sid}.${randomToken(32)}`;
   await run(db, "UPDATE sessions SET token_hash = ?, last_used_at = ? WHERE id = ?", await sha256Hex(next), ctx.now, sid);
@@ -226,7 +226,7 @@ export async function refreshSession(ctx: Ctx, refreshToken: string, secret: str
   return { accessToken, refreshToken: next, sessionId: sid, expiresIn: ACCESS_TTL_SEC, accountId: row.account_id, role: acct.role };
 }
 
-/** Admin console gate: only active admin and moderator accounts may sign in there. Read from the primary so a revoked role takes effect at once. */
+/** Admin console gate: only active staff accounts may sign in there. Read from the primary so a revoked role takes effect at once. */
 export async function staffAccount(ctx: Ctx, accountId: string): Promise<{ id: string; username: string | null; role: StaffRole }> {
   const a = await one<{ username: string | null; role: StaffRole | null; status: string }>(ctx.db.primary("core"), "SELECT username, role, status FROM accounts WHERE id = ?", accountId);
   if (!a?.role || a.status !== "active") throw new AppError("forbidden");

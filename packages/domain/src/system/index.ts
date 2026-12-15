@@ -1,8 +1,10 @@
-/** Announcement banners and admin overrides of the bundled UI copy. */
+/** Announcement banners, admin overrides of the bundled UI copy, and the staff inbox. */
 import type { AnnouncementView, CopyOverrideView, LiveAnnouncement } from "@app/contracts";
 import { AppError, newId } from "@app/core";
 import { many, run } from "@app/db";
 import type { Ctx } from "../context.ts";
+
+export * from "./inbox.ts";
 
 type Row = { id: string; title: string; body: string; link_url: string | null; audience: AnnouncementView["audience"]; locale: string | null; starts_at: number; ends_at: number | null; created_at: number; cancelled_at: number | null };
 

@@ -8,6 +8,7 @@ import { Bars, RangeChips, Stat } from "../components/Charts.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { ErrorLine, PanelSkeleton, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
+import { useCan } from "../lib/session.tsx";
 import { useConfigValues, useSaveConfig } from "../lib/config.ts";
 import { money } from "../lib/format.ts";
 import { CostAlerts } from "./Dashboard.tsx";
@@ -21,6 +22,7 @@ export default function Costs() {
   const t = useT();
   const locale = useLocale();
   const qc = useQueryClient();
+  const canPause = useCan("characters");
   const [range, setRange] = useState<1 | 7 | 30>(7);
   const q = useQuery({ queryKey: ["costs", range], queryFn: () => adminApi<CostReport>("/costs", { query: { days: String(range) } }) });
   const usd = (c: number) => money(c, "USD", locale);
@@ -49,7 +51,7 @@ export default function Costs() {
                 alerts={r.alerts}
                 actions={(a) => (
                   <div className="row" style={{ gap: 8 }}>
-                    {a.character ? <Button size="sm" variant="secondary" disabled={pause.isPending} onClick={() => pause.mutate(a.character!.id)}>{t("admin.char.pause")}</Button> : null}
+                    {a.character && canPause ? <Button size="sm" variant="secondary" disabled={pause.isPending} onClick={() => pause.mutate(a.character!.id)}>{t("admin.char.pause")}</Button> : null}
                     <Button size="sm" variant="secondary" disabled={dismiss.isPending} onClick={() => dismiss.mutate(a)}>{t("admin.cost.dismiss")}</Button>
                   </div>
                 )}
