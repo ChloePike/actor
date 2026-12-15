@@ -1,6 +1,7 @@
 import * as v from "valibot";
 import type { AccountSummary, Verified } from "./common.ts";
 import type { TierEntitlements } from "./commerce.ts";
+import type { DramaPriceBounds } from "./drama.ts";
 
 /** GET /accounts/me */
 export interface MeView {
@@ -63,6 +64,7 @@ export interface PublicConfig {
   extraSlotPoints: number;
   platformFeePct: number;
   minNsfwAge: number;
+  dramaPriceBounds: DramaPriceBounds;
   googleClientId: string;
   turnstileSiteKey: string;
 }

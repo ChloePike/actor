@@ -80,20 +80,25 @@ export function LoadFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-/** Locked episode: per-episode or whole-series unlock, depending on the creator's pricing. */
+/**
+ * Locked episode: per-episode or whole-series unlock, depending on the creator's pricing. Per-episode pricing with a
+ * series price offers both.
+ */
 export function UnlockPanel({ seriesId, pricing, idx, price, onUnlocked }: { seriesId: string; pricing: SeriesView["pricing"]; idx: number; price: number; onUnlocked: () => void }) {
   const t = useT();
   const qc = useQueryClient();
-  const whole = pricing.mode === "series_only";
+  const seriesPrice = pricing.mode === "free" ? undefined : pricing.seriesPrice;
   const unlock = useMutation({
-    mutationFn: () => api(`/drama/series/${seriesId}/unlock`, { method: "POST", body: { episode: whole ? 0 : idx } }),
+    mutationFn: (whole: boolean) => api(`/drama/series/${seriesId}/unlock`, { method: "POST", body: { episode: whole ? 0 : idx } }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["points"] });
+      void qc.invalidateQueries({ queryKey: ["series", seriesId] });
       onUnlocked();
     },
   });
+  const wholeAttempt = pricing.mode === "series_only" || unlock.variables === true;
   if (unlock.error instanceof ApiError && unlock.error.code === "payment_required") {
-    return <NoPoints idx={idx} whole={whole} price={price} onDismiss={() => unlock.reset()} />;
+    return <NoPoints idx={idx} whole={wholeAttempt} price={wholeAttempt ? (seriesPrice ?? price) : price} onDismiss={() => unlock.reset()} />;
   }
   const error = unlock.error ? (unlock.error instanceof ApiError ? t(unlock.error.messageKey) : t("common.error.title")) : null;
   return (
@@ -102,9 +107,16 @@ export function UnlockPanel({ seriesId, pricing, idx, price, onUnlocked }: { ser
       title={t("drama.lockedTitle", { n: idx })}
       text={pricing.mode === "per_episode" ? t("drama.lockedText.perEpisode", { n: pricing.freeEpisodes }) : t("drama.lockedText.series")}
     >
-      <Button disabled={unlock.isPending} onClick={() => unlock.mutate()}>
-        {whole ? t("drama.unlockSeries") : t("drama.unlockEpisode", { n: idx })} · <Points value={price} />
-      </Button>
+      {pricing.mode === "series_only" ? null : (
+        <Button disabled={unlock.isPending} onClick={() => unlock.mutate(false)}>
+          {t("drama.unlockEpisode", { n: idx })} · <Points value={price} />
+        </Button>
+      )}
+      {seriesPrice === undefined ? null : (
+        <Button variant={pricing.mode === "series_only" ? "primary" : "secondary"} disabled={unlock.isPending} onClick={() => unlock.mutate(true)}>
+          {t("drama.unlockSeries")} · <Points value={seriesPrice} />
+        </Button>
+      )}
       {error ? <div role="alert" className="episode__overlay-text">{error}</div> : null}
     </EpisodeOverlay>
   );

@@ -2,10 +2,11 @@ import type { AccountSummary, CharacterSettings, QueueItem, StudioCharacter } fr
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Icon, MenuRow, NameLine, NsfwMask, Sheet, Switch, TextField } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { localInputValue, plannedTime } from "../lib/format.ts";
+import { completeUpload, probe, upload } from "../lib/upload.ts";
 
 /** Avatar, name with the AI mark, handle and review status, plus a link to the public profile. */
 export function CharacterHeader({ settings }: { settings: CharacterSettings }) {
@@ -127,5 +128,37 @@ export function QueueEditor({ item, onClose, onSaved }: { item: QueueItem; onClo
         </div>
       </form>
     </Sheet>
+  );
+}
+
+export function SaveError({ error }: { error: unknown }) {
+  const t = useT();
+  return error instanceof ApiError ? <div role="alert" style={{ color: "var(--unread)" }}>{t(error.messageKey)}</div> : null;
+}
+
+/** Uploads an image (avatar, banner, series cover) and hands back its key and a local preview URL. */
+export function ImagePicker({ label, onPicked }: { label: string; onPicked: (key: string, url: string) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const pick = async (file: File) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const media = await upload(file, await probe(file));
+      await completeUpload(media);
+      onPicked(media.key, URL.createObjectURL(file));
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => input.current?.click()}>{label}</Button>
+      <input ref={input} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && void pick(e.target.files[0])} />
+      <SaveError error={error} />
+    </>
   );
 }

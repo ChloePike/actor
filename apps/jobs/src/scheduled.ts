@@ -13,7 +13,7 @@ export async function everyMinute(env: Env): Promise<void> {
   await publishDue(jobCtx(env));
   const episodes = await env.DB_CONTENT.prepare("SELECT id FROM episodes WHERE status = 'ready' AND publish_at <= ? LIMIT 100").bind(now).all<{ id: string }>();
   for (const e of episodes.results) {
-    await env.DB_CONTENT.prepare("UPDATE episodes SET status = 'published' WHERE id = ?").bind(e.id).run();
+    await env.DB_CONTENT.prepare("UPDATE episodes SET status = 'published' WHERE id = ? AND status = 'ready'").bind(e.id).run();
     await refreshSeries(env, e.id);
   }
 }

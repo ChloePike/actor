@@ -44,16 +44,18 @@ export async function transcode(env: Env, job: Extract<Job, { type: "media.trans
   if (!r.ok) {
     await env.DB_CONTENT.batch([
       env.DB_CONTENT.prepare("UPDATE media SET status = 'failed' WHERE key = ?").bind(job.key),
-      ...(job.target === "episode" ? [env.DB_CONTENT.prepare("UPDATE episodes SET status = 'failed' WHERE id = ?").bind(job.refId)] : []),
+      ...(job.target === "episode" ? [env.DB_CONTENT.prepare("UPDATE episodes SET status = 'failed' WHERE id = ? AND status = 'processing'").bind(job.refId)] : []),
     ]);
     throw new Error(`transcode failed: ${r.error}`); // retried by the queue, then dead-lettered
   }
   const stmts = [
     env.DB_CONTENT.prepare("UPDATE media SET status = 'ready', hls_key = ?, width = ?, height = ?, duration_ms = ? WHERE key = ?").bind(r.playlistKey!, r.width ?? null, r.height ?? null, r.durationMs ?? null, job.key),
   ];
+  // A queue retry may succeed after an earlier attempt marked the episode failed; an episode the owner discarded or
+  // took down meanwhile stays as it is.
   if (job.target === "episode") {
     stmts.push(
-      env.DB_CONTENT.prepare("UPDATE episodes SET hls_key = ?, poster_key = ?, duration_ms = COALESCE(?, duration_ms), status = CASE WHEN publish_at IS NULL OR publish_at <= ? THEN 'published' ELSE 'ready' END WHERE id = ?").bind(
+      env.DB_CONTENT.prepare("UPDATE episodes SET hls_key = ?, poster_key = ?, duration_ms = COALESCE(?, duration_ms), status = CASE WHEN publish_at IS NULL OR publish_at <= ? THEN 'published' ELSE 'ready' END WHERE id = ? AND status IN ('processing', 'failed')").bind(
         r.playlistKey!,
         r.posterKey ?? null,
         r.durationMs ?? null,
