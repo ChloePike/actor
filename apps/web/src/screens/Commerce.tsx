@@ -1,4 +1,4 @@
-import { BLUE_TIER, isPayoutAddress, type Catalog, type CheckoutView, type CreatorStatus, type EarningsSummary, type LedgerEntry, type OrderItem, type PayoutList, type PayoutMethodView, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type Plan, type PointsBalance, type PublicConfig, type StableToken, type SubscriptionView, type TierEntitlements } from "@app/contracts";
+import { BLUE_TIER, isPayoutAddress, type Catalog, type CheckoutView, type CreatorStatus, type EarningsSummary, type LedgerEntry, type MembershipUsage, type OrderItem, type OrderView, type PayoutList, type PayoutMethodView, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type Plan, type PointsBalance, type PublicConfig, type StableToken, type SubscriptionView, type TierEntitlements } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, EmptyState, Icon, MenuRow, Points, Skeleton, Tabs, TextField, VerifiedBadge, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -7,7 +7,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import type { MessageKey } from "@app/i18n";
 import { useOrderResult } from "../components/OrderStatus.tsx";
 import { PagedList } from "../components/PagedList.tsx";
-import { SetCaption, SetNote } from "../components/SettingsRows.tsx";
+import { SetCaption, SetGroup, SetLink, SetNote } from "../components/SettingsRows.tsx";
 import "../components/commerce.css";
 import { LegalLink } from "../components/LegalLink.tsx";
 import { Empty, ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
@@ -86,8 +86,11 @@ export function Membership() {
         <div className="plan-mine">
           <div className="plan-card__head"><span className="plan-card__name">{t(tierName(me.tier))}</span>{me.tier >= BLUE_TIER ? <VerifiedBadge kind="blue" size={18} /> : null}</div>
           <div className="muted" style={{ marginTop: 4 }}>{t("membership.until", { date: shortDate(until) })}</div>
+          <MembershipUsageRows />
+          {saving > 0 && period === "month" ? <Button variant="secondary" size="sm" onClick={() => setPeriod("year")}>{t("membership.switchYearly", { n: saving })}</Button> : null}
         </div>
       ) : null}
+      {me ? <SetGroup><SetLink icon="cash" title={t("membership.billing")} to="/membership/billing" /></SetGroup> : null}
       <div className="chip-row">
         <Chip selected={period === "month"} onClick={() => setPeriod("month")}>{t("membership.monthly")}</Chip>
         <Chip selected={period === "year"} onClick={() => setPeriod("year")}>{saving > 0 ? t("membership.yearlySave", { n: saving }) : t("membership.yearly")}</Chip>
@@ -128,6 +131,42 @@ export function Membership() {
           </Button>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Board SubscribeMine: what the tier allows and what is used of it */
+function MembershipUsageRows() {
+  const t = useT();
+  const q = useApi<MembershipUsage>(["membership-usage"], "/me/membership/usage");
+  if (q.isPending) return <ListSkeleton rows={3} lines={1} avatar={0} />;
+  if (q.error) return <ErrorView error={q.error} onRetry={() => void q.refetch()} />;
+  const u = q.data;
+  return (
+    <div className="stack" style={{ marginTop: 12 }}>
+      <b>{t("membership.usage.title")}</b>
+      <div className="row"><span className="grow muted">{t("membership.usage.characters")}</span><span className="tnum">{`${u.characters.used} / ${u.characters.slots}`}</span></div>
+      <div className="row"><span className="grow muted">{t("membership.usage.stories")}</span><span className="tnum">{`${u.stories.used} / ${u.stories.limit}`}</span></div>
+      <div className="row"><span className="grow muted">{t("membership.usage.granted")}</span><Points value={u.grantedPoints} size={14} /></div>
+    </div>
+  );
+}
+
+/** Billing records: charged orders, newest first */
+export function MembershipBilling() {
+  const t = useT();
+  const kind = (o: OrderView) =>
+    o.kind === "points" ? t("membership.order.points", { n: o.quantity }) : o.kind === "subscription" ? t("membership.order.subscription", { n: o.quantity }) : t("membership.order.slot");
+  return (
+    <div className="set-page">
+      <PageHeader back title={t("membership.billing")} />
+      <PagedList<OrderView> queryKey={["my-orders"]} path="/me/orders" skeleton={<ListSkeleton rows={4} lines={1} avatar={0} />} empty={<Empty icon="cash" title="membership.billingEmpty" />}>
+        {(o) => (
+          <MenuRow key={o.id} description={`${shortDate(o.paidAt ?? o.createdAt)}${o.status === "paid" ? "" : ` \u00b7 ${t(`membership.order.status.${o.status === "refunded" ? "refunded" : "disputed"}`)}`}`} trailing={<b>{money(o.amountMinor, o.currency)}</b>}>
+            {kind(o)}
+          </MenuRow>
+        )}
+      </PagedList>
     </div>
   );
 }

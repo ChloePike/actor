@@ -2880,5 +2880,17 @@
   "wallet.income.none": "这段时间没有收入",
   "wallet.income.emptyTitle": "还没有收入",
   "wallet.income.empty": "别人给你或你的 Character 打赏、付费发消息后，积分会进到这里。",
-  "wallet.income.setPricing": "设置消息收费"
+  "wallet.income.setPricing": "设置消息收费",
+  "membership.usage.title": "本月用量",
+  "membership.usage.characters": "Character",
+  "membership.usage.stories": "今天的 Story",
+  "membership.usage.granted": "本月赠送积分",
+  "membership.switchYearly": "改为按年 · 省 {n}%",
+  "membership.billing": "账单记录",
+  "membership.billingEmpty": "还没有账单",
+  "membership.order.points": "{n} 积分",
+  "membership.order.subscription": "会员 {n} 天",
+  "membership.order.slot": "额外 Character 位",
+  "membership.order.status.refunded": "已退款",
+  "membership.order.status.disputed": "有争议"
 }

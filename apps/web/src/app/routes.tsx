@@ -90,6 +90,7 @@ const routes: RouteObject[] = [
           { path: "/studio/:id/chats/:conversationId", lazy: named(() => import("../screens/CharacterChats.tsx"), "CharacterChat") },
           { path: "/membership", lazy: named(() => import("../screens/Commerce.tsx"), "Membership") },
           { path: "/membership/compare", lazy: named(() => import("../screens/Commerce.tsx"), "MembershipCompare") },
+          { path: "/membership/billing", lazy: named(() => import("../screens/Commerce.tsx"), "MembershipBilling") },
           { path: "/points", lazy: named(() => import("../screens/Commerce.tsx"), "PointsScreen") },
           { path: "/creator", lazy: named(() => import("../screens/Creator.tsx"), "CreatorProgram") },
           { path: "/wallet", lazy: named(() => import("../screens/Commerce.tsx"), "Wallet") },

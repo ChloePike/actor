@@ -1,4 +1,4 @@
-import { ContentPrefsPatch, CreateOrder, DataExportRequest, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type DataExportView, type EarningsSummary, type ExportDownloadView, type LedgerEntry, type MessagingPrivacy, type NotificationView, type Page, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
+import { ContentPrefsPatch, CreateOrder, DataExportRequest, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type DataExportView, type EarningsSummary, type ExportDownloadView, type LedgerEntry, type MembershipUsage, type MessagingPrivacy, type OrderView, type NotificationView, type Page, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
 import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
@@ -12,6 +12,7 @@ import * as drama from "@app/domain/drama";
 import * as media from "@app/domain/media";
 import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
+import * as stories from "@app/domain/stories";
 import { many, run } from "@app/db";
 import { createT, resolveLocale, type MessageKey } from "@app/i18n";
 import { router } from "../lib/app.ts";
@@ -160,6 +161,18 @@ export const meRoutes = router()
     return c.body(null, 204);
   })
   .get("/orders/:id", async (c) => c.json(await commerce.getOrder(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
+  .get("/orders", async (c) => c.json((await commerce.ordersOf(c.get("ctx"), viewerOf(c).id, c.req.query("cursor"), limitOf(c))) satisfies Page<OrderView>))
+  .get("/membership/usage", async (c) => {
+    const ctx = c.get("ctx");
+    const me = viewerOf(c);
+    const now = new Date(ctx.now);
+    const [slots, quota, grantedPoints] = await Promise.all([
+      characters.slotsOf(ctx, me.id),
+      stories.quota(ctx, me.id),
+      commerce.grantedSince(ctx, me.id, Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+    ]);
+    return c.json({ characters: { used: slots.used, slots: slots.included + slots.extra.length }, stories: { used: quota.used, limit: quota.limit }, grantedPoints } satisfies MembershipUsage);
+  })
   .get("/subscriptions", async (c) => c.json({ items: await commerce.subscriptionsOf(c.get("ctx"), viewerOf(c).id) }))
   .get("/payout-method", async (c) => c.json({ method: await commerce.payoutMethod(c.get("ctx"), viewerOf(c).id) }))
   // A stablecoin address; a changed one is usable after payout.address_change_hold_hours

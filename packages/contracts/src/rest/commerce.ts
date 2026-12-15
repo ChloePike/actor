@@ -55,6 +55,12 @@ export interface OrderView {
 }
 
 export interface SubscriptionView { id: string; planId: string; tier: number; start: number; end: number }
+/** GET /me/membership/usage: what the tier allows and what is used of it (Stories: the last 24 hours; points: this UTC month) */
+export interface MembershipUsage {
+  characters: { used: number; slots: number };
+  stories: { used: number; limit: number };
+  grantedPoints: number;
+}
 
 /**
  * Earnings of one account. available can be withdrawn; pending is still in the holding period and

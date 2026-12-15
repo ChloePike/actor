@@ -4,7 +4,7 @@ import { manualStablecoinPayouts, sandboxPaymentProvider, type Job } from "@app/
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_DEFAULTS, entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
-import { applyPaymentEvent, balance, createOrder, earningsOf, failPayout, holdFor, grantFreeMonthly, markSent, payoutsOf, processPayout, processRefund, rejectLegacyPayouts, requestPayout, requestRefund, reviewPayout, setPayoutMethod, spend, subscriptionTick, subscriptionsOf, transfer, tip } from "./index.ts";
+import { applyPaymentEvent, balance, createOrder, earningsOf, failPayout, holdFor, grantFreeMonthly, grantedSince, ordersOf, markSent, payoutsOf, processPayout, processRefund, rejectLegacyPayouts, requestPayout, requestRefund, reviewPayout, setPayoutMethod, spend, subscriptionTick, subscriptionsOf, transfer, tip } from "./index.ts";
 
 const DAY = 86_400_000;
 const opts = { returnUrl: (id: string) => `https://app.test/points?order=${id}`, describe: () => "item" };
@@ -91,6 +91,18 @@ describe("orders", () => {
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 999, "other_event_id"));
     expect((await balance(ctx, "u1")).balance).toBe(1200);
     expect(orderStatus(orderId)).toBe("paid");
+  });
+
+  it("lists charged orders as billing records and sums the month's grants", async () => {
+    const a = await createOrder(ctx, "u1", { kind: "points", sku: "p1200" }, opts);
+    await createOrder(ctx, "u1", { kind: "points", sku: "p500" }, opts);
+    const b = await createOrder(at(ctx.now + 1000), "u1", { kind: "subscription", planId: "blue_year" }, opts);
+    await applyPaymentEvent(ctx, "sandbox", paid(a.orderId, 999));
+    await applyPaymentEvent(ctx, "sandbox", paid(b.orderId, 7999));
+    const page = await ordersOf(ctx, "u1", undefined, 1);
+    expect(page.items.map((o) => o.id)).toEqual([b.orderId]);
+    expect((await ordersOf(ctx, "u1", page.next!, 10)).items.map((o) => o.id)).toEqual([a.orderId]);
+    expect(await grantedSince(ctx, "u1", ctx.now - DAY)).toBe(1000);
   });
 
   it("ignores a payment whose amount does not match the order", async () => {

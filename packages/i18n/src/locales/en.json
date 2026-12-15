@@ -2880,5 +2880,17 @@
   "wallet.income.none": "No income in this period",
   "wallet.income.emptyTitle": "No income yet",
   "wallet.income.empty": "When people tip you or your Characters, or pay to message you, the points land here.",
-  "wallet.income.setPricing": "Set message pricing"
+  "wallet.income.setPricing": "Set message pricing",
+  "membership.usage.title": "Usage",
+  "membership.usage.characters": "Characters",
+  "membership.usage.stories": "Stories today",
+  "membership.usage.granted": "Points granted this month",
+  "membership.switchYearly": "Switch to yearly · save {n}%",
+  "membership.billing": "Billing records",
+  "membership.billingEmpty": "No billing records yet",
+  "membership.order.points": "{n} point|{n} points",
+  "membership.order.subscription": "Membership, {n} day|Membership, {n} days",
+  "membership.order.slot": "Extra Character slot",
+  "membership.order.status.refunded": "Refunded",
+  "membership.order.status.disputed": "Disputed"
 }

@@ -3,8 +3,8 @@
  * Prices are resolved on the server; the client only names a SKU. Fulfillment runs from the
  * provider webhook and is idempotent at every step, so the provider may redeliver freely.
  */
-import type { AdminOrderView, AdminPlanView, Catalog, CheckoutView, OrderItem, OrderView, Plan, PlanInput, PointsPack, SubscriptionView } from "@app/contracts";
-import { AppError, newId, type PaymentEvent } from "@app/core";
+import type { AdminOrderView, AdminPlanView, Catalog, CheckoutView, OrderItem, OrderView, Page, Plan, PlanInput, PointsPack, SubscriptionView } from "@app/contracts";
+import { AppError, idFloor, newId, type PaymentEvent } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import type { TierEntitlements } from "../config/index.ts";
 import * as characters from "../characters/index.ts";
@@ -69,6 +69,23 @@ export async function getOrder(ctx: Ctx, accountId: string, orderId: string): Pr
   const o = await one<OrderRow>(ctx.db.primary("commerce"), "SELECT * FROM orders WHERE id = ? AND account_id = ?", orderId, accountId);
   if (!o) throw new AppError("not_found");
   return { id: o.id, kind: o.kind, sku: o.sku, quantity: o.quantity, amountMinor: o.amount_minor, currency: o.currency, status: o.status, createdAt: o.created_at, paidAt: o.paid_at };
+}
+
+/** Billing records: the account's orders that were charged (paid, refunded or disputed), newest first */
+export async function ordersOf(ctx: Ctx, accountId: string, before: string | undefined, limit: number): Promise<Page<OrderView>> {
+  const rows = await many<OrderRow>(
+    ctx.db.get("commerce"),
+    `SELECT * FROM orders INDEXED BY orders_account WHERE account_id = ?1 ${before ? "AND id < ?3" : ""} AND status IN ('paid', 'refunded', 'disputed') ORDER BY id DESC LIMIT ?2`,
+    ...(before ? [accountId, limit, before] : [accountId, limit]),
+  );
+  const items = rows.map((o): OrderView => ({ id: o.id, kind: o.kind, sku: o.sku, quantity: o.quantity, amountMinor: o.amount_minor, currency: o.currency, status: o.status, createdAt: o.created_at, paidAt: o.paid_at }));
+  return { items, next: rows.length === limit ? rows.at(-1)!.id : null };
+}
+
+/** Points granted by membership (and the free tier's monthly grant) since a time */
+export async function grantedSince(ctx: Ctx, accountId: string, from: number): Promise<number> {
+  const r = await one<{ n: number | null }>(ctx.db.get("commerce"), "SELECT SUM(delta) AS n FROM points_ledger INDEXED BY points_ledger_account WHERE account_id = ? AND id >= ? AND reason = 'subscription_grant'", accountId, idFloor(from));
+  return r?.n ?? 0;
 }
 
 /** Webhook entry point. Events are recorded only after they are fully applied, so a failure is retried by the provider. */
