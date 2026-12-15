@@ -10,13 +10,14 @@ import { useApi, useDebounced, usePaged } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-type Dir = "followers" | "following" | "known";
+type Dir = "followers" | "following" | "mutual" | "known";
 
 const TABS: Array<{ dir: Dir; label: MessageKey }> = [
   { dir: "followers", label: "profile.followers" },
   { dir: "following", label: "profile.following" },
   { dir: "known", label: "follows.known" },
 ];
+const OWN_TABS: Array<{ dir: Dir; label: MessageKey }> = [...TABS.slice(0, 2), { dir: "mutual", label: "follows.mutual" }];
 
 function FollowRow({ account }: { account: AccountCard }) {
   return (
@@ -47,8 +48,8 @@ function Follows({ dir }: { dir: Dir }) {
   const q = useDebounced(query.trim(), 300);
   const profile = useApi<ProfileView>(["profile", username], `/accounts/u/${username}`);
   const list = usePaged<AccountCard>(["follows", username, dir, q], `/accounts/u/${username}/${dir}${q ? `?q=${encodeURIComponent(q)}` : ""}`);
-  // "Followers you know" means nothing to signed-out viewers or on one's own profile
-  const tabs = me && me.username !== username ? TABS : TABS.slice(0, 2);
+  // "Followers you know" means nothing to signed-out viewers or on one's own profile, which shows mutual follows instead
+  const tabs = !me ? TABS.slice(0, 2) : me.username === username ? OWN_TABS : TABS;
   const active = Math.max(0, tabs.findIndex((x) => x.dir === dir));
   const name = profile.data?.displayName ?? username;
   return (
@@ -63,6 +64,7 @@ function Follows({ dir }: { dir: Dir }) {
       )}
       {list.isPending ? <ListSkeleton rows={7} avatar={44} button /> : list.error ? <ErrorView error={list.error} onRetry={() => void list.refetch()} /> : !list.items.length ? (
         q ? <EmptyState title={t("explore.noResultsFor", { q })} text={t("follows.noResult.text")} />
+        : dir === "mutual" ? <Empty icon="people" title="follows.mutualEmpty" />
         : dir === "known" ? <EmptyState title={t("follows.knownEmpty.title")} text={t("follows.knownEmpty.text", { name })} />
         : <Empty icon="people" title="follows.empty" />
       ) : (
@@ -78,3 +80,4 @@ function Follows({ dir }: { dir: Dir }) {
 export const Followers = () => <Follows dir="followers" />;
 export const Following = () => <Follows dir="following" />;
 export const Known = () => <Follows dir="known" />;
+export const Mutual = () => <Follows dir="mutual" />;

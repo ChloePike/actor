@@ -186,6 +186,18 @@ describe("private accounts", () => {
   });
 });
 
+describe("follow lists", () => {
+  it("lists mutual follows of an account and followers the viewer knows", async () => {
+    await follow(ctx("bob"), "bob", "carol");
+    await follow(ctx("carol"), "carol", "bob");
+    await follow(ctx("bob"), "bob", "dave");
+    await follow(ctx("dave"), "dave", "carol");
+    expect((await list(ctx("bob"), "bob", "mutual", undefined, 20)).items).toEqual(["carol"]);
+    expect((await list(ctx("dave"), "carol", "known", undefined, 20)).items).toEqual([]);
+    expect((await list(ctx("carol"), "dave", "known", undefined, 20)).items).toEqual(["bob"]);
+  });
+});
+
 describe("blocks and mutes", () => {
   it("makes the blocker invisible to the blocked account and cuts follows both ways", async () => {
     await follow(ctx("carol"), "carol", "bob");

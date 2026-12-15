@@ -268,12 +268,14 @@ export async function followStates(ctx: Ctx, followerId: string, ids: string[]):
   return new Map(rows.map((r) => [r.id, r.state]));
 }
 
-/** Followers / following list, gated like the account's posts; cursor = (created_at, id) */
+export type FollowDir = "followers" | "following" | "mutual" | "known";
+
 /**
- * A page of an account's followers or followings, or (`known`) the accounts the viewer follows that follow it.
+ * A page of an account's followers or followings, (`mutual`) the accounts it follows that follow it back, or (`known`)
+ * the accounts the viewer follows that follow it.
  * `q` keeps those whose username or display name contains it, checked per row by primary key.
  */
-export async function list(ctx: Ctx, accountId: string, dir: "followers" | "following" | "known", cursor: string | undefined, limit: number, q?: string): Promise<Page<string>> {
+export async function list(ctx: Ctx, accountId: string, dir: FollowDir, cursor: string | undefined, limit: number, q?: string): Promise<Page<string>> {
   await assertCanView(ctx, accountId);
   const viewer = ctx.viewer?.id;
   if (dir === "known" && !viewer) return { items: [], next: null };
@@ -284,6 +286,9 @@ export async function list(ctx: Ctx, accountId: string, dir: "followers" | "foll
   if (dir === "known") {
     where.push(`${other} <> ?`, `EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = follows.${other} AND f.followee_id = ?)`);
     args.push(accountId, accountId);
+  } else if (dir === "mutual") {
+    where.push(`EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = follows.${other} AND f.followee_id = ?)`);
+    args.push(accountId);
   }
   if (q) {
     const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;

@@ -160,11 +160,11 @@ export const accountRoutes = router()
     const id = await commerce.tip(ctx, me.id, to, input.points, null, input.note ?? null, c.req.header("idempotency-key") ?? `${me.id}:${ctx.now}`);
     return c.json({ id }, 201);
   })
-  .get("/u/:username/:dir{followers|following|known}", async (c) => {
+  .get("/u/:username/:dir{followers|following|mutual|known}", async (c) => {
     const ctx = c.get("ctx");
     const a = await resolve(ctx, c.req.param("username"));
     const q = c.req.query("q")?.trim().slice(0, 50) || undefined;
-    const page = await graph.list(ctx, a.id, c.req.param("dir") as "followers" | "following" | "known", c.req.query("cursor"), limitOf(c), q);
+    const page = await graph.list(ctx, a.id, c.req.param("dir") as graph.FollowDir, c.req.query("cursor"), limitOf(c), q);
     return c.json({ items: await accounts.cards(ctx, page.items), next: page.next } satisfies Page<AccountCard>);
   })
   .put("/:id/follow", async (c) => {

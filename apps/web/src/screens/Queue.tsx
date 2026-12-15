@@ -71,6 +71,9 @@ export default function Queue() {
             <Chip key={a.id} selected={character === a.id} onClick={() => setParams({ c: a.id })}>{a.displayName}</Chip>
           ))}
         </div>
+      ) : chars.isPending ? (
+        // Board SkQueue: the chip row holds its place while the Characters load
+        <div className="queue-chips" aria-hidden>{[44, 72, 64].map((w) => <Skeleton key={w} width={w} height={32} />)}</div>
       ) : null}
       {error instanceof ApiError ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(error.messageKey)}</div> : null}
       <PagedList<QueueItem>

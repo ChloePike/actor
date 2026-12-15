@@ -31,6 +31,7 @@ const routes: RouteObject[] = [
       { path: "/u/:username/followers", lazy: named(() => import("../screens/Follows.tsx"), "Followers") },
       { path: "/u/:username/following", lazy: named(() => import("../screens/Follows.tsx"), "Following") },
       { path: "/u/:username/known", lazy: named(() => import("../screens/Follows.tsx"), "Known") },
+      { path: "/u/:username/mutual", lazy: named(() => import("../screens/Follows.tsx"), "Mutual") },
       { path: "/p/:id", lazy: screen(() => import("../screens/PostDetail.tsx")) },
       { path: "/s/:id", lazy: screen(() => import("../screens/Series.tsx")) },
       { path: "/explore", lazy: screen(() => import("../screens/Explore.tsx")) },
