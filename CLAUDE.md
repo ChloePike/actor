@@ -114,7 +114,10 @@ after the fact and a blocked one leaves the author's list; the author can share 
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap, sounds: user-uploaded
 audio, reusable via "use this sound", sound page `/sounds/:id`, clip start offset, played for the Story's length, mute,
 no AI scan for audio, `copyright` report reason and staff takedown of subject `sound` that mutes the Stories using it), drama (shelf, series, unlock,
-playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
+playback via signed `/play/*` URLs (tokens live `PLAYBACK_TTL_SEC` = 5 min; the player renews through
+`GET /drama/episodes/:id/playback`, which checks access again, and hls.js swaps the new token into every request, so a
+refund or takedown ends playback within minutes with no check at the edge; native HLS renews on the media error and
+resumes; posters are signed too, with their own scope, per 6 h window, and only for visible episodes), episode likes/comments/tips, caught-up and no-points boards, series search,
 takedown refunds), comments (post replies are posts; episode comments have likes via CounterShard key `c:<id>`,
 owner and like notifications, the AI check after the fact, reports and staff takedown as subject `comment`; deleting
 one deletes its likes; flat by design: the boards show no replies), explore
@@ -409,7 +412,15 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   an overturn only clears the record. `child_sexual_exploitation` is never kept: deleted at once, not pending.
   Pictures from the AI creation tools that fail the scan are quarantined and pending without a takedown record
   (refunded as before; released, they join the generation free, `ai_images_restored`); generated video thumbnails and
-  Character-generated media that fail are only logged (they never went live).
+  Character-generated media that fail are only logged (they never went live). An episode poster block moves the
+  poster within the private bucket (`Held.privateKeys`); no poster URL is issued while `poster_moderation = 'blocked'`.
+- Edge cache: public media is written with `MEDIA_CACHE_CONTROL` (`public, max-age=3600`: uploads through the
+  presigned PUT, generated media, transcoder output, objects released from quarantine), so a removed object stays
+  cached at most an hour. Objects that leave their URL (`media.hold` held/deleted, `media.delete`: takedowns, unsend,
+  account deletion, generated media) are purged by URL right after through the `EdgeCache` port
+  (`core/edge-cache.ts`, `cache.purge` jobs of up to 100 URLs, one API call each, retried by the queue); episode
+  objects by their Cache API path in the web Worker (`episodeCachePath`). Objects written before this keep their old
+  headers (uploads: Cloudflare's defaults; transcoder output: one year), so only the purge covers them.
 - Anti-spam and penalties: per-action limits (`antispam.limits`, counted in the UserHub `rate_hits` table via
   `ctx.rate`) on posts, replies, comments, messages and follows; restricted accounts get `antispam.restricted_factor`
   of each limit. Texts get a rule-based spam score (`antispam.text`: links, listed domains, phrases, repetition) plus
@@ -474,7 +485,11 @@ Open items (roughly in priority order):
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
    admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, the `LLM_API_KEY` secret
    on jobs and api (Hyperouter key; every text, review, moderation and composer writing-help call needs it),
-   a VAPID key pair (`VAPID_PUBLIC_KEY` vars in api and jobs, `VAPID_PRIVATE_KEY` secret, `VAPID_SUBJECT`);
+   a VAPID key pair (`VAPID_PUBLIC_KEY` vars in api and jobs, `VAPID_PRIVATE_KEY` secret, `VAPID_SUBJECT`),
+   edge cache purge on jobs (`CF_ZONE_ID` var, the zone of the site and `MEDIA_ORIGIN` hosts; `CF_PURGE_TOKEN` secret,
+   an API token with Zone > Cache Purge on that zone; without them nothing is purged and media stays cached up to
+   its hour), R2 CORS on `sp-media` allowing the `content-type` and `cache-control` request headers (presigned uploads
+   sign `cache-control`);
    after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
    (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
    for pairs with no Character reply since core/0014, so their nights can read the chat),

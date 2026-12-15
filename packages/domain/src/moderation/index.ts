@@ -60,9 +60,9 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
     postIds.length ? many<{ id: string; author_id: string; text: string; media: string; status: string }>(db, `SELECT id, author_id, text, media, status FROM posts WHERE id IN (${placeholders(postIds.length)})`, ...postIds) : [],
     storyIds.length ? many<{ id: string; author_id: string; media: string; removed_at: number | null }>(db, `SELECT id, author_id, media, removed_at FROM stories WHERE id IN (${placeholders(storyIds.length)})`, ...storyIds) : [],
     episodeIds.length
-      ? many<{ id: string; title: string; status: string; poster_key: string | null; owner_id: string }>(
+      ? many<{ id: string; title: string; status: string; poster_key: string | null; poster_moderation: string | null; owner_id: string }>(
           db,
-          `SELECT e.id, e.title, e.status, e.poster_key, s.owner_id FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id IN (${placeholders(episodeIds.length)})`,
+          `SELECT e.id, e.title, e.status, e.poster_key, e.poster_moderation, s.owner_id FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id IN (${placeholders(episodeIds.length)})`,
           ...episodeIds,
         )
       : [],
@@ -91,8 +91,10 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
   for (const s of stories) {
     out.set(`story:${s.id}`, { kind: "story", id: s.id, author: author(s.author_id), text: "", mediaUrl: preview(JSON.parse(s.media) as Media), removed: s.removed_at !== null });
   }
-  for (const e of episodes) {
-    out.set(`episode:${e.id}`, { kind: "episode", id: e.id, author: author(e.owner_id), text: e.title, mediaUrl: e.poster_key ? ctx.media.episodePosterUrl(e.id) : null, removed: e.status === "removed" });
+  // A blocked poster is in quarantine: staff see it in the AI block list
+  const posters = await Promise.all(episodes.map((e) => (e.poster_key && e.poster_moderation !== "blocked" ? ctx.media.episodePosterUrl(e.id) : null)));
+  for (const [i, e] of episodes.entries()) {
+    out.set(`episode:${e.id}`, { kind: "episode", id: e.id, author: author(e.owner_id), text: e.title, mediaUrl: posters[i]!, removed: e.status === "removed" });
   }
   for (const x of comments) {
     out.set(`comment:${x.id}`, { kind: "comment", id: x.id, author: author(x.author_id), text: x.text, mediaUrl: null, removed: x.removed_at !== null });
@@ -293,6 +295,8 @@ export interface BlockOptions {
   held?: Held;
   /** The takedown record, when the caller wrote it itself */
   penaltyId?: string;
+  /** Where the held objects go: quarantine (default), or deleted at once (labels never kept for review) */
+  objects?: "held" | "deleted";
 }
 
 /**
@@ -311,7 +315,7 @@ export async function logBlock(
   const strike = opts.strike ?? true;
   const penaltyId = opts.penaltyId ?? (strike && ownerId ? await recordTakedown(ctx, ownerId, { reason: blockReason(labels), subject, subjectId, actorId: null }) : null);
   const id = newId(ctx.now);
-  const objects = opts.held?.keys?.length ? "held" : null;
+  const objects = opts.held?.keys?.length || opts.held?.privateKeys?.length ? (opts.objects ?? "held") : null;
   await run(
     ctx.db.get("content"),
     "INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, status, penalty_id, held, objects, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -469,8 +473,9 @@ export async function markEpisodeClean(ctx: Ctx, episodeId: string): Promise<voi
 }
 
 /**
- * Take down an episode whose poster was blocked. Its objects stay in the private episodes bucket; the block waits for
- * review (and is filed as a report too). Buyers are refunded as for any episode takedown.
+ * Take down an episode whose poster was blocked. Its playlists and segments stay in the private episodes bucket (no
+ * token is issued for a removed episode); the poster is quarantined. The block waits for review (and is filed as a
+ * report too). Buyers are refunded as for any episode takedown.
  */
 export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: string[]): Promise<void> {
   const db = ctx.db.primary("content");
@@ -488,7 +493,12 @@ export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: strin
   ]);
   // The record names the episode, so reversing an appeal or overturning the block restores it
   const penaltyId = await recordTakedown(ctx, e.owner_id, { reason: blockReason(labels), subject: "episode", subjectId: episodeId, actorId: null });
-  await logBlock(ctx, "media", e.poster_key ?? episodeId, e.owner_id, labels, { penaltyId, held: { episode: episodeId } });
+  // The poster moves to quarantine (or is deleted, for labels never kept), so tokens already handed out stop working
+  await logBlock(ctx, "media", e.poster_key ?? episodeId, e.owner_id, labels, {
+    penaltyId,
+    held: { episode: episodeId, ...(e.poster_key ? { privateKeys: [e.poster_key] } : {}) },
+    objects: keptForReview(labels) ? "held" : "deleted",
+  });
   await ctx.jobs.dispatch({ type: "drama.refund", seriesId: e.series_id, episodeIdx: e.idx });
 }
 export * from "./appeals.ts";

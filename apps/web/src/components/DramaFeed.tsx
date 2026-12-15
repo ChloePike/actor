@@ -84,6 +84,7 @@ function FeedCard({ item, active, onSkip, onRefresh }: { item: DramaFeedItem; ac
       {playing ? (
         <>
           <EpisodePlayer
+            episodeId={episode.id}
             src={episode.hls!}
             poster={episode.poster}
             paused={paused || ended}

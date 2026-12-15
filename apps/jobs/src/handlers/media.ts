@@ -1,7 +1,8 @@
-import { episodePrefix, isEpisodeSource, quarantineKey, type Job } from "@app/core";
+import { MEDIA_CACHE_CONTROL, episodePrefix, isEpisodeSource, quarantineKey, type Job } from "@app/core";
 import { recordImage } from "@app/domain/media";
 import { heldObjects } from "@app/domain/moderation";
 import { enforceVideoCap, hlsPrefix } from "@app/domain/stories";
+import { purgeLater } from "../adapters/edge-cache.ts";
 import { jobCtx } from "../ctx.ts";
 import type { Transcoder } from "../transcoder.ts";
 
@@ -17,7 +18,10 @@ export async function image(env: Env, job: Extract<Job, { type: "media.image" }>
   await recordImage(jobCtx(env), job.key, info && "width" in info ? { width: info.width, height: info.height } : null);
 }
 
-/** Delete objects of removed content; prefixes (HLS output) are listed first. R2 deletes up to 1000 keys per call. */
+/**
+ * Delete objects of removed content; prefixes (HLS output) are listed first. R2 deletes up to 1000 keys per call. The
+ * edge copies are purged by a separate job: a retry of this one would list nothing under the deleted prefixes.
+ */
 export async function deleteObjects(env: Env, job: Extract<Job, { type: "media.delete" }>): Promise<void> {
   const keys = [...job.keys];
   for (const prefix of job.prefixes) {
@@ -29,6 +33,7 @@ export async function deleteObjects(env: Env, job: Extract<Job, { type: "media.d
     } while (cursor);
   }
   for (let i = 0; i < keys.length; i += 1000) await env.MEDIA.delete(keys.slice(i, i + 1000));
+  await purgeLater(env, jobCtx(env).jobs, { media: keys });
 }
 
 async function listKeys(bucket: R2Bucket, prefix: string): Promise<string[]> {
@@ -42,35 +47,47 @@ async function listKeys(bucket: R2Bucket, prefix: string): Promise<string[]> {
   return keys;
 }
 
-/** Streams one object across buckets (FixedLengthStream: R2 needs the length up front) and deletes the source. */
-async function move(from: R2Bucket, fromKey: string, to: R2Bucket, toKey: string): Promise<void> {
+/**
+ * Streams one object across buckets (FixedLengthStream: R2 needs the length up front) and deletes the source. Objects
+ * back in the public bucket get MEDIA_CACHE_CONTROL, whatever they were written with.
+ */
+async function move(from: R2Bucket, fromKey: string, to: R2Bucket, toKey: string, cacheControl?: string): Promise<void> {
   const obj = await from.get(fromKey);
   if (!obj) return;
-  await to.put(toKey, obj.body.pipeThrough(new FixedLengthStream(obj.size)), { httpMetadata: obj.httpMetadata });
+  await to.put(toKey, obj.body.pipeThrough(new FixedLengthStream(obj.size)), { httpMetadata: cacheControl ? { ...obj.httpMetadata, cacheControl } : obj.httpMetadata });
   await from.delete(fromKey);
 }
 
 /**
  * Objects of an AI block (moderation review.ts): moved into quarantine in the private bucket, back to the public media
- * bucket after an overturn, or deleted from both. The row says where they belong, so a redelivered or late job only
- * finishes the same move.
+ * bucket after an overturn, or deleted from both. Private keys (an episode poster) move within the private bucket.
+ * The row says where they belong, so a redelivered or late job only finishes the same move. Objects that leave their
+ * URL (held or deleted) are purged from the edge; the purge is queued again on a redelivery, which costs only a call.
  */
 export async function hold(env: Env, job: Extract<Job, { type: "media.hold" }>): Promise<void> {
-  const h = await heldObjects(jobCtx(env), job.blockId);
+  const ctx = jobCtx(env);
+  const h = await heldObjects(ctx, job.blockId);
   if (!h) return;
   const q = quarantineKey("");
+  const listed = async (bucket: R2Bucket, quarantined: boolean) => (await Promise.all(h.prefixes.map((p) => listKeys(bucket, quarantined ? quarantineKey(p) : p)))).flat();
+  if (h.state === "restored") {
+    const keys = [...h.keys.map(quarantineKey), ...(await listed(env.EPISODES, true))];
+    for (const k of keys) await move(env.EPISODES, k, env.MEDIA, k.slice(q.length), MEDIA_CACHE_CONTROL);
+    for (const k of h.privateKeys) await move(env.EPISODES, quarantineKey(k), env.EPISODES, k);
+    return;
+  }
+  const live = [...h.keys, ...(await listed(env.MEDIA, false))];
+  // On a redelivery, prefix objects moved by the first run are only found in quarantine; their URLs are purged too
+  const quarantined = await listed(env.EPISODES, true);
   if (h.state === "held") {
-    const keys = [...h.keys, ...(await Promise.all(h.prefixes.map((p) => listKeys(env.MEDIA, p)))).flat()];
-    for (const k of keys) await move(env.MEDIA, k, env.EPISODES, quarantineKey(k));
-  } else if (h.state === "restored") {
-    const keys = [...h.keys.map(quarantineKey), ...(await Promise.all(h.prefixes.map((p) => listKeys(env.EPISODES, quarantineKey(p))))).flat()];
-    for (const k of keys) await move(env.EPISODES, k, env.MEDIA, k.slice(q.length));
+    for (const k of live) await move(env.MEDIA, k, env.EPISODES, quarantineKey(k));
+    for (const k of h.privateKeys) await move(env.EPISODES, k, env.EPISODES, quarantineKey(k));
   } else {
-    const held = [...h.keys.map(quarantineKey), ...(await Promise.all(h.prefixes.map((p) => listKeys(env.EPISODES, quarantineKey(p))))).flat()];
-    const live = [...h.keys, ...(await Promise.all(h.prefixes.map((p) => listKeys(env.MEDIA, p)))).flat()];
+    const held = [...[...h.keys, ...h.privateKeys].map(quarantineKey), ...quarantined, ...h.privateKeys];
     for (let i = 0; i < held.length; i += 1000) await env.EPISODES.delete(held.slice(i, i + 1000));
     for (let i = 0; i < live.length; i += 1000) await env.MEDIA.delete(live.slice(i, i + 1000));
   }
+  await purgeLater(env, ctx.jobs, { media: [...new Set([...live, ...quarantined.map((k) => k.slice(q.length))])], episodes: h.privateKeys });
 }
 
 /** Transcode an uploaded video to HLS, then attach the result to its post, story or episode. */
