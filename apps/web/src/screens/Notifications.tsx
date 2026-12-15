@@ -1,29 +1,32 @@
-import type { ExportDownloadView, NotificationView } from "@app/contracts";
+import type { EpisodeCommentTarget, ExportDownloadView, NotificationView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Tabs } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
-import { api } from "../lib/api.ts";
+import { api, ApiError } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
 const TABS: Array<{ label: MessageKey; kinds: string[] | null }> = [
   { label: "notifications.tabs.all", kinds: null },
-  { label: "notifications.tabs.mentions", kinds: ["mention", "reply", "story_mention"] },
+  { label: "notifications.tabs.mentions", kinds: ["mention", "reply", "episode_comment", "story_mention"] },
   { label: "notifications.tabs.follows", kinds: ["follow", "follow_request", "follow_accepted"] },
 ];
 
-/** Removed Stories and uploads no longer exist, so those notices lead to a new Story or stay on this page. */
+/** Episode comment notices name only the comment; the row asks where it lives before opening its episode. */
+const EPISODE_COMMENT_KINDS = new Set(["episode_comment", "episode_comment_like"]);
+
+/** Removed Stories, uploads and comments no longer exist, so those notices lead to a new Story or stay on this page. */
 function target(i: NotificationView): string {
   if (i.kind === "follow_request") return "/settings/follow-requests";
   if (i.kind === "agency_invite") return "/studio";
   if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;
   if (i.kind === "story_too_long") return "/compose/story";
-  if (i.kind === "media_blocked") return "/notifications";
+  if (i.kind === "media_blocked" || i.kind === "comment_flagged") return "/notifications";
   if (i.kind === "post_flagged") return i.actor ? `/studio/queue?c=${encodeURIComponent(i.actor.id)}` : "/studio";
   if (i.kind === "story_mention" && i.actor) return `/stories/${i.actor.username}`;
   return `/p/${i.subjectId}`;
@@ -35,9 +38,14 @@ export default function Notifications() {
   const q = useApi<{ items: NotificationView[] }>(["notifications"], "/me/notifications");
   useEffect(() => void api("/me/notifications/read", { method: "POST" }).catch(() => {}), []);
   const kinds = TABS[tab]!.kinds;
+  const navigate = useNavigate();
   const download = useMutation({
     mutationFn: (exportId: string) => api<ExportDownloadView>(`/me/exports/${exportId}/url`),
     onSuccess: (r) => void (location.href = r.url),
+  });
+  const openComment = useMutation({
+    mutationFn: (commentId: string) => api<EpisodeCommentTarget>(`/drama/comments/${commentId}/target`),
+    onSuccess: (r) => void navigate(`/s/${r.seriesId}/e/${r.idx}`),
   });
   return (
     <>
@@ -45,6 +53,7 @@ export default function Notifications() {
         <Tabs items={TABS.map((x) => t(x.label))} active={tab} onChange={setTab} />
       </PageHeader>
       {download.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t("notifications.exportFailed")}</div> : null}
+      {openComment.error ? <div role="alert" className="page-section muted">{t(openComment.error instanceof ApiError ? openComment.error.messageKey : "common.error.title")}</div> : null}
       <QueryView query={q} skeleton={<ListSkeleton />} empty={(d) => (d.items.some((i) => !kinds || kinds.includes(i.kind)) ? null : <Empty icon="bell" title="notifications.empty.title" />)}>
         {(d) =>
           d.items
@@ -62,6 +71,13 @@ export default function Notifications() {
               if (i.kind === "export_ready") {
                 return (
                   <button key={i.id} type="button" className="list-row" style={{ ...style, width: "100%", textAlign: "start" }} disabled={download.isPending} onClick={() => download.mutate(i.subjectId)}>
+                    {body}
+                  </button>
+                );
+              }
+              if (EPISODE_COMMENT_KINDS.has(i.kind)) {
+                return (
+                  <button key={i.id} type="button" className="list-row" style={{ ...style, width: "100%", textAlign: "start" }} disabled={openComment.isPending} onClick={() => openComment.mutate(i.subjectId)}>
                     {body}
                   </button>
                 );

@@ -1,4 +1,4 @@
-import { REPORT_REASONS, type ReportReason, type ReportView } from "@app/contracts";
+import { REPORT_REASONS, type ReportView } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
 import { Button, Tag } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
@@ -7,9 +7,8 @@ import { adminApi } from "../lib/api.ts";
 import { dateTime } from "../lib/format.ts";
 import { ErrorLine } from "./States.tsx";
 
-const MODERATED = new Set(["post", "story", "episode"]);
-/** People pick a reason code; AI reports carry their labels as text. */
-const isReason = (s: string): s is ReportReason => (REPORT_REASONS as readonly string[]).includes(s);
+const MODERATED = new Set(["post", "story", "episode", "comment"]);
+const REASONS = new Set<string>(REPORT_REASONS);
 
 /** One open report: what was reported, by whom, and the actions on it. `onDone` refreshes the queue. */
 export function ReportCard({ report: r, onDone }: { report: ReportView; onDone: () => void }) {
@@ -28,7 +27,8 @@ export function ReportCard({ report: r, onDone }: { report: ReportView; onDone: 
           {target?.removed ? <Tag strong>{t(r.subject === "account" ? "admin.status.suspended" : "admin.report.removed")}</Tag> : null}
           <span className="muted">{r.reporterId ? t("admin.report.byUser") : t("admin.report.byAi")} · {dateTime(r.createdAt, locale)}</span>
         </div>
-        <div><span className="muted">{t("admin.report.reason")}: </span>{isReason(r.reason) ? t(`report.reason.${r.reason}`) : r.reason}</div>
+        {/* User reports carry a reason code; AI blocks carry their labels as text. */}
+        <div><span className="muted">{t("admin.report.reason")}: </span>{REASONS.has(r.reason) ? t(`report.reason.${r.reason as (typeof REPORT_REASONS)[number]}`) : r.reason}</div>
         {target ? (
           <>
             {target.author ? (

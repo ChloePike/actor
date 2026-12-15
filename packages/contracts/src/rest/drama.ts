@@ -91,7 +91,13 @@ export interface EpisodeCommentView {
   createdAt: number;
   /** The viewer wrote it (and may delete it) */
   mine: boolean;
+  likes: number;
+  /** false for signed-out viewers */
+  liked: boolean;
 }
+
+/** GET /drama/comments/:id/target: where an episode comment lives, for notifications that name only the comment */
+export interface EpisodeCommentTarget { seriesId: string; idx: number }
 
 /** Tips on episodes go to the series owner, who must be in the creator program */
 export const EpisodeTip = v.object({ points: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100_000)), note: v.optional(v.pipe(v.string(), v.maxLength(140))) });

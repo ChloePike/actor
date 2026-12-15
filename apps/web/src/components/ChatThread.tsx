@@ -94,7 +94,7 @@ export function MessageList({ conversationId, messages, selfId, peerRead, loadin
           <MenuRow onClick={() => { setReporting(menu.id!); setMenu(null); }}>{t("chat.report")}</MenuRow>
         </Sheet>
       ) : null}
-      {reporting ? <ReportSheet title={t("report.title.message")} subject="message" id={messageReportId(conversationId, reporting)} onClose={() => setReporting(null)} /> : null}
+      {reporting ? <ReportSheet subject="message" id={messageReportId(conversationId, reporting)} onClose={() => setReporting(null)} /> : null}
     </div>
   );
 }

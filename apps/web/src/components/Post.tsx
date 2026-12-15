@@ -8,13 +8,15 @@ import { api, ApiError } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
+import { LikeButton } from "./Like.tsx";
+import { ReportMenu } from "./Report.tsx";
 import type { MessageKey } from "@app/i18n";
 
-function Action({ icon, label, count, pressed, like, onClick }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; like?: boolean; onClick?: () => void }) {
+function Action({ icon, label, count, pressed, onClick }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void }) {
   const t = useT();
   return (
-    <button type="button" className={`post__action${like ? " post__action--like" : ""}`} aria-label={t(label)} aria-pressed={pressed} onClick={onClick}>
-      <Icon name={icon} size={20} filled={pressed && like} />
+    <button type="button" className="post__action" aria-label={t(label)} aria-pressed={pressed} onClick={onClick}>
+      <Icon name={icon} size={20} />
       {count ? <span>{count.toLocaleString()}</span> : null}
     </button>
   );
@@ -69,28 +71,16 @@ function PostEditor({ post, onDone }: { post: PostView; onDone: (text: string | 
   );
 }
 
-/** A feed item. Likes are optimistic; the server merges counts through CounterShard. */
+/** A feed item, and a reply under a post. Likes are optimistic; the server merges counts through CounterShard. */
 export function PostCard({ post }: { post: PostView }) {
   const t = useT();
   const qc = useQueryClient();
-  const [liked, setLiked] = useState(post.viewer.liked);
-  const [likes, setLikes] = useState(post.counts.likes);
+  const { me } = useSession();
   const [saved, setSaved] = useState(post.viewer.bookmarked);
   const [text, setText] = useState(post.text);
   const [editedAt, setEditedAt] = useState(post.editedAt);
   const [editing, setEditing] = useState(false);
   const canEdit = useCanEdit(post);
-  const like = useMutation({
-    mutationFn: (on: boolean) => api(`/posts/${post.id}/like`, { method: on ? "PUT" : "DELETE" }),
-    onMutate: (on) => {
-      setLiked(on);
-      setLikes((n) => n + (on ? 1 : -1));
-    },
-    onError: (_e, on) => {
-      setLiked(!on);
-      setLikes((n) => n - (on ? 1 : -1));
-    },
-  });
   const bookmark = useMutation({
     mutationFn: (on: boolean) => api(`/posts/${post.id}/bookmark`, { method: on ? "PUT" : "DELETE" }),
     onMutate: setSaved,
@@ -134,7 +124,7 @@ export function PostCard({ post }: { post: PostView }) {
       ) : null}
       <Media post={post} />
       <div className="post__actions">
-        <Action icon="heart" label={liked ? "post.unlike" : "post.like"} like pressed={liked} count={likes} onClick={() => like.mutate(!liked)} />
+        <LikeButton path={`/posts/${post.id}/like`} liked={post.viewer.liked} count={post.counts.likes} />
         <Link to={`/p/${post.id}`} className="post__action" aria-label={t("post.reply")}>
           <Icon name="comment" size={20} />
           {post.counts.replies ? <span>{post.counts.replies.toLocaleString()}</span> : null}
@@ -143,6 +133,7 @@ export function PostCard({ post }: { post: PostView }) {
         <Action icon="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
         <Action icon="share" label="post.share" onClick={share} />
         {canEdit && !editing ? <Action icon="edit" label="post.edit" onClick={() => setEditing(true)} /> : null}
+        {me && post.author.id !== me.id && post.author.creator?.id !== me.id ? <ReportMenu subject="post" id={post.id} /> : null}
       </div>
     </article>
   );

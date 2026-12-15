@@ -2,14 +2,15 @@
  * Drama: a series belongs to one lead Character (plus supporting cast). Episodes are not generated here:
  * the external studio, authorized via OIDC (scope drama:write), delivers them through ingestEpisode.
  */
-import type { AccountSummary, DramaCadence, DramaFeedItem, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesView } from "@app/contracts";
-import { AppError, decodeCursor, encodeCursor, episodeCounterKey, episodeSourcePrefix, newId } from "@app/core";
+import type { AccountSummary, DramaCadence, DramaFeedItem, EpisodeCommentTarget, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesView } from "@app/contracts";
+import { AppError, commentCounterKey, decodeCursor, encodeCursor, episodeCounterKey, episodeSourcePrefix, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
 import * as creator from "../creator/index.ts";
 import type { Ctx } from "../context.ts";
 import * as graph from "../graph/index.ts";
+import * as moderation from "../moderation/index.ts";
 
 export type Pricing = { mode: "free" } | { mode: "per_episode"; freeEpisodes: number; pricePerEpisode: number } | { mode: "series_only"; seriesPrice: number };
 
@@ -355,35 +356,55 @@ export async function like(ctx: Ctx, accountId: string, episodeId: string, on: b
   if (r.meta.changes) await ctx.realtime.bumpCounter(episodeCounterKey(episodeId), "likes", on ? 1 : -1);
 }
 
-interface CommentRow { id: string; author_id: string; text: string; created_at: number }
+interface CommentRow { id: string; author_id: string; text: string; likes: number; created_at: number }
 
 async function toComments(ctx: Ctx, rows: CommentRow[]): Promise<EpisodeCommentView[]> {
-  const authors = await accounts.summaries(ctx, rows.map((r) => r.author_id));
+  const viewer = ctx.viewer?.id;
+  const ids = rows.map((r) => r.id);
+  const [authors, liked] = await Promise.all([
+    accounts.summaries(ctx, rows.map((r) => r.author_id)),
+    viewer && ids.length
+      ? many<{ comment_id: string }>(ctx.db.get("content"), `SELECT comment_id FROM episode_comment_likes WHERE account_id = ? AND comment_id IN (${placeholders(ids.length)})`, viewer, ...ids)
+      : Promise.resolve([]),
+  ]);
+  const likedSet = new Set(liked.map((r) => r.comment_id));
   return rows.flatMap((r) => {
     const author = authors.get(r.author_id);
-    return author ? [{ id: r.id, author, text: r.text, createdAt: r.created_at, mine: r.author_id === ctx.viewer?.id }] : [];
+    return author ? [{ id: r.id, author, text: r.text, createdAt: r.created_at, mine: r.author_id === viewer, likes: r.likes, liked: likedSet.has(r.id) }] : [];
   });
 }
 
-/** Comments under one episode, oldest first. Cursor = comment id. */
+/**
+ * Comments under one episode, oldest first. Comments taken down are left out, and so are authors the viewer blocked or
+ * muted and authors who blocked the viewer. Cursor = comment id.
+ */
 export async function comments(ctx: Ctx, episodeId: string, cursor: string | undefined, limit: number): Promise<Page<EpisodeCommentView>> {
   await visibleEpisode(ctx, episodeId);
   const c = decodeCursor(cursor);
+  const ex = await graph.excludedAuthors(ctx);
   const rows = await many<CommentRow>(
     ctx.db.get("content"),
-    `SELECT id, author_id, text, created_at FROM episode_comments WHERE episode_id = ? ${c ? "AND id > ?" : ""} ORDER BY id LIMIT ?`,
-    ...(c ? [episodeId, c[0], limit + 1] : [episodeId, limit + 1]),
+    `SELECT id, author_id, text, likes, created_at FROM episode_comments INDEXED BY episode_comments_live
+      WHERE episode_id = ? AND removed_at IS NULL AND author_id NOT IN (SELECT value FROM json_each(?)) ${c ? "AND id > ?" : ""} ORDER BY id LIMIT ?`,
+    ...(c ? [episodeId, ex, c[0], limit + 1] : [episodeId, ex, limit + 1]),
   );
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return { items: await toComments(ctx, page), next: rows.length > limit && last ? encodeCursor([last.id]) : null };
 }
 
+/**
+ * Visible at once, like a post; the AI check runs after the fact (applyCommentScan) and takes it down if it blocks.
+ * The series owner is notified, as a post's author is of a reply.
+ */
 export async function comment(ctx: Ctx, accountId: string, episodeId: string, text: string): Promise<EpisodeCommentView> {
-  await visibleEpisode(ctx, episodeId);
-  const row = { id: newId(ctx.now), author_id: accountId, text, created_at: ctx.now };
+  const e = await visibleEpisode(ctx, episodeId);
+  const row = { id: newId(ctx.now), author_id: accountId, text, likes: 0, created_at: ctx.now };
   await run(ctx.db.get("content"), "INSERT INTO episode_comments (id, episode_id, author_id, text, created_at) VALUES (?, ?, ?, ?, ?)", row.id, episodeId, accountId, text, ctx.now);
   await ctx.realtime.bumpCounter(episodeCounterKey(episodeId), "replies", 1);
+  const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "moderation.scan", subject: "comment", id: row.id }];
+  if (e.owner_id !== accountId) jobs.push({ type: "notify", accountId: e.owner_id, kind: "episode_comment", actorId: accountId, subjectId: row.id });
+  await ctx.jobs.dispatchMany(jobs);
   const [view] = await toComments(ctx, [row]);
   return view!;
 }
@@ -391,15 +412,80 @@ export async function comment(ctx: Ctx, accountId: string, episodeId: string, te
 /** The author and the series owner can delete a comment. */
 export async function deleteComment(ctx: Ctx, accountId: string, commentId: string): Promise<void> {
   const db = ctx.db.get("content");
-  const c = await one<{ episode_id: string; author_id: string; owner_id: string }>(
+  const c = await one<{ episode_id: string; author_id: string; owner_id: string; removed_at: number | null }>(
     db,
-    "SELECT c.episode_id, c.author_id, s.owner_id FROM episode_comments c JOIN episodes e ON e.id = c.episode_id JOIN series s ON s.id = e.series_id WHERE c.id = ?",
+    "SELECT c.episode_id, c.author_id, c.removed_at, s.owner_id FROM episode_comments c JOIN episodes e ON e.id = c.episode_id JOIN series s ON s.id = e.series_id WHERE c.id = ?",
     commentId,
   );
   if (!c) throw new AppError("not_found");
   if (c.author_id !== accountId && c.owner_id !== accountId) throw new AppError("forbidden");
   const r = await run(db, "DELETE FROM episode_comments WHERE id = ?", commentId);
-  if (r.meta.changes) await ctx.realtime.bumpCounter(episodeCounterKey(c.episode_id), "replies", -1);
+  // A comment already taken down was already subtracted from the count.
+  if (r.meta.changes && c.removed_at === null) await ctx.realtime.bumpCounter(episodeCounterKey(c.episode_id), "replies", -1);
+}
+
+/** A visible comment under a visible episode, whose author the viewer may see; not_found otherwise. */
+async function visibleComment(ctx: Ctx, commentId: string, viewerId: string): Promise<{ author_id: string }> {
+  const c = await one<{ author_id: string; episode_id: string }>(ctx.db.get("content"), "SELECT author_id, episode_id FROM episode_comments WHERE id = ? AND removed_at IS NULL", commentId);
+  if (!c) throw new AppError("not_found");
+  await visibleEpisode(ctx, c.episode_id);
+  if ((await graph.visibility(ctx, [c.author_id], viewerId)).hidden.has(c.author_id)) throw new AppError("not_found");
+  return c;
+}
+
+/** Same shape as post likes: the row is the truth, the count is merged by CounterShard. */
+export async function likeComment(ctx: Ctx, accountId: string, commentId: string, on: boolean): Promise<void> {
+  const db = ctx.db.get("content");
+  const c = on ? await visibleComment(ctx, commentId, accountId) : null;
+  const r = on
+    ? await run(db, "INSERT OR IGNORE INTO episode_comment_likes (account_id, comment_id, created_at) VALUES (?, ?, ?)", accountId, commentId, ctx.now)
+    : await run(db, "DELETE FROM episode_comment_likes WHERE account_id = ? AND comment_id = ?", accountId, commentId);
+  if (!r.meta.changes) return;
+  await ctx.realtime.bumpCounter(commentCounterKey(commentId), "likes", on ? 1 : -1);
+  if (c && c.author_id !== accountId) await ctx.jobs.dispatch({ type: "notify", accountId: c.author_id, kind: "episode_comment_like", actorId: accountId, subjectId: commentId });
+}
+
+/** Series and episode number of a visible comment, so a notification can open its episode. */
+export async function commentTarget(ctx: Ctx, commentId: string): Promise<EpisodeCommentTarget> {
+  const t = await one<{ series_id: string; idx: number }>(
+    ctx.db.get("content"),
+    `SELECT e.series_id, e.idx FROM episode_comments c JOIN episodes e ON e.id = c.episode_id JOIN series s ON s.id = e.series_id
+      WHERE c.id = ? AND c.removed_at IS NULL AND e.status = 'published' AND s.status IN ('ongoing', 'completed')`,
+    commentId,
+  );
+  if (!t) throw new AppError("not_found");
+  return { seriesId: t.series_id, idx: t.idx };
+}
+
+/**
+ * Apply a moderation.scan verdict (blocking labels; empty = pass) to an episode comment. A blocked comment is taken
+ * down, filed as a report so staff can restore a false positive, logged, and its author is notified. Conditional on
+ * the comment still being up, so a redelivered job changes nothing.
+ */
+export async function applyCommentScan(ctx: Ctx, commentId: string, labels: string[]): Promise<boolean> {
+  if (!labels.length) return false;
+  const db = ctx.db.get("content");
+  const c = await one<{ author_id: string; episode_id: string }>(db, "SELECT author_id, episode_id FROM episode_comments WHERE id = ? AND removed_at IS NULL", commentId);
+  if (!c) return false;
+  // The jobs Worker cannot reach CounterShard, so the episode's comment count is corrected in D1 directly; the shard
+  // only adds deltas on top. Each statement runs only if the previous one changed a row.
+  const [r] = await batch(db, [
+    stmt(db, "UPDATE episode_comments SET removed_at = ? WHERE id = ? AND removed_at IS NULL", ctx.now, commentId),
+    stmt(
+      db,
+      "INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) SELECT ?, ?, 'comment', ?, ?, ? WHERE changes() = 1",
+      newId(ctx.now),
+      moderation.SYSTEM_REPORTER,
+      commentId,
+      `ai: ${labels.join(", ")}`.slice(0, 500),
+      ctx.now,
+    ),
+    stmt(db, "UPDATE episodes SET comments = MAX(comments - 1, 0) WHERE id = ? AND changes() = 1", c.episode_id),
+  ]);
+  if (!r?.meta.changes) return false;
+  await moderation.logBlock(ctx, "comment", commentId, c.author_id, labels);
+  await ctx.jobs.dispatch({ type: "notify", accountId: c.author_id, kind: "comment_flagged", actorId: "", subjectId: commentId });
+  return true;
 }
 
 /** Tip on an episode, paid to the series owner. Only creator-program members receive tips. */

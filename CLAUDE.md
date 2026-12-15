@@ -94,11 +94,13 @@ chat over WS (paid messages, read receipts, daily Character chat cap, image scan
 Stories (viewer, composer with album/library/camera, overlays, polls, likes, DM replies, viewers, Highlights, profile
 ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
 playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
-takedown refunds), explore (rankings incl. rising Characters, topics with Top/Latest, admin topic blocking),
+takedown refunds), comments (post replies are posts; episode comments have likes via CounterShard key `c:<id>`,
+owner and like notifications, the AI check after the fact, reports and staff takedown as subject `comment`), explore
+(rankings incl. rising Characters, topics with Top/Latest, admin topic blocking),
 Character studio (settings, content queue, publish modes, agency members, AI gate for generated posts and comments,
 owner takeover: owners and managers read the Character's chats and write as it via `Conversation.send(characterId)`;
 such messages carry no AI mark, which keeps the harness quiet for `takeoverQuietMinutes`; the studio chat polls),
-message reports from chat (long press / right click menu, reason codes `REPORT_REASONS`),
+reports with reason codes `REPORT_REASONS` (posts, replies, episode comments, chat messages),
 payments (Stripe, see below), creator program, OIDC provider, admin console (staff sign-in, accounts, moderation
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log), account
 export to the private bucket, i18n zh-CN/en (plural forms "one|other").
@@ -142,7 +144,7 @@ Open items (roughly in priority order):
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
    admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, optional `LLM_API_KEY`;
    after deploy run `POST /api/v1/admin/maintenance/post-privacy` and the recommend reindex once.
-2. Comments: likes, notifications, AI check and reports on comments; Story Q&A sticker, reactions and tips; music.
+2. Story Q&A sticker, reactions and tips; music.
 3. Drama: "tipped the creator watches free" pricing; admin series takedown button; studio cadence UI.
 4. Explore: display-name search needs 3+ characters (trigram), so 2-character CJK names only match by username.
 5. R2 lifecycle rule for `exports/` in `sp-episodes`.
