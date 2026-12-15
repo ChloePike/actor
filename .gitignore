@@ -3,6 +3,7 @@ dist
 **/.cloudflare/output
 **/.cloudflare/state
 **/.cloudflare/types
+**/.cloudflare/tmp
 *.local
 .env*
 !.env.example
