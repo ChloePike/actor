@@ -1,8 +1,8 @@
 node_modules
 dist
-.cloudflare/output
-.cloudflare/state
-.cloudflare/types
+**/.cloudflare/output
+**/.cloudflare/state
+**/.cloudflare/types
 *.local
 .env*
 !.env.example
