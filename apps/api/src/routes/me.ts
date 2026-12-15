@@ -216,6 +216,8 @@ export const meRoutes = router()
     if (!(await accounts.canConfigure(ctx, me.id, input.accountId))) return c.json({ error: { code: "forbidden", message: "forbidden" } }, 403);
     if (input.startPrice > 0 || input.perMessage > 0) {
       if ((await ctx.config.get<{ paidMessages?: boolean }>("features", {})).paidMessages === false) throw new AppError("forbidden");
+      const caps = await ctx.config.get<{ start: number; perMessage: number }>("chat.price_caps", { start: 5000, perMessage: 200 });
+      if (input.startPrice > caps.start || input.perMessage > caps.perMessage) throw new AppError("price_out_of_range", undefined, { start: caps.start, perMessage: caps.perMessage });
       await creator.requireCreator(ctx, me.id);
     }
     await run(

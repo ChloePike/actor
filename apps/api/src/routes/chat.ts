@@ -141,12 +141,14 @@ export const chatRoutes = router()
       if (pending) return c.json({ messageId: null, charged: 0, generating: true } satisfies AssetRequestResult, 202);
     }
     if (!asset || !(await chat.recordAssetSend(ctx, me.id, asset.id))) throw new AppError("asset_none");
+    // With chat.asset_reuse_paid off, photos and videos from the library are free; generated ones are charged on send
+    const charged = (await ctx.config.get<boolean>("chat.asset_reuse_paid", true)) ? price : 0;
     try {
-      if (price > 0) {
+      if (charged > 0) {
         await commerce.transfer(ctx, {
           payerId: me.id,
           payeeId: input.characterId,
-          points: price,
+          points: charged,
           paidReason: "message_sent",
           earnedReason: "message_received",
           ref: { type: "asset", id: `${conversationId}:${asset.id}` },
@@ -160,7 +162,7 @@ export const chatRoutes = router()
     const kind = asset.kind === "video" ? MediaKind.VIDEO : MediaKind.IMAGE;
     const r = await convo.postAsCharacter(input.characterId, "", [{ key: asset.key, kind, width: asset.width, height: asset.height, durationMs: asset.durationMs, nsfw: false, placeholder: "" }], { asset: true });
     if ("error" in r) throw sendRefused(r);
-    return c.json({ messageId: r.messageId, charged: price } satisfies AssetRequestResult, 201);
+    return c.json({ messageId: r.messageId, charged } satisfies AssetRequestResult, 201);
   })
   .post("/groups", async (c) => {
     const me = viewerOf(c);
@@ -212,5 +214,6 @@ export const chatRoutes = router()
   })
   .get("/pricing/:accountId", async (c) => {
     const r = await c.get("ctx").db.get("core").prepare("SELECT start_price, per_message, exempt_followed FROM message_pricing WHERE account_id = ?").bind(c.req.param("accountId")).first<{ start_price: number; per_message: number; exempt_followed: number }>();
-    return c.json((r ? { startPrice: r.start_price, perMessage: r.per_message, exemptFollowed: !!r.exempt_followed } : { startPrice: 0, perMessage: 0, exemptFollowed: true }) satisfies MessagePricing);
+    const exemptDefault = r ? true : await c.get("ctx").config.get<boolean>("chat.exempt_followed_default", true);
+    return c.json((r ? { startPrice: r.start_price, perMessage: r.per_message, exemptFollowed: !!r.exempt_followed } : { startPrice: 0, perMessage: 0, exemptFollowed: exemptDefault }) satisfies MessagePricing);
   });

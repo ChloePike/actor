@@ -101,6 +101,11 @@ export async function checkBudgets(ctx: Ctx): Promise<CostAlertView[]> {
     found.map((f) => stmt(db, "INSERT INTO cost_alerts (day, scope, cost_micros, limit_micros, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(day, scope) DO NOTHING RETURNING scope", today, f.scope, f.cost, f.limit, ctx.now)),
   );
   const fresh = found.filter((_, i) => (results[i]?.results?.length ?? 0) > 0);
+  // Over-budget Characters stop producing (like a staff pause) when the rule is on; chat goes on
+  const pause = fresh.filter((f) => f.scope !== "total").map((f) => f.scope);
+  if (budget.autoPause && pause.length) {
+    await run(ctx.db.primary("core"), `UPDATE characters SET production_paused_at = ? WHERE account_id IN (${placeholders(pause.length)}) AND production_paused_at IS NULL`, ctx.now, ...pause);
+  }
   return toViews(ctx, fresh.map((f) => ({ day: today, scope: f.scope, cost_micros: f.cost, limit_micros: f.limit, created_at: ctx.now })));
 }
 

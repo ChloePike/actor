@@ -4,7 +4,7 @@ import { manualStablecoinPayouts, sandboxPaymentProvider, type Job } from "@app/
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_DEFAULTS, entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
-import { applyPaymentEvent, balance, createOrder, earningsOf, failPayout, holdFor, grantFreeMonthly, grantedSince, ordersOf, markSent, payoutsOf, processPayout, processRefund, rejectLegacyPayouts, requestPayout, requestRefund, reviewPayout, setPayoutMethod, spend, subscriptionTick, subscriptionsOf, transfer, tip } from "./index.ts";
+import { applyPaymentEvent, balance, createOrder, earningsOf, failPayout, holdFor, grantFreeMonthly, grantedSince, ordersOf, markSent, overduePayouts, payoutQuote, payoutsOf, processPayout, processRefund, rejectLegacyPayouts, requestPayout, requestRefund, reviewPayout, setPayoutMethod, spend, subscriptionTick, subscriptionsOf, transfer, tip } from "./index.ts";
 
 const DAY = 86_400_000;
 const opts = { returnUrl: (id: string) => `https://app.test/points?order=${id}`, describe: () => "item" };
@@ -221,6 +221,16 @@ describe("payouts", () => {
     // 50.00 USD, Base network fee 0.10
     expect(p).toMatchObject({ status: "sent", network: "base", token: "USDC", address: EVM, amountMinor: 5000, feeMinor: 10, txHash: TX, explorerUrl: `https://basescan.org/tx/${TX}` });
     expect(jobs).toContainEqual({ type: "notify", accountId: "u1", kind: "payout_sent", actorId: "", subjectId: id });
+  });
+
+  it("reports a request left unreviewed past the review days once, and applies the global minimum", async () => {
+    const id = await requestPayout(ctx, "u1", "u1", 5000, "k1");
+    expect(await overduePayouts(at(ctx.now + 2 * DAY))).toEqual([]);
+    expect(await overduePayouts(at(ctx.now + 7 * DAY))).toEqual([{ id, accountId: "u1", days: 5 }]);
+    expect(await overduePayouts(at(ctx.now + 8 * DAY))).toEqual([]);
+    config["payout.min_points"] = 6000;
+    expect((await payoutQuote(ctx, "u1", 5000)).minPoints).toBe(6000);
+    config["payout.min_points"] = 0;
   });
 
   it("checks the address against the network and holds a changed address", async () => {

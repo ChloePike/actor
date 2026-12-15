@@ -92,6 +92,10 @@ export const CONFIG_DEFAULTS = {
   "payout.new_account_days": 90,
   /** Hours before a changed payout address can be used */
   "payout.address_change_hold_hours": 48,
+  /** Smallest payout in points on any network (each network's own minimum still applies); 0 = network minimums only */
+  "payout.min_points": 0,
+  /** Business days a payout request may wait for review before staff are alerted (staff inbox, area payouts) */
+  "payout.review_days": 3,
   /**
    * Entitlements per tier, from the functional spec: 0 not subscribed / 1 Basic / 2 Blue.
    * chatPerDay null = unlimited. Gold check accounts get Blue entitlements (see BLUE_TIER).
@@ -104,6 +108,8 @@ export const CONFIG_DEFAULTS = {
   /** Price of an extra Character slot per 30 days, in points, or paid directly */
   "character.extra_slot_points": 200,
   "character.extra_slot_price": { priceMinor: 199, currency: "USD" },
+  /** Characters beyond the owner's slots (after a membership or extra slot ends): "pause" them, or "keep" them running */
+  "character.slot_overflow": "pause" as "pause" | "keep",
   /** Daily caps and loop guards of Character auto-interaction (characters/interact.ts) */
   "character.interaction": INTERACTION_DEFAULTS,
   /** Messages Characters start (characters.initiateTargets) */
@@ -224,6 +230,14 @@ export const CONFIG_DEFAULTS = {
   "chat.asset_points": { image: 3, video: 60 },
   /** Nothing in the library fits a photo request: a new photo of the Character is generated (its owner pays the generation) */
   "chat.asset_generate": true,
+  /** Library photos and videos cost chat.asset_points; off = reused assets are free (generated ones are still charged) */
+  "chat.asset_reuse_paid": true,
+  /** Highest prices an account may set for paid messages */
+  "chat.price_caps": { start: 5000, perMessage: 200 },
+  /** "Free for accounts I follow" on paid messages, for accounts that never saved their pricing */
+  "chat.exempt_followed_default": true,
+  /** Paid messages count toward the daily Character chat cap (tiers chatPerDay) */
+  "chat.paid_counts_toward_cap": false,
   /** Points per picture generated from the composer (domain/creation), paid by the person who asks */
   "creation.image_points": 3,
   /** Points per video generated from the composer, and its length and resolution (clamped to the video route's range) */

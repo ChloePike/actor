@@ -1,9 +1,9 @@
 import * as analytics from "@app/domain/analytics";
 import type { Job } from "@app/core";
-import { dueDeletions } from "@app/domain/accounts";
+import { dueDeletions, usernames } from "@app/domain/accounts";
 import { settle as settleBoosts } from "@app/domain/boost";
 import { dueAutoposts, dueRounds, slotTick } from "@app/domain/characters";
-import { subscriptionTick } from "@app/domain/commerce";
+import { overduePayouts, subscriptionTick } from "@app/domain/commerce";
 import { expireQuarantine } from "@app/domain/moderation";
 import { refreshGrowth } from "@app/domain/graph";
 import { publishDue } from "@app/domain/posts";
@@ -64,6 +64,7 @@ export async function everyTenMinutes(env: Env): Promise<void> {
     await analytics.hourly(jobCtx(env));
   }
   await costAlerts(env);
+  await payoutAlerts(jobCtx(env));
   await sweepStories(env);
   await expireQuarantine(jobCtx(env));
   await subscriptionTick(jobCtx(env));
@@ -93,6 +94,14 @@ async function sweepStories(env: Env): Promise<void> {
     const r = await sweepExpired(ctx);
     if (!r.more) return;
   }
+}
+
+/** Payout requests waiting past payout.review_days business days go to the staff inbox once each */
+async function payoutAlerts(ctx: ReturnType<typeof jobCtx>): Promise<void> {
+  const late = await overduePayouts(ctx);
+  if (!late.length) return;
+  const names = await usernames(ctx, late.map((p) => p.accountId));
+  await notifyStaff(ctx, late.map((p) => ({ area: "payouts" as const, notice: { kind: "payout_overdue" as const, payoutId: p.id, days: p.days, account: { id: p.accountId, username: names.get(p.accountId) ?? null } } })));
 }
 
 /**

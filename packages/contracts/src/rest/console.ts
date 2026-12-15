@@ -304,7 +304,8 @@ export interface TipLedgerRow {
 /** `ai.prices`: USD per million tokens, or per call (embeddings and image models) */
 export interface ModelPrice { inputPerM?: number; outputPerM?: number; perCall?: number }
 /** `ai.budget`: daily limits in USD; 0 turns a check off */
-export interface CostBudget { dailyUsd: number; perCharacterDailyUsd: number }
+/** autoPause: a Character over its daily budget has its production paused (staff pause), not only an alert */
+export interface CostBudget { dailyUsd: number; perCharacterDailyUsd: number; autoPause?: boolean }
 
 export const CostQuery = v.object({ from: Day, to: Day });
 
@@ -342,7 +343,8 @@ export interface CostReport {
 export type StaffNotice =
   | { kind: "cost_total"; day: string; cost: number; limit: number }
   | { kind: "cost_character"; day: string; cost: number; limit: number; character: { id: string; username: string | null } }
-  | { kind: "appeal"; appealId: string; decision: "warn" | "restrict" | "suspend" | "takedown"; account: { id: string; username: string | null } };
+  | { kind: "appeal"; appealId: string; decision: "warn" | "restrict" | "suspend" | "takedown"; account: { id: string; username: string | null } }
+  | { kind: "payout_overdue"; payoutId: string; days: number; account: { id: string; username: string | null } };
 
 /** An alert for staff; money in USD cents. `area` is the console area it belongs to (and links to). */
 export type StaffNoticeView = StaffNotice & { id: string; area: StaffArea; createdAt: number; unread: boolean };

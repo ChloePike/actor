@@ -121,8 +121,9 @@ export async function revokePaidPeriod(ctx: Ctx, ownerId: string, orderId: strin
  */
 export async function syncSlots(ctx: Ctx, ownerId: string): Promise<void> {
   const core = ctx.db.primary("core");
-  const [allowed, rows] = await Promise.all([
+  const [allowed, overflow, rows] = await Promise.all([
     allowance(ctx, ownerId),
+    ctx.config.get<"pause" | "keep">("character.slot_overflow", "pause"),
     many<{ id: string; slot_paused: number }>(
       core,
       `SELECT a.id, c.slot_paused FROM accounts a JOIN characters c ON c.account_id = a.id
@@ -131,7 +132,8 @@ export async function syncSlots(ctx: Ctx, ownerId: string): Promise<void> {
     ),
   ]);
   const writes = rows.flatMap((r, i) => {
-    const paused = i >= allowed ? 1 : 0;
+    // "keep" leaves running Characters as they are; slots still limit creating new ones
+    const paused = i >= allowed ? (overflow === "keep" ? r.slot_paused : 1) : 0;
     return r.slot_paused === paused ? [] : [stmt(core, "UPDATE characters SET slot_paused = ?, updated_at = ? WHERE account_id = ?", paused, ctx.now, r.id)];
   });
   if (writes.length) await batch(core, writes);

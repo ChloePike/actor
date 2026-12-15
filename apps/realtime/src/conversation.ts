@@ -364,10 +364,10 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       } else responders = characterIds;
     }
 
-    // Daily cap on a human's messages that Characters answer, by the sender's tier. Paid messages do not count (the
-    // spec's suggestion while that rule is open). In a group the person can still talk to the others: only a message
+    // Daily cap on a human's messages that Characters answer, by the sender's tier. Paid messages count only with
+    // chat.paid_counts_toward_cap (admin Rules). In a group the person can still talk to the others: only a message
     // that @-mentions a Character is refused, otherwise it goes without a Character reply.
-    if (responders.length && !priced) {
+    if (responders.length && (!priced || (await ctx.config.get<boolean>("chat.paid_counts_toward_cap", false)))) {
       const limit = (await entitlementsOf(ctx, senderId))?.chatPerDay ?? null;
       if (limit !== null && !(await own(this.ctx).UserHub.getByName(senderId).useChatQuota(limit, Date.now()))) {
         if (!group || mentionIds.some((id) => characterIds.includes(id))) return { error: ErrorCode.CHAT_LIMIT, message: `limit:${limit}` };

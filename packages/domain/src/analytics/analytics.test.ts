@@ -40,6 +40,16 @@ describe("model cost", () => {
     expect(first.map((a) => [a.scope, a.character?.id ?? null]).sort()).toEqual([["character", "c1"], ["character", "c2"], ["total", null]]);
     expect(await checkBudgets(ctx)).toEqual([]);
   });
+
+  it("pauses a Character's production over its budget when auto-pause is on", async () => {
+    const env = testEnv({ "ai.budget": { dailyUsd: 0, perCharacterDailyUsd: 0.5, autoPause: true } });
+    env.core.prepare("INSERT INTO accounts (id, kind, username, status, created_at, updated_at) VALUES ('c1', 'character', 'cone', 'active', 0, 0)").run();
+    env.core.prepare("INSERT INTO characters (account_id, created_at, updated_at) VALUES ('c1', 0, 0)").run();
+    const ctx = testCtx(env, null, T0);
+    await flushUsage(ctx, [{ call: call({ usage: { inputTokens: 1, outputTokens: 1, costUsd: 0.9 } }), characterId: "c1", at: T0 }]);
+    await checkBudgets(ctx);
+    expect(env.core.prepare("SELECT production_paused_at FROM characters WHERE account_id = 'c1'").get()).toEqual({ production_paused_at: T0 });
+  });
 });
 
 describe("daily rollup", () => {

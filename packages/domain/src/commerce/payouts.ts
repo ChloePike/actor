@@ -100,18 +100,45 @@ export async function setPayoutMethod(ctx: Ctx, accountId: string, input: { netw
   return { network: input.network, token: input.token, address: input.address, usableAt };
 }
 
+/** Weekdays (UTC) between two instants */
+function businessDays(from: number, to: number): number {
+  let n = 0;
+  for (let t = from + 86_400_000; t <= to; t += 86_400_000) if (![0, 6].includes(new Date(t).getUTCDay())) n++;
+  return n;
+}
+
+/**
+ * 10-minute cron: payout requests still waiting for review after payout.review_days business days, each returned
+ * once (overdue_at), for the staff inbox.
+ */
+export async function overduePayouts(ctx: Ctx): Promise<Array<{ id: string; accountId: string; days: number }>> {
+  const days = await ctx.config.get<number>("payout.review_days", 3);
+  if (!(days > 0)) return [];
+  const db = ctx.db.primary("commerce");
+  // Business days never exceed calendar days, so only requests older than `days` calendar days can be overdue
+  const rows = await many<{ id: string; account_id: string; created_at: number }>(
+    db,
+    "SELECT id, account_id, created_at FROM payouts INDEXED BY payouts_status WHERE status = 'requested' AND id < ? AND overdue_at IS NULL ORDER BY id LIMIT 100",
+    idFloor(ctx.now - days * 86_400_000),
+  );
+  const late = rows.map((r) => ({ id: r.id, accountId: r.account_id, days: businessDays(r.created_at, ctx.now) })).filter((r) => r.days >= days);
+  if (late.length) await batch(db, late.map((r) => stmt(db, "UPDATE payouts SET overdue_at = ? WHERE id = ? AND overdue_at IS NULL", ctx.now, r.id)));
+  return late;
+}
+
 /** Quote shown on the withdraw form and charged on request: payout fee (a cut, overridable per account) plus the flat network fee */
 export async function payoutQuote(ctx: Ctx, requesterId: string, points: number): Promise<PayoutQuote> {
-  const [cents, feePct, networks, method] = await Promise.all([
+  const [cents, feePct, networks, method, floor] = await Promise.all([
     ctx.config.get<number>("points.usd_cents_per_point", CONFIG_DEFAULTS["points.usd_cents_per_point"]),
     cutPct(ctx, requesterId, "payout"),
     payoutNetworks(ctx),
     payoutMethod(ctx, requesterId),
+    ctx.config.get<number>("payout.min_points", 0),
   ]);
   const net = method && Object.hasOwn(networks, method.network) ? networks[method.network] : undefined;
   const amountMinor = Math.floor(points * cents);
   const networkFeeMinor = net?.feeMinor ?? 0;
-  const minPoints = net?.minPoints ?? Math.min(...Object.values(networks).map((n) => n.minPoints), Number.MAX_SAFE_INTEGER);
+  const minPoints = Math.max(floor, net?.minPoints ?? Math.min(...Object.values(networks).map((n) => n.minPoints), Number.MAX_SAFE_INTEGER));
   return { amountMinor, feeMinor: Math.floor((amountMinor * feePct) / 100) + networkFeeMinor, networkFeeMinor, currency: PAYOUT_CURRENCY, minPoints };
 }
 

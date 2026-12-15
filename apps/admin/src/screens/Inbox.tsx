@@ -29,6 +29,8 @@ export default function Inbox() {
       ? t("admin.cost.alertTotal", { day: n.day, cost: usd(n.cost), limit: usd(n.limit) })
       : n.kind === "appeal"
         ? t("admin.inbox.appealText", { name: n.account.username ? `@${n.account.username}` : n.account.id, decision: t(`admin.penalty.kind.${n.decision}`) })
+        : n.kind === "payout_overdue"
+          ? t("admin.inbox.payoutOverdue", { name: n.account.username ? `@${n.account.username}` : n.account.id, days: n.days })
         : t("admin.cost.alertCharacter", { name: n.character.username ? `@${n.character.username}` : n.character.id, day: n.day, cost: usd(n.cost), limit: usd(n.limit) });
   return (
     <>
@@ -42,7 +44,7 @@ export default function Inbox() {
               columns={[
                 { key: "new", header: "", render: (n) => (n.unread ? <UnreadBadge label={t("admin.inbox.new")} /> : null) },
                 { key: "kind", header: t("admin.inbox.kind"), render: (n) => <Tag>{t(`admin.inbox.kind.${n.kind}`)}</Tag> },
-                { key: "text", header: t("admin.inbox.text"), render: (n) => <Link to={n.kind === "appeal" ? "/moderation/appeals" : `/${n.area}`}>{text(n)}</Link> },
+                { key: "text", header: t("admin.inbox.text"), render: (n) => <Link to={n.kind === "appeal" ? "/moderation/appeals" : n.kind === "payout_overdue" ? "/payouts" : `/${n.area}`}>{text(n)}</Link> },
                 { key: "at", header: t("admin.col.created"), render: (n) => short(n.createdAt) },
               ]}
             />

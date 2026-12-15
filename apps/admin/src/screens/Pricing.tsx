@@ -7,7 +7,8 @@ import { CutSheet } from "../components/AccountStanding.tsx";
 import { tierKey } from "../components/AccountPanel.tsx";
 import { SavedMeta } from "../components/SavedMeta.tsx";
 import { PageHeader } from "../components/Shell.tsx";
-import { Link } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
+import { Rules } from "../components/Rules.tsx";
 import { ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { usePaged } from "../lib/paged.ts";
@@ -22,13 +23,24 @@ const isInt = (s: string) => /^\d+$/.test(s.trim());
 
 /** Editors for the price and quota config keys (each save applies without a deploy and is audited), and cut overrides. */
 export default function Pricing() {
+  const t = useT();
   const config = useCan("config");
   const cuts = useCan("cuts");
+  const rules = useParams().tab === "rules";
+  const navigate = useNavigate();
   return (
     <>
-      <PageHeader meta={config ? <SavedMeta keys={[...RATE_KEYS, "points.packs", "tiers", ...CUT_KEYS, "payout.crypto.networks"]} /> : undefined} />
+      <PageHeader meta={config ? <SavedMeta keys={[...RATE_KEYS, ...ACTION_KEYS, "points.packs", "tiers", ...CUT_KEYS, "payout.crypto.networks"]} /> : undefined} />
+      {config ? (
+        <div className="adm-toolbar">
+          <Chip selected={!rules} onClick={() => navigate("/pricing")}>{t("admin.pricing.tab.prices")}</Chip>
+          <Chip selected={rules} onClick={() => navigate("/pricing/rules")}>{t("admin.pricing.tab.rules")}</Chip>
+        </div>
+      ) : null}
+      {rules && config ? <Rules /> : (
       <div className="adm-cols">
         <div>
+          {config ? <ActionPrices /> : null}
           {config ? <Rates /> : null}
           {config ? <Packs /> : null}
           {config ? <PayoutNetworksEditor /> : null}
@@ -39,11 +51,56 @@ export default function Pricing() {
           {cuts ? <CutOverrides /> : null}
         </div>
       </div>
+      )}
     </>
   );
 }
 
-const RATE_KEYS = ["points.usd_cents_per_point", "payout.fee_pct", "payout.hold_days", "payout.new_hold_days", "payout.new_account_days", "payout.address_change_hold_hours", "boost.points_per_1000", "boost.min_points", "boost.max_points", "boost.max_days"] as const;
+/** Board AdminPricing "points price per action": what one picture, one video, the smallest boost and an extra slot cost */
+const ACTION_KEYS = ["creation.image_points", "creation.video_points", "boost.min_points", "character.extra_slot_points"] as const;
+type ActionKey = (typeof ACTION_KEYS)[number];
+
+function ActionPrices() {
+  const t = useT();
+  const q = useConfigValues<Record<ActionKey, number>>([...ACTION_KEYS]);
+  const save = useSaveConfig();
+  const [draft, setDraft] = useState<Partial<Record<ActionKey, string>>>({});
+  return (
+    <section className="adm-section">
+      <h2>{t("admin.pricing.actions")}</h2>
+      <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={2} />}>
+        {(v) => (
+          <>
+            <DataTable
+              rows={[...ACTION_KEYS]}
+              rowKey={(k) => k}
+              columns={[
+                { key: "action", header: t("admin.pricing.action"), render: (k) => <span className="adm-wrap">{t(`admin.pricing.action.${k}`)}</span> },
+                {
+                  key: "points",
+                  header: t("common.points"),
+                  render: (k) => {
+                    const value = draft[k] ?? String(v[k]);
+                    const ok = isInt(value);
+                    return (
+                      <div className="row" style={{ flexWrap: "nowrap" }}>
+                        <span className="adm-num"><TextField label={t(`admin.pricing.action.${k}`)} inputMode="numeric" value={value} onChange={(x) => setDraft({ ...draft, [k]: x })} /></span>
+                        {draft[k] !== undefined ? <Button size="sm" className="adm-btn" disabled={!ok || save.isPending} onClick={() => save.mutate({ key: k, value: Number(value) }, { onSuccess: () => setDraft(({ [k]: _, ...rest }) => rest) })}>{t("common.save")}</Button> : null}
+                      </div>
+                    );
+                  },
+                },
+              ]}
+            />
+            <ErrorLine error={save.error} />
+          </>
+        )}
+      </QueryView>
+    </section>
+  );
+}
+
+const RATE_KEYS = ["points.usd_cents_per_point", "payout.fee_pct", "payout.hold_days", "payout.new_hold_days", "payout.new_account_days", "payout.address_change_hold_hours", "boost.points_per_1000", "boost.max_points", "boost.max_days"] as const;
 type RateKey = (typeof RATE_KEYS)[number];
 
 function Rates() {
