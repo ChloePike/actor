@@ -39,10 +39,11 @@ export function probe(file: File): Promise<{ width: number; height: number; dura
   });
 }
 
-export async function upload(file: File, meta: { width: number; height: number; durationMs?: number }, signal?: AbortSignal): Promise<UploadedMedia> {
+/** `path` = "/characters/:id/uploads" uploads a chat image as that Character (takeover). */
+export async function upload(file: File, meta: { width: number; height: number; durationMs?: number }, signal?: AbortSignal, path = "/me/uploads"): Promise<UploadedMedia> {
   const kind = mediaKind(file);
   if (!kind) throw new ApiError(400, "bad_request", "unsupported file type");
-  const put = await api<{ key: string; url: string; headers: Record<string, string> }>("/me/uploads", {
+  const put = await api<{ key: string; url: string; headers: Record<string, string> }>(path, {
     method: "POST",
     body: { kind, contentType: file.type, bytes: file.size },
     signal,

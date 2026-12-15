@@ -20,8 +20,11 @@ export function MessageMeta({ time, status }: { time: string; status?: MessageSt
   );
 }
 
-/** Compact composer (iMessage style): shows Send when there is text, otherwise the mic. */
-export function Composer({ placeholder, onSend, onAdd, onMic }: { placeholder?: string; onSend?: (text: string) => void; onAdd?: () => void; onMic?: () => void }) {
+/**
+ * Compact composer (iMessage style): shows Send when there is text, otherwise the mic.
+ * `onType` fires on every edit (the caller throttles typing indicators).
+ */
+export function Composer({ placeholder, onSend, onAdd, onMic, onType }: { placeholder?: string; onSend?: (text: string) => void; onAdd?: () => void; onMic?: () => void; onType?: () => void }) {
   const t = useT();
   placeholder ??= t("chat.placeholder");
   const [text, setText] = useState("");
@@ -40,7 +43,10 @@ export function Composer({ placeholder, onSend, onAdd, onMic }: { placeholder?: 
           placeholder={placeholder}
           aria-label={placeholder}
           dir="auto"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            onType?.();
+          }}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) send(); }}
         />
         {text ? (

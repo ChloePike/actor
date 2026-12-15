@@ -12,20 +12,29 @@
 import type { RealtimeEnv } from "./env.ts";
 import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
-import { REALTIME_SUBPROTOCOL, decodeClient, NotificationKind } from "@app/contracts/realtime";
-import { createLogger } from "@app/core";
+import { REALTIME_SUBPROTOCOL, decodeClient, ErrorCode, NotificationKind } from "@app/contracts/realtime";
+import { AppError, createLogger } from "@app/core";
 import { RecommendState, type Feed, type ListItem, type ReadRequest, type ReadResult, type SignalInput } from "@app/domain/recommend/state";
 import { MESSAGES_OFF_BIT, notificationAllowed } from "@app/domain/accounts";
+import { assertCanChatAs } from "@app/domain/characters";
+import { domainCtx } from "./ctx.ts";
 import { frame } from "./frames.ts";
 
 const TIMELINE_CAP = 1000;
 const DAY_MS = 86_400_000;
 const NOTIF_CAP = 500;
+/** A takeover watch lapses this long after its last subscribe; the studio chat renews it well before */
+const WATCH_MS = 5 * 60_000;
 const log = createLogger({ do: "UserHub" });
 
 interface Attachment {
   accountId: string;
   sessionId: string;
+  /**
+   * Characters this socket may read and type as (takeover), until when. Checked against D1 on subscribe only, so
+   * typing frames cost no query; a removed manager keeps it for at most WATCH_MS.
+   */
+  actingAs?: Record<string, number>;
 }
 
 export interface TimelineItem {
@@ -130,12 +139,16 @@ export class UserHub extends DurableObject<RealtimeEnv> {
           else ws.send(frame({ case: "messageAccepted", value: { conversationId: m.conversationId, clientId: m.clientId, messageId: r.messageId, seq: BigInt(r.seq), createdAtMs: BigInt(r.createdAt), chargedPoints: r.charged } }, ack));
           return;
         }
-        case "markRead":
-          await own(this.ctx).Conversation.getByName(f.body.value.conversationId).markRead(att.accountId, Number(f.body.value.upToSeq));
+        case "markRead": {
+          const as = this.actor(att, f.body.value.asAccountId);
+          if (as) await own(this.ctx).Conversation.getByName(f.body.value.conversationId).markRead(as, Number(f.body.value.upToSeq));
           return;
-        case "typing":
-          await own(this.ctx).Conversation.getByName(f.body.value.conversationId).typing(att.accountId);
+        }
+        case "typing": {
+          const as = this.actor(att, f.body.value.asAccountId);
+          if (as) await own(this.ctx).Conversation.getByName(f.body.value.conversationId).typing(as);
           return;
+        }
         case "resume":
           for (const c of f.body.value.cursors.slice(0, 50)) {
             const msgs = await own(this.ctx).Conversation.getByName(c.conversationId).history(att.accountId, Number(c.lastSeq), 200);
@@ -144,10 +157,21 @@ export class UserHub extends DurableObject<RealtimeEnv> {
           return;
         case "subscribe": {
           const t = f.body.value.topic?.kind;
+          if (t?.case === "conversationId" && f.body.value.asAccountId) {
+            const asId = f.body.value.asAccountId;
+            const ok = (await this.mayActAs(att.accountId, asId)) && (await own(this.ctx).Conversation.getByName(t.value).watch(att.accountId, asId, Date.now() + WATCH_MS));
+            if (!ok) return ws.send(frame({ case: "error", value: { code: ErrorCode.FORBIDDEN, message: "forbidden" } }, ack));
+            ws.serializeAttachment({ ...att, actingAs: { ...att.actingAs, [asId]: Date.now() + WATCH_MS } } satisfies Attachment);
+          }
           if (t?.case === "postId") {
             const counts = await own(this.ctx).CounterShard.getByName(shardOf(t.value)).get(t.value);
             ws.send(frame({ case: "counter", value: { postId: t.value, likes: BigInt(counts.likes), replies: BigInt(counts.replies), reposts: BigInt(counts.reposts), views: BigInt(counts.views) } }, ack));
           }
+          return;
+        }
+        case "unsubscribe": {
+          const t = f.body.value.topic?.kind;
+          if (t?.case === "conversationId" && f.body.value.asAccountId) await own(this.ctx).Conversation.getByName(t.value).unwatch(att.accountId, f.body.value.asAccountId);
           return;
         }
         default:
@@ -156,6 +180,23 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     } catch (e) {
       log.error("ws.message", { err: String(e), case: f.body.case });
       ws.send(frame({ case: "error", value: { code: 7, message: "internal" } }, ack));
+    }
+  }
+
+  /** Who a frame acts as: the account itself, or a Character this socket subscribed to as (takeover); null = refused */
+  private actor(att: Attachment, asId: string): string | null {
+    if (!asId) return att.accountId;
+    return (att.actingAs?.[asId] ?? 0) > Date.now() ? asId : null;
+  }
+
+  private async mayActAs(accountId: string, characterId: string): Promise<boolean> {
+    const ctx = domainCtx(this.env, { toAccount: async () => {}, bumpCounter: async () => {} }, { id: accountId, tier: 0 });
+    try {
+      await assertCanChatAs(ctx, accountId, characterId);
+      return true;
+    } catch (e) {
+      if (e instanceof AppError) return false;
+      throw e;
     }
   }
 

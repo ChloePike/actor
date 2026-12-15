@@ -69,9 +69,11 @@ message Hello {
   UnreadSummary unread = 4;
 }
 
-// Subscribe to live counters of a post (or a conversation)
-message Subscribe { Topic topic = 1; }
-message Unsubscribe { Topic topic = 1; }
+// Subscribe to live counters of a post, or (with as_account_id) watch a conversation as a Character the account
+// owns or manages (takeover): its messages, receipts and typing arrive like the account's own. A watch lapses after
+// a few minutes unless subscribed again.
+message Subscribe { Topic topic = 1; string as_account_id = 2; }
+message Unsubscribe { Topic topic = 1; string as_account_id = 2; }
 
 message Topic {
   oneof kind {
@@ -148,10 +150,11 @@ message ChatMessage {
   string client_id = 7;
 }
 
-message MarkRead { string conversation_id = 1; uint64 up_to_seq = 2; }
+// as_account_id: read or type as a Character being watched (see Subscribe); empty = as the account itself
+message MarkRead { string conversation_id = 1; uint64 up_to_seq = 2; string as_account_id = 3; }
 message ReadReceipt { string conversation_id = 1; string reader_id = 2; uint64 up_to_seq = 3; }
 
-message Typing { string conversation_id = 1; }
+message Typing { string conversation_id = 1; string as_account_id = 2; }
 message TypingEvent { string conversation_id = 1; string account_id = 2; }
 
 message Notification {

@@ -1,6 +1,8 @@
-import { CharacterChatMessage, type CharacterChatSent, CreateCharacter, QUEUE_TABS, UpdateCharacter, UpdateQueuedPost } from "@app/contracts";
+import { CharacterChatMessage, type CharacterChatSent, CharacterUpload, CreateCharacter, QUEUE_TABS, UpdateCharacter, UpdateQueuedPost } from "@app/contracts";
 import { AppError } from "@app/core";
+import { MediaKind } from "@app/contracts/realtime";
 import * as characters from "@app/domain/characters";
+import * as media from "@app/domain/media";
 import * as posts from "@app/domain/posts";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
@@ -72,9 +74,24 @@ export const characterRoutes = router()
     await characters.assertCanChatAs(c.get("ctx"), viewerOf(c).id, id);
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CharacterChatMessage);
-    const r = await c.env.CONVERSATION.getByName(c.req.param("conversationId")).send(id, { clientId: input.clientId, text: input.text, media: [], maxPricePoints: 0, replyToId: "" });
+    const r = await c.env.CONVERSATION.getByName(c.req.param("conversationId")).send(id, {
+      clientId: input.clientId,
+      text: input.text,
+      media: input.media.map((m) => ({ key: m.key, kind: MediaKind.IMAGE, width: m.width, height: m.height, durationMs: 0, nsfw: false, placeholder: "" })),
+      maxPricePoints: 0,
+      replyToId: "",
+    });
     if ("error" in r) throw sendRefused(r);
     return c.json({ messageId: r.messageId, seq: r.seq, createdAt: r.createdAt } satisfies CharacterChatSent, 201);
+  })
+  // Chat images are owned by the Character, so the message claims them as its sender like any chat image.
+  .post("/:id/uploads", async (c) => {
+    const id = c.req.param("id");
+    const ctx = c.get("ctx");
+    await characters.assertCanChatAs(ctx, viewerOf(c).id, id);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, CharacterUpload);
+    return c.json(await media.requestUpload(ctx, id, "image", input.contentType, input.bytes));
   })
   .get("/:id", async (c) => c.json(await characters.settings(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
   .patch("/:id", async (c) => {

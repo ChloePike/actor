@@ -6,7 +6,7 @@
 import type { RealtimeEnv } from "./env.ts";
 import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
-import type { ChatHistory } from "@app/contracts";
+import type { ChatHistory, ChatMessageView } from "@app/contracts";
 import { create, toBinary } from "@bufbuild/protobuf";
 import { MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
 import { AppError, newId } from "@app/core";
@@ -17,6 +17,7 @@ import { entitlementsOf } from "@app/domain/config";
 import type { RealtimePort } from "@app/domain/context";
 import { domainCtx } from "./ctx.ts";
 import { frame } from "./frames.ts";
+import { messagePrice, type PriceLookup } from "./pricing.ts";
 import { REPLY_QUEUE_SCHEMA, ReplyQueue, type ReplyStep } from "./reply-queue.ts";
 import { shardOf } from "./user-hub.ts";
 
@@ -32,10 +33,14 @@ export interface OutgoingMessage {
 
 type SendResult = { messageId: string; seq: number; createdAt: number; charged: number } | { error: ErrorCode; message: string };
 
+/** A history entry as stored: media by key only, the API adds the public URLs */
+type StoredMessage = Omit<ChatMessageView, "media"> & { media: Array<Omit<ChatMessageView["media"][number], "url">> };
+
 interface Member {
   account_id: string;
   kind: "human" | "character";
   last_read_seq: number;
+  paid_start: number;
 }
 
 export class Conversation extends DurableObject<RealtimeEnv> {
@@ -60,6 +65,8 @@ export class Conversation extends DurableObject<RealtimeEnv> {
           UNIQUE (sender_id, client_id)
         );
         CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+        -- Owners and managers watching the chat as a Character member (takeover): they get its frames until expires_at
+        CREATE TABLE IF NOT EXISTS watchers (watcher_id TEXT NOT NULL, as_id TEXT NOT NULL, expires_at INTEGER NOT NULL, PRIMARY KEY (watcher_id, as_id));
         -- What the Character reply harness keeps with a message: written by a model (ai), read as heavy, a language asked for
         CREATE TABLE IF NOT EXISTS message_marks (id TEXT PRIMARY KEY, ai INTEGER NOT NULL DEFAULT 0, heavy INTEGER NOT NULL DEFAULT 0, asks_language TEXT);
         -- A Character reply waiting for its time (scheduleReply): typing shown, then each text, at human pace
@@ -86,7 +93,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   }
 
   private members(): Member[] {
-    return this.sql.exec("SELECT account_id, kind, last_read_seq FROM members").toArray() as unknown as Member[];
+    return this.sql.exec("SELECT account_id, kind, last_read_seq, paid_start FROM members").toArray() as unknown as Member[];
   }
 
   private conversationId(): string {
@@ -114,15 +121,17 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     if (dup) return { messageId: dup.id as string, seq: dup.seq as number, createdAt: dup.created_at as number, charged: dup.charged as number };
 
     const ctx = domainCtx(this.env, this.realtimePort(), { id: senderId, tier: 0 });
-    const prices: Array<{ recipientId: string; price: number }> = [];
-    for (const m of members) {
-      if (m.account_id !== senderId) prices.push({ recipientId: m.account_id, price: await this.priceFor(m.account_id, senderId) });
-    }
+    const sender = members.find((m) => m.account_id === senderId)!;
+    const initiator = this.sql.exec("SELECT sender_id FROM messages ORDER BY seq LIMIT 1").toArray()[0];
+    const priced = await messagePrice(
+      { memberIds: members.map((m) => m.account_id), initiatorId: (initiator?.sender_id as string | undefined) ?? null, senderStarted: sender.paid_start === 1 },
+      senderId,
+      this.priceLookup(),
+    );
 
     // Daily cap on a human's messages to Characters, by the sender's tier. Paid messages do not count
     // (the spec's suggestion while that rule is open).
-    const sender = members.find((m) => m.account_id === senderId);
-    if (sender?.kind === "human" && members.some((m) => m.kind === "character") && prices.every((p) => p.price <= 0)) {
+    if (sender.kind === "human" && members.some((m) => m.kind === "character") && !priced) {
       const limit = (await entitlementsOf(ctx, senderId))?.chatPerDay ?? null;
       if (limit !== null && !(await own(this.ctx).UserHub.getByName(senderId).useChatQuota(limit, Date.now()))) {
         return { error: ErrorCode.CHAT_LIMIT, message: `limit:${limit}` };
@@ -145,27 +154,26 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       return { error, message };
     };
 
-    // Charge each recipient's price (in group chats usually only one charges)
     let charged = 0;
-    for (const { recipientId, price } of prices) {
-      if (price <= 0) continue;
+    if (priced) {
+      const { payeeId, price } = priced;
       if (price > msg.maxPricePoints) return refuse(ErrorCode.PAYMENT_REQUIRED, `price:${price}`);
       try {
         await commerce.transfer(ctx, {
           payerId: senderId,
-          payeeId: recipientId,
+          payeeId,
           points: price,
           paidReason: "message_sent",
           earnedReason: "message_received",
           ref: { type: "message", id: `${this.conversationId()}:${msg.clientId}` },
-          idemKey: `msg:${this.conversationId()}:${senderId}:${msg.clientId}:${recipientId}`,
+          idemKey: `msg:${this.conversationId()}:${senderId}:${msg.clientId}:${payeeId}`,
         });
       } catch (e) {
         if (e instanceof AppError && e.code === "payment_required") return refuse(ErrorCode.PAYMENT_REQUIRED, "insufficient points");
         if (msg.media.length) await media.releaseMessage(ctx, ref);
         throw e;
       }
-      charged += price;
+      charged = price;
       this.sql.exec("UPDATE members SET paid_start = 1 WHERE account_id = ?", senderId);
     }
 
@@ -177,7 +185,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     if (ai) this.sql.exec("INSERT INTO message_marks (id, ai) VALUES (?, 1) ON CONFLICT(id) DO UPDATE SET ai = 1", id);
     this.sql.exec("UPDATE members SET last_read_seq = ? WHERE account_id = ?", seq, senderId);
     // A newer message from a person replaces any reply still waiting: its own reply job answers both.
-    if (sender?.kind === "human") this.replies.clear();
+    if (sender.kind === "human") this.replies.clear();
     else if (!ai) this.replies.clear(senderId);
 
     const conversationId = this.conversationId();
@@ -186,14 +194,14 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       value: { conversationId, messageId: id, seq: BigInt(seq), senderId, content: body, createdAtMs: BigInt(now), clientId: msg.clientId },
     });
     const preview = msg.text || (msg.media.length ? "[media]" : "");
-    // Deliver to every member's UserHub, including the sender's other devices
+    // Deliver to every member's UserHub, including the sender's other devices, and to takeover watchers
     const deliveries = members.map(async (m) => {
       const hub = own(this.ctx).UserHub.getByName(m.account_id);
       const peer = members.find((x) => x.account_id !== m.account_id)?.account_id ?? "";
       await hub.conversationUpdated({ conversationId, lastSeq: seq, preview, peerId: peer, updatedAt: now, fromSelf: m.account_id === senderId });
       await hub.deliver(bytes);
     });
-    this.ctx.waitUntil(Promise.allSettled(deliveries));
+    this.ctx.waitUntil(Promise.allSettled([...deliveries, ...this.toWatchers(bytes, null)]));
 
     // Character recipients: queue a reply (model + memory run in the jobs Worker)
     const jobs = members
@@ -204,20 +212,37 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     return { messageId: id, seq, createdAt: now, charged };
   }
 
-  /** Recipient's price for this sender: start price for the first message, then per-message; free if the recipient follows the sender and exempts follows */
-  private async priceFor(recipientId: string, senderId: string): Promise<number> {
-    const p = await one<{ start_price: number; per_message: number; exempt_followed: number }>(
-      this.env.DB_CORE.withSession("first-unconstrained"),
-      "SELECT start_price, per_message, exempt_followed FROM message_pricing WHERE account_id = ?",
-      recipientId,
-    );
-    if (!p || (p.start_price <= 0 && p.per_message <= 0)) return 0;
-    if (p.exempt_followed) {
-      const f = await one(this.env.DB_CORE.withSession("first-unconstrained"), "SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?", recipientId, senderId);
-      if (f) return 0;
-    }
-    const started = (this.sql.exec("SELECT paid_start FROM members WHERE account_id = ?", senderId).toArray()[0]?.paid_start as number) ?? 0;
-    return started ? p.per_message : Math.max(p.start_price, p.per_message);
+  /** Prices are read from the D1 primary: a price just changed must not be undercut by a stale replica. */
+  private priceLookup(): PriceLookup {
+    const db = () => this.env.DB_CORE.withSession("first-unconstrained");
+    return {
+      pricing: async (accountId) => {
+        const p = await one<{ start_price: number; per_message: number; exempt_followed: number }>(db(), "SELECT start_price, per_message, exempt_followed FROM message_pricing WHERE account_id = ?", accountId);
+        return p ? { startPrice: p.start_price, perMessage: p.per_message, exemptFollowed: !!p.exempt_followed } : null;
+      },
+      follows: async (followerId, followeeId) => !!(await one(db(), "SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?", followerId, followeeId)),
+    };
+  }
+
+  /**
+   * Takeover: `watcherId` (already checked by its UserHub to be an owner or manager of `asId`) gets this chat's
+   * messages, and the receipts and typing of the other members, until `expiresAt`. Its screen renews the watch.
+   */
+  watch(watcherId: string, asId: string, expiresAt: number): boolean {
+    if (!this.members().some((m) => m.account_id === asId && m.kind === "character")) return false;
+    this.sql.exec("DELETE FROM watchers WHERE expires_at <= ?", Date.now());
+    this.sql.exec("INSERT INTO watchers (watcher_id, as_id, expires_at) VALUES (?, ?, ?) ON CONFLICT(watcher_id, as_id) DO UPDATE SET expires_at = excluded.expires_at", watcherId, asId, expiresAt);
+    return true;
+  }
+
+  unwatch(watcherId: string, asId: string): void {
+    this.sql.exec("DELETE FROM watchers WHERE watcher_id = ? AND as_id = ?", watcherId, asId);
+  }
+
+  /** Frames for the watchers; `fromId` set = a receipt or typing of that member, not sent to those watching as it */
+  private toWatchers(bytes: Uint8Array, fromId: string | null): Promise<void>[] {
+    const rows = this.sql.exec("SELECT DISTINCT watcher_id FROM watchers WHERE expires_at > ? AND as_id <> ?", Date.now(), fromId ?? "").toArray();
+    return rows.map((r) => own(this.ctx).UserHub.getByName(r.watcher_id as string).deliver(bytes));
   }
 
   /** Catch-up after reconnect, returned as encoded frames */
@@ -242,7 +267,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   }
 
   /** History page for scrolling up, newest first */
-  page(accountId: string, beforeSeq: number | null, limit: number): Omit<ChatHistory, "peer"> {
+  page(accountId: string, beforeSeq: number | null, limit: number): Omit<ChatHistory, "peer" | "messages"> & { messages: StoredMessage[] } {
     if (!this.members().some((m) => m.account_id === accountId)) return { messages: [], readUpTo: {} as Record<string, number> };
     const rows = beforeSeq
       ? this.sql.exec("SELECT seq, id, sender_id, content, charged, created_at FROM messages WHERE seq < ? ORDER BY seq DESC LIMIT ?", beforeSeq, limit).toArray()
@@ -279,7 +304,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
         members.map((m) => {
           const hub = own(this.ctx).UserHub.getByName(m.account_id);
           return m.account_id === accountId ? hub.conversationRead(conversationId, upToSeq) : hub.deliver(receipt);
-        }),
+        }).concat(this.toWatchers(receipt, accountId)),
       ),
     );
   }
@@ -295,13 +320,16 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     this.sql.exec("UPDATE messages SET content = ? WHERE id = ?", next, messageId);
   }
 
-    /** Typing indicator: forwarded, never stored */
+  /** Typing indicator: forwarded, never stored */
   async typing(accountId: string): Promise<void> {
+    const members = this.members();
+    if (!members.some((m) => m.account_id === accountId)) return;
     const conversationId = this.conversationId();
     const bytes = frame({ case: "typing", value: { conversationId, accountId } });
-    for (const m of this.members()) {
+    for (const m of members) {
       if (m.account_id !== accountId) this.ctx.waitUntil(own(this.ctx).UserHub.getByName(m.account_id).deliver(bytes));
     }
+    for (const p of this.toWatchers(bytes, accountId)) this.ctx.waitUntil(p);
   }
 
   /** Write back a Character reply generated by the jobs Worker */
