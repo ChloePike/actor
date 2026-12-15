@@ -39,7 +39,7 @@ export default function Watch() {
                   }} onError={() => setFailedSrc(ep.hls)} />
               ) : null}
               {ep.locked ? (
-                <UnlockPanel seriesId={s.id} pricing={s.pricing} idx={ep.idx} price={ep.price} onUnlocked={() => void q.refetch()} />
+                <UnlockPanel series={s} idx={ep.idx} price={ep.price} onUnlocked={() => void q.refetch()} />
               ) : ep.hls && failedSrc === ep.hls ? (
                 <LoadFailed onRetry={() => void q.refetch()} />
               ) : endedIdx === ep.idx && next ? (

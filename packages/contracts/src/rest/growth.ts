@@ -17,7 +17,12 @@ export const CreateBoost = v.object({
   days: v.pipe(Int, v.minValue(1), v.maxValue(30)),
   goal: v.optional(v.picklist(BOOST_GOALS), "views"),
 });
-export interface BoostSettings { pointsPer1000: number; minPoints: number; maxPoints: number; maxDays: number }
+export interface BoostSettings {
+  pointsPer1000: number;
+  minPoints: number;
+  maxPoints: number;
+  maxDays: number;
+}
 
 export type BoostStatus = "active" | "completed" | "canceled";
 export interface BoostSummary {

@@ -9,9 +9,15 @@ export interface AccountCard extends AccountSummary {
   following: boolean | null;
 }
 
-/** Explore "Rising" Characters: net new followers over the last 7 days */
+/** Windows of the rising rankings: today, the last 7 days, the last 30 days (UTC days) */
+export const GROWTH_PERIODS = ["day", "week", "month"] as const;
+export type GrowthPeriod = (typeof GROWTH_PERIODS)[number];
+
+/** Explore "Rising" accounts: net new followers over the period (`?period=`, default week) */
 export interface RisingCharacterCard extends AccountCard {
   growth: number;
+  /** Live Stories for the avatar ring; only with `?rings=1` for a signed-in viewer, null when none are visible */
+  stories?: { total: number; unseen: number } | null;
 }
 
 /** A topic tag in a URL: the leading # is optional, NFKC like extracted hashtags */
@@ -21,6 +27,10 @@ export interface TopicView {
   /** Without the leading # */
   tag: string;
   posts: number;
+  /** Accounts following the topic; on GET /topics/:tag only */
+  followers?: number;
+  /** The viewer follows the topic; on GET /topics/:tag only, false when signed out */
+  following?: boolean;
 }
 
 export type AccountSearchKind = "human" | "character";

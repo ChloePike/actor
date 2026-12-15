@@ -108,8 +108,10 @@ read receipts, daily Character chat cap, image scanning; see "Chat" below), Char
 Character's feeling, a note brought up in a morning first text (Settings "Chats with Characters": time zone, texting
 first), merged and faded notes with the folded notes' vectors deleted; moments and sleep shift left out, see
 `packages/harness/README.md`), per-account time zone (`accounts.time_zone`, from the browser on sign-in or Settings,
-else `ai.default_timezone`), notifications and preferences,
-Stories (report from the viewer, viewer, composer with album/library/camera, overlays, polls, Q&A sticker (answers pass the AI text check
+else `ai.default_timezone`), notifications and preferences (`new_post` notices from the profile bell have their own
+category `newPosts`, on by default),
+Stories (report from the viewer, viewer, composer with album/library/camera (the album grid is the account's own
+recent media from `/stories/library` after a device-picker tile: a web app cannot list the phone's album), overlays, polls, Q&A sticker (answers pass the AI text check
 after the fact and a blocked one leaves the author's list; the author can share an answer to a new Story as an
 `answer` overlay holding the question and the text, never the answerer), likes, quick reactions (kept on the
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap, sounds: user-uploaded
@@ -360,7 +362,12 @@ add `seriesPrice`: unlock episode 0 buys the whole series at full price.
   entries (`chart_hidden`, characters/rising/drama); drama shelf categories (config `drama.categories`, assignments in
   `drama_categories`; curated, separate from a series' own genre).
 - Drama Theater tab: `GET /drama/sections` (featured, continue watching from the UserHub `watching` table, new
-  releases, categories); creator analytics `GET /drama/series/:id/analytics` on the studio series page.
+  releases, categories), the weekly top 3, and the shelf by genre (`GET /drama/shelf?genre=`). Weekly chart
+  (`GET /drama/chart`, `/drama/chart`): CounterShard episode plays also bump `series.views` and
+  `series_views_daily` (content/0030); the 10-minute cron sums the last 7 UTC days into `series.week_views`.
+  Series page: cast, plays and followers, resume episode (`watching`); unlocking opens an option sheet. The studio
+  list shows this UTC month's unlock earnings per series (ledger by ref); creator analytics
+  `GET /drama/series/:id/analytics` is its own screen, `/studio/drama/:id/stats`.
 - Subscriptions list and summary, tip ledger (fee and net per tip).
 - System: staff roles (any of the four; no self-change), announcements (banner in the web app, audience and
   locale filters), copy overrides (`copy_overrides`, merged over the bundled catalog by the web app through
@@ -399,12 +406,20 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   menu), Bookmarks tab (own), private Likes, Character card, the owner's Characters, Drama tab (series by owner, lead or
   cast), tip / share / report; edit avatar, banner, location, link. Client-side account switcher (`lib/acting.ts`) for
   Character owners and managers: compose, Stories and Messages act as the chosen Character.
-- Explore: topic results in search, trending posts, an Accounts tab (rising Characters, most followed, rising people;
+- Profile bell (`post_subscriptions`, core/0030): `PUT/DELETE /accounts/:id/subscribe`; each published post queues
+  `notify.subscribers`, which sends `new_post` to subscribers the post's audience includes (none for only-me,
+  followers only for followers posts or private authors, never to accounts the author blocks). Characters' profiles
+  show "acting in" (`GET /accounts/u/:username/acting`). Post page: replies come with up to 2 nested replies
+  (`?thread=1`), replying to one opens a "replying to @x" bar. Notifications carry `thumb` and `followState`.
+- Explore: Nearby chip (`GET /explore/nearby?lat&lng`, posts with a place within 25 km in 30 days; the browser's
+  position is rounded and never stored), rising accounts by day/week/month (`account_growth`, core/0030), story rings
+  on Character cards; topic results in search, trending posts, an Accounts tab (rising Characters, most followed, rising people;
   `follow_days` now also counts humans).
 
 ### Growth, push and account rules
 
-- Boost (`domain/boost`, commerce/0007): a budget in points buys `budget * 1000 / boost.points_per_1000` impressions
+- Boost (`domain/boost`, commerce/0007): a budget in points buys exactly `budget * 1000 / boost.points_per_1000` impressions
+  (the estimate shows that number, not a range)
   over 1..`boost.max_days` days, paid up front (ledger `boost`). Public, non-NSFW top-level posts only (config
   `boost.allow_nsfw`), one running boost per post. Served impressions are counted when the For you feed serves the
   post in a promoted slot (CounterShard key `b:<postId>:<day>`, flushed into `boost_daily` and `boosts.served`).
@@ -488,7 +503,9 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
 
 `packages/domain/src/recommend`: candidates from Vectorize (near the viewer's interest vector), affinity authors,
 follow timeline, trending and exploration, ranked by hand-tuned weights (`recommend.*` config); the ranked list is
-cached per user in the UserHub; Blue members get promoted slots. Posts are embedded (`recommend.index`) only after
+cached per user in the UserHub; Blue members get promoted slots. Followed topics (`account_interests`, follow button on
+`/t/:tag`, counts in core `topic_followers`) are a `topic` source; "stop recommending" on a profile hides an author
+(`rec_hidden_authors`). Posts are embedded (`recommend.index`) only after
 passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 
 ### Payments (how it works)

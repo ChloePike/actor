@@ -1,4 +1,4 @@
-import { ChangeUsername, ProfilePatch, Username, type AccountCard, type FollowState, type MeView, type Page, type ProfileView } from "@app/contracts";
+import { ChangeUsername, ProfilePatch, Username, type AccountCard, type ActingInView, type FollowState, type MeView, type Page, type ProfileView } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as characters from "@app/domain/characters";
@@ -8,6 +8,7 @@ import * as drama from "@app/domain/drama";
 import * as graph from "@app/domain/graph";
 import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
+import * as recommend from "@app/domain/recommend";
 import * as stories from "@app/domain/stories";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
@@ -71,13 +72,14 @@ export const accountRoutes = router()
     const ctx = c.get("ctx");
     const a = await resolve(ctx, c.req.param("username"));
     const viewerId = ctx.viewer?.id ?? null;
-    const [summaries, rel, ring, card, tippable, known] = await Promise.all([
+    const [summaries, rel, ring, card, tippable, known, subscribed] = await Promise.all([
       accounts.summaries(ctx, [a.id]),
       graph.relationship(ctx, a.id),
       stories.ringOf(ctx, a),
       a.kind === "character" ? characters.card(ctx, a.id) : Promise.resolve(null),
       creator.approvedAmong(ctx, [a.id]),
       viewerId && viewerId !== a.id ? graph.knownFollowers(ctx, viewerId, a.id, KNOWN_SAMPLE) : Promise.resolve(null),
+      viewerId && viewerId !== a.id ? graph.subscribed(ctx, viewerId, a.id) : Promise.resolve(false),
     ]);
     const summary = summaries.get(a.id);
     // An account that blocked the viewer looks like a missing one.
@@ -103,7 +105,7 @@ export const accountRoutes = router()
       character: card,
       tippable: tippable.has(a.id),
       knownFollowers: known ? { sample: known.ids.flatMap((id) => knownNames.get(id) ?? []), total: known.total } : null,
-      viewer: { following: rel.following, followsYou: rel.followsYou, requested: rel.requested, isSelf: ctx.viewer?.id === a.id, manages: rel.manages, canView: rel.canView, blocking: rel.blocking, muting: rel.muting },
+      viewer: { following: rel.following, followsYou: rel.followsYou, requested: rel.requested, isSelf: ctx.viewer?.id === a.id, manages: rel.manages, canView: rel.canView, blocking: rel.blocking, muting: rel.muting, subscribed },
       createdAt: new Date(a.created_at).toISOString(),
       stories: ring,
     } satisfies ProfileView);
@@ -122,6 +124,11 @@ export const accountRoutes = router()
     const ctx = c.get("ctx");
     const a = await resolve(ctx, c.req.param("username"));
     return c.json(await drama.byAccount(ctx, a.id, c.req.query("cursor"), limitOf(c)));
+  })
+  .get("/u/:username/acting", async (c) => {
+    const ctx = c.get("ctx");
+    const a = await resolve(ctx, c.req.param("username"));
+    return c.json((a.kind === "character" ? await drama.actingIn(ctx, a.id, limitOf(c, 10, 20)) : { items: [], total: 0 }) satisfies ActingInView);
   })
   .get("/u/:username/characters", async (c) => {
     const ctx = c.get("ctx");
@@ -154,6 +161,20 @@ export const accountRoutes = router()
   })
   .delete("/:id/follow", async (c) => {
     await graph.unfollow(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
+  })
+  // Profile bell: a notification for each new post of the account
+  .put("/:id/subscribe", async (c) => {
+    await graph.subscribe(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
+    return c.body(null, 204);
+  })
+  .delete("/:id/subscribe", async (c) => {
+    await graph.subscribe(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
+    return c.body(null, 204);
+  })
+  // "Stop recommending this account" (profile menu): the account leaves the viewer's For you feeds.
+  .post("/:id/not-interested", async (c) => {
+    await recommend.stopRecommending(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.body(null, 204);
   })
   .get("/:id/follow-requests", async (c) => c.json(await graph.followRequests(c.get("ctx"), viewerOf(c).id, c.req.param("id"), c.req.query("cursor"), limitOf(c))))

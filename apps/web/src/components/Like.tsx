@@ -14,6 +14,8 @@ export function LikeButton({ path, liked: initialLiked, count: initialCount, siz
   const t = useT();
   const [liked, setLiked] = useState(initialLiked);
   const [count, setCount] = useState(initialCount);
+  // Board Motion: the heart pops only when the viewer likes it, not for posts that arrive liked
+  const [played, setPlayed] = useState(false);
   const like = useMutation({
     mutationFn: (on: boolean) => api(path, { method: on ? "PUT" : "DELETE" }),
     onMutate: (on) => {
@@ -26,7 +28,7 @@ export function LikeButton({ path, liked: initialLiked, count: initialCount, siz
     },
   });
   return (
-    <button type="button" className="post__action post__action--like" aria-label={t(liked ? "post.unlike" : "post.like")} aria-pressed={liked} onClick={() => like.mutate(!liked)}>
+    <button type="button" className={played ? "post__action post__action--like is-played" : "post__action post__action--like"} aria-label={t(liked ? "post.unlike" : "post.like")} aria-pressed={liked} onClick={() => (setPlayed(true), like.mutate(!liked))}>
       <Icon name="heart" size={size} filled={liked} />
       {count || showZero ? <span>{compactNumber(Math.max(0, count))}</span> : null}
     </button>

@@ -42,6 +42,7 @@ const routes: RouteObject[] = [
         children: [
           { index: true, lazy: screen(() => import("../screens/Home.tsx")) },
           { path: "/drama", lazy: screen(() => import("../screens/Drama.tsx")) },
+          { path: "/drama/chart", lazy: named(() => import("../screens/Drama.tsx"), "DramaChart") },
           { path: "/s/:id/e/:idx", lazy: screen(() => import("../screens/Watch.tsx")) },
           {
             // The inbox stays beside the open chat on wide screens (the shell's split layout)
@@ -75,6 +76,7 @@ const routes: RouteObject[] = [
           { path: "/studio/drama/:id", lazy: named(() => import("../screens/StudioDrama.tsx"), "StudioSeriesHome") },
           { path: "/studio/drama/:id/edit", lazy: named(() => import("../screens/StudioDrama.tsx"), "StudioSeriesEdit") },
           { path: "/studio/drama/:id/pricing", lazy: named(() => import("../screens/StudioDrama.tsx"), "StudioSeriesSettings") },
+          { path: "/studio/drama/:id/stats", lazy: named(() => import("../screens/StudioDrama.tsx"), "StudioSeriesStats") },
           { path: "/studio/:id", lazy: named(() => import("../screens/CharacterSettings.tsx"), "CharacterSettingsIndex") },
           { path: "/studio/:id/profile", lazy: named(() => import("../screens/CharacterSettings.tsx"), "CharacterProfile") },
           { path: "/studio/:id/publishing", lazy: named(() => import("../screens/CharacterSettings.tsx"), "CharacterPublishing") },

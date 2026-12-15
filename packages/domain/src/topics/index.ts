@@ -6,6 +6,7 @@
 import type { AdminTopicFilter, AdminTopicView, Page, PostView, TopicView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
+import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import * as graph from "../graph/index.ts";
 import * as posts from "../posts/index.ts";
@@ -108,11 +109,23 @@ export async function trending(ctx: Ctx, cursor: string | undefined, limit: numb
   };
 }
 
-/** Topic header; an unknown tag is an empty topic, not an error (the page invites the first post). Blocked = not_found. */
+/**
+ * Topic header with its followers; an unknown tag is an empty topic, not an error (the page invites the first post).
+ * Blocked = not_found.
+ */
 export async function topic(ctx: Ctx, tag: string): Promise<TopicView> {
-  const r = await one<{ tag: string; posts: number; blocked_at: number | null }>(ctx.db.get("content"), "SELECT tag, posts, blocked_at FROM topics WHERE tag = ?", tag);
+  const [r, follow] = await Promise.all([
+    one<{ tag: string; posts: number; blocked_at: number | null }>(ctx.db.get("content"), "SELECT tag, posts, blocked_at FROM topics WHERE tag = ?", tag),
+    accounts.topicFollow(ctx, tag, ctx.viewer?.id ?? null),
+  ]);
   if (r?.blocked_at) throw new AppError("not_found");
-  return r ? { tag: r.tag, posts: r.posts } : { tag, posts: 0 };
+  return { tag: r?.tag ?? tag, posts: r?.posts ?? 0, ...follow };
+}
+
+/** Follow a topic (its posts become For you candidates, see recommend) or stop; blocked topics cannot be followed. */
+export async function follow(ctx: Ctx, accountId: string, tag: string, on: boolean): Promise<void> {
+  if (on) await assertNotBlocked(ctx, tag);
+  await accounts.followTopic(ctx, accountId, tag, on);
 }
 
 /** Topic search (search page, composer picker): tags starting with the query (primary key range, case-insensitive), most posts first; blocked tags left out */

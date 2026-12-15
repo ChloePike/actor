@@ -18,11 +18,14 @@ import { QuoteCard } from "./QuoteCard.tsx";
 import { TipSheet } from "./TipSheet.tsx";
 import type { MessageKey } from "@app/i18n";
 
-function Action({ icon, label, count, pressed, onClick }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void }) {
+/** Board Motion: repost turns half a turn and thickens, bookmark fills and pops; only after the viewer's own tap */
+function Action({ icon, label, count, pressed, onClick, motion }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void; motion?: "repost" | "bookmark" }) {
   const t = useT();
+  const [played, setPlayed] = useState(false);
+  const cls = motion ? `post__action post__action--${motion}${played ? " is-played" : ""}` : "post__action";
   return (
-    <button type="button" className="post__action" aria-label={t(label)} aria-pressed={pressed} onClick={onClick}>
-      <Icon name={icon} size={20} />
+    <button type="button" className={cls} aria-label={t(label)} aria-pressed={pressed} onClick={onClick ? () => (setPlayed(true), onClick()) : undefined}>
+      <Icon name={icon} size={20} filled={motion === "bookmark" && pressed} strong={motion === "repost" && pressed} />
       {count !== undefined ? <span>{compactNumber(count)}</span> : null}
     </button>
   );
@@ -100,7 +103,7 @@ function RepostButton({ post }: { post: PostView }) {
   const pick = (f: () => void) => () => (setOpen(false), f());
   return (
     <>
-      <Action icon="repost" label={state.on ? "post.undoRepost" : "post.repost"} count={state.n} pressed={state.on} onClick={shareable || state.on ? () => setOpen(true) : undefined} />
+      <Action icon="repost" motion="repost" label={state.on ? "post.undoRepost" : "post.repost"} count={state.n} pressed={state.on} onClick={shareable || state.on ? () => setOpen(true) : undefined} />
       {open
         ? createPortal(
             <Sheet label={t("post.repostMenu")} onClose={() => setOpen(false)}>
@@ -177,7 +180,25 @@ function DetailAvatar({ post }: { post: PostView }) {
  * CounterShard. `tippable` (post page only) adds the tip action. `pinned`: shown as the profile's pinned post (the
  * menu then offers to unpin it).
  */
-export function PostCard({ post, tippable, pinned = false, variant = "feed", menuSlot }: { post: PostView; tippable?: boolean; pinned?: boolean; variant?: PostVariant; menuSlot?: HTMLElement | null }) {
+export function PostCard({
+  post,
+  tippable,
+  pinned = false,
+  variant = "feed",
+  menuSlot,
+  replyingTo,
+  onReply,
+}: {
+  post: PostView;
+  tippable?: boolean;
+  pinned?: boolean;
+  variant?: PostVariant;
+  menuSlot?: HTMLElement | null;
+  /** Replies nested under a reply on the post page: the parent's author, shown as "Replying to @x" */
+  replyingTo?: string;
+  /** Post page replies: the reply action opens the reply bar for this post instead of opening it */
+  onReply?: (post: PostView) => void;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -258,7 +279,11 @@ export function PostCard({ post, tippable, pinned = false, variant = "feed", men
     </p>
   ) : null;
   const like = <LikeButton path={`/posts/${post.id}/like`} liked={post.viewer.liked} count={post.counts.likes} showZero />;
-  const comment = (
+  const comment = onReply ? (
+    <button type="button" className="post__action" aria-label={t("post.reply")} onClick={() => onReply(post)}>
+      <Icon name="comment" size={20} />
+    </button>
+  ) : (
     <Link to={`/p/${post.id}`} className="post__action" aria-label={t("post.reply")}>
       <Icon name="comment" size={20} />
       {variant !== "reply" ? <span>{compactNumber(post.counts.replies)}</span> : null}
@@ -273,7 +298,7 @@ export function PostCard({ post, tippable, pinned = false, variant = "feed", men
 
   if (variant === "reply") {
     return (
-      <article className="post post--reply">
+      <article className={replyingTo !== undefined ? "post post--reply post--nested" : "post post--reply"}>
         <Link to={profile}>
           <Avatar src={post.author.avatar} size={36} alt={post.author.displayName} />
         </Link>
@@ -286,6 +311,7 @@ export function PostCard({ post, tippable, pinned = false, variant = "feed", men
               {audience}
             </span>
           </Link>
+          {replyingTo !== undefined ? <div className="post__replying">{t("post.replyingTo", { username: replyingTo })}</div> : null}
           {place}
           {body}
           <Media post={post} />
@@ -360,7 +386,7 @@ export function PostCard({ post, tippable, pinned = false, variant = "feed", men
         {like}
         {comment}
         {me ? <RepostButton post={{ ...post, visibility }} /> : <Action icon="repost" label="post.repost" count={post.counts.reposts} />}
-        <Action icon="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
+        <Action icon="bookmark" motion="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
         {tippable ? <Action icon="gift" label="post.tip" onClick={() => setTipping(true)} /> : null}
         <Action icon="share" label="post.share" onClick={share} />
       </div>

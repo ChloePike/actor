@@ -83,6 +83,10 @@ export interface StudioSeries {
   cadence: DramaCadence | null;
   /** Earliest scheduled publish time */
   nextEpisodeAt: number | null;
+  /** Supporting Characters */
+  supporting: number;
+  /** Net points the owner earned from this series' unlocks this UTC month, refunds taken back */
+  monthEarnings: number;
 }
 
 /** GET /drama/studio/series/:id: every editable field of a series the viewer owns */
@@ -159,6 +163,9 @@ export const IngestEpisode = v.object({
   publishAt: v.optional(v.pipe(v.string(), v.isoTimestamp())),
 });
 
+/** GET /drama/shelf: the theater ranking, optionally one genre */
+export const ShelfQuery = v.object({ genre: v.optional(DramaGenre), cursor: v.optional(v.string()) });
+
 /** Viewer-independent series data (rankings, cacheable) */
 export interface SeriesCard {
   id: string;
@@ -166,13 +173,32 @@ export interface SeriesCard {
   synopsis: string;
   cover: string | null;
   lead: { id: string; username: string; displayName: string };
+  /** Published episodes */
   episodes: number;
+  plannedEpisodes: number | null;
+  genre: DramaGenre | null;
+  status: SeriesStatus;
+  /** Episode plays, all time */
+  views: number;
   pricing: DramaPricing;
   nsfw: boolean;
 }
 
 export interface SeriesView extends SeriesCard {
   following: boolean;
+}
+
+/** GET /accounts/u/:username/acting: a Character's live series (lead or cast), latest update first */
+export interface ActingInView {
+  items: Array<{
+    series: SeriesCard;
+    role: "lead" | "cast";
+    completed: boolean;
+    /** A new episode came out in the last 7 days of an ongoing series */
+    updated: boolean;
+  }>;
+  /** All live series it appears in */
+  total: number;
 }
 
 export interface EpisodeView {
@@ -207,9 +233,13 @@ export interface DramaFeedItem {
 export interface SeriesDetail extends SeriesView {
   episodeList: EpisodeView[];
   cadence: DramaCadence | null;
-  genre: DramaGenre | null;
-  plannedEpisodes: number | null;
-  status: SeriesStatus;
+  followers: number;
+  /** Lead first, then the supporting Characters */
+  cast: Array<{ account: AccountSummary; role: "lead" | "supporting" }>;
+  /** The account that made the series ("created by @x") */
+  owner: { id: string; username: string };
+  /** Episode to continue from: the one after the last the viewer played to the end, null if they have not watched */
+  resumeEpisode: number | null;
   /** The viewer holds a whole-series unlock */
   seriesUnlocked: boolean;
   /** Earliest episode transcoded and scheduled but not yet published */

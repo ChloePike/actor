@@ -105,7 +105,7 @@ const feedIds = async (viewer: string, cursor?: string, limit = 50, now = NOW, p
 const authorsOf = (page: { items: Array<{ author: { id: string } }> }) => page.items.map((p) => p.author.id);
 
 describe("ranking", () => {
-  const w: Weights = { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4, creator: 0.5 };
+  const w: Weights = { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4, creator: 0.5, topic: 1 };
   const cand = (id: string, authorId: string, o: Partial<Candidate> = {}): Candidate => ({
     id,
     authorId,
@@ -267,7 +267,7 @@ describe("indexing and signals", () => {
     const own = post("viewer", "my own post");
     await signal("viewer", "like", "post", own);
     const r = await store.read("viewer", "post", { listId: null, offset: 0, limit: 1, maxAgeMs: 1, seenTtlMs: 1, affinityHalfLifeMs: 1, affinityLimit: 10, since: 0, now: NOW });
-    expect(r).toEqual({ miss: { interest: null, avoid: null, affinity: [], seen: [], followed: [] } });
+    expect(r).toEqual({ miss: { interest: null, avoid: null, affinity: [], seen: [], hiddenAuthors: [], followed: [] } });
   });
 
   it("decays affinity with time", async () => {

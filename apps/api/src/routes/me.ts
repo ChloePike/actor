@@ -18,6 +18,11 @@ import { router } from "../lib/app.ts";
 import { limit, viewerOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
 
+/** Notices whose subject is a post, shown with its thumbnail */
+const POST_KINDS = new Set(["like", "reply", "mention", "repost", "comment_like", "new_post"]);
+/** Notices from a new follower, shown with a follow-back button */
+const FOLLOW_KINDS = new Set(["follow", "follow_accepted"]);
+
 /** Notices of a decision on the account; their subject is the decision (account_penalties) id */
 const DECISION_KINDS = new Set(["penalty_warn", "penalty_restrict", "penalty_suspend", "content_removed"]);
 
@@ -26,14 +31,19 @@ export const meRoutes = router()
     const me = viewerOf(c);
     const items = await c.env.USER_HUB.getByName(me.id).notifications(c.req.query("before") ?? null, limitOf(c, 30, 100));
     const ctx = c.get("ctx");
-    const [actors, decisions] = await Promise.all([
+    const followers = [...new Set(items.filter((i) => FOLLOW_KINDS.has(i.kind)).map((i) => i.actor_id))];
+    const [actors, decisions, thumbs, following] = await Promise.all([
       accounts.summaries(ctx, items.map((i) => i.actor_id)),
       moderation.decisionSummaries(ctx, items.filter((i) => DECISION_KINDS.has(i.kind)).map((i) => i.subject_id)),
+      posts.thumbnails(ctx, [...new Set(items.filter((i) => POST_KINDS.has(i.kind)).map((i) => i.subject_id))]),
+      graph.followStates(ctx, me.id, followers),
     ]);
     return c.json({
       items: items.map((i): NotificationView => {
         const decision = DECISION_KINDS.has(i.kind) ? decisions.get(i.subject_id) : undefined;
-        return { id: i.id, kind: i.kind, actor: actors.get(i.actor_id) ?? null, subjectId: i.subject_id, createdAt: i.created_at, read: !!i.read, ...(decision ? { decision } : {}) };
+        const thumb = POST_KINDS.has(i.kind) ? thumbs.get(i.subject_id) : undefined;
+        const followState = FOLLOW_KINDS.has(i.kind) ? following.get(i.actor_id) : undefined;
+        return { id: i.id, kind: i.kind, actor: actors.get(i.actor_id) ?? null, subjectId: i.subject_id, createdAt: i.created_at, read: !!i.read, ...(decision ? { decision } : {}), ...(thumb ? { thumb } : {}), ...(followState ? { followState } : {}) };
       }),
     });
   })

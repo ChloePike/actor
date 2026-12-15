@@ -1,7 +1,7 @@
 import type { LibraryItemView, SoundView, StoryQuotaView, StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, EmptyState, Icon, type IconName, Sheet, Skeleton, Tabs } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, Icon, type IconName, Sheet, Skeleton } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -61,7 +61,7 @@ const aiItem = (pick: AiPick): Picked => {
   return { source: "library", item: { key: i.key, kind: i.kind, thumb: i.posterUrl ?? i.url, width: i.width, height: i.height, durationMs: i.durationMs, createdAt: "" } };
 };
 
-export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: SharedAnswer; sound?: SoundView; ai?: AiPick; onDone: (username: string) => void }) {
+export function StoryComposer({ answer, sound: reused, ai, onDone, onClose }: { answer?: SharedAnswer; sound?: SoundView; ai?: AiPick; onDone: (username: string) => void; onClose: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -146,8 +146,15 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
   ) : null;
 
   if (!picked) {
-    const tabs: MessageKey[] = ["stories.tabs.album", "stories.tabs.library", "stories.tabs.camera", "stories.tabs.ai"];
+    // Board StoryPick: source chips in this order
+    const tabs: MessageKey[] = ["stories.tabs.album", "stories.tabs.library", "stories.tabs.ai", "stories.tabs.camera"];
     return (
+      <>
+      <div className="edit-head composer__head">
+        <button type="button" className="edit-head__cancel" onClick={onClose}>{t("common.close")}</button>
+        <h1 className="edit-head__title">{t("stories.new")}</h1>
+        <span className="edit-head__cancel" aria-hidden />
+      </div>
       <div className="stack" style={{ paddingTop: 12 }}>
         {chars.data?.items.length && !answer ? (
           <div className="row" style={{ flexWrap: "wrap", gap: 8, padding: "0 16px" }}>
@@ -158,20 +165,23 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
             ))}
           </div>
         ) : null}
-        <Tabs items={tabs.map((k) => t(k))} active={tab} onChange={setTab} />
+        <div className="story-sources">
+          {tabs.map((k, i) => <Chip key={k} selected={tab === i} onClick={() => setTab(i)}>{t(k)}</Chip>)}
+        </div>
         {tab === 0 ? (
-          <EmptyState icon="images" title={t("stories.pick")} text={t("stories.pickText", { s: MAX_VIDEO_S })}>
-            <Button onClick={() => input.current?.click()}>{t("stories.pick")}</Button>
-            <span className="muted">{quotaLine}</span>
-          </EmptyState>
+          <>
+            {quotaLine ? <p className="story-album__hint">{quotaLine}</p> : null}
+            <StoryAlbum onDevice={() => input.current?.click()} onPick={(item) => (setProblem(null), setPicked({ source: "library", item }))} />
+          </>
         ) : null}
         {tab === 1 ? <StoryLibrary onPick={(item) => (setProblem(null), setPicked({ source: "library", item }))} /> : null}
-        {tab === 2 ? <StoryCamera maxSeconds={MAX_VIDEO_S} onCapture={(f) => void choose(f)} /> : null}
-        {tab === 3 ? <AiImageTool targets={["story"]} maxPost={0} onUse={(pick) => (setProblem(null), setNsfw(pick.nsfw), setPicked(aiItem(pick)))} /> : null}
+        {tab === 3 ? <StoryCamera maxSeconds={MAX_VIDEO_S} onCapture={(f) => void choose(f)} /> : null}
+        {tab === 2 ? <AiImageTool targets={["story"]} maxPost={0} onUse={(pick) => (setProblem(null), setNsfw(pick.nsfw), setPicked(aiItem(pick)))} /> : null}
         {alert}
         {fileInput}
         {limitDialog}
       </div>
+      </>
     );
   }
 
@@ -257,6 +267,36 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
       {alert}
       {limitDialog}
     </>
+  );
+}
+
+/**
+ * Album tab (board StoryPick). A web app cannot list the phone's album, so the grid holds the viewer's own recent
+ * media (scanned uploads and generated pictures and videos, the library's list) after a first tile that opens the
+ * device picker; on phones that picker also offers the camera.
+ */
+function StoryAlbum({ onDevice, onPick }: { onDevice: () => void; onPick: (item: LibraryItemView) => void }) {
+  const t = useT();
+  return (
+    <div className="story-album">
+      <button type="button" className="story-album__tile story-album__device" onClick={onDevice}>
+        <Icon name="images" size={24} />
+        {t("stories.pick")}
+      </button>
+      <PagedList<LibraryItemView>
+        queryKey={["stories", "library"]}
+        path="/stories/library"
+        skeleton={[0, 1, 2, 3, 4].map((i) => <span key={`s${i}`} className="story-album__tile" aria-hidden />)}
+        empty={<p className="story-album__empty">{t("stories.pickText", { s: MAX_VIDEO_S })}</p>}
+      >
+        {(item) => (
+          <button key={item.key} type="button" className="story-album__tile story-library__item" aria-label={t(item.kind === "video" ? "stories.libraryVideo" : "stories.libraryImage")} onClick={() => onPick(item)}>
+            {item.thumb ? <img src={item.thumb} alt="" loading="lazy" /> : null}
+            {item.kind === "video" ? <Icon name="play" size={18} /> : null}
+          </button>
+        )}
+      </PagedList>
+    </div>
   );
 }
 

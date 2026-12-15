@@ -13,6 +13,8 @@ get trending (home) or the shelf order (drama), both without NSFW and, for home,
 3. Candidates (`buildList`), in parallel:
    - Vectorize top-K near the interest vector (filtered by `kind`, `nsfw`, `created_at`);
    - recent items by the top `recommend.affinity_authors` authors, plus the follow timeline;
+   - posts (home feed only) from the newest 100 under the topics the viewer follows (`account_interests`; topic
+     follow on `/t/:tag` and onboarding interests are the same list);
    - trending (`posts.score` / `series.score`, refreshed by the 10-minute cron);
    - `recommend.explore_count` random picks from the newest items.
 4. Filters: already served or marked "not interested", own items, NSFW unless the viewer is old enough (`age.min_nsfw`) and opted in,
@@ -40,6 +42,7 @@ and `recommend.affinity_half_life_days`.
 | `visit`    | profile `GET /accounts/u/:username` (each visit adds up)  | affinity             |
 | `watched`  | `POST /drama/series/:id/watched`, sent by the player at the end of an episode | interest + affinity |
 | `not_interested` | `POST /posts/:id/not-interested` (post menu)        | avoid vector, affinity down, hides the item |
+| `not_interested` on subject `account` | `POST /accounts/:id/not-interested` (profile menu "stop recommending") | affinity down, hides the author |
 
 Interactions with one's own items are ignored.
 
@@ -47,7 +50,8 @@ Interactions with one's own items are ignored.
 sum (same half-life as the interest), subtracts the weight from the author's affinity (which can go below zero; the
 affinity feature saturates both ways, and only positive authors feed the affinity source), keeps the item in
 `rec_hidden` (the newest 500, never recommended again) and drops the feed's cached list, so the next page is ranked
-with the change. When ranking, a second Vectorize query near the avoid vector marks neighbours at or above
+with the change. On an account it skips the vector, keeps the author in `rec_hidden_authors` (newest 500), whose
+items are never recommended (followed authors' posts still reach the Following feed). When ranking, a second Vectorize query near the avoid vector marks neighbours at or above
 `recommend.avoid_similarity`, and their score loses `weights.avoid` times that similarity. One summed vector means
 several unrelated dislikes blur into each other; the hidden item and the author penalty do not.
 
@@ -99,14 +103,14 @@ Analytics Engine, index = viewer id:
 | impression    | `impression`, feed, item id, author id, source       | position, score     |
 | interaction   | `interaction`, signal, item id, author id            | signal weight       |
 
-Sources: `vector`, `follow`, `affinity`, `trending`, `explore`, `promoted`. Joining impressions to interactions by
+Sources: `vector`, `follow`, `affinity`, `topic`, `trending`, `explore`, `promoted`. Joining impressions to interactions by
 viewer and item gives the per-source and per-position interaction rates to tune `recommend.weights` with.
 
 ## Admin config (`recommend.*`)
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `recommend.weights` | similarity 3, affinity 2, follow 1.5, freshness 1, engagement 1.5, trending 1, priority 0.5, language 0.5, explore 1, avoid 4 | Score weights; each feature is in 0..1 (avoid is subtracted) |
+| `recommend.weights` | similarity 3, affinity 2, follow 1.5, freshness 1, engagement 1.5, trending 1, priority 0.5, language 0.5, explore 1, topic 1, avoid 4 | Score weights; each feature is in 0..1 (avoid is subtracted) |
 | `recommend.signals` | like 1, reply 2, bookmark 1.5, follow 3, visit 0.5, watched 2, not_interested 3 | Weight per interaction |
 | `recommend.avoid_similarity` | 0.6 | Neighbours of the avoid vector at least this similar are ranked lower |
 | `recommend.author_penalty` | 0.5 | Multiplier per item already taken from the same author |

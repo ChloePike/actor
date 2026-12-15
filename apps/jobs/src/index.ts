@@ -6,7 +6,7 @@ import * as content from "./handlers/character-content.ts";
 import * as creation from "./handlers/creation.ts";
 import * as social from "./handlers/character-social.ts";
 import { sendOtp, staffAlert } from "./handlers/email.ts";
-import { fanoutPost } from "./handlers/fanout.ts";
+import { fanoutPost, notifySubscribers } from "./handlers/fanout.ts";
 import { deleteObjects, hold, image, refreshSeries, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
@@ -31,6 +31,7 @@ type Handlers = { [K in Job["type"]]: (env: Env, job: Extract<Job, { type: K }>,
 
 const handlers: Handlers = {
   "fanout.post": fanoutPost,
+  "notify.subscribers": notifySubscribers,
   notify,
   "push.send": pushSend,
   "push.digest": pushDigest,

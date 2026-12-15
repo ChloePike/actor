@@ -5,6 +5,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../lib/api.ts";
 import { ReportSheet } from "./Report.tsx";
+import { showToast } from "./Toast.tsx";
 
 type Kind = "block" | "mute";
 
@@ -23,7 +24,8 @@ export function shareLink(path: string) {
 }
 
 /**
- * Visitor's "more" menu on a profile (board ProfileMenu): share, copy link, mute / unmute, block and report.
+ * Visitor's "more" menu on a profile (board ProfileMenu): share, copy link, stop recommending, mute / unmute, block and
+ * report.
  * Blocking asks for confirmation; unblocking is on the profile itself.
  */
 export function AccountActions({ accountId, username, muting, onChange }: { accountId: string; username: string; muting: boolean; onChange: () => void }) {
@@ -33,6 +35,10 @@ export function AccountActions({ accountId, username, muting, onChange }: { acco
   const m = useBlockToggle(accountId, () => {
     close();
     onChange();
+  });
+  const stop = useMutation({
+    mutationFn: () => api(`/accounts/${accountId}/not-interested`, { method: "POST" }),
+    onSuccess: () => showToast(t("profile.stopRecommendingDone", { username })),
   });
   const act = (f: () => void) => () => {
     close();
@@ -46,6 +52,7 @@ export function AccountActions({ accountId, username, muting, onChange }: { acco
             <Sheet label={t("common.more")} onClose={close}>
               <MenuRow onClick={act(() => shareLink(`/u/${username}`))}>{t("profile.share")}</MenuRow>
               <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/u/${username}`))}>{t("post.copyLink")}</MenuRow>
+              <MenuRow onClick={act(() => stop.mutate())}>{t("profile.stopRecommending")}</MenuRow>
               <MenuRow onClick={() => m.mutate({ kind: "mute", on: !muting })}>{t(muting ? "profile.unmute" : "post.muteAuthor", { username })}</MenuRow>
               <MenuRow onClick={() => setOpen("block")}>{t("post.blockAuthor", { username })}</MenuRow>
               <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow>

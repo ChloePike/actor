@@ -65,7 +65,7 @@ const hasVideo = (xs: Picked[]) => xs.some((x) => x.uploaded?.kind === "video");
  * screen), and copywriting help on the full composer; crop, filters, text and stickers for picked images
  * (ImageEditor, in the browser) everywhere.
  */
-export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, onDone, onCancel }: { replyTo?: string; quoteOf?: string; compact?: boolean; draftId?: string; ai?: AiPick; onDone?: (saved: "posted" | "draft") => void; onCancel?: () => void }) {
+export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, onDone, onCancel }: { replyTo?: string; quoteOf?: string; compact?: boolean; draftId?: string; ai?: AiPick; autoFocus?: boolean; onDone?: (saved: "posted" | "draft") => void; onCancel?: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const { me } = useSession();
@@ -257,6 +257,7 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, onDone, onC
             ref={area}
             className="reply-bar__input"
             rows={1}
+            autoFocus={autoFocus}
             value={text}
             maxLength={MAX_TEXT}
             dir="auto"
@@ -271,6 +272,7 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, onDone, onC
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !empty && !busy) submit.mutate("posted");
+              if (e.key === "Escape" && onCancel) onCancel();
             }}
           />
           <IconButton icon="images" variant="plain" label={t("compose.addImages")} disabled={images.length >= POST_MEDIA_MAX || hasVideo(images)} onClick={() => files.current?.click()} />

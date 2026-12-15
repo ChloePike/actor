@@ -33,7 +33,9 @@ export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.
     env.DB_CORE.prepare("DELETE FROM character_feuds WHERE character_id = ?1 OR opponent_id = ?1").bind(job.accountId),
     env.DB_CORE.prepare("DELETE FROM character_actions WHERE character_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("UPDATE character_slots SET renew = 0 WHERE owner_id = ?").bind(job.accountId),
+    env.DB_CORE.prepare("UPDATE topic_followers SET n = MAX(n - 1, 0) WHERE tag IN (SELECT tag FROM account_interests WHERE account_id = ?)").bind(job.accountId),
     env.DB_CORE.prepare("DELETE FROM account_interests WHERE account_id = ?").bind(job.accountId),
+    env.DB_CORE.prepare("DELETE FROM post_subscriptions WHERE account_id = ?1 OR subscriber_id = ?1").bind(job.accountId),
     env.DB_CORE.prepare(
       "UPDATE accounts SET status = 'deleted', username = NULL, display_name = '', bio = '', avatar_key = NULL, banner_key = NULL, link_url = NULL, location = NULL, birthday = NULL, muted_words = '[]', pinned_post_id = NULL, delete_after = NULL, updated_at = ? WHERE id = ?",
     ).bind(now, job.accountId),

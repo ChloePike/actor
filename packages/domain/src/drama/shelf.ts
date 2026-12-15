@@ -30,7 +30,7 @@ export async function sections(ctx: Ctx, locale: string, featuredIds: string[]):
     continueWatching: recent.flatMap((r) => {
       const series = watchedCards.get(r.seriesId);
       // Resume at the next episode unless the last one watched was the latest
-      return series ? [{ series, episode: Math.min(r.episode + 1, series.episodes) }] : [];
+      return series ? [{ series, watched: r.episode, episode: Math.min(r.episode + 1, series.episodes) }] : [];
     }),
     newReleases: fresh,
     categories: categories.map((c, i) => ({ key: c.key, name: nameOf(c, locale), items: rows[i]! })).filter((c) => c.items.length),
@@ -82,8 +82,9 @@ export async function analytics(ctx: Ctx, actorId: string, seriesId: string): Pr
     seriesId,
   );
   const commerce = ctx.db.get("commerce");
-  const [unlocks, tips] = await Promise.all([
+  const [unlocks, payers, tips] = await Promise.all([
     many<{ episode_idx: number; n: number; points: number }>(commerce, "SELECT episode_idx, COUNT(*) AS n, SUM(points) AS points FROM unlocks INDEXED BY unlocks_series WHERE series_id = ? AND refunded_at IS NULL GROUP BY episode_idx", seriesId),
+    one<{ n: number }>(commerce, "SELECT COUNT(DISTINCT account_id) AS n FROM unlocks INDEXED BY unlocks_series WHERE series_id = ? AND refunded_at IS NULL", seriesId),
     // Episode tips go to the series owner (drama.tip); read through the owner's tips, newest first, bounded
     eps.length
       ? one<{ points: number | null }>(
@@ -102,6 +103,7 @@ export async function analytics(ctx: Ctx, actorId: string, seriesId: string): Pr
     followers: s.followers,
     revenue: { episodes: unlocks.filter((u) => u.episode_idx > 0).reduce((a, u) => a + u.points, 0), wholeSeries: whole?.points ?? 0, tips: tips?.points ?? 0 },
     unlocks: unlocks.reduce((a, u) => a + u.n, 0),
+    payers: payers?.n ?? 0,
     episodes: eps.map((e) => ({
       idx: e.idx,
       title: e.title,

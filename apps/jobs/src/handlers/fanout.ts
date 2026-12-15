@@ -1,5 +1,5 @@
 import type { Job } from "@app/core";
-import { followerIdsPage } from "@app/domain/graph";
+import { followerIdsPage, subscribersPage } from "@app/domain/graph";
 import { fanInThreshold } from "@app/domain/posts";
 import { jobCtx } from "../ctx.ts";
 import { one } from "@app/db";
@@ -35,4 +35,17 @@ export async function fanoutPost(env: Env, job: Extract<Job, { type: "fanout.pos
   const item = [{ postId: job.postId, authorId: job.authorId, createdAt }];
   await Promise.allSettled(recipients.map((id) => env.USER_HUB.getByName(id).timelinePush(item)));
   if (ids.length === PAGE) await env.JOBS.send({ ...job, createdAt, after: ids[ids.length - 1] }, { contentType: "json" });
+}
+
+/**
+ * new_post notifications for the author's post subscribers who are in the post's audience (graph.subscribersPage);
+ * only-me posts notify nobody. One page per run, like the fan-out.
+ */
+export async function notifySubscribers(env: Env, job: Extract<Job, { type: "notify.subscribers" }>): Promise<void> {
+  const p = await one<{ visibility: string; author_private: number }>(env.DB_CONTENT, "SELECT visibility, author_private FROM posts WHERE id = ? AND status = 'published'", job.postId);
+  if (!p || p.visibility === "private") return;
+  const ctx = jobCtx(env);
+  const ids = await subscribersPage(ctx, job.authorId, p.visibility === "followers" || !!p.author_private, job.after ?? null, PAGE);
+  await ctx.jobs.dispatchMany(ids.map((accountId) => ({ type: "notify" as const, accountId, kind: "new_post", actorId: job.authorId, subjectId: job.postId })));
+  if (ids.length === PAGE) await ctx.jobs.dispatch({ ...job, after: ids[ids.length - 1] });
 }

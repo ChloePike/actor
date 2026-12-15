@@ -5,6 +5,8 @@
 export type Job =
   | { type: "fanout.post"; postId: string; authorId: string; createdAt?: number; after?: string }
   | { type: "notify"; accountId: string; kind: string; actorId: string; subjectId: string }
+  /** new_post notifications to the author's post subscribers (profile bell), one page per run */
+  | { type: "notify.subscribers"; postId: string; authorId: string; after?: string }
   /** A push without an in-app notification (chat messages: subjectId is the conversation) */
   | { type: "push.send"; accountId: string; kind: string; actorId: string; subjectId: string }
   /** The summary push at the end of the account's quiet hours */

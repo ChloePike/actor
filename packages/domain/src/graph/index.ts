@@ -1,6 +1,6 @@
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import { batch, many, one, run, stmt, type Db } from "@app/db";
-import type { BlockedAccountView, FollowRequestView, FollowState, Page } from "@app/contracts";
+import type { BlockedAccountView, FollowRequestView, FollowState, GrowthPeriod, Page } from "@app/contracts";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import { assertCanView } from "./visibility.ts";
@@ -25,8 +25,9 @@ export async function knownFollowers(ctx: Ctx, viewerId: string, targetId: strin
 }
 
 const DAY = 86_400_000;
-/** Window of the Characters "Rising" ranking, in UTC days including today */
-export const GROWTH_DAYS = 7;
+/** Windows of the "Rising" rankings, in UTC days including today; follow_days keeps the longest */
+const GROWTH_PERIODS: Record<GrowthPeriod, number> = { day: 1, week: 7, month: 30 };
+export const GROWTH_DAYS = GROWTH_PERIODS.month;
 
 /**
  * Adds delta to today's follower change of ?3 (the rising rankings of Characters and people). ?1 = day, ?2 = delta;
@@ -44,13 +45,16 @@ function followDay(db: Db, ctx: Ctx, accountId: string, delta: number, cond = ""
   );
 }
 
-/** Hourly: rebuilds character_growth (net new followers in the window) and prunes older day rows. */
+/** Hourly: rebuilds account_growth (net new followers per period) and prunes day rows older than the longest one. */
 export async function refreshGrowth(ctx: Ctx): Promise<void> {
   const db = ctx.db.get("core");
+  const today = Math.floor(ctx.now / DAY);
   await batch(db, [
-    stmt(db, "DELETE FROM follow_days WHERE day <= ?", Math.floor(ctx.now / DAY) - GROWTH_DAYS),
-    stmt(db, "DELETE FROM character_growth"),
-    stmt(db, "INSERT INTO character_growth (account_id, growth) SELECT account_id, SUM(delta) FROM follow_days GROUP BY account_id HAVING SUM(delta) > 0"),
+    stmt(db, "DELETE FROM follow_days WHERE day <= ?", today - GROWTH_DAYS),
+    stmt(db, "DELETE FROM account_growth"),
+    ...Object.entries(GROWTH_PERIODS).map(([period, days]) =>
+      stmt(db, "INSERT INTO account_growth (period, account_id, growth) SELECT ?, account_id, SUM(delta) FROM follow_days WHERE day > ? GROUP BY account_id HAVING SUM(delta) > 0", period, today - days),
+    ),
   ]);
 }
 
@@ -250,6 +254,20 @@ export async function isFollowing(ctx: Ctx, followerId: string, followeeIds: str
   return new Set(rows.map((r) => r.followee_id));
 }
 
+/** The follower's state toward each account (follow-back buttons on notifications) */
+export async function followStates(ctx: Ctx, followerId: string, ids: string[]): Promise<Map<string, FollowState>> {
+  if (!ids.length) return new Map();
+  const rows = await many<{ id: string; state: FollowState }>(
+    ctx.db.get("core"),
+    `SELECT value AS id, CASE WHEN EXISTS (SELECT 1 FROM follows WHERE follower_id = ?1 AND followee_id = value) THEN 'following'
+       WHEN EXISTS (SELECT 1 FROM follow_requests WHERE requester_id = ?1 AND target_id = value) THEN 'requested' ELSE 'none' END AS state
+       FROM json_each(?2)`,
+    followerId,
+    JSON.stringify(ids),
+  );
+  return new Map(rows.map((r) => [r.id, r.state]));
+}
+
 /** Followers / following list, gated like the account's posts; cursor = (created_at, id) */
 /**
  * A page of an account's followers or followings, or (`known`) the accounts the viewer follows that follow it.
@@ -296,4 +314,44 @@ export async function followerIdsPage(db: D1Database | D1DatabaseSession, accoun
     ...(after ? [accountId, after, limit] : [accountId, limit]),
   );
   return rows.map((r) => r.follower_id);
+}
+
+// ---------- Post notifications (profile bell) ----------
+
+/** Turn "notify me when this account posts" on or off; only for accounts the subscriber may see, never one's own */
+export async function subscribe(ctx: Ctx, subscriberId: string, accountId: string, on: boolean): Promise<void> {
+  const db = ctx.db.get("core");
+  if (!on) {
+    await run(db, "DELETE FROM post_subscriptions WHERE account_id = ? AND subscriber_id = ?", accountId, subscriberId);
+    return;
+  }
+  if (subscriberId === accountId) throw new AppError("bad_request");
+  const rel = await assertCanView(ctx, accountId);
+  if (rel.blocking) throw new AppError("forbidden");
+  await run(db, "INSERT OR IGNORE INTO post_subscriptions (account_id, subscriber_id, created_at) VALUES (?, ?, ?)", accountId, subscriberId, ctx.now);
+}
+
+export async function subscribed(ctx: Ctx, subscriberId: string, accountId: string): Promise<boolean> {
+  return !!(await one(ctx.db.get("core"), "SELECT 1 FROM post_subscriptions WHERE account_id = ? AND subscriber_id = ?", accountId, subscriberId));
+}
+
+/**
+ * A page of the subscribers to notify about a new post: the author has not blocked them, and when only followers may
+ * see the post (followers-only post or private author) they follow the author. The notify job drops recipients who
+ * blocked or muted the author.
+ */
+export async function subscribersPage(ctx: Ctx, accountId: string, followersOnly: boolean, after: string | null, limit: number): Promise<string[]> {
+  const rows = await many<{ id: string }>(
+    ctx.db.get("core"),
+    `SELECT s.subscriber_id AS id FROM post_subscriptions s
+      WHERE s.account_id = ?1 AND s.subscriber_id > ?2
+        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.account_id = ?1 AND b.target_id = s.subscriber_id AND b.kind = 'block')
+        AND (?3 = 0 OR EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = s.subscriber_id AND f.followee_id = ?1))
+      ORDER BY s.subscriber_id LIMIT ?4`,
+    accountId,
+    after ?? "",
+    followersOnly ? 1 : 0,
+    limit,
+  );
+  return rows.map((r) => r.id);
 }

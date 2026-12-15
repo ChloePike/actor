@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { relativeTime, shortAge } from "../lib/format.ts";
+import { shareLink } from "./AccountActions.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { HighlightActions, SaveToHighlight } from "./Highlights.tsx";
 import { PagedList } from "./PagedList.tsx";
@@ -278,11 +279,14 @@ export function StoryViewer({
             <IconButton variant="plain" icon={muted ? "volume-off" : "volume"} label={t(muted ? "stories.unmute" : "stories.mute")} aria-pressed={muted} onClick={() => setMuted(!muted)} />
           </span>
         ) : null}
-        {reel.canManage ? null : (
-          <span style={{ marginInlineStart: story.sound ? undefined : "auto" }}>
+        {/* Board StoryOwn: one's own Story has the manage menu up here as well */}
+        <span style={{ marginInlineStart: story.sound ? undefined : "auto" }}>
+          {reel.canManage ? (
+            <IconButton variant="plain" icon="more" label={t("stories.manage")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
+          ) : (
             <IconButton variant="plain" icon="more" label={t("report.action")} aria-haspopup="dialog" onClick={() => setReporting(true)} />
-          </span>
-        )}
+          )}
+        </span>
       </div>
       {story.sound ? (
         <Link to={`/sounds/${story.sound.id}`} className="story__sound">
@@ -292,6 +296,11 @@ export function StoryViewer({
       ) : null}
       {reel.canManage ? (
         <div className="story__foot">
+          {story.recentViewers?.length ? (
+            <span className="story__stack" aria-hidden>
+              {story.recentViewers.map((v) => <Avatar key={v.id} src={v.avatar} size={24} alt="" />)}
+            </span>
+          ) : null}
           <button type="button" className="story__views grow" aria-haspopup="dialog" onClick={() => setViewersOpen(true)}>
             {t("stories.views", { n: story.views ?? 0 })}
             {story.likes ? <> · {t("stories.likes", { n: story.likes })}</> : null}
@@ -301,7 +310,9 @@ export function StoryViewer({
               {t("stories.answers", { n: story.answers ?? 0 })}
             </button>
           ) : null}
-          <IconButton variant="plain" icon="more" label={t("stories.manage")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
+          <IconButton variant="plain" icon="share" label={t("post.share")} onClick={() => shareLink(`/stories/${account.username}`)} />
+          {/* Same menu as the header's button; a different name keeps the two apart for assistive tech */}
+          <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
         </div>
       ) : (
         <ReplyBar
@@ -370,18 +381,13 @@ function StoryViewers({ storyId, views, onClose }: { storyId: string; views: num
           empty={<Empty icon="profile" title="stories.viewersEmpty" />}
         >
           {(v) => (
-            <AccountRow
-              key={v.account.id}
-              account={v.account}
-              trailing={
-                <span className="row muted" style={{ gap: 6, fontSize: 13 }}>
-                  {v.reaction ? <span role="img" aria-label={t("stories.viewerReacted", { emoji: v.reaction })}>{v.reaction}</span> : null}
-                  {v.liked ? <span className="sui-like-on" role="img" aria-label={t("stories.viewerLiked")}><Icon name="heart" size={16} /></span> : null}
-                  {v.replied ? <span>{t("stories.viewerReplied")}</span> : null}
-                  {relativeTime(v.viewedAt)}
-                </span>
-              }
-            />
+            // Board StoryViewers: 40px avatar, name, and what the viewer did ("replied" over "liked")
+            <Link key={v.account.id} to={`/u/${v.account.username}`} className="story-viewer">
+              <Avatar src={v.account.avatar} size={40} alt="" />
+              <span className="grow" style={{ minWidth: 0 }}><NameLine name={v.account.displayName} verified={v.account.verified} ai={v.account.kind === "character"} /></span>
+              {v.reaction ? <span role="img" aria-label={t("stories.viewerReacted", { emoji: v.reaction })}>{v.reaction}</span> : null}
+              {v.replied || v.liked ? <span className="story-viewer__did">{t(v.replied ? "stories.viewerReplied" : "stories.viewerLiked")}</span> : null}
+            </Link>
           )}
         </PagedList>
       </div>

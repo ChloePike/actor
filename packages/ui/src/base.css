@@ -6,9 +6,6 @@ button { font: inherit; }
 img, video { display: block; max-width: 100%; }
 .sui-visually-hidden { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .sui-like-on { color: var(--like); }
-.sui-skel { animation: sui-skel-pulse 1.4s ease-in-out infinite; }
-@keyframes sui-skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
-@media (prefers-reduced-motion: reduce) { .sui-skel { animation: none; } }
 .sui-overlay { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.6); display: flex; align-items: flex-end; justify-content: center; animation: sui-fade var(--motion-base) linear; }
 .sui-overlay > .sui-sheet { width: 100%; max-width: 600px; }
 .sui-overlay--center { align-items: center; padding: 24px; }

@@ -108,3 +108,77 @@ a.studio-row:hover { background: var(--surface); }
 .ai-screen { display: flex; flex-direction: column; min-height: 100dvh; }
 .ai-screen > .stack, .ai-screen > .stack > .stack { flex: 1; }
 .ai-screen .ai-footer { margin-top: auto; position: sticky; bottom: 0; background: var(--bg); }
+
+/* Board DramaManage */
+.studio-series { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.studio-series__cover { flex: none; width: 72px; }
+.studio-series__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.studio-series__head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.studio-series__head .status-tag { line-height: 18px; }
+.studio-series__line { font-size: 13px; line-height: 18px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-series__earned { margin-top: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+.studio-series__chevron { align-self: center; display: flex; color: var(--text-muted); }
+
+/* Board DramaPricing */
+.price-form { display: flex; flex-direction: column; padding-bottom: 24px; }
+.price-form__label { padding: 16px 16px 8px; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.price-card { margin: 12px 16px 0; border-radius: 16px; background: var(--surface); overflow: hidden; }
+.price-form__label + .price-card { margin-top: 4px; }
+.price-mode { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 16px; cursor: pointer; position: relative; }
+.price-mode--off { opacity: 0.5; cursor: default; }
+.price-mode__input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.price-mode:has(.price-mode__input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.price-mode__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.price-mode__hint { font-size: 13px; line-height: 18px; color: var(--text-muted); }
+.price-mode__radio { flex: none; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--border); }
+.price-mode__input:checked ~ .price-mode__radio { border: 6px solid var(--text); }
+.price-range { padding: 16px 16px 4px; }
+.price-range__head { display: flex; align-items: baseline; justify-content: space-between; }
+.price-range__label { font-size: 13px; line-height: 18px; color: var(--text-muted); }
+.price-range__value { font-size: 20px; line-height: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.price-range__input { display: block; width: calc(100% - 20px); height: 24px; margin: 6px 10px -2px; background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer; }
+.price-range__input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--text) var(--fill), var(--border) var(--fill)); }
+.price-range__input::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--text) var(--fill), var(--border) var(--fill)); }
+.price-range__input::-webkit-slider-thumb { -webkit-appearance: none; width: 24px; height: 24px; margin-top: -10px; box-sizing: border-box; border-radius: 50%; background: var(--text); border: 4px solid var(--bg); }
+.price-range__input::-moz-range-thumb { width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; background: var(--text); border: 4px solid var(--bg); }
+.price-range__input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.price-range__bounds { display: flex; justify-content: space-between; font-size: 12px; line-height: 16px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.price-toggle { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 6px 12px; box-sizing: border-box; }
+.price-toggle__icon { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--bg); display: flex; align-items: center; justify-content: center; }
+.price-toggle__text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.price-toggle__label { font-weight: 600; }
+.price-toggle__hint { font-size: 13px; line-height: 18px; color: var(--text-muted); }
+.price-note { margin: 12px 16px 0; padding: 12px 14px; border-radius: 12px; background: var(--surface); font-size: 14px; line-height: 20px; color: var(--text-muted); }
+
+/* Board DramaCreate */
+.series-form { display: flex; flex-direction: column; gap: 8px; padding: 16px; }
+.series-form__top { display: flex; gap: 14px; align-items: flex-start; }
+.series-form__cover { position: relative; flex: none; width: 96px; }
+.series-form__label { margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.lead-pick { display: flex; gap: 14px; flex-wrap: wrap; padding-top: 4px; }
+.lead-pick__item { display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 76px; padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: 12px; line-height: 16px; cursor: pointer; }
+.lead-pick__avatar { display: flex; border-radius: 50%; outline-offset: 3px; }
+.lead-pick__item[aria-checked="true"] { color: var(--text); font-weight: 700; }
+.lead-pick__item[aria-checked="true"] .lead-pick__avatar { outline: 2px solid var(--text); }
+.lead-pick__item:focus-visible { outline: none; }
+.lead-pick__item:focus-visible .lead-pick__avatar { outline: 2px solid var(--accent); }
+
+/* Board DramaStats */
+.stats-label { padding: 16px 16px 8px; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.retention { display: flex; align-items: flex-end; gap: 8px; height: 140px; padding: 16px 16px 0; }
+.retention__bar { flex: 1; border-radius: 6px 6px 0 0; background: var(--border); }
+.retention__bar--last { background: var(--text); }
+.retention__axis { display: flex; gap: 8px; padding: 6px 16px 0; font-size: 11px; line-height: 16px; color: var(--text-muted); }
+.retention__axis span { flex: 1; text-align: center; }
+.stats-source { display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px; font-variant-numeric: tabular-nums; }
+
+/* Studio episode list (board DramaEpisodes) */
+.drama-chips.studio-ep-tabs { padding: 12px 16px 4px; }
+.studio-ep-meta { padding: 4px 16px 8px; }
+.studio-ep { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 16px; border: 0; border-bottom: 1px solid var(--line); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.studio-ep:disabled { cursor: default; opacity: 0.5; }
+.studio-ep__idx { width: 28px; flex: none; text-align: center; font-size: 16px; font-weight: 700; }
+.studio-ep__poster { width: 44px; aspect-ratio: 9 / 16; flex: none; border-radius: 8px; background: var(--placeholder) center / cover; }
+.studio-ep__body { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0; }
+.studio-ep__body strong { font-size: 15px; }
+.studio-ep__state { font-size: 13px; color: var(--text-muted); }

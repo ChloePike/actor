@@ -18,6 +18,7 @@ export function realtimePort(env: Env): RealtimePort {
     watching: {
       record: (accountId, seriesId, episode, at) => env.USER_HUB.getByName(accountId).watchRecord(seriesId, episode, at),
       recent: (accountId, limit) => env.USER_HUB.getByName(accountId).watchRecent(limit),
+      last: (accountId, seriesId) => env.USER_HUB.getByName(accountId).watchLast(seriesId),
     },
   };
 }

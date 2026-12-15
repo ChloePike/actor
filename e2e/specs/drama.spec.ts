@@ -19,19 +19,17 @@ test.describe("drama", () => {
     await publish.click();
     await expect(page).toHaveURL(/\/studio\/drama\/(?!new$)[^/]+$/);
     const seriesId = page.url().split("/").pop()!;
-    await expect(page.getByRole("main").getByText(t("drama.status.ongoing")).first()).toBeVisible();
+    const gear = page.getByRole("button", { name: exact("studio.drama.menu") });
+    await expect(gear).toBeVisible();
 
-    // Pricing: whole series only; the price must be inside the admin bounds
+    // Pricing: whole series only; the price slider stays inside the admin bounds
+    await gear.click();
     await page.getByRole("button", { name: new RegExp(t("studio.drama.settings")) }).click();
-    await page.getByRole("button", { name: new RegExp(t("studio.drama.mode.series_only")) }).click();
+    await page.getByRole("radio", { name: new RegExp(t("studio.drama.mode.series_only")) }).check();
     const price = page.getByLabel(t("studio.drama.seriesPrice"));
-    const save = page.getByRole("button", { name: exact("common.save") });
-    await price.fill("5");
-    await expect(page.getByText(t("studio.drama.outOfRange"))).toBeVisible();
-    await expect(save).toBeDisabled();
+    await expect(price).toHaveAttribute("min", "100");
     await price.fill("150");
-    await expect(page.getByText(t("studio.drama.outOfRange"))).toBeHidden();
-    await save.click();
+    await page.getByRole("button", { name: exact("common.save") }).click();
     await expect(page.getByText(t("drama.pricing.seriesOnly", { price: 150 })).first()).toBeVisible();
 
     // A viewer: follow the series and buy the whole series
@@ -43,6 +41,7 @@ test.describe("drama", () => {
     await watch.getByRole("main").getByRole("button", { name: exact("drama.follow") }).click();
     await expect(watch.getByRole("main").getByRole("button", { name: exact("drama.unfollow") })).toBeVisible();
     await watch.getByRole("button", { name: new RegExp(`^${t("drama.unlockSeries")}`) }).click();
+    await watch.getByRole("button", { name: new RegExp(`^${t("drama.unlock.confirm")} ·`) }).click();
     await expect(watch.getByRole("button", { name: new RegExp(`^${t("drama.unlockSeries")}`) })).toHaveCount(0);
     await expect.poll(async () => (await viewer.api<{ balance: number }>("GET", "/me/points")).balance).toBe(balance - 150);
 

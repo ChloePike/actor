@@ -33,7 +33,7 @@ export function DailyBars({ label, items }: { label: string; items: Array<{ day:
       </div>
       {week ? (
         <div className="bars__axis bars__axis--week">
-          {items.map((i) => <span key={i.day}>{i === last ? t("common.today") : weekday.format(Date.parse(i.day))}</span>)}
+          {items.map((i, n) => <span key={i.day}>{i === last ? t("common.today") : n === items.length - 2 ? t("common.yesterday") : weekday.format(Date.parse(i.day))}</span>)}
         </div>
       ) : first && last ? (
         <div className="bars__axis"><span>{first.day.slice(5)}</span>{last !== first ? <span>{last.day.slice(5)}</span> : null}</div>

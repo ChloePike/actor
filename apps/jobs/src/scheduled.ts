@@ -26,8 +26,9 @@ export async function everyMinute(env: Env): Promise<void> {
 }
 
 /**
- * Every 10 minutes: trending scores (posts, series, topics), story and subscription expiry, account deletions past
- * their undo period, extra Character slot renewals, Character auto-posts, proactive rounds and initiated messages;
+ * Every 10 minutes: trending scores (posts, series, topics), the weekly drama chart, story and subscription expiry,
+ * account deletions past their undo period, extra Character slot renewals, Character auto-posts, proactive rounds and
+ * initiated messages;
  * once an hour (the run in the first 10 minutes) the Characters growth ranking.
  */
 export async function everyTenMinutes(env: Env): Promise<void> {
@@ -48,6 +49,15 @@ export async function everyTenMinutes(env: Env): Promise<void> {
   )
     .bind(now)
     .run();
+  // Weekly drama chart: plays of the last 7 UTC days (today included); older days are no longer needed
+  const weekStart = Math.floor(now / 86_400_000) - 6;
+  await env.DB_CONTENT.batch([
+    env.DB_CONTENT.prepare(
+      `UPDATE series SET week_views = COALESCE((SELECT SUM(views) FROM series_views_daily d WHERE d.series_id = series.id AND d.day >= ?1), 0)
+        WHERE week_views > 0 OR id IN (SELECT series_id FROM series_views_daily WHERE day >= ?1)`,
+    ).bind(weekStart),
+    env.DB_CONTENT.prepare("DELETE FROM series_views_daily WHERE day < ?").bind(weekStart),
+  ]);
   await refreshTopicScores(jobCtx(env));
   if (new Date(now).getUTCMinutes() < 10) {
     await refreshGrowth(jobCtx(env));
