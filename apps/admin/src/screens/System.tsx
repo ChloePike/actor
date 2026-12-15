@@ -20,6 +20,7 @@ const TABS = [
   { key: "announcements", area: "announcements" },
   { key: "copy", area: "copy" },
   { key: "reserved", area: "system" },
+  { key: "legal", area: "config" },
 ] as const satisfies ReadonlyArray<{ key: string; area: StaffArea }>;
 const FLAGS: Array<keyof FeatureFlags> = ["signupOpen", "paidMessages", "characterComments", "autopost"];
 const LOCALE_KEYS = Object.keys(LOCALES) as Locale[];
@@ -36,7 +37,7 @@ export default function System() {
       <div className="adm-tabs">
         <Tabs items={tabs.map((k) => t(`admin.sys.tab.${k}`))} active={tab} onChange={setTab} />
       </div>
-      {key === "flags" ? <Flags /> : key === "staff" ? <Staff /> : key === "announcements" ? <Announcements /> : key === "copy" ? <Copy /> : <Reserved />}
+      {key === "flags" ? <Flags /> : key === "staff" ? <Staff /> : key === "announcements" ? <Announcements /> : key === "copy" ? <Copy /> : key === "legal" ? <Legal /> : <Reserved />}
     </>
   );
 }
@@ -70,6 +71,36 @@ function Flags() {
               <div key={k} className="adm-inline">
                 <TextField label={t(`admin.sys.${k}`)} inputMode="numeric" value={value} onChange={(x) => setDraft({ ...draft, [k]: x })} />
                 <Button style={{ flex: "none" }} disabled={draft[k] === undefined || !/^\d+$/.test(value) || save.isPending} onClick={() => save.mutate({ key: k, value: Number(value) }, { onSuccess: () => setDraft((d) => ({ ...d, [k]: undefined })) })}>{t("common.save")}</Button>
+              </div>
+            );
+          })}
+          <ErrorLine error={save.error} />
+        </div>
+      )}
+    </QueryView>
+  );
+}
+
+const LEGAL_KEYS = ["legal.service_name", "legal.company", "legal.address", "legal.jurisdiction", "legal.contact_email", "legal.effective_date"] as const;
+type LegalKey = (typeof LEGAL_KEYS)[number];
+
+/** Operator details filled into the legal documents' placeholders; an empty one shows as [name] in the documents. */
+function Legal() {
+  const t = useT();
+  const q = useConfigValues<Record<LegalKey, string>>([...LEGAL_KEYS]);
+  const save = useSaveConfig();
+  const [draft, setDraft] = useState<Partial<Record<LegalKey, string>>>({});
+  return (
+    <QueryView query={q} skeleton={<TableSkeleton rows={6} cols={2} />}>
+      {(v) => (
+        <div className="adm-section stack" style={{ gap: 12, maxWidth: 640 }}>
+          <p className="muted" style={{ margin: 0 }}>{t("admin.legal.hint")}</p>
+          {LEGAL_KEYS.map((k) => {
+            const value = draft[k] ?? v[k] ?? "";
+            return (
+              <div key={k} className="adm-inline">
+                <TextField label={t(`admin.${k}`)} hint={t(`admin.${k}.hint`)} value={value} onChange={(x) => setDraft({ ...draft, [k]: x })} multiline={k === "legal.address"} />
+                <Button style={{ flex: "none" }} disabled={draft[k] === undefined || save.isPending} onClick={() => save.mutate({ key: k, value: value.trim() }, { onSuccess: () => setDraft((d) => ({ ...d, [k]: undefined })) })}>{t("common.save")}</Button>
               </div>
             );
           })}

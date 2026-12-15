@@ -37,6 +37,19 @@ const SECTIONS: Array<{ key: Section; icon: IconName; label: MessageKey; areas: 
   { key: "audit", icon: "read", label: "admin.nav.audit", areas: ["audit"] },
 ];
 
+// The documents are pages of the web app, on the site host the API shares.
+const SITE = import.meta.env.VITE_API_ORIGIN ?? "";
+const LEGAL_DOCS = ["terms", "privacy", "guidelines"] as const;
+
+function LegalLinks() {
+  const t = useT();
+  return (
+    <div className="row" style={{ gap: "4px 10px", flexWrap: "wrap", fontSize: 12 }}>
+      {LEGAL_DOCS.map((d) => <a key={d} className="muted" href={`${SITE}/legal/${d}`} target="_blank" rel="noreferrer">{t(`legal.doc.${d}`)}</a>)}
+    </div>
+  );
+}
+
 export function sectionsFor(role: StaffRole): Section[] {
   return SECTIONS.filter((s) => s.areas.some((a) => staffCan(role, a))).map((s) => s.key);
 }
@@ -68,6 +81,7 @@ export function Shell() {
                 <div className="muted">{t(`admin.role.${account.role}`)}</div>
               </div>
               <Button size="sm" variant="secondary" onClick={() => void signOut()}>{t("admin.signOut")}</Button>
+              <LegalLinks />
             </div>
           ) : null
         }

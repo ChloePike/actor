@@ -33,6 +33,7 @@ const SECTIONS: Array<{ to: string; icon: IconName; label: MessageKey; hint?: Me
   { to: "/invite", icon: "invite", label: "invite.title" },
   { to: "/settings/standing", icon: "help", label: "standing.title" },
   { to: "/settings/account", icon: "shield", label: "settings.account" },
+  { to: "/legal", icon: "help", label: "settings.legal", hint: "settings.legalHint" },
 ];
 
 export function SettingsIndex() {

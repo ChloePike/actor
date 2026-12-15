@@ -7,7 +7,8 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 
 - **No Chinese (CJK) anywhere in code or docs**: comments, identifiers, strings, SQL, proto, CSS, and every Markdown
   file (README, design docs, the functional spec). Comments and docs are English. Only the i18n catalogs hold Chinese,
-  plus `packages/harness/src/data/` (model-only prompt data: CJK texting examples, helpline names, stop words).
+  plus the zh-CN legal texts (`packages/i18n/src/legal/zh-CN/*.md`) and `packages/harness/src/data/` (model-only
+  prompt data: CJK texting examples, helpline names, stop words).
 - **No slop**: write only what the task needs. No filler comments that restate the code, no speculative abstractions
   or options nobody asked for, no marketing tone in docs. A comment explains a constraint or a non-obvious why.
 - **All user-facing copy lives in `packages/i18n/src/locales/*.json`** (zh-CN is the reference; en must have the same keys).
