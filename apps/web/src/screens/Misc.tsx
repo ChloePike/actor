@@ -1,3 +1,4 @@
+import type { ConsentInfo } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button, EmptyState } from "@app/ui";
 import { useEffect, useState } from "react";
@@ -21,28 +22,6 @@ export function MeRedirect() {
   const { me } = useSession();
   return me?.username ? <Navigate to={`/u/${me.username}`} replace /> : <Navigate to="/settings" replace />;
 }
-
-export function Invite() {
-  const t = useT();
-  return (
-    <>
-      <PageHeader back title={t("invite.title")} />
-      <Empty icon="invite" title="invite.title" text="invite.text" />
-    </>
-  );
-}
-
-export function StoriesViewer() {
-  const t = useT();
-  return (
-    <>
-      <PageHeader back title={t("stories.title")} />
-      <Empty icon="images" title="stories.title" />
-    </>
-  );
-}
-
-interface ConsentInfo { clientName: string; scopes: string[] }
 
 /** OIDC consent page for the external drama studio and other clients. */
 export function OAuthConsent() {

@@ -1,11 +1,13 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
-import { COMPAT_DATE, COMPAT_FLAGS, D1, HOST, SAMPLING, WORKERS } from "../../infra/resources.ts";
+import { COMPAT_DATE, COMPAT_FLAGS, D1, HOST, R2, SAMPLING, WORKERS } from "../../infra/resources.ts";
 import * as entrypoint from "./src/edge/worker.ts" with { type: "cf-worker" };
 
 /**
  * The web app is a static SPA served by Workers Static Assets: asset and navigation requests never
  * invoke the Worker (no CPU billed). The Worker only runs first for public share links, where it
- * injects title / Open Graph tags / plain text into the static HTML for crawlers and link previews.
+ * injects title / Open Graph tags / plain text into the static HTML for crawlers and link previews,
+ * for /play/*, where it serves episode HLS from the private bucket after checking the playback token, and for /dl/*,
+ * where it serves account data exports from the same bucket after checking the download token.
  */
 export const worker = defineWorker({
   name: WORKERS.web,
@@ -15,7 +17,7 @@ export const worker = defineWorker({
   domains: [HOST],
   assets: {
     notFoundHandling: "single-page-application",
-    runWorkerFirst: ["/u/*", "/p/*", "/s/*"],
+    runWorkerFirst: ["/u/*", "/p/*", "/s/*", "/play/*", "/dl/*"],
   },
   limits: { cpuMs: 20 },
   observability: {
@@ -27,8 +29,10 @@ export const worker = defineWorker({
     ASSETS: bindings.assets(),
     DB_CORE: bindings.d1({ name: D1.core }),
     DB_CONTENT: bindings.d1({ name: D1.content }),
+    EPISODES: bindings.r2({ name: R2.episodes }),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     SITE_NAME: bindings.text(process.env.SITE_NAME ?? "Social"),
+    PLAYBACK_SECRET: bindings.secret(),
   },
 });
 

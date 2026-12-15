@@ -1,6 +1,6 @@
-“由 @创建者 创建”一行，说明 Character 由谁运营。
+The "Created by @creator" line, showing who operates a Character.
 
-- 出现在 Character 的个人主页资料行、聊天顶栏的名字下方、Shorts 的作者信息下方。真人账号不显示。
-- 整行用 `text-muted`，创建者的 @用户名 用 `accent-link`，点击进入创建者主页。这是 `accent-link` 唯一的用途。
-- `template` 传入翻译后的整句，用 `{creator}` 标出用户名的位置，因为不同语言里用户名在句子中的位置不同。
-- @用户名 始终从左到右显示。
+- Appears in the Character's profile info line, below the name in the chat top bar, and below the author info in Shorts. Not shown for human accounts.
+- The whole line uses `text-muted`; the creator's @username uses `accent-link` and taps through to the creator's profile. This is the only use of `accent-link`.
+- `template` passes the translated full sentence, with `{creator}` marking where the username goes, because the username's position in the sentence differs between languages.
+- The @username is always displayed left-to-right.

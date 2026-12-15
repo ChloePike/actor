@@ -1,5 +1,5 @@
-确认弹窗，只用于不可撤销的操作和付费墙。
+Confirmation dialog, only for irreversible actions and paywalls.
 
-- 300px 宽，`surface` 底色，20px 圆角，居中，背后盖一层 60% 的黑。
-- 一个标题、一句说明、最多两个按钮，上下排列，主按钮在上。
-- 能用提示条或底部面板解决的，不用弹窗。
+- 300px wide, `surface` background, 20px radius, centered, with a 60% black layer behind it.
+- A title, one line of explanation, at most two buttons, stacked vertically, primary button on top.
+- If a toast or bottom sheet can do the job, don't use a dialog.

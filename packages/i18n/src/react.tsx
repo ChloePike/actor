@@ -3,8 +3,8 @@ import { createT, DEFAULT_LOCALE, type Locale, type Translate } from "./index.ts
 
 const I18nContext = createContext<{ locale: Locale; t: Translate }>({ locale: DEFAULT_LOCALE, t: createT(DEFAULT_LOCALE) });
 
-export function I18nProvider({ locale, children }: { locale: Locale; children: ReactNode }) {
-  const value = useMemo(() => ({ locale, t: createT(locale) }), [locale]);
+export function I18nProvider({ locale, overrides, children }: { locale: Locale; overrides?: Partial<Record<string, string>>; children: ReactNode }) {
+  const value = useMemo(() => ({ locale, t: createT(locale, overrides) }), [locale, overrides]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 

@@ -1,6 +1,10 @@
-import { ConfigCache, DbSessions, createLogger, queueJobBus, type MediaStore, type PaymentProvider } from "@app/core";
+import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, createLogger, paymentProvider, posterPath, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
+import type { RateLimiter } from "@app/domain/moderation";
+import type { RecommendStore } from "@app/domain/recommend/state";
+import type { ModelProvider } from "@app/model";
+import { modelFor } from "./adapters/ai.ts";
 
 let config: ConfigCache | null = null;
 const log = createLogger({ worker: "jobs" });
@@ -9,15 +13,10 @@ export function mediaStore(env: Env): MediaStore {
   return {
     presignPut: () => Promise.reject(new Error("uploads are not issued from jobs")),
     publicUrl: (key) => `${env.MEDIA_ORIGIN}/${key}`,
+    episodePlaybackUrl: () => Promise.reject(new Error("playback URLs are not issued from jobs")),
+    episodePosterUrl: posterPath,
   };
 }
-
-const noPayments: PaymentProvider = {
-  id: "local",
-  createCheckout: () => Promise.reject(new Error("not available in jobs")),
-  parseWebhook: () => Promise.reject(new Error("not available in jobs")),
-  payout: () => Promise.reject(new Error("payment provider not configured")),
-};
 
 export function realtimePort(env: Env): RealtimePort {
   return {
@@ -25,8 +24,34 @@ export function realtimePort(env: Env): RealtimePort {
       if (event.kind === "notification") await env.USER_HUB.getByName(accountId).notify({ id: event.id, kind: event.type, actorId: event.actorId, subjectId: event.subjectId, createdAt: event.createdAt });
       else if (event.kind === "config_changed") await env.USER_HUB.getByName(accountId).configChanged(event.version);
     },
-    async bumpCounter() {
-      // Jobs never bump counters directly.
+    async bumpCounter(postId, field, delta) {
+      await env.COUNTERS.getByName(counterShardOf(postId)).bump(postId, field, delta);
+    },
+  };
+}
+
+/** The recommendation state in each account's UserHub */
+export function hubRecommendStore(env: Env): RecommendStore {
+  return {
+    read: (accountId, feed, req) => env.USER_HUB.getByName(accountId).recommendRead(feed, req),
+    write: (accountId, feed, list) => env.USER_HUB.getByName(accountId).recommendWrite(feed, list),
+    signal: (accountId, input) => env.USER_HUB.getByName(accountId).recommendSignal(input),
+  };
+}
+
+/** Penalties set from jobs (automatic spam rate limits) are mirrored into the account's UserHub */
+function hubRateLimiter(env: Env): RateLimiter {
+  return {
+    hit: (accountId, action, limit, now) => env.USER_HUB.getByName(accountId).rateHit(action, limit, now),
+    restrict: (accountId, until) => env.USER_HUB.getByName(accountId).setRestriction(until),
+  };
+}
+
+/** Embeddings through the jobs Worker's one model provider (routes from admin config, so no deploy to change). */
+function embedder(env: Env, cfg: ConfigCache): Pick<ModelProvider, "embed"> {
+  return {
+    async embed(texts, purpose) {
+      return (await modelFor(env, cfg)).embed!(texts, purpose);
     },
   };
 }
@@ -40,8 +65,10 @@ export function jobCtx(env: Env): Ctx {
     config,
     realtime: realtimePort(env),
     media: mediaStore(env),
-    payments: noPayments,
+    payments: paymentProvider({ provider: env.PAYMENT_PROVIDER, webhookSecret: env.PAYMENT_WEBHOOK_SECRET, apiKey: env.PAYMENT_API_KEY, publicOrigin: "" }),
     log,
+    recommend: { vectors: vectorizeIndex(env.VECTORS), store: hubRecommendStore(env), events: analyticsEventLog(env.RECOMMEND_EVENTS), model: embedder(env, config) },
+    rate: hubRateLimiter(env),
     now: Date.now(),
     viewer: null,
   };

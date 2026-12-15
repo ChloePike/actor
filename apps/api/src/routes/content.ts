@@ -1,20 +1,28 @@
-import { CreatePost, CreateStory } from "@app/contracts";
-import { AppError, decodeCursor, encodeCursor } from "@app/core";
+import { CreateHighlight, CreatePost, CreateReport, CreateSound, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
+import { ErrorCode } from "@app/contracts/realtime";
+import { AppError, decodeCursor, encodeCursor, photonGeocoder } from "@app/core";
+import * as accounts from "@app/domain/accounts";
 import * as commerce from "@app/domain/commerce";
+import * as geo from "@app/domain/geo";
 import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
+import * as recommend from "@app/domain/recommend";
 import * as stories from "@app/domain/stories";
 import { many } from "@app/db";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
+import { openDm, sendRefused } from "../lib/dm.ts";
 import { limit, viewerOf } from "../lib/guards.ts";
-import { body, limitOf } from "../lib/validate.ts";
+import { body, limitOf, query } from "../lib/validate.ts";
+
+const DraftsQuery = v.object({ tab: v.optional(v.picklist(["drafts", "scheduled"]), "drafts"), cursor: v.optional(v.string()) });
 
 export const contentRoutes = router()
   .post("/posts", async (c) => {
     const me = viewerOf(c);
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreatePost);
+    await moderation.checkRate(c.get("ctx"), me.id, input.replyTo ? "reply" : "post");
     const id = await posts.create(c.get("ctx"), me.id, {
       authorId: input.asAccountId ?? me.id,
       text: input.text,
@@ -22,14 +30,52 @@ export const contentRoutes = router()
       nsfw: input.nsfw,
       replyTo: input.replyTo,
       quoteOf: input.quoteOf,
+      visibility: input.visibility,
+      location: input.location,
+      place: input.place,
       scheduledAt: input.scheduledAt ? Date.parse(input.scheduledAt) : undefined,
+      draft: input.draft,
     });
     return c.json({ id }, 201);
   })
-  .get("/posts/:id", async (c) => {
-    const [p] = await posts.hydrate(c.get("ctx"), [c.req.param("id")]);
-    if (!p) throw new AppError("not_found");
-    return c.json(p);
+  // Place suggestions for the composer's location; an empty list while geo.provider is off
+  .get("/places", async (c) => {
+    const me = viewerOf(c);
+    const { q } = query(c, PlaceSearch);
+    const lang = c.req.header("accept-language")?.split(/[,;]/)[0]?.trim() || "en";
+    return c.json({ items: await geo.search(c.get("ctx"), me.id, q, lang, () => photonGeocoder()) } satisfies { items: PlaceView[] });
+  })
+  // The viewer's own drafts and scheduled posts; Characters' queues are under /characters/queue.
+  .get("/drafts", async (c) => {
+    const me = viewerOf(c);
+    const q = query(c, DraftsQuery);
+    return c.json(await posts.queue(c.get("ctx"), [me.id], q.tab, q.cursor, limitOf(c)));
+  })
+  .get("/drafts/:id", async (c) => c.json(await posts.draft(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
+  .patch("/drafts/:id", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, UpdateDraft);
+    await posts.updateQueued(c.get("ctx"), me.id, c.req.param("id"), {
+      text: input.text,
+      nsfw: input.nsfw,
+      media: input.media,
+      visibility: input.visibility,
+      location: input.location,
+      place: input.place,
+      publishAt: input.scheduledAt === undefined ? undefined : input.scheduledAt === null ? null : Date.parse(input.scheduledAt),
+    });
+    return c.body(null, 204);
+  })
+  // Published now, or scheduled when the draft has a future publish time
+  .post("/drafts/:id/publish", async (c) => c.json({ status: await posts.release(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false) }))
+  .get("/posts/:id", async (c) => c.json(await posts.detail(c.get("ctx"), c.req.param("id"))))
+  .patch("/posts/:id", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const { text } = await body(c, EditPost);
+    await posts.edit(c.get("ctx"), me.id, c.req.param("id"), text);
+    return c.body(null, 204);
   })
   .delete("/posts/:id", async (c) => {
     await posts.remove(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
@@ -52,41 +98,109 @@ export const contentRoutes = router()
     await posts.bookmark(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
     return c.body(null, 204);
   })
-  .post("/posts/:id/boost", async (c) => {
+  .put("/posts/:id/pin", async (c) => {
+    await posts.pin(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
+    return c.body(null, 204);
+  })
+  .delete("/posts/:id/pin", async (c) => {
+    await posts.pin(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
+    return c.body(null, 204);
+  })
+  .put("/posts/:id/repost", async (c) => {
     const me = viewerOf(c);
-    const { hours } = await body(c, v.object({ hours: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(168)) }));
+    await limit(c, c.env.RL_WRITE);
+    await posts.repost(c.get("ctx"), me.id, c.req.param("id"), true);
+    return c.body(null, 204);
+  })
+  .delete("/posts/:id/repost", async (c) => {
+    await posts.repost(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
+    return c.body(null, 204);
+  })
+  .put("/posts/:id/visibility", async (c) => {
+    const { visibility } = await body(c, SetPostVisibility);
+    await posts.setVisibility(c.get("ctx"), viewerOf(c).id, c.req.param("id"), visibility);
+    return c.body(null, 204);
+  })
+  .post("/posts/:id/tip", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, PostTip);
     const ctx = c.get("ctx");
-    const perHour = await ctx.config.get<number>("boost.points_per_hour", 20);
-    const postId = c.req.param("id");
-    const idem = c.req.header("idempotency-key") ?? `${postId}:${hours}:${ctx.now}`;
-    await commerce.spend(ctx, me.id, perHour * hours, "boost", { type: "post", id: postId }, `boost:${me.id}:${idem}`);
-    await posts.boost(ctx, me.id, postId, hours);
+    const id = await posts.tip(ctx, me.id, c.req.param("id"), input.points, input.note ?? null, `post-tip:${me.id}:${c.req.header("idempotency-key") ?? ctx.now}`);
+    return c.json({ id }, 201);
+  })
+  // "Not interested" (post menu): the post and ones like it drop out of the viewer's For you feed.
+  .post("/posts/:id/not-interested", async (c) => {
+    await recommend.notInterested(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.body(null, 204);
   })
   .post("/reports", async (c) => {
     const me = viewerOf(c);
-    const input = await body(c, v.object({ subject: v.picklist(["post", "account", "story", "episode", "message"]), id: v.string(), reason: v.pipe(v.string(), v.maxLength(500)) }));
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, CreateReport);
+    if (input.subject === "message" && !parseMessageReportId(input.id)) throw new AppError("bad_request");
+    if (input.subject === "group" && !input.id.startsWith("grp-")) throw new AppError("bad_request");
     await moderation.report(c.get("ctx"), me.id, input.subject, input.id, input.reason);
     return c.body(null, 204);
   })
-  // Home: "For you" is score-ranked from D1 replicas; "Following" is the UserHub timeline (one DO call) hydrated from replicas.
-  .get("/feed/for-you", async (c) => c.json(await posts.trending(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
+  // Home: "For you" is the viewer's ranked list cached in their UserHub (one DO call per page, D1 and Vectorize only on
+  // a refill); "Following" is the UserHub timeline (one DO call) plus fan-in of large accounts, hydrated from replicas.
+  .get("/feed/for-you", async (c) => c.json(await recommend.forYou(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
   .get("/feed/following", async (c) => {
     const me = viewerOf(c);
-    const ctx = c.get("ctx");
-    const n = limitOf(c);
-    const cur = decodeCursor(c.req.query("cursor"));
-    const items = await c.env.USER_HUB.getByName(me.id).timeline(cur ? { createdAt: Number(cur[0]), postId: cur[1]! } : null, n + 1);
-    const page = items.slice(0, n);
-    const last = page[page.length - 1];
-    return c.json({ items: await posts.hydrate(ctx, page.map((i) => i.postId)), next: items.length > n && last ? encodeCursor([last.createdAt, last.postId]) : null });
+    const hub = c.env.USER_HUB.getByName(me.id);
+    // The timeline holds IDs only; posts that are gone or now hidden (block, mute) are topped up by collect().
+    return c.json(await posts.following(c.get("ctx"), me.id, (before, n) => hub.timeline(before, n), c.req.query("cursor"), limitOf(c)));
   })
   .get("/search/posts", async (c) => c.json({ items: await posts.search(c.get("ctx"), (c.req.query("q") ?? "").slice(0, 100), limitOf(c)) }))
   .post("/stories", async (c) => {
     const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreateStory);
-    const id = await stories.create(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, media: input.media, nsfw: input.nsfw });
+    const id = await stories.create(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, media: input.media, library: input.library, overlays: input.overlays, nsfw: input.nsfw, sound: input.sound });
     return c.json({ id }, 201);
+  })
+  .post("/sounds", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, CreateSound);
+    const id = await stories.createSound(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, key: input.key, title: input.title, durationMs: input.durationMs });
+    return c.json({ id }, 201);
+  })
+  .get("/sounds/:id", async (c) => {
+    viewerOf(c);
+    return c.json(await stories.sound(c.get("ctx"), c.req.param("id")));
+  })
+  .get("/sounds/:id/stories", async (c) => {
+    viewerOf(c);
+    return c.json(await stories.soundStories(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c, 30, 60)));
+  })
+  .get("/stories/library", async (c) => c.json(await stories.library(c.get("ctx"), viewerOf(c).id, c.req.query("cursor"), limitOf(c, 30, 60))))
+  .get("/stories/highlights/u/:username", async (c) => c.json({ items: await stories.highlights(c.get("ctx"), c.req.param("username")) }))
+  .get("/stories/highlights/:id", async (c) => {
+    viewerOf(c);
+    return c.json(await stories.highlightReel(c.get("ctx"), c.req.param("id")));
+  })
+  .post("/stories/highlights", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, CreateHighlight);
+    const id = await stories.createHighlight(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, title: input.title, storyIds: input.storyIds, coverStoryId: input.coverStoryId });
+    return c.json({ id }, 201);
+  })
+  .put("/stories/highlights/order", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, ReorderHighlights);
+    await stories.reorderHighlights(c.get("ctx"), me.id, input.asAccountId ?? me.id, input.ids);
+    return c.body(null, 204);
+  })
+  .patch("/stories/highlights/:id", async (c) => {
+    const input = await body(c, UpdateHighlight);
+    await stories.updateHighlight(c.get("ctx"), viewerOf(c).id, c.req.param("id"), input);
+    return c.body(null, 204);
+  })
+  .delete("/stories/highlights/:id", async (c) => {
+    await stories.deleteHighlight(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
   })
   .get("/stories/rings", async (c) => {
     const me = viewerOf(c);
@@ -94,7 +208,75 @@ export const contentRoutes = router()
     const followees = await many<{ followee_id: string }>(ctx.db.get("core"), "SELECT followee_id FROM follows WHERE follower_id = ? ORDER BY created_at DESC LIMIT 100", me.id);
     return c.json({ items: await stories.rings(ctx, [me.id, ...followees.map((f) => f.followee_id)]) });
   })
+  .get("/stories/quota", async (c) => {
+    const me = viewerOf(c);
+    const as = c.req.query("as") ?? me.id;
+    if (!(await accounts.canManage(c.get("ctx"), me.id, as))) throw new AppError("forbidden");
+    return c.json(await stories.quota(c.get("ctx"), as));
+  })
+  .get("/stories/u/:username", async (c) => {
+    viewerOf(c);
+    return c.json(await stories.reel(c.get("ctx"), c.req.param("username")));
+  })
+  .get("/stories/:id/viewers", async (c) => c.json(await stories.viewers(c.get("ctx"), viewerOf(c).id, c.req.param("id"), c.req.query("cursor"), limitOf(c))))
   .put("/stories/:id/seen", async (c) => {
     await stories.markSeen(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
+  })
+  .put("/stories/:id/like", async (c) => {
+    await stories.like(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
+    return c.body(null, 204);
+  })
+  .delete("/stories/:id/like", async (c) => {
+    await stories.like(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
+    return c.body(null, 204);
+  })
+  .post("/stories/:id/vote", async (c) => {
+    const { option } = await body(c, PollVote);
+    return c.json(await stories.vote(c.get("ctx"), viewerOf(c).id, c.req.param("id"), option));
+  })
+  .post("/stories/:id/answer", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const { text } = await body(c, StoryAnswer);
+    await stories.answer(c.get("ctx"), me.id, c.req.param("id"), text);
+    return c.body(null, 204);
+  })
+  .get("/stories/:id/answers", async (c) => c.json(await stories.answers(c.get("ctx"), viewerOf(c).id, c.req.param("id"), c.req.query("cursor"), limitOf(c))))
+  .put("/stories/:id/reaction", async (c) => {
+    const { emoji } = await body(c, StoryReaction);
+    await stories.react(c.get("ctx"), viewerOf(c).id, c.req.param("id"), emoji);
+    return c.body(null, 204);
+  })
+  .post("/stories/:id/tip", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, StoryTip);
+    const ctx = c.get("ctx");
+    const id = await stories.tip(ctx, me.id, c.req.param("id"), input.points, input.note ?? null, `story-tip:${me.id}:${c.req.header("idempotency-key") ?? ctx.now}`);
+    return c.json({ id }, 201);
+  })
+  /** A reply is a DM to the author quoting the Story; paid-message pricing and the Character chat cap apply as in chat. */
+  .post("/stories/:id/reply", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, StoryReply);
+    const ctx = c.get("ctx");
+    const storyId = c.req.param("id");
+    const target = await stories.replyTarget(ctx, me.id, storyId);
+    const conversationId = await openDm(c, me.id, target.authorId);
+    const r = await c.env.CONVERSATION.getByName(conversationId).send(me.id, {
+      clientId: input.clientId,
+      text: input.text,
+      media: [],
+      maxPricePoints: input.maxPricePoints,
+      replyToId: "",
+      story: { storyId, authorId: target.authorId, previewUrl: target.preview, nsfw: target.nsfw },
+    });
+    if ("error" in r) throw sendRefused(r);
+    await stories.markReplied(ctx, me.id, storyId);
+    return c.json({ conversationId, messageId: r.messageId }, 201);
+  })
+  .delete("/stories/:id", async (c) => {
+    await stories.remove(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.body(null, 204);
   });

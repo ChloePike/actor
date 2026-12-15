@@ -11,10 +11,12 @@
   },
   "dependencies": {
     "@app/contracts": "workspace:*",
+    "@app/core": "workspace:*",
     "@app/i18n": "workspace:*",
     "@app/ui": "workspace:*",
     "@bufbuild/protobuf": "^2.17.0",
     "@tanstack/react-query": "^5.108.7",
+    "hls.js": "^1.7.5",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router": "^8.5.4"

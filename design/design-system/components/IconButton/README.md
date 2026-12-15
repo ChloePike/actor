@@ -1,6 +1,6 @@
-只有图标的按钮，分描边圆形和无边框两种。
+Icon-only button, in two kinds: outlined circle and borderless.
 
-- `outline`（默认）：40px 圆形描边，与文字按钮排在同一排时等高，如个人主页的私信和打赏。
-- `plain`：无边框，点击区域 44px，用于顶栏的返回、更多、搜索。
-- 必须提供 `label`，它是读屏软件读出的名称，需要随界面语言翻译。
-- 从右到左的语言里，返回箭头由页面整体镜像，不需要换图标。
+- `outline` (default): 40px outlined circle, the same height as text buttons in the same row, such as message and tip on the profile.
+- `plain`: borderless, 44px tap area, used for back, more and search in the top bar.
+- `label` is required; it is the name read by screen readers and must be translated with the interface language.
+- In right-to-left languages the back arrow is mirrored along with the whole page; no icon swap is needed.

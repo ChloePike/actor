@@ -1,26 +1,61 @@
-import type { Job } from "@app/core";
+import { episodePrefix, isEpisodeSource, type Job } from "@app/core";
+import { recordImage } from "@app/domain/media";
+import { enforceVideoCap, hlsPrefix } from "@app/domain/stories";
+import { jobCtx } from "../ctx.ts";
 import type { Transcoder } from "../transcoder.ts";
+
+/**
+ * Measure an uploaded image with the Images binding (decoding runs outside this Worker, so it costs no Worker CPU).
+ * No thumbnail is stored: clients show the original, and a resized copy is cheaper as an on-demand transformation
+ * URL on the media domain than as a stored object nobody reads yet.
+ */
+export async function image(env: Env, job: Extract<Job, { type: "media.image" }>): Promise<void> {
+  const obj = await env.MEDIA.get(job.key);
+  if (!obj) return recordImage(jobCtx(env), job.key, null);
+  const info = await env.IMAGES.info(obj.body).catch(() => null); // throws for files that are not images
+  await recordImage(jobCtx(env), job.key, info && "width" in info ? { width: info.width, height: info.height } : null);
+}
+
+/** Delete objects of removed content; prefixes (HLS output) are listed first. R2 deletes up to 1000 keys per call. */
+export async function deleteObjects(env: Env, job: Extract<Job, { type: "media.delete" }>): Promise<void> {
+  const keys = [...job.keys];
+  for (const prefix of job.prefixes) {
+    let cursor: string | undefined;
+    do {
+      const page = await env.MEDIA.list({ prefix, cursor });
+      keys.push(...page.objects.map((o) => o.key));
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+  }
+  for (let i = 0; i < keys.length; i += 1000) await env.MEDIA.delete(keys.slice(i, i + 1000));
+}
 
 /** Transcode an uploaded video to HLS, then attach the result to its post, story or episode. */
 export async function transcode(env: Env, job: Extract<Job, { type: "media.transcode" }>, exec: ExecutionContext): Promise<void> {
   // Loopback namespace for this Worker's own Durable Object class.
   const transcoders = (exec.exports as { Transcoder: DurableObjectNamespace<Transcoder> }).Transcoder;
-  const prefix = job.key.replace(/\.[a-z0-9]+$/, "") + "/hls";
+  // Episodes go to the private bucket so that locked episodes can only be played through signed URLs.
+  const episode = job.target === "episode";
+  const prefix = episode ? episodePrefix(job.refId) : hlsPrefix(job.key);
   await env.DB_CONTENT.prepare("UPDATE media SET status = 'processing' WHERE key = ?").bind(job.key).run();
-  const r = await transcoders.getByName(job.key).run(job.key, prefix);
+  // Studio sources sit in the private bucket (see media.requestEpisodeSourceUpload); everything else is a public upload.
+  const sourceBucket = isEpisodeSource(job.key) ? env.EPISODES_BUCKET : env.MEDIA_BUCKET;
+  const r = await transcoders.getByName(job.key).run(job.key, sourceBucket, prefix, episode ? env.EPISODES_BUCKET : env.MEDIA_BUCKET);
   if (!r.ok) {
     await env.DB_CONTENT.batch([
       env.DB_CONTENT.prepare("UPDATE media SET status = 'failed' WHERE key = ?").bind(job.key),
-      ...(job.target === "episode" ? [env.DB_CONTENT.prepare("UPDATE episodes SET status = 'failed' WHERE id = ?").bind(job.refId)] : []),
+      ...(job.target === "episode" ? [env.DB_CONTENT.prepare("UPDATE episodes SET status = 'failed' WHERE id = ? AND status = 'processing'").bind(job.refId)] : []),
     ]);
     throw new Error(`transcode failed: ${r.error}`); // retried by the queue, then dead-lettered
   }
   const stmts = [
     env.DB_CONTENT.prepare("UPDATE media SET status = 'ready', hls_key = ?, width = ?, height = ?, duration_ms = ? WHERE key = ?").bind(r.playlistKey!, r.width ?? null, r.height ?? null, r.durationMs ?? null, job.key),
   ];
+  // A queue retry may succeed after an earlier attempt marked the episode failed; an episode the owner discarded or
+  // took down meanwhile stays as it is.
   if (job.target === "episode") {
     stmts.push(
-      env.DB_CONTENT.prepare("UPDATE episodes SET hls_key = ?, poster_key = ?, duration_ms = COALESCE(?, duration_ms), status = CASE WHEN publish_at IS NULL OR publish_at <= ? THEN 'published' ELSE 'ready' END WHERE id = ?").bind(
+      env.DB_CONTENT.prepare("UPDATE episodes SET hls_key = ?, poster_key = ?, duration_ms = COALESCE(?, duration_ms), status = CASE WHEN publish_at IS NULL OR publish_at <= ? THEN 'published' ELSE 'ready' END WHERE id = ? AND status IN ('processing', 'failed')").bind(
         r.playlistKey!,
         r.posterKey ?? null,
         r.durationMs ?? null,
@@ -29,8 +64,19 @@ export async function transcode(env: Env, job: Extract<Job, { type: "media.trans
       ),
     );
   }
+  if (job.target === "story") {
+    stmts.push(env.DB_CONTENT.prepare("UPDATE stories SET media = json_set(media, '$.hls', ?, '$.poster', ?) WHERE id = ?").bind(r.playlistKey!, r.posterKey ?? null, job.refId));
+  }
   await env.DB_CONTENT.batch(stmts);
-  if (job.target === "episode") await refreshSeries(env, job.refId);
+  const ctx = jobCtx(env);
+  if (job.target === "episode") {
+    await refreshSeries(env, job.refId);
+    if (r.posterKey) await ctx.jobs.dispatch({ type: "moderation.scan", subject: "episode", id: job.refId });
+    return;
+  }
+  // The real duration is known only now; an over-long Story is removed (with its objects) and its poster notified.
+  if (job.target === "story" && r.durationMs && (await enforceVideoCap(ctx, job.refId, r.durationMs))) return;
+  await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: job.key });
 }
 
 /** Keep series.episodes / last_episode_at in step with published episodes and notify followers. */

@@ -1,20 +1,20 @@
-# 设计文件
+# Design files
 
-这里是设计稿的源文件快照，和 claude.ai 上的线上版本逐字节一致（2026-12-15）。线上版本仍是唯一的编辑入口；改了线上的设计后，记得同步回这里。
+This is a snapshot of the design source files, byte-identical to the live versions on claude.ai (2026-12-15). The Markdown docs in this folder (including `spec/functional-spec.md`) were translated to English in the repo and so differ from the live versions. The live versions remain the only place to edit; after changing a design online, remember to sync it back here.
 
-| 目录 | 内容 | 线上地址 |
+| Directory | Contents | Live location |
 |---|---|---|
-| `spec/functional-spec.md` | 功能文档（所有功能点、商业化、后台、技术选型） | claude.ai/artifact/L4oQMmQYU2yRmWB54xXoMg |
-| `design-system/` | 设计规范：`tokens.json`（颜色、字号、间距、圆角、尺寸）、`design-system.json`、组件包（`components/bundle.js`、`bundle.css`）、图标与徽章素材、`README.md` 规范说明 | 设计规范 artifact `60446122-6aa3-4c97-a19b-6c235cf20e6d` |
-| `main-canvas/` | 主画布：所有页面的深色 / 浅色、移动端 / 桌面端、各种状态与骨架屏，共 486 个画板（`*.dc.html`），`canvas.json` 是画板排布 | claude.ai/code/artifact/24542ea6-5fcf-4ad0-b592-ff395e2c1104 |
-| `drama-canvas/` | 短剧画布：短剧频道、详情、付费解锁、管理、后台等 78 个画板 | claude.ai/code/artifact/fcf66771-1057-400e-af7a-17b31c30040f |
+| `spec/functional-spec.md` | Functional spec (all features, monetization, admin, tech choices) | claude.ai/artifact/L4oQMmQYU2yRmWB54xXoMg |
+| `design-system/` | Design system: `tokens.json` (colors, font sizes, spacing, radii, sizes), `design-system.json`, component bundle (`components/bundle.js`, `bundle.css`), icon and badge assets, `README.md` with the rules | design system artifact `60446122-6aa3-4c97-a19b-6c235cf20e6d` |
+| `main-canvas/` | Main canvas: every screen in dark / light, mobile / desktop, with all states and skeletons, 486 boards in total (`*.dc.html`); `canvas.json` is the board layout | claude.ai/code/artifact/24542ea6-5fcf-4ad0-b592-ff395e2c1104 |
+| `drama-canvas/` | Drama canvas: drama channel, details, paid unlock, management, admin, etc., 78 boards | claude.ai/code/artifact/fcf66771-1057-400e-af7a-17b31c30040f |
 
-## 怎么用
+## How to use
 
-- 看效果：打开上面的线上地址。`*.dc.html` 依赖画布运行时，直接用浏览器打开单个文件不会完整渲染。
-- 写代码时对照：每个画板是普通 HTML，结构、文案、间距都能直接读。文件名就是页面名，`Light` 后缀是浅色版，`Mobile` 是移动端，`Sk` 前缀是骨架屏。
-- 颜色和尺寸以 `design-system/tokens.json` 为准；代码里的 `packages/ui/src/tokens.css` 由它生成。
+- To see the result: open the live locations above. `*.dc.html` depends on the canvas runtime; opening a single file directly in a browser will not render it fully.
+- To compare while writing code: each board is plain HTML, so structure, copy and spacing can be read directly. The file name is the screen name; the `Light` suffix is the light version, `Mobile` is mobile, and the `Sk` prefix is the skeleton.
+- Colors and sizes follow `design-system/tokens.json`; `packages/ui/src/tokens.css` in the code is generated from it.
 
-## 已知过时的画板
+## Boards known to be outdated
 
-短剧画布里的「新建一集」「生成中」「生成失败」（`DramaEpisodeNew*`、`DramaEpisodeGenerating*`、`DramaEpisodeFailed*`）是按“在本平台生成短剧”画的。现在的方案是外部平台通过 OIDC 授权后把成片投递回来，这三组需要重画。
+The "New episode", "Generating" and "Generation failed" boards in the drama canvas (`DramaEpisodeNew*`, `DramaEpisodeGenerating*`, `DramaEpisodeFailed*`) were drawn for "generating drama on this platform". The current approach is that an external platform, after OIDC authorization, delivers finished episodes back to us, so these three groups need to be redrawn.

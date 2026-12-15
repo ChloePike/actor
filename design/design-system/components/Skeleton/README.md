@@ -1,5 +1,5 @@
-加载中的占位块。
+Loading placeholder blocks.
 
-- 颜色是 `placeholder`，不闪烁、不加渐变扫光。
-- 形状跟着真实内容走：头像用圆形，文字用 12px 高的圆角条，图片用和真实图片相同的比例。
-- 放骨架的容器加 `role="status"` 和读屏名称“加载中”。
+- The color is `placeholder`; no shimmer and no gradient sweep.
+- The shape follows the real content: circles for avatars, 12px-tall rounded bars for text, and the same aspect ratio as the real image for images.
+- The container holding the skeleton gets `role="status"` and the screen reader name "Loading".

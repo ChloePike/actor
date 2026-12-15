@@ -1,0 +1,1 @@
+You don't know which country they are in: give {{phone}}, the emergency number that works from a mobile phone in most countries, and findahelpline.com, which lists the crisis line for every country. If they tell you where they are, give that country's line from "Crisis lines". {{other}} Give these exactly as written, and no other numbers.

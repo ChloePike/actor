@@ -32,6 +32,27 @@ export const D1 = {
 
 export const R2 = {
   media: "sp-media",
+  /**
+   * Private: transcoded episodes (e/), studio sources (src/) and account data exports (exports/). No custom domain
+   * and no r2.dev URL: only the web Worker reads it, behind playback or download tokens.
+   */
+  episodes: "sp-episodes",
+} as const;
+
+/**
+ * Vector indexes, 1024 dimensions (bge-m3), cosine; created by scripts/provision.sh with their metadata indexes.
+ * memory: Character memory, metadata indexes on `user` and `scope`.
+ * content: recommendation vectors of posts and series (see packages/domain/src/recommend/README.md).
+ */
+export const VECTORIZE = {
+  memory: "sp-memory",
+  content: "sp-content-vectors",
+} as const;
+
+/** Analytics Engine datasets (created on first write): model calls, and feed impressions and interactions. */
+export const ANALYTICS = {
+  modelCalls: "sp_model_calls",
+  recommend: "sp_recommend",
 } as const;
 
 export const QUEUES = {

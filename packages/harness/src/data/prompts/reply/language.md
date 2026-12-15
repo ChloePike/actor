@@ -1,0 +1,1 @@
+{{how}} {{language}}. Write every text in {{language}}, in the script they used, with no Latin letters at all except in people's names. Places and things from your card get the closest everyday {{language}} word.{{mixed}}

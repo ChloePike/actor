@@ -1,37 +1,61 @@
+import type { SeriesDetail } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Points } from "@app/ui";
-import { useQueryClient } from "@tanstack/react-query";
-import { useParams } from "react-router";
-import { Empty } from "../components/States.tsx";
-import { api } from "../lib/api.ts";
+import { Skeleton } from "@app/ui";
+import { useState } from "react";
+import { useNavigate, useParams } from "react-router";
+import { CaughtUp, EpisodePlayer, LoadFailed, NextUp, UnlockPanel, reportWatched } from "../components/Episode.tsx";
+import { EpisodeComments, EpisodeLike, EpisodeTip } from "../components/EpisodeSocial.tsx";
+import { Empty, QueryView } from "../components/States.tsx";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-interface Episode { id: string; idx: number; title: string; locked: boolean; price: number; hls: string | null; poster: string | null }
-
-/** Episode player. HLS plays natively in Safari; other browsers need hls.js, loaded on demand later. */
+/** Episode player. Paid episodes arrive with a signed, expiring URL only once unlocked. */
 export default function Watch() {
   const t = useT();
+  const navigate = useNavigate();
   const { id = "", idx = "1" } = useParams();
-  const qc = useQueryClient();
-  const q = useApi<{ title: string; episodeList: Episode[] }>(["series", id], `/drama/series/${id}`);
-  const ep = q.data?.episodeList.find((e) => e.idx === Number(idx));
+  const q = useApi<SeriesDetail>(["series", id], `/drama/series/${id}`);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const [endedIdx, setEndedIdx] = useState<number | null>(null);
+  const n = Number(idx);
+  const ep = q.data?.episodeList.find((e) => e.idx === n);
+  const next = q.data?.episodeList.find((e) => e.idx === n + 1);
   return (
     <>
       <PageHeader back title={ep ? `${q.data?.title} · ${t("drama.episode", { n: ep.idx })}` : ""} />
-      {!ep ? (
-        q.isPending ? null : <Empty icon="shorts" title="common.notFound" />
-      ) : ep.locked ? (
-        <div className="center-page stack" style={{ minHeight: 360 }}>
-          <Button onClick={() => void api(`/drama/series/${id}/unlock`, { method: "POST", body: { episode: ep.idx } }).then(() => qc.invalidateQueries({ queryKey: ["series", id] }))}>
-            {t("drama.locked")} · <Points value={ep.price} />
-          </Button>
-        </div>
-      ) : (
-        <div style={{ aspectRatio: "9 / 16", maxHeight: "80dvh", background: "#000", margin: "0 auto" }}>
-          <video src={ep.hls ?? undefined} poster={ep.poster ?? undefined} controls playsInline autoPlay style={{ width: "100%", height: "100%" }} />
-        </div>
-      )}
+      <QueryView
+        query={q}
+        skeleton={<div className="watch"><Skeleton height={480} /></div>}
+        empty={() => (ep ? null : <Empty icon="shorts" title="common.notFound" />)}
+      >
+        {(s) =>
+          ep ? (
+            <div className="watch media-dark">
+              {ep.locked ? <div className="episode__poster episode__poster--blur" style={{ backgroundImage: ep.poster ? `url("${ep.poster}")` : undefined }} /> : null}
+              {ep.hls && failedSrc !== ep.hls ? (
+                <EpisodePlayer key={`player-${ep.id}`} src={ep.hls} poster={ep.poster} controls autoPlay onEnded={() => {
+                    setEndedIdx(ep.idx);
+                    reportWatched(s.id, ep.idx);
+                  }} onError={() => setFailedSrc(ep.hls)} />
+              ) : null}
+              {ep.locked ? (
+                <UnlockPanel seriesId={s.id} pricing={s.pricing} idx={ep.idx} price={ep.price} onUnlocked={() => void q.refetch()} />
+              ) : ep.hls && failedSrc === ep.hls ? (
+                <LoadFailed onRetry={() => void q.refetch()} />
+              ) : endedIdx === ep.idx && next ? (
+                <NextUp idx={next.idx} onPlay={() => navigate(`/s/${id}/e/${next.idx}`, { replace: true })} onCancel={() => setEndedIdx(null)} />
+              ) : endedIdx === ep.idx ? (
+                <CaughtUp seriesId={s.id} />
+              ) : null}
+              <div className="watch__rail" key={`rail-${ep.id}`}>
+                <EpisodeLike episode={ep} />
+                <EpisodeComments episode={ep} />
+                {s.tippable ? <EpisodeTip episode={ep} /> : null}
+              </div>
+            </div>
+          ) : null
+        }
+      </QueryView>
     </>
   );
 }

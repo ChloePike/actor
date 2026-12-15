@@ -1,0 +1,51 @@
+import type { Page, StaffNoticeView } from "@app/contracts";
+import { useLocale, useT } from "@app/i18n/react";
+import { DataTable, Tag, UnreadBadge } from "@app/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { Link } from "react-router";
+import { PageHeader } from "../components/Shell.tsx";
+import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
+import { adminApi } from "../lib/api.ts";
+import { dateTime, money } from "../lib/format.ts";
+import { usePaged } from "../lib/paged.ts";
+
+/** Staff alerts of the viewer's areas, newest first. Opening the inbox marks everything read; this visit still shows what was new. */
+export default function Inbox() {
+  const t = useT();
+  const locale = useLocale();
+  const qc = useQueryClient();
+  const list = usePaged(["inbox"], (cursor) => adminApi<Page<StaffNoticeView>>("/inbox", { query: { cursor } }));
+  const marked = useRef(false);
+  useEffect(() => {
+    if (!list.data || marked.current) return;
+    marked.current = true;
+    void adminApi("/inbox/read", { method: "POST" }).then(() => qc.invalidateQueries({ queryKey: ["inbox", "unread"] }));
+  }, [list.data, qc]);
+  const usd = (cents: number) => money(cents, "USD", locale);
+  const text = (n: StaffNoticeView) =>
+    n.kind === "cost_total"
+      ? t("admin.cost.alertTotal", { day: n.day, cost: usd(n.cost), limit: usd(n.limit) })
+      : t("admin.cost.alertCharacter", { name: n.character.username ? `@${n.character.username}` : n.character.id, day: n.day, cost: usd(n.cost), limit: usd(n.limit) });
+  return (
+    <>
+      <PageHeader title="admin.nav.inbox" />
+      <PagedView query={list} skeleton={<TableSkeleton cols={3} />} empty={<Empty icon="bell" title="admin.inbox.empty" />}>
+        {(rows) => (
+          <div className="adm-table-pad">
+            <DataTable
+              rows={rows}
+              rowKey={(n) => n.id}
+              columns={[
+                { key: "new", header: "", render: (n) => (n.unread ? <UnreadBadge label={t("admin.inbox.new")} /> : null) },
+                { key: "kind", header: t("admin.inbox.kind"), render: (n) => <Tag>{t(`admin.inbox.kind.${n.kind}`)}</Tag> },
+                { key: "text", header: t("admin.inbox.text"), render: (n) => <Link to={`/${n.area}`}>{text(n)}</Link> },
+                { key: "at", header: t("admin.col.created"), render: (n) => dateTime(n.createdAt, locale) },
+              ]}
+            />
+          </div>
+        )}
+      </PagedView>
+    </>
+  );
+}

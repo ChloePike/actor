@@ -1,11 +1,8 @@
 import type { RealtimePort } from "@app/domain/context";
+import type { RateLimiter } from "@app/domain/moderation";
+import type { RecommendStore } from "@app/domain/recommend";
 
-const SHARDS = 64;
-export function shardOf(postId: string): string {
-  let h = 0;
-  for (let i = 0; i < postId.length; i++) h = (h * 31 + postId.charCodeAt(i)) | 0;
-  return `shard-${Math.abs(h) % SHARDS}`;
-}
+import { counterShardOf } from "@app/core";
 
 /** RealtimePort backed by the realtime Worker's Durable Objects. */
 export function realtimePort(env: Env): RealtimePort {
@@ -16,7 +13,28 @@ export function realtimePort(env: Env): RealtimePort {
       else if (event.kind === "config_changed") await hub.configChanged(event.version);
     },
     async bumpCounter(postId, field, delta) {
-      await env.COUNTERS.getByName(shardOf(postId)).bump(postId, field, delta);
+      await env.COUNTERS.getByName(counterShardOf(postId)).bump(postId, field, delta);
     },
+    watching: {
+      record: (accountId, seriesId, episode, at) => env.USER_HUB.getByName(accountId).watchRecord(seriesId, episode, at),
+      recent: (accountId, limit) => env.USER_HUB.getByName(accountId).watchRecent(limit),
+    },
+  };
+}
+
+/** The recommendation state in each account's UserHub: one RPC per page, two when a list is ranked. */
+export function hubRecommendStore(env: Env): RecommendStore {
+  return {
+    read: (accountId, feed, req) => env.USER_HUB.getByName(accountId).recommendRead(feed, req),
+    write: (accountId, feed, list) => env.USER_HUB.getByName(accountId).recommendWrite(feed, list),
+    signal: (accountId, input) => env.USER_HUB.getByName(accountId).recommendSignal(input),
+  };
+}
+
+/** Action rate limits, counted in each account's UserHub */
+export function hubRateLimiter(env: Env): RateLimiter {
+  return {
+    hit: (accountId, action, limit, now) => env.USER_HUB.getByName(accountId).rateHit(action, limit, now),
+    restrict: (accountId, until) => env.USER_HUB.getByName(accountId).setRestriction(until),
   };
 }

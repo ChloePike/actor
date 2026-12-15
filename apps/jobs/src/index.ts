@@ -1,12 +1,25 @@
 import { createLogger, type Job } from "@app/core";
-import { deleteAccount, exportAccount } from "./handlers/account.ts";
+import { JOB_MAX_RETRIES } from "@app/core";
+import { deleteAccount, exportAccount, postPrivacy, postPrivacyBackfill } from "./handlers/account.ts";
 import * as character from "./handlers/character.ts";
-import { sendOtp } from "./handlers/email.ts";
+import * as content from "./handlers/character-content.ts";
+import * as creation from "./handlers/creation.ts";
+import * as social from "./handlers/character-social.ts";
+import { sendOtp, staffAlert } from "./handlers/email.ts";
 import { fanoutPost } from "./handlers/fanout.ts";
-import { transcode } from "./handlers/media.ts";
+import { deleteObjects, image, refreshSeries, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
-import { indexForSearch } from "./handlers/search.ts";
+import { pushDigest, pushSend } from "./handlers/push.ts";
+import * as recommend from "./handlers/recommend.ts";
+import { conversationBackfill, extract, night, nightScan, queueNight, syncVectors } from "./handlers/memory.ts";
+import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
+import { processPayout, processRefund } from "@app/domain/commerce";
+import { refundTakedown, searchBackfill } from "@app/domain/drama";
+import { flushModelUsage } from "./adapters/ai.ts";
+import { subscribed as referralSubscribed } from "@app/domain/referrals";
+import { jobCtx } from "./ctx.ts";
+import { videoLost } from "@app/domain/creation";
 import { everyMinute, everyTenMinutes } from "./scheduled.ts";
 
 export { Transcoder } from "./transcoder.ts";
@@ -18,18 +31,44 @@ type Handlers = { [K in Job["type"]]: (env: Env, job: Extract<Job, { type: K }>,
 const handlers: Handlers = {
   "fanout.post": fanoutPost,
   notify,
+  "push.send": pushSend,
+  "push.digest": pushDigest,
+  "referral.subscribed": (env, job) => referralSubscribed(jobCtx(env), job.accountId),
   "email.otp": sendOtp,
+  "email.staff_alert": staffAlert,
   "search.index": indexForSearch,
+  "search.accounts_backfill": accountsBackfill,
   "moderation.scan": scan,
   "media.transcode": transcode,
-  "media.image": async () => {},
+  "media.image": image,
+  "media.delete": deleteObjects,
   "character.reply": character.reply,
-  "character.comment": character.comment,
-  "character.autopost": character.autopost,
+  "character.comment": social.comment,
+  "character.engage": social.engage,
+  "character.interact": social.interact,
+  "character.autopost": content.autopost,
+  "character.initiate": content.initiate,
+  "character.video": content.video,
+  "creation.image": creation.image,
+  "creation.video": creation.video,
+  "chat.asset_generate": creation.assetGenerate,
+  "character.checkin": character.checkin,
+  "character.first_text": character.firstText,
+  "memory.extract": extract,
+  "memory.night_scan": nightScan,
+  "memory.night": night,
+  "memory.conversation_backfill": conversationBackfill,
   "export.account": exportAccount,
   "delete.account": deleteAccount,
-  "payout.process": async (_env, job) => log.warn("payout.pending_provider", { payoutId: job.payoutId }),
-  "webhook.payment": async (_env, job) => log.warn("payment.pending_provider", { eventId: job.eventId }),
+  "posts.privacy": postPrivacy,
+  "posts.privacy_backfill": postPrivacyBackfill,
+  "payout.process": (env, job) => processPayout(jobCtx(env), job.payoutId),
+  "order.refund": (env, job) => processRefund(jobCtx(env), job.orderId),
+  "recommend.index": recommend.index,
+  "recommend.signal": recommend.signal,
+  "drama.refund": (env, job) => refundTakedown(jobCtx(env), job.seriesId, job.episodeIdx),
+  "drama.published": (env, job) => refreshSeries(env, job.episodeId),
+  "drama.search_backfill": (env, job) => searchBackfill(jobCtx(env), job.after),
 };
 
 export default {
@@ -43,13 +82,18 @@ export default {
           msg.ack();
         } catch (e) {
           log.error("job.failed", { type: job.type, attempts: msg.attempts, err: String(e) });
+          // The last delivery failed: a generated video that will never transcode is refunded.
+          if (msg.attempts > JOB_MAX_RETRIES && job.type === "media.transcode" && job.key.includes("/gen-")) {
+            await videoLost(jobCtx(env), job.ownerId, job.key).catch((err) => log.error("ai.video_lost_failed", { key: job.key, err: String(err) }));
+          }
           msg.retry({ delaySeconds: Math.min(300, 5 * 2 ** msg.attempts) });
         }
       }),
     );
+    exec.waitUntil(flushModelUsage(jobCtx(env)).catch((e) => log.error("usage.flush_failed", { err: String(e) })));
   },
   async scheduled(controller, env, ctx): Promise<void> {
-    if (controller.cron === "*/10 * * * *") ctx.waitUntil(everyTenMinutes(env));
-    else ctx.waitUntil(everyMinute(env));
+    const work = controller.cron === "*/10 * * * *" ? Promise.all([everyTenMinutes(env), syncVectors(env), queueNight(env)]) : everyMinute(env);
+    ctx.waitUntil(work.finally(() => flushModelUsage(jobCtx(env))));
   },
 } satisfies ExportedHandler<Env, Job>;

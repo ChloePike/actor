@@ -1,8 +1,8 @@
-NSFW 遮罩，把被发布者标记为 NSFW 的图片或视频模糊掉，上面盖一层标记，点击后显示。
+NSFW mask: blurs images or videos the publisher flagged as NSFW, covers them with a mark layer, and reveals them on tap.
 
-- 把内容作为子元素传入。未点开时内容被重度模糊并略微放大，看得出大致的明暗和颜色，看不出具体内容；上面盖一层 `scrim`，中间是“不可见”图标和“NSFW”字样，白色。
-- 点击后调用 `onReveal`，由调用方把 `revealed` 设为真，模糊层和标记一起消失。
-- 未点开前只加载低清缩略图，点开后再加载原图，既省流量，也避免原图在点开前就到了设备上。
-- 是否显示遮罩由发布者的标记决定。未满 18 岁的账号根本不会收到这些内容，不是靠遮罩挡住。
-- 遮罩上不使用红色或警示色。“NSFW”不翻译；`label` 传入翻译后的完整说明。
-- 内容还没加载出来时显示 `placeholder` 色。
+- Pass the content as children. Before it is opened the content is heavily blurred and slightly scaled up, so the rough light, dark and colors are visible but not the actual content; it is covered by a `scrim` layer with an "eye-off" icon and the word "NSFW" in the middle, in white.
+- Tapping calls `onReveal`; the caller sets `revealed` to true, and the blur layer and mark disappear together.
+- Before it is opened only a low-resolution thumbnail is loaded; the original is loaded after opening. This saves data and also keeps the original from reaching the device before it is opened.
+- Whether the mask is shown is decided by the publisher's flag. Accounts under 18 never receive this content at all; it is not the mask that blocks it.
+- No red or warning colors on the mask. "NSFW" is not translated; `label` passes the translated full description.
+- While the content has not loaded yet, `placeholder` color is shown.

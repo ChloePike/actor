@@ -16,6 +16,7 @@
     "dev:api": "pnpm --filter @app/api dev",
     "dev:realtime": "pnpm --filter @app/realtime dev",
     "dev:jobs": "pnpm --filter @app/jobs dev",
+    "dev:admin": "pnpm --filter @app/admin dev",
     "check": "pnpm check:boundaries && pnpm typecheck && pnpm test"
   },
   "devDependencies": {

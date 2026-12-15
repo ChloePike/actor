@@ -14,3 +14,40 @@ export function relativeTime(iso: string | number, locale = document.documentEle
 export function clockTime(ms: number, locale = document.documentElement.lang || undefined): string {
   return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(ms);
 }
+
+/** Minor units (cents) to a localized price; currencies with other exponents are handled by Intl */
+export function money(minor: number, currency: string, locale = document.documentElement.lang || undefined): string {
+  const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  return new Intl.NumberFormat(locale, { style: "currency", currency }).format(minor / 10 ** digits);
+}
+
+export function shortDate(ms: number, locale = document.documentElement.lang || undefined): string {
+  return new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric" }).format(ms);
+}
+
+/** Counts in lists ("1.2K", locale-specific units) */
+export function compactNumber(n: number, locale = document.documentElement.lang || undefined): string {
+  return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n);
+}
+
+const BROWSERS: Array<[RegExp, string]> = [[/Edg\//, "Edge"], [/OPR\//, "Opera"], [/Firefox\//, "Firefox"], [/Chrome\//, "Chrome"], [/Safari\//, "Safari"]];
+const SYSTEMS: Array<[RegExp, string]> = [[/iPhone|iPad|iPod/, "iOS"], [/Android/, "Android"], [/Mac OS X/, "macOS"], [/Windows/, "Windows"], [/CrOS/, "ChromeOS"], [/Linux/, "Linux"]];
+
+/** "Chrome · macOS" from a User-Agent; null when neither part is recognised. Product names are not translated. */
+export function deviceName(userAgent: string | null): string | null {
+  if (!userAgent) return null;
+  const browser = BROWSERS.find(([re]) => re.test(userAgent))?.[1];
+  const system = SYSTEMS.find(([re]) => re.test(userAgent))?.[1];
+  return [browser, system].filter(Boolean).join(" · ") || null;
+}
+
+/** Planned publish time in the content queue ("Wed, Dec 16, 21:00") */
+export function plannedTime(ms: number, locale = document.documentElement.lang || undefined): string {
+  return new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(ms);
+}
+
+/** Value for <input type="datetime-local"> in the viewer's time zone */
+export function localInputValue(ms: number): string {
+  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
+  return d.toISOString().slice(0, 16);
+}

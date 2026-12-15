@@ -1,5 +1,5 @@
-面板和设置页里的一行。
+A row in sheets and settings pages.
 
-- 左边是名称，可带一行 `text-muted` 的说明；右边可以放开关或单选标记。
-- 高度不小于 52px，整行可点。
-- 不放彩色图标。破坏性的操作（拉黑、删除）也用 `text`，靠确认弹窗把关。
+- The name on the left, optionally with one line of `text-muted` description; a switch or radio mark can go on the right.
+- Height no less than 52px; the whole row is tappable.
+- No colored icons. Destructive actions (block, delete) also use `text`; a confirmation dialog guards them.

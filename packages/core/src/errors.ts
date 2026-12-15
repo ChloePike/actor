@@ -6,8 +6,36 @@ export type ErrorCode =
   | "conflict"
   | "rate_limited"
   | "payment_required"
+  | "story_limit"
+  | "story_video_too_long"
+  | "sound_too_large"
+  | "media_in_use"
+  | "chat_limit"
+  | "tier_required"
   | "creator_program_required"
   | "age_restricted"
+  | "private_account"
+  | "export_expired"
+  | "username_reserved"
+  | "invite_required"
+  | "dm_closed"
+  | "group_full"
+  | "unsend_expired"
+  | "asset_none"
+  | "not_forwardable"
+  | "group_removed"
+  | "username_change_too_soon"
+  | "last_sign_in_method"
+  | "identity_in_use"
+  | "likes_private"
+  | "boost_not_eligible"
+  | "creator_not_eligible"
+  | "price_out_of_range"
+  | "episode_has_unlocks"
+  | "series_published"
+  | "character_slots_full"
+  | "ai_unavailable"
+  | "ai_source_invalid"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -18,8 +46,36 @@ const STATUS: Record<ErrorCode, number> = {
   conflict: 409,
   rate_limited: 429,
   payment_required: 402,
+  story_limit: 402,
+  story_video_too_long: 400,
+  sound_too_large: 400,
+  media_in_use: 409,
+  chat_limit: 429,
+  tier_required: 402,
   creator_program_required: 403,
   age_restricted: 403,
+  private_account: 403,
+  export_expired: 410,
+  username_reserved: 409,
+  invite_required: 403,
+  dm_closed: 403,
+  group_full: 409,
+  unsend_expired: 410,
+  asset_none: 404,
+  not_forwardable: 422,
+  group_removed: 403,
+  username_change_too_soon: 409,
+  last_sign_in_method: 409,
+  identity_in_use: 409,
+  likes_private: 403,
+  boost_not_eligible: 403,
+  creator_not_eligible: 403,
+  price_out_of_range: 400,
+  episode_has_unlocks: 409,
+  series_published: 409,
+  character_slots_full: 402,
+  ai_unavailable: 503,
+  ai_source_invalid: 400,
   internal: 500,
 };
 

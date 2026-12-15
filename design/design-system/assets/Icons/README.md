@@ -1,12 +1,12 @@
-# 图标
+# Icons
 
-图标取自开源图标库 Lucide（lucide.dev，版本 0.460.0，ISC 许可，许可全文见同目录的 LICENSE.txt）。需要新图标时从 Lucide 里选，不自己画，也不混用其他图标库，这样线条风格保持一致。
+Icons are taken from the open-source icon library Lucide (lucide.dev, version 0.460.0, ISC license; the full license text is in LICENSE.txt in the same directory). When a new icon is needed, pick it from Lucide; don't draw your own and don't mix in other icon libraries, so the stroke style stays consistent.
 
-- 画在 24 的网格上，圆头圆角。Lucide 默认线宽是 2px，本规范统一用 1.8px；当前项加到 2.4px，不换成实心。
-- 文件里的线条颜色是 #8E8E93，只是为了在深浅两种底色上都能预览；在界面里图标跟随文字颜色：默认 `text`，未激活 `text-muted`。
-- 组件里用 `Icon` 按下表左列的名字取用。左列是本规范里的名字（按用途起名），右列是它在 Lucide 里的名字。
+- Drawn on a 24 grid, round caps and joins. Lucide's default stroke width is 2px; these guidelines use 1.8px throughout; the current item goes up to 2.4px, not switched to solid.
+- The stroke color in the files is #8E8E93 only so they can be previewed on both dark and light backgrounds; in the interface, icons follow the text color: `text` by default, `text-muted` when inactive.
+- In components, use `Icon` with the name from the left column of the table below. The left column is the name in these guidelines (named by purpose), the right column is its name in Lucide.
 
-| 规范里的名字 | Lucide 里的名字 |
+| Name in the guidelines | Name in Lucide |
 | --- | --- |
 | `home` | `house` |
 | `shorts` | `square-play` |
@@ -57,4 +57,4 @@
 | `cash` | `banknote` |
 | `people` | `users` |
 
-两个例外不来自 Lucide，是为这个平台单独画的：认证标记和 AI 标记，见 Badges 一组。
+Two exceptions do not come from Lucide and were drawn separately for this platform: the verification mark and the AI mark; see the Badges group.

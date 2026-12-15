@@ -1,8 +1,12 @@
 import { useT } from "@app/i18n/react";
 import { Avatar, BottomNav, Button, Icon, IconButton, UnreadBadge, type BottomNavKey } from "@app/ui";
+import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { AccountSwitcher } from "../components/AccountSwitcher.tsx";
+import { AnnouncementBar } from "../components/AnnouncementBar.tsx";
 import { useUnread } from "../components/Unread.ts";
 import { RightRail } from "../components/RightRail.tsx";
+import { useActing } from "../lib/acting.ts";
 import { useSession } from "../lib/session.tsx";
 import { PRIMARY_NAV, SECONDARY_NAV, type NavItem } from "./nav.ts";
 import "./shell.css";
@@ -25,14 +29,19 @@ function SideLink({ item, count }: { item: NavItem; count?: number }) {
 function Sidebar() {
   const t = useT();
   const { me } = useSession();
+  const { acting } = useActing();
   const unread = useUnread();
   const navigate = useNavigate();
+  const [switching, setSwitching] = useState(false);
+  // Acting as a Character, Messages opens its chats and Profile its profile.
+  const nav = PRIMARY_NAV.map((item) => (acting && item.to === "/messages" ? { ...item, to: `/studio/${acting.account.id}/chats` } : item));
+  const who = acting ? acting.account : me ? { displayName: me.displayName, username: me.username ?? "", avatar: me.avatar } : null;
   return (
     <nav className="shell__side" aria-label={t("nav.home")}>
-      {PRIMARY_NAV.map((item) => (
+      {nav.map((item) => (
         <SideLink key={item.to} item={item} count={item.badge ? unread[item.badge] : undefined} />
       ))}
-      {me?.username ? <SideLink item={{ to: `/u/${me.username}`, icon: "profile", label: "nav.profile" }} /> : null}
+      {who?.username ? <SideLink item={{ to: `/u/${who.username}`, icon: "profile", label: "nav.profile" }} /> : null}
       <div className="side-sep" aria-hidden />
       {SECONDARY_NAV.map((item) => (
         <SideLink key={item.to} item={item} />
@@ -43,15 +52,16 @@ function Sidebar() {
       <div className="shell__narrow" style={{ marginTop: 12 }}>
         <IconButton icon="add" label={t("nav.compose")} onClick={() => navigate("/compose")} />
       </div>
-      {me ? (
-        <Link to="/settings" className="side-account">
-          <Avatar size={40} alt={me.displayName} />
+      {who ? (
+        <button type="button" className="side-account" aria-haspopup="dialog" aria-label={t("switch.title")} onClick={() => setSwitching(true)}>
+          <Avatar src={who.avatar} size={40} alt={who.displayName} />
           <span className="shell__label side-account__text">
-            <span className="side-account__name">{me.displayName}</span>
-            <span className="side-account__handle">@{me.username}</span>
+            <span className="side-account__name">{who.displayName}</span>
+            <span className="side-account__handle">@{who.username}</span>
           </span>
-        </Link>
+        </button>
       ) : null}
+      {switching ? <AccountSwitcher onClose={() => setSwitching(false)} /> : null}
     </nav>
   );
 }
@@ -74,6 +84,7 @@ export function AppShell() {
       <div className="shell__row">
         <Sidebar />
         <main className="shell__main">
+          <AnnouncementBar />
           <Outlet />
         </main>
         <aside className="shell__rail">

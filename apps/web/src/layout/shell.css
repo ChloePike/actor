@@ -23,7 +23,7 @@
 .side-link:hover { background: var(--surface); }
 .side-link .sui-unread { position: absolute; left: 24px; top: 2px; box-shadow: 0 0 0 2px var(--bg); }
 .side-sep { height: 1px; margin: 8px 12px; background: var(--line); }
-.side-account { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 16px 4px 0; min-width: 0; }
+.side-account { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 16px 4px 0; min-width: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .side-account__text { min-width: 0; }
 .side-account__name { display: block; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 .side-account__handle { display: block; font-size: 14px; line-height: 20px; color: var(--text-muted); }
@@ -33,6 +33,8 @@
 .muted { color: var(--text-muted); }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .row { display: flex; align-items: center; gap: 12px; }
+/* Mirrors an icon: the "back" chevron becomes the forward one on menu rows */
+.flip { transform: scaleX(-1); }
 .grow { flex: 1; min-width: 0; }
 .center-page { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .card { border: 1px solid var(--line); border-radius: 16px; padding: 16px; }

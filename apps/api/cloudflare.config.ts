@@ -1,5 +1,5 @@
 import { bindings, defineConfig, defineWorker, triggers } from "cf/config";
-import { COMPAT_DATE, COMPAT_FLAGS, D1, QUEUES, R2, ROUTES, SAMPLING, WORKERS, ZONE } from "../../infra/resources.ts";
+import { ANALYTICS, COMPAT_DATE, COMPAT_FLAGS, D1, QUEUES, R2, ROUTES, SAMPLING, VECTORIZE, WORKERS, ZONE } from "../../infra/resources.ts";
 import { worker as realtime } from "../realtime/cloudflare.config.ts";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
@@ -27,6 +27,9 @@ export const worker = defineWorker({
     DB_COMMERCE: bindings.d1({ name: D1.commerce }),
     MEDIA: bindings.r2({ name: R2.media }),
     JOBS: bindings.queue<import("@app/core").Job>({ name: QUEUES.jobs }),
+    // Recommendations: content vectors and the impression/interaction log
+    VECTORS: bindings.vectorize({ name: VECTORIZE.content }),
+    RECOMMEND_EVENTS: bindings.analyticsEngineDataset({ name: ANALYTICS.recommend }),
     USER_HUB: bindings.durableObject({ worker: realtime, exportName: "UserHub" }),
     COUNTERS: bindings.durableObject({ worker: realtime, exportName: "CounterShard" }),
     CONVERSATION: bindings.durableObject({ worker: realtime, exportName: "Conversation" }),
@@ -35,9 +38,20 @@ export const worker = defineWorker({
     PUBLIC_ORIGIN: bindings.text(`https://${process.env.APP_HOST ?? "app.example.com"}`),
     ADMIN_ORIGIN: bindings.text(`https://${process.env.ADMIN_HOST ?? `admin.${process.env.APP_HOST ?? "app.example.com"}`}`),
     MEDIA_BUCKET: bindings.text(R2.media),
+    // Studio sources are uploaded here (presigned), never to the public media bucket
+    EPISODES_BUCKET: bindings.text(R2.episodes),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     GOOGLE_CLIENT_ID: bindings.text(process.env.GOOGLE_CLIENT_ID ?? ""),
     TURNSTILE_SITE_KEY: bindings.text(process.env.TURNSTILE_SITE_KEY ?? ""),
+    // Web Push: the browser subscribes with this key; the jobs Worker signs with the matching private key
+    VAPID_PUBLIC_KEY: bindings.text(process.env.VAPID_PUBLIC_KEY ?? ""),
+    // "sandbox" settles instantly (local dev only); unset disables payments
+    PAYMENT_PROVIDER: bindings.text(process.env.PAYMENT_PROVIDER ?? "none"),
+    // Copywriting help in the composer (POST /ai/copy) is the one model call on a request path; same routes as jobs
+    AI: bindings.ai(),
+    MODEL_CALLS: bindings.analyticsEngineDataset({ name: ANALYTICS.modelCalls }),
+    // "scripted": canned model answers (local dev)
+    MODEL_PROVIDER: bindings.text(process.env.MODEL_PROVIDER ?? "routes"),
     // Secrets: set with `cf workers secrets update`, never committed
     TOKEN_SECRET: bindings.secret(),
     GOOGLE_CLIENT_SECRET: bindings.secret(),
@@ -47,6 +61,9 @@ export const worker = defineWorker({
     R2_SECRET_ACCESS_KEY: bindings.secret(),
     R2_ACCOUNT_ID: bindings.secret(),
     PAYMENT_API_KEY: bindings.secret(),
+    PAYMENT_WEBHOOK_SECRET: bindings.secret(),
+    PLAYBACK_SECRET: bindings.secret(),
+    LLM_API_KEY: bindings.secret(),
   },
 });
 

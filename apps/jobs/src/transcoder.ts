@@ -1,6 +1,6 @@
 /**
  * Transcoder: one Durable Object per source file, each driving an ffmpeg container.
- * The container reads the source and writes HLS output straight to R2 over the S3 API,
+ * The container reads the source from `sourceBucket` and writes HLS output to `outputBucket` over the S3 API,
  * so video bytes never pass through a Worker. The container stops after a short idle period.
  */
 import { DurableObject } from "cloudflare:workers";
@@ -16,7 +16,7 @@ export interface TranscodeResult {
 }
 
 export class Transcoder extends DurableObject<Env> {
-  async run(sourceKey: string, outputPrefix: string): Promise<TranscodeResult> {
+  async run(sourceKey: string, sourceBucket: string, outputPrefix: string, outputBucket: string): Promise<TranscodeResult> {
     const container = this.ctx.container;
     if (!container) return { ok: false, error: "container not attached" };
     if (!container.running) {
@@ -39,7 +39,7 @@ export class Transcoder extends DurableObject<Env> {
         const res = await port.fetch("http://container/transcode", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ source: sourceKey, prefix: outputPrefix }),
+          body: JSON.stringify({ source: sourceKey, sourceBucket, prefix: outputPrefix, outBucket: outputBucket }),
         });
         return (await res.json()) as TranscodeResult;
       } catch (e) {

@@ -1,0 +1,204 @@
+import type { AccountSummary, AssetPrices, AssetRequestResult } from "@app/contracts";
+import { useT } from "@app/i18n/react";
+import { Button, Chip, Composer, Icon, MenuRow, Sheet, TextField } from "@app/ui";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
+import { api, ApiError } from "../lib/api.ts";
+import { useApi } from "../lib/hooks.ts";
+import { formatDuration } from "./ChatThread.tsx";
+
+/** Longest voice message */
+const MAX_VOICE_MS = 5 * 60_000;
+/** Types the upload accepts for audio; the recorder uses the first one the browser can record */
+const VOICE_TYPES = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
+
+/**
+ * The chat composer: text, the attach sheet (photos and videos, asking a Character for a photo or video) and voice
+ * messages recorded in the browser. Sending is the screen's: it gets the text, the picked files or the recording.
+ */
+export function ChatComposer({
+  placeholder,
+  onText,
+  onFiles,
+  onVoice,
+  onType,
+  ask,
+}: {
+  placeholder?: string;
+  onText: (text: string) => void;
+  onFiles: (files: File[]) => void;
+  onVoice: (file: File, durationMs: number) => void;
+  onType?: () => void;
+  /** Characters in the chat that can be asked for a photo or video from their asset library */
+  ask?: { conversationId: string; characters: AccountSummary[] };
+}) {
+  const t = useT();
+  const picker = useRef<HTMLInputElement>(null);
+  const [attach, setAttach] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const canRecord = typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
+  return (
+    <>
+      <input
+        ref={picker}
+        type="file"
+        accept="image/jpeg,image/png,image/webp,image/gif,image/avif,video/mp4,video/quicktime,video/webm"
+        multiple
+        hidden
+        onChange={(e) => {
+          const files = [...(e.target.files ?? [])];
+          e.target.value = "";
+          if (files.length) onFiles(files);
+        }}
+      />
+      {recording ? (
+        <VoiceRecorder onDone={(r) => { setRecording(false); if (r) onVoice(r.file, r.durationMs); }} />
+      ) : (
+        <Composer placeholder={placeholder} onSend={onText} onAdd={() => setAttach(true)} onMic={canRecord ? () => setRecording(true) : undefined} onType={onType} />
+      )}
+      {attach ? (
+        <Sheet label={t("chat.attach")} onClose={() => setAttach(false)}>
+          <MenuRow onClick={() => { setAttach(false); picker.current?.click(); }}>
+            <span className="row"><Icon name="images" size={20} />{t("chat.attach.media")}</span>
+          </MenuRow>
+          {canRecord ? (
+            <MenuRow onClick={() => { setAttach(false); setRecording(true); }}>
+              <span className="row"><Icon name="mic" size={20} />{t("chat.voice")}</span>
+            </MenuRow>
+          ) : null}
+          {ask?.characters.length ? (
+            <MenuRow description={t("chat.ask.hint")} onClick={() => { setAttach(false); setAsking(true); }}>
+              <span className="row"><Icon name="camera" size={20} />{t("chat.ask.title")}</span>
+            </MenuRow>
+          ) : null}
+        </Sheet>
+      ) : null}
+      {asking && ask ? <AskSheet conversationId={ask.conversationId} characters={ask.characters} onClose={() => setAsking(false)} /> : null}
+    </>
+  );
+}
+
+/** Records one voice message; onDone(null) when cancelled or the microphone is refused. */
+function VoiceRecorder({ onDone }: { onDone: (r: { file: File; durationMs: number } | null) => void }) {
+  const t = useT();
+  const [elapsed, setElapsed] = useState(0);
+  const [denied, setDenied] = useState(false);
+  const rec = useRef<{ recorder: MediaRecorder; stream: MediaStream; started: number; send: boolean } | null>(null);
+  const done = useRef(onDone);
+  done.current = onDone;
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(
+      (stream) => {
+        if (cancelled) return stream.getTracks().forEach((tr) => tr.stop());
+        const mimeType = VOICE_TYPES.find((m) => MediaRecorder.isTypeSupported(m));
+        const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+        const chunks: Blob[] = [];
+        const state = { recorder, stream, started: Date.now(), send: false };
+        rec.current = state;
+        recorder.ondataavailable = (e) => chunks.push(e.data);
+        recorder.onstop = () => {
+          stream.getTracks().forEach((tr) => tr.stop());
+          const durationMs = Date.now() - state.started;
+          if (!state.send || !chunks.length) return done.current(null);
+          const type = (recorder.mimeType || mimeType || "audio/webm").split(";")[0]!;
+          done.current({ file: new File(chunks, `voice.${type.split("/")[1]}`, { type }), durationMs });
+        };
+        recorder.start();
+        timer = setInterval(() => {
+          const ms = Date.now() - state.started;
+          setElapsed(ms);
+          if (ms >= MAX_VOICE_MS) stop(true);
+        }, 250);
+      },
+      () => setDenied(true),
+    );
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      const r = rec.current;
+      if (r && r.recorder.state !== "inactive") r.recorder.stop();
+    };
+  }, []);
+
+  const stop = (send: boolean) => {
+    const r = rec.current;
+    if (!r) return done.current(null);
+    r.send = send;
+    if (r.recorder.state !== "inactive") r.recorder.stop();
+  };
+
+  return (
+    <div className="chat-voice" role="group" aria-label={t("chat.voice")}>
+      <Button variant="secondary" size="sm" onClick={() => stop(false)}>{t("common.cancel")}</Button>
+      <span className="grow row" style={{ gap: 8 }} aria-live="polite">
+        {denied ? t("chat.voiceDenied") : <><span className="chat-voice__dot" />{formatDuration(elapsed)}</>}
+      </span>
+      <Button size="sm" disabled={denied} onClick={() => stop(true)}>{t("common.send")}</Button>
+    </div>
+  );
+}
+
+/**
+ * Ask a Character for a photo or video: it comes from the Character's asset library, matched to what is asked,
+ * never one the person already got. Charged like a paid message when the platform sets a price. When no photo fits,
+ * the Character may have a new one made: it arrives in the chat later and is charged only then.
+ */
+function AskSheet({ conversationId, characters, onClose }: { conversationId: string; characters: AccountSummary[]; onClose: () => void }) {
+  const t = useT();
+  const prices = useApi<AssetPrices>(["chat", "asset-prices"], "/chat/asset-prices");
+  const [characterId, setCharacterId] = useState(characters[0]!.id);
+  const [kind, setKind] = useState<"image" | "video">("image");
+  const [hint, setHint] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<ApiError | null>(null);
+  const [generating, setGenerating] = useState(false);
+  const price = prices.data?.[kind] ?? 0;
+  const send = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<AssetRequestResult>(`/chat/conversations/${conversationId}/asset-requests`, { method: "POST", body: { characterId, kind, hint, maxPricePoints: price } });
+      if (r.generating) setGenerating(true);
+      else onClose();
+    } catch (e) {
+      if (e instanceof ApiError) setError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Sheet title={t("chat.ask.title")} onClose={onClose}>
+      <div className="page-section stack">
+        {characters.length > 1 ? (
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            {characters.map((c) => <Chip key={c.id} selected={c.id === characterId} onClick={() => setCharacterId(c.id)}>{c.displayName}</Chip>)}
+          </div>
+        ) : null}
+        <div className="row" style={{ gap: 8 }}>
+          <Chip selected={kind === "image"} onClick={() => setKind("image")}>{t("chat.ask.photo")}</Chip>
+          <Chip selected={kind === "video"} onClick={() => setKind("video")}>{t("chat.video")}</Chip>
+        </div>
+        <TextField label={t("chat.ask.what")} placeholder={t("chat.ask.placeholder")} value={hint} onChange={setHint} />
+        <span className="muted">{price ? t("chat.ask.price", { n: price }) : t("chat.ask.free")}</span>
+        {error ? (
+          <div role="alert" className="stack" style={{ gap: 4 }}>
+            <span style={{ color: "var(--unread)" }}>{t(error.code === "asset_none" ? "chat.ask.none" : error.messageKey)}</span>
+            {error.code === "payment_required" ? <Link to="/points">{t("chat.paid.topUp")}</Link> : null}
+          </div>
+        ) : null}
+        {generating ? (
+          <>
+            <div role="status" className="muted">{t(kind === "video" ? "chat.ask.generatingVideo" : "chat.ask.generating", { name: characters.find((c) => c.id === characterId)?.displayName ?? "" })}</div>
+            <Button onClick={onClose}>{t("common.close")}</Button>
+          </>
+        ) : (
+          <Button onClick={() => void send()} disabled={busy || prices.isPending}>{t("chat.ask.send")}</Button>
+        )}
+      </div>
+    </Sheet>
+  );
+}

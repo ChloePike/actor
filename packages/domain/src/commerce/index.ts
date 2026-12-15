@@ -2,17 +2,51 @@
  * Points ledger. Every debit is a conditional update plus ledger rows in one batch (a D1 batch is a transaction):
  * with insufficient balance the update touches 0 rows and the chained inserts are skipped; idempotency keys prevent double charges.
  */
+import type { PointsBalance } from "@app/contracts";
 import { AppError, newId } from "@app/core";
-import { batch, one, run, stmt } from "@app/db";
+import { batch, many, one, placeholders, run, stmt, type Db } from "@app/db";
 import type { Ctx } from "../context.ts";
+import { cutOf, cutPct, type CutCategory } from "./cuts.ts";
 
-type Reason =
-  | "topup" | "subscription_grant" | "tip_sent" | "tip_received" | "message_sent" | "message_received"
-  | "unlock_paid" | "unlock_earned" | "boost" | "character_slot" | "invite_reward" | "payout" | "refund" | "admin_adjust" | "platform_fee";
+export type Reason =
+  | "topup" | "subscription_grant" | "grant_expired" | "tip_sent" | "tip_received" | "message_sent" | "message_received"
+  | "unlock_paid" | "unlock_earned" | "boost" | "character_slot" | "generation" | "invite_reward" | "payout" | "refund" | "admin_adjust" | "platform_fee";
 
-export async function balance(ctx: Ctx, accountId: string): Promise<{ balance: number; earnings: number }> {
-  const r = await one<{ balance: number; earnings: number }>(ctx.db.get("commerce"), "SELECT balance, earnings FROM points_balance WHERE account_id = ?", accountId);
-  return r ?? { balance: 0, earnings: 0 };
+export async function balance(ctx: Ctx, accountId: string): Promise<PointsBalance> {
+  const db = ctx.db.get("commerce");
+  const [b, g] = await Promise.all([
+    one<{ balance: number; earnings: number }>(db, "SELECT balance, earnings FROM points_balance WHERE account_id = ?", accountId),
+    one<{ granted: number | null; next: number | null; expiring: number | null }>(
+      db,
+      `SELECT SUM(remaining) AS granted, MIN(expires_at) AS next,
+         SUM(CASE WHEN expires_at = (SELECT MIN(expires_at) FROM point_grants WHERE account_id = ?1 AND remaining > 0) THEN remaining ELSE 0 END) AS expiring
+       FROM point_grants WHERE account_id = ?1 AND remaining > 0`,
+      accountId,
+    ),
+  ]);
+  return {
+    balance: b?.balance ?? 0,
+    earnings: b?.earnings ?? 0,
+    granted: g?.granted ?? 0,
+    nextExpiry: g?.next ? { points: g.expiring ?? 0, at: g.next } : null,
+  };
+}
+
+/**
+ * Takes a debit out of the account's grants, earliest expiry first, so granted points are spent before bought ones.
+ * Runs last in the debit's batch and only if this batch wrote the debit's ledger row: ledgerId is fresh per call,
+ * unlike the idempotency key, so a replayed request whose debit was skipped consumes nothing. Grants past their
+ * expiry but not yet swept by the cron count too: they are still inside balance, and skipping them would let the
+ * sweep take bought points instead.
+ */
+function consumeGrants(db: Db, accountId: string, points: number, ledgerId: string): D1PreparedStatement {
+  return stmt(
+    db,
+    `WITH g AS (SELECT id, SUM(remaining) OVER (ORDER BY expires_at, id) - remaining AS before FROM point_grants WHERE account_id = ?1 AND remaining > 0)
+     UPDATE point_grants SET remaining = remaining - MIN(remaining, ?2 - g.before) FROM g
+     WHERE point_grants.id = g.id AND g.before < ?2 AND EXISTS (SELECT 1 FROM points_ledger WHERE id = ?3)`,
+    accountId, points, ledgerId,
+  );
 }
 
 export async function credit(ctx: Ctx, accountId: string, points: number, reason: Reason, ref: { type: string; id: string }, idemKey: string, bucket: "balance" | "earnings" = "balance"): Promise<void> {
@@ -33,24 +67,31 @@ export async function credit(ctx: Ctx, accountId: string, points: number, reason
   });
 }
 
+/** Which cut applies to an earning */
+const CUT_OF_REASON: Partial<Record<Reason, CutCategory>> = { tip_received: "tip", message_received: "message", unlock_earned: "drama" };
+
 /**
- * Debit the payer and credit the payee's earnings minus the platform fee, in one transaction.
+ * Debit the payer and credit the payee's earnings minus the platform cut (cuts.ts), in one transaction.
  * Earnings accrue even outside the creator program but can only be withdrawn after joining.
  */
 export async function transfer(
   ctx: Ctx,
   input: { payerId: string; payeeId: string; points: number; paidReason: Reason; earnedReason: Reason; ref: { type: string; id: string }; idemKey: string },
-): Promise<{ fee: number; net: number }> {
+): Promise<{ fee: number; net: number; replayed: boolean }> {
   if (input.points <= 0) throw new AppError("bad_request");
-  const feePct = await ctx.config.get<number>("commerce.platform_fee_pct", 20);
-  const fee = Math.floor((input.points * feePct) / 100);
+  const category = CUT_OF_REASON[input.earnedReason];
+  if (!category) throw new AppError("bad_request");
+  const fee = cutOf(input.points, await cutPct(ctx, input.payeeId, category));
   const net = input.points - fee;
   const db = ctx.db.primary("commerce");
+  const debitId = newId(ctx.now);
+  // Replay of a request that already succeeded (checked first: by then the debit may no longer fit)
+  if (await one(db, "SELECT 1 FROM points_ledger WHERE idem_key = ?", `${input.idemKey}:pay`)) return { fee, net, replayed: true };
   try {
     const results = await batch(db, [
       stmt(db, "UPDATE points_balance SET balance = balance - ?, updated_at = ? WHERE account_id = ? AND balance >= ?", input.points, ctx.now, input.payerId, input.points),
       // Each statement only runs if the previous one changed a row (changes() = 1)
-      stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'balance', ?, ?, ?, ?, ? WHERE changes() = 1", newId(ctx.now), input.payerId, -input.points, input.paidReason, input.ref.type, input.ref.id, `${input.idemKey}:pay`, ctx.now),
+      stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'balance', ?, ?, ?, ?, ? WHERE changes() = 1", debitId, input.payerId, -input.points, input.paidReason, input.ref.type, input.ref.id, `${input.idemKey}:pay`, ctx.now),
       stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'earnings', ?, ?, ?, ?, ? WHERE changes() = 1", newId(ctx.now + 1), input.payeeId, net, input.earnedReason, input.ref.type, input.ref.id, `${input.idemKey}:earn`, ctx.now),
       stmt(
         db,
@@ -60,59 +101,74 @@ export async function transfer(
         net,
         ctx.now,
       ),
+      consumeGrants(db, input.payerId, input.points, debitId),
     ]);
     if (!results[0]?.meta.changes) throw new AppError("payment_required", "insufficient points");
   } catch (e) {
     if (e instanceof AppError) throw e;
-    if (String(e).includes("idem_key")) return { fee, net }; // idempotent replay
+    if (String(e).includes("idem_key")) return { fee, net, replayed: true }; // idempotent replay
     throw e;
   }
-  return { fee, net };
+  return { fee, net, replayed: false };
 }
 
-export async function spend(ctx: Ctx, accountId: string, points: number, reason: Reason, ref: { type: string; id: string }, idemKey: string): Promise<void> {
+/**
+ * `then` adds statements to the debit's transaction; they must check that the debit happened, e.g. with
+ * `WHERE EXISTS (SELECT 1 FROM points_ledger WHERE id = <ledgerId>)`.
+ */
+export async function spend(
+  ctx: Ctx,
+  accountId: string,
+  points: number,
+  reason: Reason,
+  ref: { type: string; id: string },
+  idemKey: string,
+  then?: (db: Db, ledgerId: string) => D1PreparedStatement[],
+): Promise<void> {
   const db = ctx.db.primary("commerce");
+  const debitId = newId(ctx.now);
   const [upd] = await batch(db, [
     stmt(db, "UPDATE points_balance SET balance = balance - ?, updated_at = ? WHERE account_id = ? AND balance >= ?", points, ctx.now, accountId, points),
-    stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'balance', ?, ?, ?, ?, ? WHERE changes() = 1", newId(ctx.now), accountId, -points, reason, ref.type, ref.id, idemKey, ctx.now),
+    stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'balance', ?, ?, ?, ?, ? WHERE changes() = 1", debitId, accountId, -points, reason, ref.type, ref.id, idemKey, ctx.now),
+    consumeGrants(db, accountId, points, debitId),
+    ...(then?.(db, debitId) ?? []),
   ]);
   if (!upd?.meta.changes) throw new AppError("payment_required", "insufficient points");
 }
 
+/** A replayed request returns the first tip's id without recording or announcing the tip again. */
 export async function tip(ctx: Ctx, fromId: string, toId: string, points: number, subject: { type: string; id: string } | null, note: string | null, idemKey: string): Promise<string> {
   if (fromId === toId) throw new AppError("bad_request");
   const id = newId(ctx.now);
-  await transfer(ctx, { payerId: fromId, payeeId: toId, points, paidReason: "tip_sent", earnedReason: "tip_received", ref: { type: "tip", id }, idemKey });
+  const { replayed } = await transfer(ctx, { payerId: fromId, payeeId: toId, points, paidReason: "tip_sent", earnedReason: "tip_received", ref: { type: "tip", id }, idemKey });
+  if (replayed) return (await one<{ ref_id: string }>(ctx.db.primary("commerce"), "SELECT ref_id FROM points_ledger WHERE idem_key = ?", `${idemKey}:pay`))?.ref_id ?? id;
   await run(ctx.db.get("commerce"), "INSERT INTO tips (id, from_id, to_id, points, subject, subject_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, fromId, toId, points, subject?.type ?? null, subject?.id ?? null, note, ctx.now);
   await ctx.jobs.dispatch({ type: "notify", accountId: toId, kind: "tip", actorId: fromId, subjectId: id });
   return id;
 }
 
-export async function hasUnlocked(ctx: Ctx, accountId: string, seriesId: string, episodeIdx: number): Promise<boolean> {
-  const r = await one(ctx.db.get("commerce"), "SELECT 1 FROM unlocks WHERE account_id = ? AND series_id = ? AND episode_idx IN (0, ?)", accountId, seriesId, episodeIdx);
-  return !!r;
+/** A tip the account received: who sent it and what it was for (subject null = the account itself). */
+export async function receivedTip(ctx: Ctx, accountId: string, tipId: string): Promise<{ fromId: string; subject: { type: string; id: string } | null }> {
+  const t = await one<{ from_id: string; subject: string | null; subject_id: string | null }>(ctx.db.get("commerce"), "SELECT from_id, subject, subject_id FROM tips WHERE id = ? AND to_id = ?", tipId, accountId);
+  if (!t) throw new AppError("not_found");
+  return { fromId: t.from_id, subject: t.subject && t.subject_id ? { type: t.subject, id: t.subject_id } : null };
 }
 
-export async function recordUnlock(ctx: Ctx, accountId: string, seriesId: string, episodeIdx: number, points: number): Promise<void> {
-  await run(ctx.db.primary("commerce"), "INSERT OR IGNORE INTO unlocks (account_id, series_id, episode_idx, points, created_at) VALUES (?, ?, ?, ?, ?)", accountId, seriesId, episodeIdx, points, ctx.now);
-}
-
-/** Create an order (points, subscription, extra Character slot) and redirect to the local payment provider */
-export async function checkout(ctx: Ctx, accountId: string, input: { kind: "points" | "subscription" | "character_slot"; sku: string; amountMinor: number; currency: string; description: string; returnUrl: string }): Promise<{ orderId: string; redirectUrl: string }> {
-  const orderId = newId(ctx.now);
-  const { redirectUrl, providerRef } = await ctx.payments.createCheckout({ orderId, amountMinor: input.amountMinor, currency: input.currency, description: input.description, returnUrl: input.returnUrl });
-  await run(
+/** Which of `toIds` the account has ever tipped (tips are never refunded, so one tip counts for good) */
+export async function tippedAmong(ctx: Ctx, fromId: string, toIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(toIds)].filter((id) => id !== fromId);
+  if (!ids.length) return new Set();
+  const rows = await many<{ to_id: string }>(
     ctx.db.get("commerce"),
-    "INSERT INTO orders (id, account_id, kind, sku, amount_minor, currency, status, provider, provider_ref, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
-    orderId,
-    accountId,
-    input.kind,
-    input.sku,
-    input.amountMinor,
-    input.currency,
-    ctx.payments.id,
-    providerRef,
-    ctx.now,
+    `SELECT DISTINCT to_id FROM tips INDEXED BY tips_pair WHERE from_id = ? AND to_id IN (${placeholders(ids.length)})`,
+    fromId,
+    ...ids,
   );
-  return { orderId, redirectUrl };
+  return new Set(rows.map((r) => r.to_id));
 }
+
+export * from "./cuts.ts";
+export * from "./orders.ts";
+export * from "./unlocks.ts";
+export * from "./payouts.ts";
+export * from "./admin.ts";

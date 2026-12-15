@@ -16,6 +16,7 @@ message ClientFrame {
     MarkRead mark_read = 6;
     Typing typing = 7;
     Resume resume = 8;
+    React react = 9;
   }
 }
 
@@ -36,6 +37,9 @@ message ServerFrame {
     FeedHint feed_hint = 11;
     ConfigChanged config_changed = 12;
     MessageAccepted message_accepted = 13;
+    MessageUnsent message_unsent = 14;
+    ConversationChanged conversation_changed = 15;
+    ReactionEvent reaction = 16;
   }
 }
 
@@ -56,6 +60,8 @@ enum ErrorCode {
   ERROR_CODE_PAYMENT_REQUIRED = 5;
   ERROR_CODE_NOT_FOUND = 6;
   ERROR_CODE_INTERNAL = 7;
+  // Daily limit for messages to Characters reached; message = "limit:<n>"
+  ERROR_CODE_CHAT_LIMIT = 8;
 }
 
 // First frame after the connection opens
@@ -67,9 +73,11 @@ message Hello {
   UnreadSummary unread = 4;
 }
 
-// Subscribe to live counters of a post (or a conversation)
-message Subscribe { Topic topic = 1; }
-message Unsubscribe { Topic topic = 1; }
+// Subscribe to live counters of a post, or (with as_account_id) watch a conversation as a Character the account
+// owns or manages (takeover): its messages, receipts and typing arrive like the account's own. A watch lapses after
+// a few minutes unless subscribed again.
+message Subscribe { Topic topic = 1; string as_account_id = 2; }
+message Unsubscribe { Topic topic = 1; string as_account_id = 2; }
 
 message Topic {
   oneof kind {
@@ -95,6 +103,39 @@ message MessageContent {
   // Paid messages: the maximum points the sender agreed to pay, so a price change mid-send cannot overcharge
   uint32 max_price_points = 3;
   string reply_to_id = 4;
+  // Set by the server on replies to a Story (POST /stories/:id/reply); ignored when a client sends it
+  StoryRef story = 5;
+  // Set when moderation removed the message's media
+  bool media_removed = 6;
+  // A post shared into the chat; the API adds the card for each reader (who may not see the post)
+  PostRef post = 7;
+  // Members @-mentioned in a group; in a group whose Characters only speak when mentioned, these are who answer
+  repeated string mention_ids = 8;
+  // Set by the server for group events (created, members added or removed, renamed...); ignored when a client sends it
+  SystemEvent system = 9;
+  // Set when the sender unsent the message; the rest of the content is gone
+  bool unsent = 10;
+  // Set by the server on a message forwarded from another chat (POST /chat/conversations/:id/messages/:mid/forward)
+  bool forwarded = 11;
+}
+
+message PostRef { string post_id = 1; }
+
+// kind: created | added | removed | left | renamed | avatar | announcement | speak_on | speak_off | admin | member
+message SystemEvent {
+  string kind = 1;
+  string actor_id = 2;
+  repeated string target_ids = 3;
+  // The new name or announcement
+  string text = 4;
+}
+
+// The Story a message replies to. preview is a still image URL; it stops loading once the Story is gone.
+message StoryRef {
+  string story_id = 1;
+  string author_id = 2;
+  string preview_url = 3;
+  bool nsfw = 4;
 }
 
 message MediaRef {
@@ -124,6 +165,12 @@ message MessageAccepted {
   uint32 charged_points = 6;
 }
 
+// The sender unsent a message: clients drop its content
+message MessageUnsent { string conversation_id = 1; string message_id = 2; }
+
+// The chat's settings or members changed, or the account left it; clients refetch the conversation
+message ConversationChanged { string conversation_id = 1; }
+
 message ChatMessage {
   string conversation_id = 1;
   string message_id = 2;
@@ -134,10 +181,16 @@ message ChatMessage {
   string client_id = 7;
 }
 
-message MarkRead { string conversation_id = 1; uint64 up_to_seq = 2; }
+// as_account_id: read or type as a Character being watched (see Subscribe); empty = as the account itself
+message MarkRead { string conversation_id = 1; uint64 up_to_seq = 2; string as_account_id = 3; }
 message ReadReceipt { string conversation_id = 1; string reader_id = 2; uint64 up_to_seq = 3; }
 
-message Typing { string conversation_id = 1; }
+message Typing { string conversation_id = 1; string as_account_id = 2; }
+
+// One reaction per member and message, from the fixed set CHAT_REACTIONS; an empty emoji removes the member's reaction.
+// as_account_id as in MarkRead.
+message React { string conversation_id = 1; string message_id = 2; string emoji = 3; string as_account_id = 4; }
+message ReactionEvent { string conversation_id = 1; string message_id = 2; string account_id = 3; string emoji = 4; }
 message TypingEvent { string conversation_id = 1; string account_id = 2; }
 
 message Notification {

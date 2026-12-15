@@ -1,5 +1,5 @@
-未读提示：不传数字是红点，传数字是带数字的胶囊。
+Unread indicator: without a number it is a red dot, with a number it is a pill with the number.
 
-- 红点用在图标右上角，如底部导航的消息；数字胶囊用在消息列表每一行的右侧。
-- 超过 99 显示“99+”。
-- `unread` 这个颜色只用于未读，不用于错误、删除或强调。
+- The red dot goes at the top-right of an icon, such as messages in the bottom navigation; the number pill goes on the right of each row in the message list.
+- Over 99 shows "99+".
+- The `unread` color is only for unread, never for errors, deletion or emphasis.

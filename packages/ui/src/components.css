@@ -61,6 +61,14 @@
 .sui-field--error .sui-field__input{outline:1.5px solid var(--text);outline-offset:-1px}
 .sui-field__error{display:block;padding-top:6px;font-size:12px;line-height:16px;font-weight:700;color:var(--text)}
 .sui-msgmeta{flex:none;display:inline-flex;align-items:center;gap:2px;font:400 11px/16px var(--font-sans);font-variant-numeric:tabular-nums;color:var(--text-muted)}
+.sui-reactpick{display:flex;justify-content:space-between;padding:0 20px 12px 20px;font-size:26px;line-height:40px}
+.sui-reactpick button{all:unset;cursor:pointer;width:44px;text-align:center;border-radius:var(--radius-pill)}
+.sui-reactpick button[aria-pressed="true"]{background:var(--placeholder)}
+.sui-reactpick button:focus-visible,.sui-reaction:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+.sui-reactions{display:flex;flex-wrap:wrap;gap:4px;margin-top:-2px}
+.sui-reaction{all:unset;display:inline-flex;align-items:center;gap:3px;padding:0 8px;height:24px;border-radius:var(--radius-pill);border:1px solid var(--border);background:var(--surface);font:400 13px/22px var(--font-sans);font-variant-numeric:tabular-nums;color:var(--text);cursor:pointer}
+.sui-reaction:disabled{cursor:default}
+.sui-reaction--mine{border-color:var(--text)}
 .sui-composer{display:flex;align-items:flex-end;gap:var(--space-2);font-family:var(--font-sans)}
 .sui-composer__add{flex:none;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:var(--surface);color:var(--text);display:flex;align-items:center;justify-content:center;cursor:pointer}
 .sui-composer__box{flex:1;min-width:0;min-height:38px;box-sizing:border-box;padding:3px 3px 3px 14px;border:1px solid var(--border);border-radius:19px;display:flex;align-items:center;gap:6px}
@@ -107,3 +115,24 @@
 .sui-pop{animation:sui-pop var(--motion-slow,320ms) var(--ease-pop,cubic-bezier(.34,1.56,.64,1))}
 @media (prefers-reduced-motion:reduce){.sui-btn,.sui-iconbtn,.sui-chip,.sui-switch__knob,.sui-composer__send,.sui-composer__add{transition-property:background-color,color,border-color}.sui-btn:active,.sui-iconbtn:active,.sui-chip:active{transform:none}.sui-sheet,.sui-dialog,.sui-enter-rise,.sui-pop,.sui-tab--on::after{animation-name:sui-fade;animation-duration:120ms}}
 .sui-points{display:inline-flex;align-items:center;gap:.25em;white-space:nowrap;font-variant-numeric:tabular-nums;vertical-align:bottom}
+.sui-storybar{display:flex;gap:4px}
+.sui-storybar__seg{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.35);overflow:hidden}
+.sui-storybar__seg>span{display:block;height:100%;background:#fff}
+.sui-table-wrap{overflow-x:auto}
+.sui-table{width:100%;border-collapse:collapse;font:400 14px/20px var(--font-sans);color:var(--text)}
+.sui-table th{padding:10px 12px;text-align:start;font-weight:600;font-size:13px;color:var(--text-muted);border-bottom:1px solid var(--line);white-space:nowrap}
+.sui-table td{padding:12px;border-bottom:1px solid var(--line);vertical-align:middle}
+.sui-table .sui-table__end{text-align:end;font-variant-numeric:tabular-nums}
+.sui-table__row--link{cursor:pointer}
+.sui-table__row--link:hover,.sui-table__row--on{background:var(--surface)}
+.sui-table__row--link:focus-visible{outline:2px solid var(--text);outline-offset:-2px}
+.sui-tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:var(--radius-pill);border:1px solid var(--border);font:600 12px/1 var(--font-sans);color:var(--text-muted);white-space:nowrap}
+.sui-tag--strong{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+.sui-sidenav{display:flex;flex-direction:column;gap:2px;padding:16px 12px;font-family:var(--font-sans)}
+.sui-sidenav__title{padding:4px 12px 16px;font-size:18px;line-height:24px;font-weight:800;color:var(--text)}
+.sui-sidenav__item{display:flex;align-items:center;gap:12px;height:44px;padding:0 12px;border-radius:var(--radius-pill);color:var(--text);font-size:15px}
+.sui-sidenav__item:hover{background:var(--surface)}
+.sui-sidenav__item[aria-current]{font-weight:700}
+.sui-sidenav__item:focus-visible{outline:2px solid var(--text);outline-offset:-2px}
+.sui-sidenav__item .sui-unread{margin-inline-start:auto}
+.sui-sidenav__footer{margin-top:auto;padding-top:16px}

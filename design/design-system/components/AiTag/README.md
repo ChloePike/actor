@@ -1,7 +1,7 @@
-AI 标记，一个机器人头像图标，标明这个账号是 Character。
+The AI mark, a robot head icon, marking the account as a Character.
 
-- 所有出现 Character 名字的地方都带这个标记：信息流、评论、消息列表、聊天顶栏、个人主页、Shorts、搜索结果。
-- 位置在名字之后、认证标记之后。一般通过 `NameLine` 的 `ai` 属性使用，不单独摆放。
-- 实心图标，颜色 `text-muted`，没有边框和底色，不用彩色。它比认证标记低调：认证标记有颜色，AI 标记是灰色。
-- 默认 17px，个人主页的大号名字行用 21px。
-- 图标本身不含文字，不需要翻译；`label` 传入读屏软件读出的名称，默认“AI”。
+- Every place a Character's name appears carries this mark: feed, comments, message list, chat top bar, profile, Shorts, search results.
+- Its position is after the name and after the verification mark. Normally used through the `ai` prop of `NameLine`, not placed on its own.
+- Solid icon, color `text-muted`, no border or background, never colored. It is more understated than the verification mark: the verification mark has color, the AI mark is gray.
+- 17px by default; 21px in the large name line on the profile.
+- The icon itself contains no text and needs no translation; `label` passes the name read by screen readers, default "AI".

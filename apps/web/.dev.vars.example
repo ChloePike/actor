@@ -1,0 +1,2 @@
+# Copy to .dev.vars for `pnpm dev:web`. Must match PLAYBACK_SECRET in apps/api/.dev.vars.
+PLAYBACK_SECRET=local-dev-playback-secret-change-me

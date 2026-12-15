@@ -1,0 +1,193 @@
+import { CHARTS, FEATURED_PLACEMENTS, FEATURED_SUBJECT, type AdminContentKind, type AdminContentRow, type Chart, type ChartHiddenView, type FeaturedPlacement, type FeaturedSlotView, type FeaturedSubject, type Page } from "@app/contracts";
+import { useLocale, useT } from "@app/i18n/react";
+import { Button, Chip, DataTable, SearchField, Switch, Tabs, Tag, TextField } from "@app/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { DramaCategories } from "../components/DramaCategories.tsx";
+import { PageHeader } from "../components/Shell.tsx";
+import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
+import { adminApi } from "../lib/api.ts";
+import { useDebounced } from "../lib/debounce.ts";
+import { dateTime } from "../lib/format.ts";
+import { usePaged } from "../lib/paged.ts";
+import { useCan } from "../lib/session.tsx";
+
+const TABS = ["search", "featured", "charts", "categories"] as const;
+const KINDS: AdminContentKind[] = ["post", "story", "series"];
+const FILTERS = ["all", "nsfw", "removed"] as const;
+const DAY = 86_400_000;
+
+/** Content search with NSFW and removal fixes (moderators too); featured slots, charts and drama categories (admins). */
+export default function Content() {
+  const t = useT();
+  const curation = useCan("curation");
+  const tabs = curation ? TABS : TABS.slice(0, 1);
+  const [tab, setTab] = useState(0);
+  return (
+    <>
+      <PageHeader title="admin.nav.content" />
+      {tabs.length > 1 ? (
+        <div className="adm-tabs">
+          <Tabs items={tabs.map((k) => t(`admin.content.tab.${k}`))} active={tab} onChange={setTab} />
+        </div>
+      ) : null}
+      {tabs[tab] === "featured" ? <Featured /> : tabs[tab] === "charts" ? <Charts /> : tabs[tab] === "categories" ? <DramaCategories /> : <Search />}
+    </>
+  );
+}
+
+function Search() {
+  const t = useT();
+  const locale = useLocale();
+  const qc = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const kind = (KINDS as string[]).includes(params.get("kind") ?? "") ? (params.get("kind") as AdminContentKind) : "post";
+  const filter = (FILTERS as readonly string[]).includes(params.get("filter") ?? "") ? (params.get("filter") as (typeof FILTERS)[number]) : "all";
+  const q = params.get("q") ?? "";
+  const search = useDebounced(q.trim());
+  const list = usePaged(["content", kind, filter, search], (cursor) => adminApi<Page<AdminContentRow>>("/content", { query: { kind, filter, q: search, cursor } }));
+  const set = (next: Record<string, string>) => setParams(Object.fromEntries(Object.entries({ kind, filter, q, ...next }).filter(([, v]) => v)), { replace: true });
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["content"] });
+  const nsfw = useMutation({ mutationFn: (r: AdminContentRow) => adminApi(`/content/${r.kind}/${r.id}/nsfw`, { method: "PUT", body: { nsfw: !r.nsfw } }), onSuccess: refresh });
+  const removal = useMutation({ mutationFn: (r: AdminContentRow) => adminApi(`/content/${r.kind}/${r.id}`, { method: "POST", body: { action: r.removed ? "restore" : "remove" } }), onSuccess: refresh });
+  return (
+    <>
+      <div className="adm-toolbar">
+        <SearchField placeholder={t("admin.content.search")} value={q} onChange={(v) => set({ q: v })} />
+        {KINDS.map((k) => <Chip key={k} selected={kind === k} onClick={() => set({ kind: k })}>{t(`admin.content.kind.${k}`)}</Chip>)}
+        {FILTERS.map((f) => <Chip key={f} selected={filter === f} onClick={() => set({ filter: f })}>{t(`admin.content.filter.${f}`)}</Chip>)}
+      </div>
+      <ErrorLine error={nsfw.error ?? removal.error} />
+      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="search" title="admin.content.empty" />}>
+        {(rows) => (
+          <div className="adm-table-pad">
+            <DataTable
+              rows={rows}
+              rowKey={(r) => r.id}
+              columns={[
+                { key: "id", header: t("admin.col.id"), render: (r) => <span className="adm-mono">{r.id}</span> },
+                { key: "author", header: t("admin.col.author"), render: (r) => (r.author ? <Link to={`/accounts?id=${r.author.id}`}>{r.author.username ? `@${r.author.username}` : r.author.id}</Link> : "-") },
+                { key: "text", header: t("admin.content.text"), render: (r) => (r.mediaUrl ? <a href={r.mediaUrl} target="_blank" rel="noreferrer">{r.text || t("admin.content.media")}</a> : r.text.slice(0, 140) || "-") },
+                { key: "views", header: t("admin.content.views"), align: "end", render: (r) => r.views.toLocaleString(locale) },
+                { key: "created", header: t("admin.col.created"), render: (r) => dateTime(r.createdAt, locale) },
+                { key: "state", header: t("admin.col.status"), render: (r) => (r.removed ? <Tag strong>{t("admin.content.removed")}</Tag> : null) },
+                {
+                  key: "actions",
+                  header: "",
+                  align: "end",
+                  render: (r) => (
+                    <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
+                      <span className="muted">NSFW</span>
+                      <Switch label="NSFW" checked={r.nsfw} disabled={nsfw.isPending} onChange={() => nsfw.mutate(r)} />
+                      <Button size="sm" variant="secondary" disabled={removal.isPending} onClick={() => removal.mutate(r)}>{t(r.removed ? "admin.content.restore" : "admin.content.remove")}</Button>
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </div>
+        )}
+      </PagedView>
+    </>
+  );
+}
+
+function Featured() {
+  const t = useT();
+  const locale = useLocale();
+  const qc = useQueryClient();
+  const [placement, setPlacement] = useState<FeaturedPlacement>("explore");
+  const q = useQuery({ queryKey: ["featured", placement], queryFn: () => adminApi<{ items: FeaturedSlotView[] }>("/featured", { query: { placement } }) });
+  const subjects = FEATURED_SUBJECT[placement];
+  const [subject, setSubject] = useState<FeaturedSubject>(subjects[0]!);
+  const [ref, setRef] = useState("");
+  const [weight, setWeight] = useState("100");
+  const [days, setDays] = useState("7");
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["featured", placement] });
+  const add = useMutation({
+    mutationFn: () => adminApi("/featured", { method: "POST", body: { placement, subject: subjects.includes(subject) ? subject : subjects[0], ref: ref.trim(), weight: Number(weight), startsAt: Date.now(), endsAt: days ? Date.now() + Number(days) * DAY : null } }),
+    onSuccess: () => { setRef(""); refresh(); },
+  });
+  const remove = useMutation({ mutationFn: (id: string) => adminApi(`/featured/${id}`, { method: "DELETE" }), onSuccess: refresh });
+  const valid = ref.trim() && /^\d+$/.test(weight) && Number(weight) <= 1000 && (!days || /^\d+$/.test(days));
+  return (
+    <>
+      <div className="adm-toolbar">
+        {FEATURED_PLACEMENTS.map((p) => <Chip key={p} selected={placement === p} onClick={() => { setPlacement(p); setSubject(FEATURED_SUBJECT[p][0]!); }}>{t(`admin.featured.placement.${p}`)}</Chip>)}
+      </div>
+      <p className="muted adm-section" style={{ paddingBottom: 0 }}>{t(`admin.featured.hint.${placement}`)}</p>
+      <div className="adm-section adm-inline">
+        {subjects.length > 1 ? (
+          <div className="row" style={{ gap: 6, flex: "none" }}>
+            {subjects.map((s) => <Chip key={s} selected={subject === s} onClick={() => setSubject(s)}>{t(`admin.featured.subject.${s}`)}</Chip>)}
+          </div>
+        ) : null}
+        <TextField label={t("admin.featured.ref")} hint={t("admin.featured.refHint")} value={ref} onChange={setRef} />
+        <TextField label={t("admin.featured.weight")} inputMode="numeric" value={weight} onChange={setWeight} />
+        <TextField label={t("admin.featured.days")} hint={t("admin.featured.daysHint")} inputMode="numeric" value={days} onChange={setDays} />
+        <Button disabled={!valid || add.isPending} onClick={() => add.mutate()}>{t("admin.featured.add")}</Button>
+      </div>
+      <ErrorLine error={add.error ?? remove.error} />
+      <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="sparkle" title="admin.featured.empty" />}>
+        {(d) => (
+          <div className="adm-table-pad">
+            <DataTable
+              rows={d.items}
+              rowKey={(s) => s.id}
+              columns={[
+                { key: "subject", header: t("admin.featured.subject"), render: (s) => t(`admin.featured.subject.${s.subject}`) },
+                { key: "label", header: t("admin.featured.item"), render: (s) => s.label ?? <Tag strong>{t("admin.featured.gone")}</Tag> },
+                { key: "weight", header: t("admin.featured.weight"), align: "end", render: (s) => s.weight },
+                { key: "starts", header: t("admin.featured.starts"), render: (s) => dateTime(s.startsAt, locale) },
+                { key: "ends", header: t("admin.featured.ends"), render: (s) => (s.endsAt ? dateTime(s.endsAt, locale) : "-") },
+                { key: "actions", header: "", align: "end", render: (s) => <Button size="sm" variant="secondary" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}>{t("admin.featured.remove")}</Button> },
+              ]}
+            />
+          </div>
+        )}
+      </QueryView>
+    </>
+  );
+}
+
+function Charts() {
+  const t = useT();
+  const locale = useLocale();
+  const qc = useQueryClient();
+  const [chart, setChart] = useState<Chart>("characters");
+  const [id, setId] = useState("");
+  const q = useQuery({ queryKey: ["chart-hidden", chart], queryFn: () => adminApi<{ items: ChartHiddenView[] }>(`/charts/${chart}/hidden`) });
+  const set = useMutation({
+    mutationFn: ({ subject, hidden }: { subject: string; hidden: boolean }) => adminApi(`/charts/${chart}/${encodeURIComponent(subject)}`, { method: "PUT", body: { hidden } }),
+    onSuccess: () => { setId(""); void qc.invalidateQueries({ queryKey: ["chart-hidden", chart] }); },
+  });
+  return (
+    <>
+      <div className="adm-toolbar">
+        {CHARTS.map((c) => <Chip key={c} selected={chart === c} onClick={() => setChart(c)}>{t(`admin.charts.${c}`)}</Chip>)}
+      </div>
+      <p className="muted adm-section" style={{ paddingBottom: 0 }}>{t("admin.charts.hint")}</p>
+      <div className="adm-section adm-inline">
+        <TextField label={t(chart === "drama" ? "admin.charts.seriesId" : "admin.charts.accountId")} value={id} onChange={setId} />
+        <Button disabled={!id.trim() || set.isPending} onClick={() => set.mutate({ subject: id.trim(), hidden: true })}>{t("admin.charts.hide")}</Button>
+      </div>
+      <ErrorLine error={set.error} />
+      <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="trend" title="admin.charts.empty" />}>
+        {(d) => (
+          <div className="adm-table-pad">
+            <DataTable
+              rows={d.items}
+              rowKey={(h) => h.subjectId}
+              columns={[
+                { key: "item", header: t("admin.featured.item"), render: (h) => h.label ?? <span className="adm-mono">{h.subjectId}</span> },
+                { key: "created", header: t("admin.col.created"), render: (h) => dateTime(h.createdAt, locale) },
+                { key: "actions", header: "", align: "end", render: (h) => <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ subject: h.subjectId, hidden: false })}>{t("admin.charts.show")}</Button> },
+              ]}
+            />
+          </div>
+        )}
+      </QueryView>
+    </>
+  );
+}

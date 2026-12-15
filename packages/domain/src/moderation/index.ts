@@ -1,19 +1,424 @@
-import { newId } from "@app/core";
-import { many, run } from "@app/db";
+import type { ModeratedKind, ModerationTarget, Page, ReportSubject, ReportView } from "@app/contracts";
+import { AppError, decodeCursor, encodeCursor, episodeCounterKey, newId, type Moderator } from "@app/core";
+import { batch, many, one, placeholders, run, stmt } from "@app/db";
+import * as accounts from "../accounts/index.ts";
+import * as chat from "../chat/index.ts";
 import type { Ctx } from "../context.ts";
+import * as stories from "../stories/index.ts";
+import { recordTakedown } from "./penalties.ts";
+import { spamLabels } from "./spam.ts";
 
-export async function report(ctx: Ctx, reporterId: string, subject: "post" | "account" | "story" | "episode" | "message", subjectId: string, reason: string): Promise<void> {
+/** reporter_id of reports filed by the AI scan, so its blocks land in the same queue as user reports */
+export const SYSTEM_REPORTER = "system";
+
+export async function report(ctx: Ctx, reporterId: string, subject: ReportSubject, subjectId: string, reason: string): Promise<void> {
   await run(ctx.db.get("content"), "INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(ctx.now), reporterId, subject, subjectId, reason.slice(0, 500), ctx.now);
 }
 
-export async function openReports(ctx: Ctx, after: string | null, limit: number) {
-  return many<{ id: string; reporter_id: string; subject: string; subject_id: string; reason: string; created_at: number }>(
-    ctx.db.get("content"),
-    `SELECT id, reporter_id, subject, subject_id, reason, created_at FROM reports WHERE status = 'open' ${after ? "AND id > ?" : ""} ORDER BY id LIMIT ?`,
-    ...(after ? [after, limit] : [limit]),
+interface ReportRow { id: string; reporter_id: string; subject: ReportSubject; subject_id: string; reason: string; created_at: number }
+interface Media { key: string; kind: "image" | "video"; poster?: string | null }
+
+/** Open reports, oldest first, each with a preview of what was reported. Cursor = report id. */
+export async function queue(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<ReportView>> {
+  const c = decodeCursor(cursor);
+  const db = ctx.db.primary("content");
+  const rows = await many<ReportRow>(
+    db,
+    `SELECT id, reporter_id, subject, subject_id, reason, created_at FROM reports WHERE status = 'open' ${c ? "AND id > ?" : ""} ORDER BY id LIMIT ?`,
+    ...(c ? [c[0], limit + 1] : [limit + 1]),
   );
+  const page = rows.slice(0, limit);
+  const targets = await loadTargets(ctx, page);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({
+      id: r.id,
+      reporterId: r.reporter_id === SYSTEM_REPORTER ? null : r.reporter_id,
+      subject: r.subject,
+      subjectId: r.subject_id,
+      reason: r.reason,
+      createdAt: r.created_at,
+      target: targets.get(`${r.subject}:${r.subject_id}`) ?? null,
+    })),
+    next: rows.length > limit && last ? encodeCursor([last.id]) : null,
+  };
+}
+
+const ids = (rows: ReportRow[], subject: ReportSubject) => [...new Set(rows.filter((r) => r.subject === subject).map((r) => r.subject_id))];
+
+/** One query per subject kind on the page, plus one for author handles. A page holds at most 100 reports. */
+async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, ModerationTarget>> {
+  const db = ctx.db.primary("content");
+  const postIds = ids(rows, "post");
+  const storyIds = ids(rows, "story");
+  const episodeIds = ids(rows, "episode");
+  const accountIds = ids(rows, "account");
+  const commentIds = ids(rows, "comment");
+  const soundIds = ids(rows, "sound");
+  const [posts, stories, episodes, comments, sounds] = await Promise.all([
+    postIds.length ? many<{ id: string; author_id: string; text: string; media: string; status: string }>(db, `SELECT id, author_id, text, media, status FROM posts WHERE id IN (${placeholders(postIds.length)})`, ...postIds) : [],
+    storyIds.length ? many<{ id: string; author_id: string; media: string; removed_at: number | null }>(db, `SELECT id, author_id, media, removed_at FROM stories WHERE id IN (${placeholders(storyIds.length)})`, ...storyIds) : [],
+    episodeIds.length
+      ? many<{ id: string; title: string; status: string; poster_key: string | null; owner_id: string }>(
+          db,
+          `SELECT e.id, e.title, e.status, e.poster_key, s.owner_id FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id IN (${placeholders(episodeIds.length)})`,
+          ...episodeIds,
+        )
+      : [],
+    commentIds.length
+      ? many<{ id: string; author_id: string; text: string; removed_at: number | null }>(db, `SELECT id, author_id, text, removed_at FROM episode_comments WHERE id IN (${placeholders(commentIds.length)})`, ...commentIds)
+      : [],
+    soundIds.length
+      ? many<{ id: string; owner_id: string; title: string; media_key: string; removed_at: number | null }>(db, `SELECT id, owner_id, title, media_key, removed_at FROM sounds WHERE id IN (${placeholders(soundIds.length)})`, ...soundIds)
+      : [],
+  ]);
+  const accts = accountIds.length
+    ? await many<{ id: string; username: string | null; display_name: string; avatar_key: string | null; status: string }>(
+        ctx.db.primary("core"),
+        `SELECT id, username, display_name, avatar_key, status FROM accounts WHERE id IN (${placeholders(accountIds.length)})`,
+        ...accountIds,
+      )
+    : [];
+  const handles = await accounts.usernames(ctx, [...posts.map((p) => p.author_id), ...stories.map((s) => s.author_id), ...episodes.map((e) => e.owner_id), ...comments.map((x) => x.author_id), ...sounds.map((x) => x.owner_id)]);
+  const author = (id: string) => ({ id, username: handles.get(id) ?? null });
+  const preview = (m: Media | undefined) => (!m ? null : m.kind === "image" ? ctx.media.publicUrl(m.key) : m.poster ? ctx.media.publicUrl(m.poster) : null);
+
+  const out = new Map<string, ModerationTarget>();
+  for (const p of posts) {
+    out.set(`post:${p.id}`, { kind: "post", id: p.id, author: author(p.author_id), text: p.text, mediaUrl: preview((JSON.parse(p.media) as Media[])[0]), removed: p.status === "removed" });
+  }
+  for (const s of stories) {
+    out.set(`story:${s.id}`, { kind: "story", id: s.id, author: author(s.author_id), text: "", mediaUrl: preview(JSON.parse(s.media) as Media), removed: s.removed_at !== null });
+  }
+  for (const e of episodes) {
+    out.set(`episode:${e.id}`, { kind: "episode", id: e.id, author: author(e.owner_id), text: e.title, mediaUrl: e.poster_key ? ctx.media.episodePosterUrl(e.id) : null, removed: e.status === "removed" });
+  }
+  for (const x of comments) {
+    out.set(`comment:${x.id}`, { kind: "comment", id: x.id, author: author(x.author_id), text: x.text, mediaUrl: null, removed: x.removed_at !== null });
+  }
+  for (const x of sounds) {
+    out.set(`sound:${x.id}`, { kind: "sound", id: x.id, author: author(x.owner_id), text: x.title, mediaUrl: null, audioUrl: ctx.media.publicUrl(x.media_key), removed: x.removed_at !== null });
+  }
+  for (const a of accts) {
+    out.set(`account:${a.id}`, { kind: "account", id: a.id, author: { id: a.id, username: a.username }, text: a.display_name, mediaUrl: a.avatar_key ? ctx.media.publicUrl(a.avatar_key) : null, removed: a.status === "suspended" });
+  }
+  return out;
+}
+
+/** Notification kind that tells a reporter how staff closed their report */
+const OUTCOME_KIND = { actioned: "report_actioned", dismissed: "report_dismissed" } as const;
+
+/** One notification per person whose report was closed; the AI scan's own reports have nobody to tell. */
+async function notifyReporters(ctx: Ctx, closed: Array<{ id: string; reporter_id: string }>, action: "actioned" | "dismissed"): Promise<void> {
+  const seen = new Set<string>();
+  const jobs = closed.flatMap((r) => {
+    if (r.reporter_id === SYSTEM_REPORTER || seen.has(r.reporter_id)) return [];
+    seen.add(r.reporter_id);
+    return [{ type: "notify" as const, accountId: r.reporter_id, kind: OUTCOME_KIND[action], actorId: "", subjectId: r.id }];
+  });
+  if (jobs.length) await ctx.jobs.dispatchMany(jobs);
 }
 
 export async function resolve(ctx: Ctx, reportId: string, action: "actioned" | "dismissed"): Promise<void> {
-  await run(ctx.db.get("content"), "UPDATE reports SET status = ? WHERE id = ?", action, reportId);
+  const r = await one<{ id: string; reporter_id: string }>(ctx.db.primary("content"), "UPDATE reports SET status = ? WHERE id = ? AND status = 'open' RETURNING id, reporter_id", action, reportId);
+  if (!r) throw new AppError("not_found");
+  await notifyReporters(ctx, [r], action);
 }
+
+export async function openReportCount(ctx: Ctx, subject: ReportSubject, subjectId: string): Promise<number> {
+  const r = await one<{ n: number }>(ctx.db.get("content"), "SELECT COUNT(*) AS n FROM reports WHERE subject = ? AND subject_id = ? AND status = 'open'", subject, subjectId);
+  return r?.n ?? 0;
+}
+
+/**
+ * Staff takedown and restore. Removal hides the item everywhere it is read (every read filters on status / removed_at);
+ * restore puts it back where it was. Open reports on the item are closed as actioned on removal.
+ */
+/**
+ * Staff took a group chat down (the Conversation object already refuses it) or restored it. A takedown closes its open
+ * reports as actioned, tells the reporters and counts on the owner's record.
+ */
+export async function groupRemoved(ctx: Ctx, groupId: string, ownerId: string | null, removed: boolean): Promise<void> {
+  if (!removed) return;
+  const closed = await many<{ id: string; reporter_id: string }>(
+    ctx.db.primary("content"),
+    "UPDATE reports SET status = 'actioned' WHERE subject = 'group' AND subject_id = ? AND status = 'open' RETURNING id, reporter_id",
+    groupId,
+  );
+  await notifyReporters(ctx, closed, "actioned");
+  if (ownerId) await recordTakedown(ctx, ownerId, "group");
+}
+
+export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, removed: boolean): Promise<void> {
+  const db = ctx.db.primary("content");
+  // Removal closes the item's open reports as actioned; RETURNING names the reporters to tell (last result of a batch).
+  const closeReports = stmt(db, "UPDATE reports SET status = 'actioned' WHERE subject = ? AND subject_id = ? AND status = 'open' RETURNING id, reporter_id", kind, id);
+  const closed = (results: D1Result[]) => notifyReporters(ctx, removed ? ((results[results.length - 1]?.results ?? []) as Array<{ id: string; reporter_id: string }>) : [], "actioned");
+  // A takedown counts on the owner's record (creator program eligibility)
+  const strike = async (results: D1Result[], ownerId: string) => {
+    if (removed && results[0]?.meta.changes) await recordTakedown(ctx, ownerId, kind);
+  };
+  if (kind === "post") {
+    const p = await one<{ reply_to: string | null; author_id: string }>(db, "SELECT reply_to, author_id FROM posts WHERE id = ?", id);
+    if (!p) throw new AppError("not_found");
+    // Only published posts are taken down, so restore always returns to published.
+    const set = removed
+      ? stmt(db, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ? AND status = 'published'", ctx.now, id)
+      : stmt(db, "UPDATE posts SET status = 'published', updated_at = ? WHERE id = ? AND status = 'removed'", ctx.now, id);
+    const results = await batch(db, removed ? [set, closeReports] : [set]);
+    // A reply counts toward its parent only while it is published.
+    if (p.reply_to && results[0]?.meta.changes) await ctx.realtime.bumpCounter(p.reply_to, "replies", removed ? -1 : 1);
+    await strike(results, p.author_id);
+    await closed(results);
+    // The search index drops or re-adds the post based on its status
+    await ctx.jobs.dispatch({ type: "search.index", postId: id });
+    return;
+  }
+  if (kind === "story") {
+    const s = await one<{ author_id: string }>(db, "SELECT author_id FROM stories WHERE id = ?", id);
+    if (!s) throw new AppError("not_found");
+    const set = stmt(db, `UPDATE stories SET removed_at = ? WHERE id = ? AND removed_at IS ${removed ? "NULL" : "NOT NULL"}`, removed ? ctx.now : null, id);
+    const results = await batch(db, removed ? [set, closeReports] : [set]);
+    await strike(results, s.author_id);
+    await closed(results);
+    return;
+  }
+  if (kind === "comment") {
+    const x = await one<{ episode_id: string; author_id: string }>(db, "SELECT episode_id, author_id FROM episode_comments WHERE id = ?", id);
+    if (!x) throw new AppError("not_found");
+    const set = removed
+      ? stmt(db, "UPDATE episode_comments SET removed_at = ? WHERE id = ? AND removed_at IS NULL", ctx.now, id)
+      : stmt(db, "UPDATE episode_comments SET removed_at = NULL WHERE id = ? AND removed_at IS NOT NULL", id);
+    const results = await batch(db, removed ? [set, closeReports] : [set]);
+    // The episode's comment count only covers visible comments.
+    if (results[0]?.meta.changes) await ctx.realtime.bumpCounter(episodeCounterKey(x.episode_id), "replies", removed ? -1 : 1);
+    await strike(results, x.author_id);
+    await closed(results);
+    return;
+  }
+  if (kind === "sound") {
+    // Stories read their sound through a join that skips removed sounds, so they go quiet at once and play it again
+    // after a restore.
+    const x = await one(db, "SELECT 1 FROM sounds WHERE id = ?", id);
+    if (!x) throw new AppError("not_found");
+    const set = stmt(db, "UPDATE sounds SET removed_at = ? WHERE id = ?", removed ? ctx.now : null, id);
+    await closed(await batch(db, removed ? [set, closeReports] : [set]));
+    return;
+  }
+  if (kind === "series") {
+    const s = await one<{ owner_id: string }>(db, "SELECT owner_id FROM series WHERE id = ?", id);
+    if (!s) throw new AppError("not_found");
+    // Restore returns to the status the series had before its takedown.
+    const r = await run(
+      db,
+      removed
+        ? "UPDATE series SET removed_from = status, status = 'removed', updated_at = ? WHERE id = ? AND status <> 'removed'"
+        : "UPDATE series SET status = COALESCE(removed_from, 'ongoing'), removed_from = NULL, updated_at = ? WHERE id = ? AND status = 'removed'",
+      ctx.now,
+      id,
+    );
+    await strike([r], s.owner_id);
+    if (removed) await ctx.jobs.dispatch({ type: "drama.refund", seriesId: id, episodeIdx: null });
+    return;
+  }
+  const e = await one<{ series_id: string; idx: number; owner_id: string }>(db, "SELECT e.series_id, e.idx, s.owner_id FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id = ?", id);
+  if (!e) throw new AppError("not_found");
+  const results = await batch(db, removed ? [removeEpisode(ctx, id), episodeCount(ctx, e.series_id), closeReports] : [restoreEpisode(ctx, id), episodeCount(ctx, e.series_id)]);
+  await strike(results, e.owner_id);
+  await closed(results);
+  // Points spent on the episode go back to its buyers (spec: takedown refunds the original payer).
+  if (removed) await ctx.jobs.dispatch({ type: "drama.refund", seriesId: e.series_id, episodeIdx: e.idx });
+}
+
+function removeEpisode(ctx: Ctx, id: string): D1PreparedStatement {
+  return stmt(ctx.db.primary("content"), "UPDATE episodes SET status = 'removed' WHERE id = ? AND status <> 'removed'", id);
+}
+
+/** Restore follows the transcoder's rule: published once due, ready while scheduled, failed if never transcoded. */
+function restoreEpisode(ctx: Ctx, id: string): D1PreparedStatement {
+  const db = ctx.db.primary("content");
+  return stmt(
+    db,
+    "UPDATE episodes SET status = CASE WHEN hls_key IS NULL THEN 'failed' WHEN publish_at IS NULL OR publish_at <= ? THEN 'published' ELSE 'ready' END WHERE id = ? AND status = 'removed'",
+    ctx.now,
+    id,
+  );
+}
+
+function episodeCount(ctx: Ctx, seriesId: string): D1PreparedStatement {
+  return stmt(ctx.db.primary("content"), "UPDATE series SET episodes = (SELECT COUNT(*) FROM episodes WHERE series_id = ?1 AND status = 'published'), updated_at = ?2 WHERE id = ?1", seriesId, ctx.now);
+}
+
+/**
+ * Labels of a moderator verdict that cross their admin-configured threshold (moderation.thresholds). NSFW is allowed
+ * and flagged by the publisher, so only the configured illegal or abusive labels ever block. A label without a score
+ * counts as certain.
+ */
+export async function blockingLabels(ctx: Ctx, verdict: { labels: string[]; scores?: Record<string, number> }): Promise<string[]> {
+  const thresholds = await ctx.config.get<Record<string, number>>("moderation.thresholds", {});
+  return verdict.labels.filter((l) => thresholds[l] !== undefined && (verdict.scores?.[l] ?? 1) >= thresholds[l]!);
+}
+
+/** Labels that block a text: the AI verdict over the thresholds plus the rule-based spam check, once each */
+export async function textLabels(ctx: Ctx, mod: Moderator, text: string): Promise<string[]> {
+  const [ai, spam] = await Promise.all([mod.check({ kind: "text", content: text }).then((v) => blockingLabels(ctx, v)), spamLabels(ctx, text)]);
+  return [...new Set([...ai, ...spam])];
+}
+
+/**
+ * AI moderation block log entry, for the admin console. Blocks of live content count as a takedown on the owner's
+ * record (penalties.recordTakedown); `strike: false` for content that never went live (generated drafts in the AI gate).
+ */
+export async function logBlock(ctx: Ctx, subject: "post" | "character" | "media" | "comment" | "answer", subjectId: string, ownerId: string | null, labels: string[], strike = true): Promise<void> {
+  await run(ctx.db.get("content"), "INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(ctx.now), subject, subjectId, ownerId, JSON.stringify(labels), ctx.now);
+  if (strike && ownerId) await recordTakedown(ctx, ownerId, labels.includes("spam") ? "spam" : subject);
+}
+
+export async function blocks(ctx: Ctx, cursor: string | undefined, limit: number) {
+  const c = decodeCursor(cursor);
+  const rows = await many<{ id: string; subject: string; subject_id: string; owner_id: string | null; labels: string; created_at: number }>(
+    ctx.db.get("content"),
+    `SELECT id, subject, subject_id, owner_id, labels, created_at FROM moderation_blocks ${c ? "WHERE id < ?" : ""} ORDER BY id DESC LIMIT ?`,
+    ...(c ? [c[0], limit + 1] : [limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return { items: page.map((r) => ({ ...r, labels: JSON.parse(r.labels) as string[] })), next: rows.length > limit && last ? encodeCursor([last.id]) : null };
+}
+
+/** Image key to classify for an upload: the image itself, or a transcoded video's poster frame. null = nothing to scan. */
+export async function scanSource(ctx: Ctx, key: string): Promise<{ imageKey: string; ownerId: string } | null> {
+  const m = await one<{ kind: string; owner_id: string; status: string; moderation: string | null }>(ctx.db.get("content"), "SELECT kind, owner_id, status, moderation FROM media WHERE key = ?", key);
+  if (!m || m.moderation) return null;
+  if (m.kind === "image") return { imageKey: key, ownerId: m.owner_id };
+  if (m.kind === "video" && m.status === "ready") return { imageKey: `${stories.hlsPrefix(key)}/poster.jpg`, ownerId: m.owner_id };
+  return null;
+}
+
+export async function markMediaClean(ctx: Ctx, key: string): Promise<void> {
+  await run(ctx.db.get("content"), "UPDATE media SET moderation = 'ok' WHERE key = ?", key);
+}
+
+/**
+ * Take down a blocked upload: the Story that claimed it; or the chat message that claimed it (the caller strips the
+ * media from the message, which lives in its conversation's Durable Object); or the Character asset library; or the
+ * post that claimed it; or else the uploader's (and their
+ * Characters') published posts, Stories that reused it from the library, and avatars or banners that use it. The
+ * objects are deleted by a media.delete job and the uploader is notified.
+ */
+export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Promise<{ message: { conversationId: string; messageId: string } | null }> {
+  const content = ctx.db.get("content");
+  const m = await one<{ kind: string; owner_id: string; ref: string | null }>(content, "SELECT kind, owner_id, ref FROM media WHERE key = ?", key);
+  if (!m) return { message: null };
+  await logBlock(ctx, "media", key, m.owner_id, labels);
+  const story = await stories.byMedia(ctx, key);
+  let message: { conversationId: string; messageId: string } | null = null;
+  if (story) {
+    await stories.purge(ctx, [story.id]);
+  } else if (m.ref?.startsWith("message:")) {
+    const [, conversationId = "", messageId = ""] = m.ref.split(":");
+    message = { conversationId, messageId };
+    await run(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key);
+    await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [stories.hlsPrefix(key)] : [] });
+  } else if (m.ref?.startsWith("asset:")) {
+    // A Character's library asset: it leaves the library; chats it was already sent to lose the object.
+    await run(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key);
+    await chat.dropBlockedAsset(ctx, key);
+    await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [stories.hlsPrefix(key)] : [] });
+  } else if (m.ref?.startsWith("post:")) {
+    // A post image (claimed by the post, whatever its status). A reply's parent count is corrected in D1, only when
+    // this takedown unpublished it.
+    const postId = m.ref.slice("post:".length);
+    const p = await one<{ status: string; reply_to: string | null }>(content, "SELECT status, reply_to FROM posts WHERE id = ?", postId);
+    await batch(content, [
+      stmt(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key),
+      ...(p && p.status !== "removed"
+        ? [
+            stmt(content, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ? AND status = ?", ctx.now, postId, p.status),
+            ...(p.status === "published" && p.reply_to ? [stmt(content, "UPDATE posts SET replies = MAX(replies - 1, 0) WHERE id = ? AND changes() = 1", p.reply_to)] : []),
+          ]
+        : []),
+    ]);
+    await ctx.jobs.dispatchMany([
+      { type: "media.delete", keys: [key], prefixes: [] },
+      { type: "recommend.index", subject: "post", id: postId },
+      { type: "search.index", postId },
+    ]);
+  } else {
+    const core = ctx.db.get("core");
+    const owned = await many<{ id: string }>(core, "SELECT id FROM accounts WHERE id = ? UNION ALL SELECT id FROM accounts WHERE owner_id = ? LIMIT 90", m.owner_id, m.owner_id);
+    const ids = owned.map((a) => a.id);
+    // posts_author only covers published top-level posts; replies and scheduled posts are not searched here.
+    const affected = `author_id IN (${placeholders(ids.length)}) AND status = 'published' AND kind <> 'reply' AND instr(media, ?) > 0`;
+    // Read before the update so the recommendation vectors of the posts taken down can be dropped.
+    const removed = await many<{ id: string }>(content, `SELECT id FROM posts WHERE ${affected}`, ...ids, JSON.stringify(key));
+    await Promise.all([
+      batch(content, [
+        stmt(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key),
+        stmt(content, `UPDATE posts SET status = 'removed', updated_at = ? WHERE ${affected}`, ctx.now, ...ids, JSON.stringify(key)),
+        // Library picks reference the key without claiming it
+        stmt(content, `UPDATE stories SET removed_at = ? WHERE author_id IN (${placeholders(ids.length)}) AND removed_at IS NULL AND json_extract(media, '$.key') = ?`, ctx.now, ...ids, key),
+      ]),
+      run(
+        core,
+        `UPDATE accounts SET avatar_key = CASE WHEN avatar_key = ? THEN NULL ELSE avatar_key END, banner_key = CASE WHEN banner_key = ? THEN NULL ELSE banner_key END
+          WHERE id IN (${placeholders(ids.length)}) AND (avatar_key = ? OR banner_key = ?)`,
+        key,
+        key,
+        ...ids,
+        key,
+        key,
+      ),
+    ]);
+    await ctx.jobs.dispatchMany([
+      { type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [`${stories.hlsPrefix(key)}/`] : [] },
+      ...removed.map((p) => ({ type: "recommend.index" as const, subject: "post" as const, id: p.id })),
+    ]);
+  }
+  await ctx.jobs.dispatch({ type: "notify", accountId: m.owner_id, kind: "media_blocked", actorId: "", subjectId: key });
+  return { message };
+}
+
+/** Poster frame of a transcoded episode, in the private episodes bucket. null = nothing to scan, or already scanned. */
+export async function episodeScanSource(ctx: Ctx, episodeId: string): Promise<{ imageKey: string; ownerId: string } | null> {
+  const e = await one<{ poster_key: string | null; poster_moderation: string | null; owner_id: string }>(
+    ctx.db.get("content"),
+    "SELECT e.poster_key, e.poster_moderation, s.owner_id FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id = ?",
+    episodeId,
+  );
+  return e?.poster_key && !e.poster_moderation ? { imageKey: e.poster_key, ownerId: e.owner_id } : null;
+}
+
+export async function markEpisodeClean(ctx: Ctx, episodeId: string): Promise<void> {
+  await run(ctx.db.get("content"), "UPDATE episodes SET poster_moderation = 'ok' WHERE id = ?", episodeId);
+}
+
+/**
+ * Take down an episode whose poster was blocked. Unlike a blocked upload the objects are kept: the block is filed as a
+ * report so staff can restore a false positive from the queue. Buyers are refunded as for any episode takedown.
+ */
+export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: string[]): Promise<void> {
+  const db = ctx.db.primary("content");
+  const e = await one<{ series_id: string; idx: number; poster_key: string | null; owner_id: string }>(
+    db,
+    "SELECT e.series_id, e.idx, e.poster_key, s.owner_id FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id = ?",
+    episodeId,
+  );
+  if (!e) return;
+  await batch(db, [
+    stmt(db, "UPDATE episodes SET poster_moderation = 'blocked' WHERE id = ?", episodeId),
+    removeEpisode(ctx, episodeId),
+    episodeCount(ctx, e.series_id),
+    stmt(db, "INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, 'episode', ?, ?, ?)", newId(ctx.now), SYSTEM_REPORTER, episodeId, `ai: ${labels.join(", ")}`.slice(0, 500), ctx.now),
+  ]);
+  await logBlock(ctx, "media", e.poster_key ?? episodeId, e.owner_id, labels);
+  await ctx.jobs.dispatchMany([
+    { type: "drama.refund", seriesId: e.series_id, episodeIdx: e.idx },
+    { type: "notify", accountId: e.owner_id, kind: "media_blocked", actorId: "", subjectId: episodeId },
+  ]);
+}
+export * from "./content.ts";
+
+export * from "./limits.ts";
+export * from "./penalties.ts";
+export * from "./spam.ts";

@@ -1,5 +1,9 @@
+import { serveExport } from "./download.ts";
+import { servePlayback } from "./playback.ts";
+
 /**
- * Runs only for share links (/u/:username, /p/:id, /s/:id). Fetches the static index.html,
+ * Runs only for share links (/u/:username, /p/:id, /s/:id), episode media (/play/*, see playback.ts) and account
+ * exports (/dl/*, see download.ts). Fetches the static index.html,
  * injects meta tags and a plain-text summary for crawlers, and caches the result at the edge.
  * The SPA still boots normally on top of it; nothing is hydrated server-side.
  */
@@ -31,10 +35,13 @@ async function lookup(env: Env, path: string): Promise<Meta | null> {
   }
   if (kind === "p") {
     const p = await env.DB_CONTENT.withSession("first-unconstrained")
-      .prepare("SELECT text, media, nsfw FROM posts WHERE id = ? AND status = 'published'")
+      .prepare("SELECT author_id, text, media, nsfw FROM posts WHERE id = ? AND status = 'published' AND visibility = 'public'")
       .bind(id)
-      .first<{ text: string; media: string; nsfw: number }>();
+      .first<{ author_id: string; text: string; media: string; nsfw: number }>();
     if (!p) return null;
+    // Posts of private accounts and non-public posts never go into link previews (the response is cached and shown to anyone).
+    const author = await env.DB_CORE.withSession("first-unconstrained").prepare("SELECT is_private FROM accounts WHERE id = ? AND status = 'active'").bind(p.author_id).first<{ is_private: number }>();
+    if (!author || author.is_private) return null;
     const first = (JSON.parse(p.media) as Array<{ key: string; kind: string; poster?: string }>)[0];
     // Never put NSFW media into link previews.
     const image = p.nsfw || !first ? null : media(first.kind === "image" ? first.key : first.poster ?? null);
@@ -54,6 +61,8 @@ async function lookup(env: Env, path: string): Promise<Meta | null> {
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/play/")) return servePlayback(request, env, ctx);
+    if (url.pathname.startsWith("/dl/")) return serveExport(request, env);
     const cache = caches.default;
     const cacheKey = new Request(url.origin + url.pathname, { method: "GET" });
     const hit = await cache.match(cacheKey);

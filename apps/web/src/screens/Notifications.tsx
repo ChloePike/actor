@@ -1,45 +1,116 @@
-import type { AccountSummary } from "@app/contracts";
+import type { EpisodeCommentTarget, ExportDownloadView, NotificationView, TipTarget } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Tabs } from "@app/ui";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
-import { api } from "../lib/api.ts";
+import { api, ApiError } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
+import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
-
-interface Item { id: string; kind: string; actor: AccountSummary | null; subjectId: string; createdAt: number; read: boolean }
 
 const TABS: Array<{ label: MessageKey; kinds: string[] | null }> = [
   { label: "notifications.tabs.all", kinds: null },
-  { label: "notifications.tabs.mentions", kinds: ["mention", "reply"] },
-  { label: "notifications.tabs.follows", kinds: ["follow"] },
+  { label: "notifications.tabs.mentions", kinds: ["mention", "reply", "episode_comment", "story_mention", "story_answer"] },
+  { label: "notifications.tabs.follows", kinds: ["follow", "follow_request", "follow_accepted"] },
 ];
+
+/** Episode comment notices name only the comment; the row asks where it lives before opening its episode. */
+const EPISODE_COMMENT_KINDS = new Set(["episode_comment", "episode_comment_like"]);
+
+/** Tip notices name the tip; the row asks what was tipped before opening it. */
+function tipPath(r: TipTarget): string {
+  if (r.kind === "story") return `/stories/${r.username}?story=${encodeURIComponent(r.storyId)}`;
+  if (r.kind === "episode") return `/s/${r.seriesId}/e/${r.idx}`;
+  if (r.kind === "post") return `/p/${r.postId}`;
+  return `/u/${r.username}`;
+}
+
+/**
+ * Removed Stories, uploads and comments no longer exist, so those notices lead to a new Story or stay on this page.
+ * Answers and reactions to the viewer's Stories open their own reel, where the answers and viewers lists are.
+ */
+function target(i: NotificationView, username: string | null | undefined): string {
+  if (i.kind === "follow_request") return "/settings/follow-requests";
+  if (i.kind === "agency_invite") return "/studio";
+  if (i.kind === "character_slot_lapsed") return "/studio/slots";
+  if (i.kind === "creator_approved" || i.kind === "creator_rejected") return "/creator";
+  if (i.kind === "invite_reward") return "/invite";
+  if (i.kind === "boost_ended") return `/boosts/${i.subjectId}`;
+  if (i.kind.startsWith("ai_images_") || i.kind.startsWith("ai_video_")) return `/ai/images/${i.subjectId}`;
+  if (i.kind === "asset_request_failed") return `/messages/${i.subjectId}`;
+  if (i.kind.startsWith("penalty_")) return "/settings/standing";
+  if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;
+  if (i.kind === "story_too_long") return "/compose/story";
+  if (i.kind === "media_blocked" || i.kind === "comment_flagged" || i.kind === "report_actioned" || i.kind === "report_dismissed") return "/notifications";
+  if (i.kind === "post_flagged") return i.actor ? `/studio/queue?c=${encodeURIComponent(i.actor.id)}` : "/studio";
+  if (i.kind === "story_mention" && i.actor) return `/stories/${i.actor.username}`;
+  if ((i.kind === "story_answer" || i.kind === "story_reaction") && username) return `/stories/${username}`;
+  return `/p/${i.subjectId}`;
+}
 
 export default function Notifications() {
   const t = useT();
+  const { me } = useSession();
   const [tab, setTab] = useState(0);
-  const q = useApi<{ items: Item[] }>(["notifications"], "/me/notifications");
+  const q = useApi<{ items: NotificationView[] }>(["notifications"], "/me/notifications");
   useEffect(() => void api("/me/notifications/read", { method: "POST" }).catch(() => {}), []);
   const kinds = TABS[tab]!.kinds;
+  const navigate = useNavigate();
+  const download = useMutation({
+    mutationFn: (exportId: string) => api<ExportDownloadView>(`/me/exports/${exportId}/url`),
+    onSuccess: (r) => void (location.href = r.url),
+  });
+  const openComment = useMutation({
+    mutationFn: (commentId: string) => api<EpisodeCommentTarget>(`/drama/comments/${commentId}/target`),
+    onSuccess: (r) => void navigate(`/s/${r.seriesId}/e/${r.idx}`),
+  });
+  const openTip = useMutation({
+    mutationFn: (tipId: string) => api<TipTarget>(`/me/tips/${tipId}/target`),
+    onSuccess: (r) => void navigate(tipPath(r)),
+  });
+  const openError = openComment.error ?? openTip.error;
   return (
     <>
       <PageHeader title={t("notifications.title")}>
         <Tabs items={TABS.map((x) => t(x.label))} active={tab} onChange={setTab} />
       </PageHeader>
+      {download.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(download.error instanceof ApiError && download.error.code === "export_expired" ? download.error.messageKey : "notifications.exportFailed")}</div> : null}
+      {openError ? <div role="alert" className="page-section muted">{t(openError instanceof ApiError ? openError.messageKey : "common.error.title")}</div> : null}
       <QueryView query={q} skeleton={<ListSkeleton />} empty={(d) => (d.items.some((i) => !kinds || kinds.includes(i.kind)) ? null : <Empty icon="bell" title="notifications.empty.title" />)}>
         {(d) =>
           d.items
             .filter((i) => !kinds || kinds.includes(i.kind))
-            .map((i) => (
-              <Link key={i.id} to={i.kind === "follow" && i.actor ? `/u/${i.actor.username}` : `/p/${i.subjectId}`} className="list-row" style={{ fontWeight: i.read ? 400 : 600 }}>
-                <Avatar src={i.actor?.avatar} size={40} alt={i.actor?.displayName} />
-                <span className="grow">{t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor?.displayName ?? "" })}</span>
-                <span className="muted" style={{ fontSize: 13 }}>{relativeTime(i.createdAt)}</span>
-              </Link>
-            ))
+            .map((i) => {
+              const body = (
+                <>
+                  <Avatar src={i.actor?.avatar} size={40} alt={i.actor?.displayName} />
+                  <span className="grow">{t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor?.displayName ?? "" })}</span>
+                  <span className="muted" style={{ fontSize: 13 }}>{relativeTime(i.createdAt)}</span>
+                </>
+              );
+              const style = { fontWeight: i.read ? 400 : 600 };
+              // Exports sit in a private bucket: the row asks for a fresh signed link instead of linking to a page
+              if (i.kind === "export_ready") {
+                return (
+                  <button key={i.id} type="button" className="list-row" style={{ ...style, width: "100%", textAlign: "start" }} disabled={download.isPending} onClick={() => download.mutate(i.subjectId)}>
+                    {body}
+                  </button>
+                );
+              }
+              if (EPISODE_COMMENT_KINDS.has(i.kind) || i.kind === "tip") {
+                const open = i.kind === "tip" ? openTip : openComment;
+                return (
+                  <button key={i.id} type="button" className="list-row" style={{ ...style, width: "100%", textAlign: "start" }} disabled={open.isPending} onClick={() => open.mutate(i.subjectId)}>
+                    {body}
+                  </button>
+                );
+              }
+              return <Link key={i.id} to={target(i, me?.username)} className="list-row" style={style}>{body}</Link>;
+            })
         }
       </QueryView>
     </>

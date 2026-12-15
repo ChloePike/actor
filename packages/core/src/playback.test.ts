@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { EXPORT_RETENTION_DAYS, exportExpired, exportKey, exportPath, parseExportPath, parsePlaybackPath, playbackPath, posterPath, signExport, signPlayback, verifyExport, verifyPlayback } from "./playback.ts";
+
+const EP = "0000abcdef0123456789";
+const OTHER = "0000abcdef0123456780";
+const NOW = 1_800_000_000;
+
+describe("playback tokens", () => {
+  it("verifies for the signed episode until expiry", async () => {
+    const tok = await signPlayback("secret", EP, NOW + 60);
+    expect(await verifyPlayback("secret", EP, tok, NOW)).toBe(true);
+    expect(await verifyPlayback("secret", EP, tok, NOW + 60)).toBe(true);
+    expect(await verifyPlayback("secret", EP, tok, NOW + 61)).toBe(false);
+  });
+
+  it("rejects another episode, another secret, or a tampered expiry", async () => {
+    const tok = await signPlayback("secret", EP, NOW + 60);
+    expect(await verifyPlayback("secret", OTHER, tok, NOW)).toBe(false);
+    expect(await verifyPlayback("other", EP, tok, NOW)).toBe(false);
+    const sig = tok.slice(tok.indexOf(".") + 1);
+    expect(await verifyPlayback("secret", EP, `${(NOW + 9999).toString(36)}.${sig}`, NOW)).toBe(false);
+    expect(await verifyPlayback("secret", EP, `0${tok}`, NOW)).toBe(false);
+    expect(await verifyPlayback("secret", EP, "garbage", NOW)).toBe(false);
+    expect(await verifyPlayback("secret", EP, `${(NOW + 60).toString(36)}.!!`, NOW)).toBe(false);
+  });
+});
+
+describe("playback paths", () => {
+  it("maps the playlist and the relative URIs inside it under one token", () => {
+    const base = new URL(playbackPath(EP, "tok.sig"), "https://app.test");
+    const variant = new URL("720/index.m3u8", base);
+    const segment = new URL("seg_0001.ts", variant);
+    expect(parsePlaybackPath(base.pathname)).toEqual({ episodeId: EP, token: "tok.sig", key: `e/${EP}/master.m3u8` });
+    expect(parsePlaybackPath(variant.pathname)?.key).toBe(`e/${EP}/720/index.m3u8`);
+    expect(parsePlaybackPath(segment.pathname)).toEqual({ episodeId: EP, token: "tok.sig", key: `e/${EP}/720/seg_0001.ts` });
+  });
+
+  it("serves only the poster without a token", () => {
+    expect(parsePlaybackPath(posterPath(EP))).toEqual({ episodeId: EP, token: null, key: `e/${EP}/poster.jpg` });
+    expect(parsePlaybackPath(`/play/${EP}/master.m3u8`)).toBeNull();
+  });
+
+  it("rejects malformed ids and paths that could escape the episode prefix", () => {
+    expect(parsePlaybackPath("/play/x/tok/master.m3u8")).toBeNull();
+    expect(parsePlaybackPath(`/play/${EP}/tok/../${OTHER}/master.m3u8`)).toBeNull();
+    expect(parsePlaybackPath(`/play/${EP}/tok/..`)).toBeNull();
+    expect(parsePlaybackPath(`/play/${EP}/tok/a/b/c.ts`)).toBeNull();
+    expect(parsePlaybackPath(`/play/${EP}/tok`)).toBeNull();
+    expect(parsePlaybackPath(`/media/${EP}/tok/master.m3u8`)).toBeNull();
+  });
+});
+
+describe("export download URLs", () => {
+  const ACCOUNT = "0000abcdefghij012345";
+  const EXPORT = "1800000000000";
+
+  it("round-trips the path and verifies only for that export until expiry", async () => {
+    const tok = await signExport("secret", ACCOUNT, EXPORT, NOW + 60);
+    const parsed = parseExportPath(exportPath(ACCOUNT, EXPORT, tok));
+    expect(parsed).toEqual({ token: tok, key: exportKey(ACCOUNT, EXPORT) });
+    expect(await verifyExport("secret", parsed!.key, tok, NOW)).toBe(true);
+    expect(await verifyExport("secret", parsed!.key, tok, NOW + 61)).toBe(false);
+    expect(await verifyExport("secret", exportKey(ACCOUNT, "1800000000001"), tok, NOW)).toBe(false);
+  });
+
+  it("stops issuing links once the export is past retention (the R2 lifecycle rule deletes it then)", () => {
+    const written = Number(EXPORT);
+    expect(exportExpired(EXPORT, written + EXPORT_RETENTION_DAYS * 86_400_000 - 1)).toBe(false);
+    expect(exportExpired(EXPORT, written + EXPORT_RETENTION_DAYS * 86_400_000)).toBe(true);
+  });
+
+  it("does not accept playback tokens or other paths", async () => {
+    const play = await signPlayback("secret", EP, NOW + 60);
+    expect(await verifyExport("secret", `e/${EP}`, play, NOW)).toBe(false);
+    expect(parseExportPath(`/dl/a.b/${ACCOUNT}/../x.json`)).toBeNull();
+    expect(parseExportPath(`/dl/a.b/${ACCOUNT}/${EXPORT}.txt`)).toBeNull();
+  });
+});

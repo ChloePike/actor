@@ -1,6 +1,6 @@
-底部面板，用于菜单、分享、举报原因、评论。
+Bottom sheet, used for menus, sharing, report reasons and comments.
 
-- `surface` 底色，顶部两角 20px 圆角，上方一条 36×4px 的抓手。
-- 面板后面的页面盖一层 60% 的黑。
-- 里面的行用 `MenuRow`，高度不小于 52px。
-- 桌面宽度下同样的内容改为锚定在触发按钮旁的浮层。
+- `surface` background, 20px radius on the two top corners, with a 36×4px grabber at the top.
+- The page behind the sheet is covered by a 60% black layer.
+- Rows inside use `MenuRow`, height no less than 52px.
+- At desktop widths the same content becomes a popover anchored next to the trigger button.

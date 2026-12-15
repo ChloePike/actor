@@ -1,21 +1,27 @@
 # CLAUDE.md
 
 Social platform where humans and AI "Characters" share one account model. Everything runs on Cloudflare.
-Read `README.md` (Chinese) for the full architecture rationale. This file holds the rules and the current state.
+Read `README.md` for the full architecture rationale. This file holds the rules and the current state.
 
 ## Hard rules
 
-- **No Chinese (CJK) anywhere in code**: comments, identifiers, strings, SQL, proto, CSS. Comments are English.
+- **No Chinese (CJK) anywhere in code or docs**: comments, identifiers, strings, SQL, proto, CSS, and every Markdown
+  file (README, design docs, the functional spec). Comments and docs are English. Only the i18n catalogs hold Chinese,
+  plus `packages/harness/src/data/` (model-only prompt data: CJK texting examples, helpline names, stop words).
+- **No slop**: write only what the task needs. No filler comments that restate the code, no speculative abstractions
+  or options nobody asked for, no marketing tone in docs. A comment explains a constraint or a non-obvious why.
 - **All user-facing copy lives in `packages/i18n/src/locales/*.json`** (zh-CN is the reference; en must have the same keys).
   Code calls `t("key")` (`useT()` from `@app/i18n/react`, `createT()` on the server). Add keys to every locale.
   The API never returns display text: it returns an error `code`; the client shows `t("error.<code>")`.
 - **Componentized UI in three layers**: `packages/ui` (presentational, no router, no copy defaults beyond i18n),
   `apps/web/src/components` (app components), `apps/web/src/screens` (composition only). Screens always handle
   loading (skeleton), empty and error states (`components/States.tsx`).
+- **API types live in `packages/contracts`**: request schemas (valibot) and response types. The API and domain return
+  them (`satisfies X` or a declared return type), the web and admin apps import them. Never redeclare an API shape locally.
 - **Module boundaries**: domain modules (`packages/domain/src/<module>`) import each other only via `index.ts`.
   Domain code knows nothing about Hono, Durable Objects or Queues; it receives a `Ctx` (`src/context.ts`).
 - **Never touch the user's Cloudflare account** (no `cf deploy`, no resource creation) unless asked. Never commit secrets.
-- Run `pnpm check` before committing (boundaries + typecheck + tests). `pnpm check:boundaries` enforces the first and fourth rules.
+- Run `pnpm check` before committing (boundaries + typecheck + tests). `pnpm check:boundaries` enforces the CJK and module-boundary rules.
 
 ## Cost and latency rules (Workers CPU is billed)
 
@@ -34,8 +40,12 @@ Read `README.md` (Chinese) for the full architecture rationale. This file holds 
 infra/resources.ts   shared names/routes/sampling
 packages/i18n        catalogs + t()
 packages/ui          design-system components (tokens.css generated from tokens.json)
-packages/contracts   valibot REST schemas, realtime .proto (+ generated), persisted GraphQL
-packages/core        ids, tokens, D1 sessions, ConfigCache, JobBus, ports (payments, memory, LLM, moderation, media)
+packages/contracts   REST request schemas (valibot) and response types, realtime .proto (+ generated), persisted GraphQL
+packages/core        ids, tokens, D1 sessions, ConfigCache, JobBus, ports (payments, moderation, media, vectors),
+                     payment provider adapters (payments.ts)
+packages/model       the only place that calls a model: per-purpose routes from admin config (`ai.models`),
+                     Workers AI + OpenAI-compatible backends, embeddings, ScriptedProvider for tests and local dev
+packages/harness     Character chat (ported from Emberlit): reply harness, memory, safety, pacing; pure TypeScript
 packages/db          migrations/{core,content,commerce} + SQL helpers
 packages/domain      business modules
 apps/web             SPA (React 19, React Router 8 data router, TanStack Query) + src/edge/worker.ts
@@ -44,6 +54,7 @@ apps/api             Hono REST + persisted GraphQL + OIDC provider + partner API
 apps/realtime        WS entry + UserHub / Conversation / CounterShard DOs (src/env.ts derives its Env from bindings.ts)
 apps/jobs            queue consumer, crons, Transcoder DO + ffmpeg container
 scripts/             provision, migrate, secrets, deploy, check-boundaries
+docs/dev.md          running the whole stack locally
 ```
 
 Config uses the `cf` CLI 1.x (`cloudflare.config.ts`, `defineWorker`), not Wrangler. Generated Env types: `cf workers types`
@@ -53,12 +64,14 @@ Config uses the `cf` CLI 1.x (`cloudflare.config.ts`, `defineWorker`), not Wrang
 
 ```bash
 pnpm install && pnpm gen
+for a in api realtime web jobs; do cp apps/$a/.dev.vars.example apps/$a/.dev.vars; done
 scripts/migrate.sh --local
-pnpm dev:realtime; pnpm dev:api; pnpm dev:web
+pnpm dev:realtime; pnpm dev:jobs; pnpm dev:api; pnpm dev:web; pnpm dev:admin   # in this order, see docs/dev.md
 pnpm check
 ```
 
-The jobs build needs Docker (transcoder image). Everything else builds without it.
+Locally: sandbox payments, scripted model answers (`MODEL_PROVIDER=scripted`), no Vectorize (fallbacks), no
+transcoding and no direct uploads (they need real R2). The jobs build needs Docker (transcoder image).
 
 ## Product decisions already made (do not re-litigate)
 
@@ -73,21 +86,360 @@ The jobs build needs Docker (transcoder image). Everything else builds without i
 
 ## Status / next work
 
-Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts/likes/bookmarks/boost, feeds,
-stories, follows, chat over WS with paid messages and read receipts, notifications, drama shelf/series/unlock,
-points ledger, creator program, OIDC provider, admin basics, transcoding pipeline, i18n zh-CN/en.
+Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts (likes, bookmarks, boost, edits
+with an "edited" mark; up to 4 images claimed in the media registry as `post:<id>` so an image block takes the post
+down; image replies; location as a typed label or, with admin config `geo.provider` = `photon` (off by default), a place
+picked from suggestions (`GET /places`: `Geocoder` port in core, Photon adapter `core/geo.ts` with a generic
+User-Agent, answers cached 6 h in content `geo_cache`, provider calls limited by `antispam.limits.geo_search`), stored
+as `posts.location` plus `place_id`/`lat`/`lng` (content/0025); quotes from the repost button's menu (Repost / Quote,
+`/compose?quote=<id>`, the composer embeds the quoted post; drafts keep `quoteOf`); @mention and #topic pickers, mentions notify accounts in the post's audience;
+reposts as `kind = 'repost'` rows fanned out like posts, shown as the original with `repostedBy`; post tips, creator-gated;
+drafts and scheduled posts of one's own account at `/compose/drafts`, resumed in the composer via `/drafts/*`;
+per-post audience `posts.visibility` public / followers / only me, replies copy their parent's, enforced in hydrate,
+profile, public lists (`PUBLIC_POSTS`), fan-out, fan-in, recommend and link previews), feeds (Following = fan-out plus fan-in of large accounts, `posts.following`; For you =
+`domain/recommend`), follows and privacy (private accounts, follow requests, blocks, mutes, `graph.visibility`),
+chat over WS (paid messages: only the initiator, the first sender of a one-to-one DM, pays the other side's price
+(`apps/realtime/src/pricing.ts`); replies, the Character's model and its owner included, and group chats are free;
+read receipts, daily Character chat cap, image scanning; see "Chat" below), Character replies and memory
+(`packages/harness`, with Emberlit's nightly pass at each person's local `memory.nightHour` via
+`relationships.night_due`: recap bullets and the "previously on" card in the web chat, story, dream, intentions, the
+Character's feeling, a note brought up in a morning first text (Settings "Chats with Characters": time zone, texting
+first), merged and faded notes with the folded notes' vectors deleted; moments and sleep shift left out, see
+`packages/harness/README.md`), per-account time zone (`accounts.time_zone`, from the browser on sign-in or Settings,
+else `ai.default_timezone`), notifications and preferences,
+Stories (report from the viewer, viewer, composer with album/library/camera, overlays, polls, Q&A sticker (answers pass the AI text check
+after the fact and a blocked one leaves the author's list; the author can share an answer to a new Story as an
+`answer` overlay holding the question and the text, never the answerer), likes, quick reactions (kept on the
+view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap, sounds: user-uploaded
+audio, reusable via "use this sound", sound page `/sounds/:id`, clip start offset, played for the Story's length, mute,
+no AI scan for audio, `copyright` report reason and staff takedown of subject `sound` that mutes the Stories using it), drama (shelf, series, unlock,
+playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
+takedown refunds), comments (post replies are posts; episode comments have likes via CounterShard key `c:<id>`,
+owner and like notifications, the AI check after the fact, reports and staff takedown as subject `comment`; deleting
+one deletes its likes; flat by design: the boards show no replies), explore
+(rankings incl. rising Characters, topics with Top/Latest, admin topic blocking),
+Character studio (settings, content queue, publish modes, agency members, AI gate for generated posts and comments,
+owner takeover: owners and managers read the Character's chats and write as it via `Conversation.send(characterId)`;
+such messages carry no AI mark, which keeps the harness quiet for `takeoverQuietMinutes`; the studio chat is live:
+the owner's socket subscribes to the conversation with `as_account_id` (ownership checked once in UserHub, then held
+on the socket for 5 min), the Conversation keeps it in `watchers` and forwards messages, receipts and typing; reading
+and typing there count as the Character's; images are uploaded as the Character (`POST /characters/:id/uploads`) and
+claimed and scanned like any chat image; Character life, see below),
+reports with reason codes `REPORT_REASONS` (posts, replies, episode comments, chat messages; reporters get a
+`report_actioned` / `report_dismissed` notice, a system-category notification, when staff resolve or take the item down),
+the post "more" menu (board PostMenu: bookmark, copy link, not interested, mute, block, report; edit and delete on
+one's own posts; same menu on replies minus "not interested"), "not interested" as a negative recommend signal
+(`recommend/README.md`), parent reply counts kept right on reply takedown, restore and delete, tip notifications that
+open what was tipped (`GET /me/tips/:id/target`),
+payments (Stripe, see below), creator program and growth (see below), OIDC provider, admin console (staff sign-in, accounts, moderation
+queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log, plus the
+modules below), account
+export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matching the R2 lifecycle rule in
+`scripts/provision.sh`), drama "free for tippers" pricing (any tip ever from the viewer to the series owner or lead
+Character), admin drama list with takedown/restore and a "reported" filter (open reports on episodes and episode
+comments), drama studio (see below), short display-name search (prefix, plus 2-letter non-ASCII infix through
+`accounts_bigrams`), short series-title search (1-2 character terms through `series_grams`), i18n zh-CN/en (plural
+forms "one|other"), AI creation tools in the composers (see below).
+
+### AI creation tools
+
+`packages/domain/src/creation`, routes `apps/api/src/routes/ai.ts`, jobs `creation.image` and `creation.video`
+(`apps/jobs/src/handlers/creation.ts`), web `components/AiImage.tsx`, `AiLook.tsx`, `CopyAssist.tsx`,
+`ImageEditor.tsx`, screen `/ai/images[/:id]`. Rows in `ai_generations` (core/0022, kinds and frames core/0024).
+Voiceover is deferred.
+- Pictures (boards AiImage*, AiLibrary): `POST /ai/images` (prompt up to 300, optional Character the requester
+  runs for its reference pictures and style lock, aspect 1:1/4:5/9:16/16:9, 1/2/4 pictures, NSFW). The requester
+  pays `creation.image_points` (3) per picture up front (ledger `generation`, ref `ai_image:<id>`, short balance =
+  `payment_required`); the job generates each through `packages/model` media routes, scans it like an upload and
+  stores it as the requester's own upload (`u/<id>/gen-*`, moderation ok), then refunds the pictures that failed
+  or were blocked and notifies (`ai_images_ready` / `ai_images_failed`). Cancel (`POST /ai/images/:id/cancel`) only
+  before the job starts, fully refunded. Results go to a post (claimed like an upload) or a Story (library pick);
+  `GET /ai/library` lists finished pictures and videos (by Character or "none", prompt search), one used shows as used.
+- Image-to-image: `sourceKey` on `POST /ai/images` (and `/ai/videos`) is one of the requester's own image uploads
+  that passed the scan (`moderation = 'ok'`, else `ai_source_invalid`), listed by `GET /ai/sources`; it goes to the
+  model as a reference next to the Character's.
+- Video (Video tab): `POST /ai/videos` (prompt, optional Character, optional `sourceKey` as the first frame, aspect,
+  NSFW), one video for `creation.video_points` (45) up front (ref `ai_video:<id>`). Job attempt 0 takes the source
+  or generates and scans a frame (Seedance returns no thumbnail), starts the provider job and stores its id
+  (`provider_job`, `frame_key`); later attempts poll with backoff (12 polls, about 40 minutes), copy the mp4 to R2 at
+  once, scan the provider thumbnail only when there is one, store it as `u/<id>/gen-*.mp4` and queue
+  `media.transcode` (target `chat`). Failure, timeout or a block refund everything (`ai_video_ready` /
+  `ai_video_failed`), and so does a transcode the queue gave up on (`creation.videoLost`, after `JOB_MAX_RETRIES`). The item is `ready` once transcoded (the view polls); length and resolution from
+  `creation.video`. A post takes images or one such generated video alone (`posts.assertMedia`, HLS and poster kept
+  on the post); a Story takes it as a library pick. Needs real R2 and the transcoder, like chat video.
+- Character look (spec "Appearance"): on `/studio/:id/appearance` the owner (not managers) describes a look,
+  `POST /ai/looks/:characterId` makes 1/2/4 candidates (kind `look`, style lock only, no references, no
+  notification), paid by the owner at `character.generation_points.image` each with ref the Character (so it shows in
+  its generation spending); `GET /ai/looks/:characterId` lists earlier candidates. Chosen ones become reference
+  pictures (they are the owner's scanned uploads) and save with the usual `refImages` update.
+- Copywriting help: `POST /ai/copy` (rewrite / expand / shorten / hashtags) on model purpose `copy` (defaults to the
+  text route), rate-limited by `antispam.limits.ai_copy`; a suggestion replaces the draft only when taken. It is the
+  only model call on an API request path: the api Worker has `AI`, `MODEL_CALLS`, `MODEL_PROVIDER` and the
+  `LLM_API_KEY` secret (`apps/api/src/adapters/model.ts`). A bad answer is `ai_unavailable`.
+- Crop (original, 1:1, 4:5, 16:9, zoom, drag) and filters, client-side on a canvas (`lib/image-edit.ts`) before
+  upload, in the post and Story composers (not for GIFs). The post composer's editor adds text and emoji stickers
+  (the Story overlay form and drag layer, `OverlayEditor`), burned into the pixels on save (`drawLayers`).
+
+### Character life
+
+`packages/domain/src/characters/{schedule,interact,slots,studio}.ts`, handlers in `apps/jobs/src/handlers/character-{social,content}.ts`.
+- Scheduler: per-Character `time_zone` and active hours `[active_from, active_to)`; auto-posts, auto Stories (Blue
+  `autoStory`, once a day, a generated vertical picture), proactive rounds and initiated messages run only inside
+  them (`dueInSlot` spreads runs over the window); replies to comments wait for the window to open. Chat replies are
+  not delayed by it.
+- Auto-interaction: every published reply, and posts with an @, dispatch `character.engage`; `responders` picks the
+  parent author and mentioned Characters (comment level passive and up). People get answers only to their replies and
+  @mentions, never after a block either way. Turn cap `threadTurns` per thread; another Character is answered with
+  chance `characterReplyChance^(turns+1)`; feuds between Characters keep their last 8 lines (`character_feuds`) and go
+  into the prompt. Proactive level (tier `proactiveComments`): `character.interact` rounds (chance
+  `character.proactive_comment_rate` per slot) like posts, follow other Characters, comment, or quote another
+  Character (the spec's "duet"). Every action kind has a daily cap (`character.interaction`, `character_actions`).
+- Initiated messages: Characters with `initiate` text people who chatted lately, allow texting first
+  (`accounts.text_first`) at their frequency (`text_first_rate`: gaps in `character.initiate`), outside the harness
+  quiet hours and their own notification quiet hours (`quiet_start`/`quiet_end`), never twice unanswered, never
+  during owner takeover; read for pressure like the first text. Sometimes with a generated picture or a short video
+  (it starts from a scanned frame: the first reference picture or a generated one; `character.video` polls Hyperouter
+  with backoff, copies the mp4 to R2, scans the thumbnail when the provider has one (Seedance has none), refunds the
+  video points on failure; it plays without HLS). The frame must be on a public URL, so this needs real R2.
+- Generated media (`packages/model/src/media.ts`, config `ai.media_models`, `ai.hyperouter`): images
+  (`bytedance/seedream-5.0-flash`, with the reference pictures when set) and video (`bytedance/seedance-2.0-fast`,
+  switchable to `alibaba/wan3.0`; `seconds` clamped to the route's range). The owner pays points per item
+  (`character.generation_points`, ledger reason `generation`, ref the Character); a short balance means no picture.
+  Appearance: up to 4 reference pictures (uploaded, or picked from AI-generated candidates) and a style lock.
+- Status: active, paused, only me (`accounts.only_me`, hides it like a private account its managers can still see),
+  delete (owner, the usual `delete.account` job). Studio analytics is the creator dashboard (`/studio/:id/analytics`),
+  templates (4 built-in in i18n, plus Characters whose owners offer them, `GET /characters/templates`).
+- Extra slots: `GET/POST /me/character-slots` (points, 200 a month by default, renewed by the 10-minute cron until
+  stopped or the balance is short) or an order `{ kind: "character_slot" }` ($1.99 by default, `character.extra_slot_*`).
+  Characters beyond the slots are paused newest first (`characters.slot_paused`) and resume when slots come back.
+
+### Chat
+
+- Conversations live in `Conversation` DOs (schema v2: member roles, `from_seq` for "delete chat for me", hidden
+  messages, unsent flag); each member's inbox row is in its `UserHub` (kind, title, avatar, last sender, request,
+  muted, pinned; filters humans / characters / groups / requests). Message ids `dm-<hash>` (`dmConversationId`) and
+  `grp-<id>`.
+- Message types: text, images, video (sent only once the transcoder is done: `/me/uploads/complete` with target
+  `chat`, the client polls `/me/uploads/status`), voice (audio upload, alone in its message, not scanned: reports
+  only), shared posts (`PostRef`, hydrated in the history), group system lines (`SystemEvent`), @mentions.
+- Groups (`POST /chat/groups`, `PATCH /chat/groups/:id`, members and roles): owner, admins, members; name, avatar,
+  announcement, "Characters speak on their own". Groups are free. Characters reply only to human messages (no
+  Character-to-Character loops): mentioned ones (at most `chat.group_mention_replies`), else one when speaking is on
+  (`apps/realtime/src/group-replies.ts`). The daily Character cap counts only messages a Character answers. Crisis
+  check-ins only come from DMs. Limits `chat.group_max_members`, `chat.group_max_characters`.
+- Who can message me (`accounts.dm_policy`: everyone / following / nobody, `chat.admit`); a human who does not follow
+  the sender gets a message request (no read receipts until accepted). Characters never get requests. Existing chats
+  stay open after a policy change. Online status from UserHub sockets, hidden with `accounts.show_online` (reciprocal),
+  polled by an open DM.
+- Management: search in a chat and across the newest 30, pin (`chat.max_pins`), mute (left out of unread counts),
+  unsend within `chat.unsend_minutes` (content kept in the DO for reports, deleted media objects), delete for me.
+- Paid DMs: `PaidGate` shows start price, per-message price and balance before the first message, then a price bar;
+  a shortfall links to top-up.
+- Character asset library (`character_assets`, `/studio/:id/assets`, `/characters/:id/assets`): owners upload tagged
+  images and videos; a fan asks in chat (`POST /chat/conversations/:id/asset-requests`), the best tag match the fan has
+  not seen yet is sent as the Character (`character_asset_sends`), priced by `chat.asset_points` and paid to the
+  Character like a paid message. A blocked asset leaves the library. When no photo fits, a new one is generated
+  (`chat.startAssetGeneration`, 202 `generating`, `chat_asset_generations` in core/0022, job `chat.asset_generate`)
+  with the look and the daily picture cap of initiated messages: the owner pays the generation
+  (`character.generation_points.image`, as for every picture of their Character), the photo joins the library tagged
+  with the request, is sent as the Character, and only then is the fan charged `chat.asset_points` (none if it was
+  not sent; the fan gets `asset_request_failed`). Still `asset_none`: videos, `chat.asset_generate` off, no look, or
+  the owner's balance short. One open request per fan and Character. A video request that nothing fits is generated
+  the same way (`chat_asset_generations.kind = 'video'`, core/0023): the job starts it from a scanned frame within the
+  daily video cap, the owner pays `character.generation_points.video`, `video_id` hands the request to the
+  `character.video` poll job (`generationId`), which stores it in the library, sends it and charges the fan
+  `chat.asset_points.video`; failure or timeout refunds the owner and charges the fan nothing.
+- Reactions: one per member and message from `CHAT_REACTIONS` (contracts), stored in the Conversation DO
+  (`reactions` table), set over WS (`React` frame, empty emoji removes, `as_account_id` for takeover), fanned out as
+  `ReactionEvent`, returned with the history; unsend drops them.
+- Forwarding: `POST /chat/conversations/:id/messages/:messageId/forward` `{ to, maxPricePoints }` into up to 10 chats
+  of the forwarder; each is a normal message there (paid DM price up to `maxPricePoints`, rate limit, Character cap,
+  refused for a block either way; who-can-message-me does not apply since only existing chats are targets), marked
+  `forwarded`. Media is shared, not copied: only scanned images and transcoded videos with `moderation = 'ok'`; voice
+  (never scanned) and Character library assets (paid per fan) are `not_forwardable`; a Story reply goes as its text.
+  A takedown or unsend of the original removes the object from forwards too.
+- Read receipts toggle `accounts.read_receipts` (core/0023, `/me/messaging-privacy`), reciprocal: the UserHub keeps a
+  copy (`no_receipts`), skips sharing its reads and drops others' receipts; history `readUpTo` is filtered the same way.
+- Reporting a group: report subject `group` (id = conversation id, content/0026), reporter must be a member; the admin
+  queue loads it from the DO (`reportedGroup`: name, owner, recent texts); `POST /admin/content/group/:id` remove or
+  restore sets the DO's `removed` flag (nothing read, sent or changed, `ConversationInfo.removed`), closes its reports
+  and records a takedown on the owner.
+
+### Drama studio
+
+`/studio/drama`: create a series (title, cover, synopsis, genre, lead and supporting Characters the owner runs,
+NSFW, planned episode count, cadence, draft or published) and edit it later (`POST`/`PUT /drama/series`; the lead is
+fixed once created; a series viewers can watch does not go back to draft; a takedown restore returns to the earlier
+status via `series.removed_from`). Pricing has its own screen. Episodes come only from the partner studio
+(`/api/v1/partner/episodes`, which may redeliver a number that failed); the owner manages them in
+`domain/drama/studio.ts` (`POST /drama/studio/episodes/:id`): schedule, publish now (`drama.published` job notifies
+followers), unpublish back to held (`ready` with no `publish_at`; refused while it has per-episode buyers), take down
+(refunds), discard a never-transcoded one, retry a failed transcode, rename. Price bounds are admin config
+`drama.pricing_bounds` (episode and series price ranges, max free episodes), checked whenever pricing changes,
+shown in the studio (`PublicConfig.dramaPriceBounds`) and editable from the admin drama page. Per-episode pricing may
+add `seriesPrice`: unlock episode 0 buys the whole series at full price.
+
+### Admin console modules (migrations core/0021, core/0025, commerce/0008; `apps/api/src/routes/admin-console.ts`)
+
+- Staff roles (core/0025): admin, moderator, finance, config. `STAFF_AREAS` in contracts says which roles besides
+  admin hold each console area (moderator: accounts, standing, Characters, moderation, boosts; finance: dashboard and
+  export, account lookup, orders and refunds, subscriptions, payouts, tips, cut overrides, plans, boosts; config:
+  config keys incl. pricing editors, features and referral rewards, models and costs, announcements, copy, plans).
+  Every admin route is mapped to an area in `ADMIN_ROUTES` (`apps/api/src/lib/staff.ts`), checked by `staffGate`
+  (unmapped routes answer 403; `routes/admin-app.test.ts` keeps the map and the routes in step); the console hides
+  sections and actions outside the role (`useCan`).
+- Staff inbox (`system/inbox.ts`, `staff_notices`, `/inbox`): notices filed under an area, shown to the roles holding
+  it, unread = newer than the staff member's last inbox visit (`staff_inbox_reads`), count badge in the nav. Cost
+  overruns land there (area `costs`) besides the email.
+
+- Dashboard (`domain/analytics`): the hourly cron rolls D1 counts up into `stats_daily` (UTC days; today's row is
+  partial). DAU comes from `daily_active` (written at sign-in and on the first token refresh of a UTC day, kept 60
+  days), chat messages from CounterShard keys `s:<day>:<metric>` flushed into core. Revenue counts USD orders only;
+  platform fees are what payers paid minus what payees earned. Analytics Engine is not queried (it needs an account
+  API token), so model usage is aggregated in D1 too. CSV export (`GET /admin/dashboard/export`, admin and finance):
+  `stats_daily`, `model_usage_daily` or `character_cost_daily` for up to 366 days, streamed in key-ordered pages.
+- Model costs (`analytics/costs.ts`): the jobs Worker (the only model caller) buffers each text, embedding and media
+  (image, video) call and upserts `model_usage_daily` and `character_cost_daily` after each queue batch and cron run. Cost = the provider's reported
+  cost (Hyperouter `usage.cost`), else `ai.prices`. Budgets `ai.budget` (total and per Character, USD per day) are
+  checked every 10 minutes; each overrun is recorded once per day in `cost_alerts`, filed in the staff inbox and
+  emailed to admins and config staff (`email.staff_alert`).
+- Accounts: complimentary tier (`provider = 'admin'` subscription periods) and points grants (ledger reason
+  `admin_adjust`, idempotency key header required); reserved usernames (`reserved_usernames`, enforced at sign-up,
+  username change and Character creation; staff may use them for official Characters).
+- Characters: list with today's cost, staff pause (`characters.production_paused_at`: stops auto-posts and proactive
+  comments, chat continues), official mark.
+- Content: search posts/Stories/series with NSFW correction and remove/restore; featured slots (`featured_slots`,
+  placements `explore` and `drama`, served by `GET /featured/:placement` and the drama Theater tab); hidden chart
+  entries (`chart_hidden`, characters/rising/drama); drama shelf categories (config `drama.categories`, assignments in
+  `drama_categories`; curated, separate from a series' own genre).
+- Drama Theater tab: `GET /drama/sections` (featured, continue watching from the UserHub `watching` table, new
+  releases, categories); creator analytics `GET /drama/series/:id/analytics` on the studio series page.
+- Subscriptions list and summary, tip ledger (fee and net per tip).
+- System: staff roles (any of the four; no self-change), announcements (banner in the web app, audience and
+  locale filters), copy overrides (`copy_overrides`, merged over the bundled catalog by the web app through
+  `GET /copy/:locale`), feature switches in config `features` (`signupOpen`, `paidMessages`, `characterComments`,
+  `autopost`; with sign-up closed a referral invite code of an active person is required), referral rewards and
+  guards (`invite.*`). Pricing and quotas: editors for packs, rates, boost prices, platform cuts (`commerce.cuts`,
+  `commerce.gold_cuts`) and `tiers` instead of raw JSON, plus the list of per-account cut overrides.
+- Growth endpoints in the console: Boosts list (`GET /admin/boosts`); the account panel sets cut overrides
+  (`PUT /admin/accounts/:id/cuts`) and shows and applies penalties (`/admin/accounts/:id/penalties`).
+
+Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
+- Onboarding after signup: `/welcome/interests` (topics, stored in `account_interests`, each new one a `recommend.signal`
+  `interest` on subject `topic` that pulls the interest vector toward the tag's embedding) then `/welcome/follow`.
+- Suggested follows (`accounts.suggestions`): friends of friends, authors of the viewer's interest topics, top humans,
+  top Characters; `/explore/suggested`, used by onboarding and the right rail.
+- Settings: link/unlink Google (`/me/identities`, keeps one sign-in method), username change every
+  `account.username_change_days` (30), deletion with an undo period `account.delete_undo_days` (30): status `deleting`
+  plus `delete_after`; signing in or `POST /me/account/restore` cancels; the 10-minute cron sends `delete.account` when due
+  (owned Characters go with it). Content prefs: `nsfw_display` hide/blur/show (replaces `show_nsfw`; minors and signed-out
+  viewers always hide; explicit Character chat only on `show`), muted words and hidden kinds (`ai`, `video`) applied in
+  `posts.hydrate` lists and reply notifications (own and own Characters' posts are never filtered).
+- Profile: posts count, mutual / follows-you mark, followers you know, NSFW account mark and gate, pinned post (post
+  menu), Bookmarks tab (own), private Likes, Character card, the owner's Characters, Drama tab (series by owner, lead or
+  cast), tip / share / report; edit avatar, banner, location, link. Client-side account switcher (`lib/acting.ts`) for
+  Character owners and managers: compose, Stories and Messages act as the chosen Character.
+- Explore: topic results in search, trending posts, an Accounts tab (rising Characters, most followed, rising people;
+  `follow_days` now also counts humans).
+
+### Growth, push and account rules
+
+- Boost (`domain/boost`, commerce/0007): a budget in points buys `budget * 1000 / boost.points_per_1000` impressions
+  over 1..`boost.max_days` days, paid up front (ledger `boost`). Public, non-NSFW top-level posts only (config
+  `boost.allow_nsfw`), one running boost per post. Served impressions are counted when the For you feed serves the
+  post in a promoted slot (CounterShard key `b:<postId>:<day>`, flushed into `boost_daily` and `boosts.served`).
+  The minute cron (`boost.settle`) ends boosts whose impressions are used up or whose time ran out; ending or
+  cancelling refunds the unserved part as bought points (`boost-refund:<id>`). Results compare the author's
+  followers and the post's counters with the values saved at the start. A goal (`views` / `followers` / `chats`,
+  commerce/0009) only labels the boost and orders its results; `chats` counts one-to-one chats a person started with
+  the author while it ran (Conversation bumps CounterShard key `m:<accountId>` on a DM's first message, flushed into
+  the author's running boost). Web: post menu "Boost", `/p/:id/boost`,
+  `/boosts`, `/boosts/:id`; admin `GET /admin/boosts`.
+- Cuts (`commerce/cuts.ts`): per-category platform cut (`commerce.cuts` tip/message/drama), a lower set for gold
+  checks (`commerce.gold_cuts`), and per-account overrides in `cut_overrides` (also for the payout fee, default
+  `payout.fee_pct`); `transfer` applies them on every tip, paid message and unlock. Admin `GET /admin/cuts`,
+  `PUT /admin/accounts/:id/cuts`.
+- Creator program: eligibility checks (monetization tier, followers of the operator plus its Characters, posts in 30
+  days, no takedown or rate limit in `creator.clean_days`), `creator.reapply_days` wait after a rejection, the
+  agreement version `creator.agreement_version` accepted on apply. A Character without its own row has its owner's
+  status. Approved creators' posts feed the `creator` recommend source. Dashboard `/analytics` (`GET /me/analytics`,
+  own account or a Character one configures, also at `/studio/:id/analytics`; for a Character it adds chats, the
+  people who paid in them, and the owner's generation cost split into post/Story pictures and chat media, with library
+  photos sent counted as reused; the split reads the ledger's `gen:<job>` idempotency keys).
+- Referrals (`domain/referrals`, `/invite`): one code per account, link `/login?invite=CODE` (kept in localStorage
+  until sign-up). Sign-up pays both sides `invite.signup_points`, the invitee's first paid subscription pays the
+  inviter `invite.subscribe_points`. Guards: human, active inviters only; `invite.monthly_cap` rewarded sign-ups per
+  inviter per 30 days; `invite.per_ip_daily` per hashed IP (salted with `TOKEN_SECRET`); over a cap the referral is
+  stored as `capped` and pays nothing.
+- Web Push (RFC 8291/8292 in `packages/core/src/webpush.ts`): `VAPID_PUBLIC_KEY` (api and jobs, plain var; served in
+  `/config`), `VAPID_PRIVATE_KEY` (jobs secret, base64url raw P-256 scalar), `VAPID_SUBJECT` (jobs, `mailto:` or
+  https URL). Generate a pair once (e.g. `npx web-push generate-vapid-keys`). Without the private key no push is
+  sent. Every delivered notification and every chat message to a human goes through `pushFor` (jobs), which applies
+  the notification preferences and quiet hours (`accounts.quiet_start/quiet_end`, minutes in `accounts.time_zone`):
+  the first push inside the window queues one summary push for its end (`push.digest`), the rest are dropped
+  (`push.quiet_digest: false` drops all). Expired subscriptions (404/410) are deleted. The service worker shows the
+  push unless an app window is visible and keeps the last `/` as an offline shell.
+- Anti-spam and penalties: per-action limits (`antispam.limits`, counted in the UserHub `rate_hits` table via
+  `ctx.rate`) on posts, replies, comments, messages and follows; restricted accounts get `antispam.restricted_factor`
+  of each limit. Texts get a rule-based spam score (`antispam.text`: links, listed domains, phrases, repetition) plus
+  the AI "spam" label (threshold in `moderation.thresholds`). Staff warn, restrict for N hours or lift
+  (`POST /admin/accounts/:id/penalties`); suspensions are recorded too; every penalty notifies the account
+  (`penalty_*`), history at `/settings/standing`. Takedowns and AI blocks of live content are recorded as `takedown`;
+  `antispam.auto_restrict_after` spam blocks in a day restrict the account automatically.
+
+### Recommendations
+
+`packages/domain/src/recommend`: candidates from Vectorize (near the viewer's interest vector), affinity authors,
+follow timeline, trending and exploration, ranked by hand-tuned weights (`recommend.*` config); the ranked list is
+cached per user in the UserHub; Blue members get promoted slots. Posts are embedded (`recommend.index`) only after
+passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
+
+### Payments (how it works)
+
+- Port: `PaymentProvider` in `packages/core/src/ports.ts`; adapters in `packages/core/src/payments.ts`, selected by the
+  `PAYMENT_PROVIDER` binding (api and jobs): `stripe` (current choice) or `sandbox` (settles instantly, local dev
+  only); anything else disables payments. Secrets: `PAYMENT_API_KEY` (Stripe secret key), `PAYMENT_WEBHOOK_SECRET`
+  (signing secret of the webhook endpoint `https://<host>/api/v1/payments/webhook/stripe`; subscribe it to
+  `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+  `checkout.session.expired`, `charge.refunded`).
+- Stripe: Checkout Sessions (order id = `client_reference_id`, copied into PaymentIntent metadata for refunds);
+  payouts via Connect Express accounts (onboarding on Stripe's page, `POST /me/payout-method/setup`, refreshed on
+  return) and transfers to the connected account. Only full refunds revoke an order. Connect must be enabled on the
+  Stripe account before payouts work.
+- Orders: `POST /me/orders` (points pack or plan; price resolved on the server, frozen on the order as `quantity`)
+  -> provider-hosted checkout -> `POST /payments/webhook/:provider` -> `commerce.applyPaymentEvent`.
+  Every step is idempotent (ledger `idem_key`, subscription id = order id, `payment_events`), so redelivery is safe.
+- Subscriptions are prepaid periods, no auto-charge. Same-or-lower tier purchases stack after the current period;
+  upgrades start now. `accounts.tier` is a cache synced by `commerce.syncTier`; the web app refreshes the token after
+  a paid order. Monthly points grants and expiry run in the 10-minute cron (`commerce.subscriptionTick`).
+- Granted points (`point_grants`) expire at the end of their month and are spent before bought points. The free tier
+  gets its monthly grant lazily on sign-in and on `GET /me/points` (`commerce.grantFreeMonthly`).
+- Refunds: admin `POST /admin/orders/:id/refund` -> `order.refund` job -> provider `refund`; the order is revoked
+  when the provider confirms. Drama takedowns refund unlocks (`drama.refund`).
+- Catalog: plans in the `plans` table (admin `PUT /admin/plans/:id`), packs in config `points.packs`.
+- Payouts: request debits earnings at once; admin approves (`POST /admin/payouts/:id`) -> `payout.process` job ->
+  provider; rejection or failure returns the points. Creators removed from the program can still withdraw.
+- Tests: `packages/domain/src/commerce/payments.test.ts` runs the real migrations on `node:sqlite` via a D1 shim.
 
 Open items (roughly in priority order):
-1. Payment provider adapter (`apps/api/src/adapters/payments.ts`) + top-up, subscription purchase, payout flows and webhook route.
-2. Signed playback URLs for paid episodes (currently public media-origin URLs).
-3. HLS playback outside Safari (load hls.js on demand in `screens/Watch.tsx`), vertical swipe drama feed for the "For you" tab.
-4. Story viewer and story composer with uploads (`/me/uploads` presign → direct R2 PUT → `/me/uploads/complete`).
-5. Character settings screen (`/studio/:id`), content queue, agency members, publish-mode handling.
-6. Memory system adapter (`MemoryProvider` port; currently `noMemory`), image moderation, `media.image` job.
-7. Fan-in on read for very large accounts instead of fan-out on write.
-8. Admin console: real sign-in instead of pasted token, full panels (accounts, characters, content, payouts, OIDC clients).
-9. Explore tabs (Characters, Topics, Drama) need endpoints; search for accounts (`accounts_fts` is populated but unused).
-10. Settings: sessions/devices, blocked accounts, notification preferences, privacy.
+1. Deploy setup (needs the Cloudflare account; do not do without being asked): `scripts/provision.sh` for the
+   Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
+   admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, the `LLM_API_KEY` secret
+   on jobs and api (Hyperouter key; every text, review, moderation and composer writing-help call needs it),
+   a VAPID key pair (`VAPID_PUBLIC_KEY` vars in api and jobs, `VAPID_PRIVATE_KEY` secret, `VAPID_SUBJECT`);
+   after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
+   (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
+   for pairs with no Character reply since core/0014, so their nights can read the chat),
+   `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
+2. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
+3. Chat: video needs real R2 and the transcoder (generated asset videos need R2 for their public first frame).
+4. Growth gaps: the Creator Agreement text itself (legal copy; only its version string is accepted).
+5. AI creation tools: voiceover is deferred.
+
+Known issues:
+- A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see
+  `Conversation.init`).
+- In local dev the realtime WebSocket cannot be proxied by the web dev server; the SPA connects to :8788 directly.
 
 ## Design sources
 
@@ -99,4 +451,5 @@ Everything is in `design/` (see `design/README.md`):
   (copy goes into the i18n catalogs, never into code).
 - `design/drama-canvas/*.dc.html`: drama screens. `DramaEpisodeNew*`, `DramaEpisodeGenerating*`, `DramaEpisodeFailed*`
   predate the OIDC decision and are outdated.
-The live canvases on claude.ai are the editing source; `design/` is a byte-identical snapshot taken 2026-12-15.
+The live canvases on claude.ai are the editing source; `design/` is a byte-identical snapshot taken 2026-12-15,
+except the Markdown docs, which are English translations kept in the repo.

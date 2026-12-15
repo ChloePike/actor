@@ -1,0 +1,54 @@
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.muted { color: var(--text-muted); }
+.grow { flex: 1; min-width: 0; }
+.center-page { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.adm-shell { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 100dvh; }
+.adm-shell > .sui-sidenav { position: sticky; top: 0; height: 100dvh; border-inline-end: 1px solid var(--line); }
+.adm-main { min-width: 0; }
+.adm-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+.adm-header h1 { margin: 0; font-size: 20px; line-height: 26px; font-weight: 800; }
+.adm-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 24px; }
+.adm-toolbar .sui-search { flex: 1; min-width: 240px; max-width: 420px; }
+.adm-split { display: grid; grid-template-columns: minmax(0, 1fr); }
+.adm-split--open { grid-template-columns: minmax(0, 1fr) 380px; }
+.adm-split__panel { border-inline-start: 1px solid var(--line); min-height: calc(100dvh - 59px); }
+.adm-pad { padding: 16px 24px; }
+.adm-strong { font-weight: 700; }
+.adm-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
+.adm-error { font-size: 13px; font-weight: 700; color: var(--text); }
+.adm-more { display: flex; justify-content: center; padding: 16px; }
+.adm-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 16px; margin: 0; }
+.adm-facts dt { color: var(--text-muted); }
+.adm-facts dd { margin: 0; overflow-wrap: anywhere; }
+.adm-card { border-bottom: 1px solid var(--line); padding: 16px 24px; display: flex; gap: 16px; }
+.adm-card__media { width: 96px; height: 96px; flex: none; border-radius: 10px; background: var(--placeholder) center / cover; }
+.adm-card__text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.adm-skel-table { padding: 8px 24px; }
+.adm-skel-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.adm-form { display: flex; flex-direction: column; gap: 14px; padding: 0 20px; }
+.adm-check { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.adm-table-pad { padding: 0 12px; }
+.adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; padding: 0 24px 16px; }
+.adm-stat { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.adm-stat__label { color: var(--text-muted); font-size: 13px; }
+.adm-stat__value { font-size: 24px; line-height: 30px; font-weight: 800; margin-top: 4px; }
+.adm-stat__note { color: var(--text-muted); font-size: 13px; margin-top: 2px; }
+.adm-section { padding: 8px 24px 20px; }
+.adm-section h2 { margin: 0 0 10px; font-size: 16px; font-weight: 800; }
+.adm-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; padding: 0 24px 16px; }
+.adm-bars { margin: 0; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.adm-bars__title { font-weight: 700; margin-bottom: 10px; }
+.adm-bars__plot { display: flex; align-items: flex-end; gap: 2px; height: 140px; }
+.adm-bars__col { flex: 1; height: 100%; display: flex; align-items: flex-end; min-width: 4px; }
+.adm-bars__bar { width: 100%; min-height: 1px; background: var(--primary); border-radius: 4px 4px 0 0; }
+.adm-bars__col:hover .adm-bars__bar { opacity: 0.75; }
+.adm-bars__axis { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 12px; margin-top: 6px; }
+.adm-banner { margin: 12px 24px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.adm-tabs { padding: 0 12px; border-bottom: 1px solid var(--line); }
+.adm-num { width: 96px; }
+.adm-inline { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.adm-inline > * { flex: 1; min-width: 120px; }
+/* Inline editors in table cells: the column header is the visible label */
+.sui-table .sui-field__top { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sui-table .sui-field { min-width: 90px; }

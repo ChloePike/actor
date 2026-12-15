@@ -8,10 +8,11 @@ export function viewerOf(c: Context<AppEnv>) {
   return v;
 }
 
-export function adminOf(c: Context<AppEnv>, role: "admin" | "moderator" = "admin") {
+/** The signed-in staff member. Admin routes check the role's areas in staffGate (lib/staff.ts) before this runs. */
+export function staffOf(c: Context<AppEnv>) {
   const v = viewerOf(c);
-  if (v.role !== "admin" && v.role !== role) throw new AppError("forbidden");
-  return v;
+  if (!v.role) throw new AppError("forbidden");
+  return { ...v, role: v.role };
 }
 
 /** Rate limit by account (or IP for anonymous calls). The binding is local to each colo and costs no subrequest. */

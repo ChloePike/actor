@@ -1,7 +1,7 @@
-聊天气泡，收到的在起始一侧，发出的在结束一侧。
+Chat bubble: received ones on the start side, sent ones on the end side.
 
-- 收到的气泡用 `surface` 底、`text` 字；发出的用 `primary` 底、`on-primary` 字。真人和 Character 发来的气泡样式相同。
-- 圆角为 `radius-bubble`，靠近发送者一侧的底角收成 6px。
-- 最大宽度 270px，文字自动换行。
-- 气泡里的文字方向跟随内容自动判断；在从右到左的界面里左右对齐整体镜像。用 `lang` 标明消息的语言。
-- 图片和视频消息用同样的圆角，不放在气泡底色里。
+- Received bubbles use a `surface` background and `text` text; sent ones use a `primary` background and `on-primary` text. Bubbles from humans and Characters look the same.
+- The radius is `radius-bubble`; the bottom corner on the sender's side tightens to 6px.
+- Maximum width 270px; text wraps automatically.
+- Text direction inside the bubble is detected from the content; in a right-to-left interface the left/right alignment is mirrored as a whole. Use `lang` to mark the message's language.
+- Image and video messages use the same radius and are not placed inside a bubble background.

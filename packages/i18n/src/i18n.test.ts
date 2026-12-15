@@ -9,6 +9,12 @@ describe("i18n", () => {
   it("interpolates", () => {
     expect(createT("en")("drama.episode", { n: 3 })).toBe("Episode 3");
   });
+  it("picks the plural form from n", () => {
+    const t = createT("en");
+    expect(t("stories.poll.votes", { n: 1 })).toBe("1 vote");
+    expect(t("stories.poll.votes", { n: 2 })).toBe("2 votes");
+    expect(createT("zh-CN")("stories.poll.votes", { n: 1 })).not.toContain("|");
+  });
   it("resolves locales", () => {
     expect(resolveLocale("en-GB")).toBe("en");
     expect(resolveLocale("fr")).toBe("zh-CN");

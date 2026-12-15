@@ -4,20 +4,23 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, ApiError, refresh } from "../lib/api.ts";
+import { clearInvite, pendingInvite } from "../lib/invite.ts";
 import { queryClient } from "../lib/query.ts";
+import { isValidUsername, UsernameField } from "../components/UsernameField.tsx";
 
-/** Finish sign-up: birthday (age verification), username, display name. */
+/** Finish sign-up: birthday (age verification), username, display name; then the interests and follows steps. */
 export default function Signup() {
   const t = useT();
   const locale = useLocale();
   const navigate = useNavigate();
-  const [form, setForm] = useState({ birthday: "", username: "", displayName: "" });
+  const [form, setForm] = useState({ birthday: "", username: "", displayName: "", inviteCode: pendingInvite() });
   const submit = useMutation({
-    mutationFn: () => api("/auth/signup", { method: "POST", body: { ...form, locale } }),
+    mutationFn: () => api("/auth/signup", { method: "POST", body: { ...form, inviteCode: form.inviteCode.trim() || undefined, locale } }),
     onSuccess: async () => {
+      clearInvite();
       await refresh();
       await queryClient.invalidateQueries({ queryKey: ["me"] });
-      navigate("/", { replace: true });
+      navigate("/welcome/interests", { replace: true });
     },
   });
   const err = submit.error instanceof ApiError ? submit.error : null;
@@ -27,8 +30,9 @@ export default function Signup() {
         <h1 style={{ margin: 0, fontSize: 28 }}>{t("signup.title")}</h1>
         <TextField label={t("signup.birthday")} hint={t("signup.birthdayHint")} type="date" value={form.birthday} onChange={(v) => setForm((f) => ({ ...f, birthday: v }))} error={err?.code === "age_restricted" ? t("error.age_restricted") : undefined} />
         <TextField label={t("signup.displayName")} value={form.displayName} onChange={(v) => setForm((f) => ({ ...f, displayName: v }))} />
-        <TextField label={t("signup.username")} value={form.username} onChange={(v) => setForm((f) => ({ ...f, username: v.toLowerCase() }))} error={err?.code === "conflict" ? t("error.conflict") : undefined} />
-        <Button type="submit" block disabled={submit.isPending || !form.birthday || !form.username || !form.displayName}>{t("signup.submit")}</Button>
+        <UsernameField value={form.username} onChange={(v) => setForm((f) => ({ ...f, username: v }))} taken={err?.code === "conflict"} />
+        <TextField label={t("signup.inviteCode")} value={form.inviteCode} onChange={(v) => setForm((f) => ({ ...f, inviteCode: v }))} />
+        <Button type="submit" block disabled={submit.isPending || !form.birthday || !isValidUsername(form.username) || !form.displayName}>{t("signup.submit")}</Button>
       </form>
     </div>
   );

@@ -1,4 +1,8 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { defineConfig } from "vite";
+import { cloudflareDev, DEV_PORTS } from "../../infra/dev.ts";
 
-export default defineConfig({ plugins: [cloudflare()] });
+export default defineConfig(({ command }) => ({
+  plugins: [cloudflare(cloudflareDev(command))],
+  server: { port: DEV_PORTS.realtime, strictPort: true },
+}));

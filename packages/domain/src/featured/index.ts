@@ -1,0 +1,101 @@
+/** Hand-picked slots on the home, explore and drama surfaces, and entries staff took off the explore charts. */
+import { FEATURED_SUBJECT, type Chart, type ChartHiddenView, type FeaturedItem, type FeaturedPlacement, type FeaturedSlotView, type FeaturedSubject } from "@app/contracts";
+import { AppError, newId } from "@app/core";
+import { many, one, placeholders, run } from "@app/db";
+import * as accounts from "../accounts/index.ts";
+import type { Ctx } from "../context.ts";
+import * as drama from "../drama/index.ts";
+import * as posts from "../posts/index.ts";
+
+const LIVE = 20;
+
+type SlotRow = { id: string; placement: FeaturedPlacement; subject: FeaturedSubject; subject_id: string; weight: number; starts_at: number; ends_at: number | null; created_at: number };
+
+/** Ids of the slots running now, highest weight first */
+export async function liveIds(ctx: Ctx, placement: FeaturedPlacement): Promise<Array<{ subject: FeaturedSubject; id: string }>> {
+  const rows = await many<{ subject: FeaturedSubject; subject_id: string }>(
+    ctx.db.get("core"),
+    "SELECT subject, subject_id FROM featured_slots WHERE placement = ? AND starts_at <= ?2 AND (ends_at IS NULL OR ends_at > ?2) ORDER BY weight DESC, id LIMIT ?3",
+    placement,
+    ctx.now,
+    LIVE,
+  );
+  return rows.map((r) => ({ subject: r.subject, id: r.subject_id }));
+}
+
+/** Live slots hydrated for the viewer; items they may not see (private, blocked, removed) drop out. */
+export async function live(ctx: Ctx, placement: FeaturedPlacement): Promise<FeaturedItem[]> {
+  const ids = await liveIds(ctx, placement);
+  const of = (k: FeaturedSubject) => ids.filter((i) => i.subject === k).map((i) => i.id);
+  const [p, a, s] = await Promise.all([posts.hydrate(ctx, of("post")), accounts.cardsByIds(ctx, of("account")), drama.cardsByIds(ctx, of("series"))]);
+  const byId = new Map<string, FeaturedItem>([
+    ...p.map((x) => [x.id, { kind: "post", post: x }] as const),
+    ...a.map((x) => [x.id, { kind: "account", account: x }] as const),
+    ...s.map((x) => [x.id, { kind: "series", series: x }] as const),
+  ]);
+  return ids.flatMap((i) => byId.get(i.id) ?? []);
+}
+
+async function labels(ctx: Ctx, rows: Array<{ subject: FeaturedSubject | "account"; subject_id: string }>): Promise<Map<string, string>> {
+  const of = (k: string) => [...new Set(rows.filter((r) => r.subject === k).map((r) => r.subject_id))].slice(0, 100);
+  const [p, a, s] = await Promise.all([
+    of("post").length ? many<{ id: string; text: string }>(ctx.db.get("content"), `SELECT id, text FROM posts WHERE id IN (${placeholders(of("post").length)})`, ...of("post")) : [],
+    accounts.usernames(ctx, of("account")),
+    of("series").length ? many<{ id: string; title: string }>(ctx.db.get("content"), `SELECT id, title FROM series WHERE id IN (${placeholders(of("series").length)})`, ...of("series")) : [],
+  ]);
+  const out = new Map<string, string>();
+  for (const x of p) out.set(x.id, x.text.slice(0, 80));
+  for (const [id, u] of a) if (u) out.set(id, `@${u}`);
+  for (const x of s) out.set(x.id, x.title);
+  return out;
+}
+
+/** Every slot of a placement (running, scheduled and ended), for the console */
+export async function slots(ctx: Ctx, placement: FeaturedPlacement): Promise<FeaturedSlotView[]> {
+  const rows = await many<SlotRow>(ctx.db.primary("core"), "SELECT * FROM featured_slots WHERE placement = ? ORDER BY weight DESC, id LIMIT 200", placement);
+  const names = await labels(ctx, rows);
+  return rows.map((r) => ({ id: r.id, placement: r.placement, subject: r.subject, subjectId: r.subject_id, label: names.get(r.subject_id) ?? null, weight: r.weight, startsAt: r.starts_at, endsAt: r.ends_at, createdAt: r.created_at }));
+}
+
+/** `ref` is an id, or "@username" for an account. The item must exist; visibility is checked when it is served. */
+export async function addSlot(ctx: Ctx, actorId: string, input: { placement: FeaturedPlacement; subject: FeaturedSubject; ref: string; weight: number; startsAt: number; endsAt: number | null }): Promise<string> {
+  if (!FEATURED_SUBJECT[input.placement].includes(input.subject)) throw new AppError("bad_request");
+  if (input.endsAt !== null && input.endsAt <= input.startsAt) throw new AppError("bad_request");
+  let subjectId = input.ref;
+  if (input.subject === "account") {
+    const a = await accounts.resolveRef(ctx, input.ref);
+    if (!a) throw new AppError("not_found");
+    subjectId = a.id;
+  } else {
+    const table = input.subject === "post" ? "posts" : "series";
+    if (!(await one(ctx.db.get("content"), `SELECT 1 FROM ${table} WHERE id = ?`, subjectId))) throw new AppError("not_found");
+  }
+  const id = newId(ctx.now);
+  await run(
+    ctx.db.primary("core"),
+    "INSERT INTO featured_slots (id, placement, subject, subject_id, weight, starts_at, ends_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    id, input.placement, input.subject, subjectId, input.weight, input.startsAt, input.endsAt, actorId, ctx.now,
+  );
+  return id;
+}
+
+export async function removeSlot(ctx: Ctx, id: string): Promise<void> {
+  await run(ctx.db.primary("core"), "DELETE FROM featured_slots WHERE id = ?", id);
+}
+
+/** Ids staff took off a chart; the chart reads drop them (pages can come back short, like after the viewer filter). */
+export async function hiddenIds(ctx: Ctx, chart: Chart): Promise<Set<string>> {
+  return new Set((await many<{ subject_id: string }>(ctx.db.get("core"), "SELECT subject_id FROM chart_hidden WHERE chart = ? LIMIT 1000", chart)).map((r) => r.subject_id));
+}
+
+export async function setHidden(ctx: Ctx, actorId: string, chart: Chart, subjectId: string, hidden: boolean): Promise<void> {
+  const db = ctx.db.primary("core");
+  if (hidden) await run(db, "INSERT OR IGNORE INTO chart_hidden (chart, subject_id, created_by, created_at) VALUES (?, ?, ?, ?)", chart, subjectId, actorId, ctx.now);
+  else await run(db, "DELETE FROM chart_hidden WHERE chart = ? AND subject_id = ?", chart, subjectId);
+}
+
+export async function hidden(ctx: Ctx, chart: Chart): Promise<ChartHiddenView[]> {
+  const rows = await many<{ subject_id: string; created_at: number }>(ctx.db.primary("core"), "SELECT subject_id, created_at FROM chart_hidden WHERE chart = ? ORDER BY created_at DESC LIMIT 200", chart);
+  const names = await labels(ctx, rows.map((r) => ({ subject: chart === "drama" ? "series" : "account", subject_id: r.subject_id })));
+  return rows.map((r) => ({ chart, subjectId: r.subject_id, label: names.get(r.subject_id) ?? null, createdAt: r.created_at }));
+}

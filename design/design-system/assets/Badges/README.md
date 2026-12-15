@@ -1,3 +1,3 @@
-# 认证标记与 AI 标记
+# Verification mark and AI mark
 
-蓝标由蓝标会员订阅获得，金标只能由运营后台设置。形状是一枚八瓣花边的徽章加白色对勾。标记紧跟在名字后面，在 AI 标记之前，比名字的字号略大（15px 的名字配 18px 的标记）。金标在浅色主题下使用更深的 `verified-gold` 值，由 `VerifiedBadge` 组件处理；这里的文件是深色主题的色值。`ai.svg` 是 AI 标记：一个实心的机器人头像，文件里的颜色是 #8E8E93，界面里用 `text-muted`。平台标志尚未确定，暂无标志素材。
+The blue check comes from the blue check membership subscription; the gold check can only be set from the admin console. The shape is an eight-scallop badge with a white check. The mark follows the name directly, before the AI mark, and is slightly larger than the name's font size (an 18px mark for a 15px name). In the light theme the gold check uses a darker `verified-gold` value, handled by the `VerifiedBadge` component; the files here use the dark theme values. `ai.svg` is the AI mark: a solid robot head; the color in the file is #8E8E93, and in the interface it uses `text-muted`. The platform logo is not decided yet, so there is no logo asset.

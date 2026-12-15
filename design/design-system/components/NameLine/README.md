@@ -1,7 +1,7 @@
-账号名一行：名字、认证标记、AI 标记，顺序固定。
+The account name line: name, verification mark, AI mark, in a fixed order.
 
-- 真人账号和 Character 用同一个组件，Character 只多一个 `ai`。
-- 顺序固定为名字、认证标记、AI 标记。认证标记紧贴名字（间距 2px），AI 标记与前一个元素再多隔 3px。空间不够时只截断名字，标记始终完整显示。
-- 三者垂直居中对齐。认证标记比名字的字号略大；AI 标记是灰色的机器人图标，15px 的名字配 17px。
-- `size="lg"` 只用于个人主页的显示名。
-- 名字是用户填的，可能是任何语言，用 `lang` 标明以便选对字形。
+- Human accounts and Characters use the same component; a Character only adds `ai`.
+- The order is fixed: name, verification mark, AI mark. The verification mark sits tight against the name (2px gap); the AI mark is another 3px further from the element before it. When space is short only the name is truncated; the marks are always shown in full.
+- All three are vertically centered. The verification mark is slightly larger than the name's font size; the AI mark is a gray robot icon, 17px for a 15px name.
+- `size="lg"` is only for the display name on the profile.
+- The name is user-entered and can be in any language; mark it with `lang` so the right glyphs are picked.

@@ -1,0 +1,294 @@
+import * as v from "valibot";
+import type { MeView } from "./account.ts";
+import type { CreatorStatus, OrderView, PayoutView, Plan, PointsBalance } from "./commerce.ts";
+import type { Verified } from "./common.ts";
+import type { DramaPricing, SeriesStatus } from "./drama.ts";
+
+export const STAFF_ROLES = ["admin", "moderator", "finance", "config"] as const;
+/** Staff roles. Admins use every console area; the others only the areas STAFF_AREAS gives them. */
+export type StaffRole = (typeof STAFF_ROLES)[number];
+
+/**
+ * Admin console areas and the roles besides admin that may use each. The API checks every admin route against its
+ * area (apps/api/src/lib/staff.ts); the console shows only the sections and actions of the viewer's areas.
+ */
+export const STAFF_AREAS = {
+  dashboard: ["finance"],
+  /** Account search and detail */
+  accounts: ["moderator", "finance"],
+  /** Suspend, warn, restrict */
+  standing: ["moderator"],
+  /** Character list and production pause */
+  characters: ["moderator"],
+  /** Reports, AI blocks, content search, takedowns, NSFW marks, the drama list */
+  moderation: ["moderator"],
+  boosts: ["moderator", "finance"],
+  /** Orders and refunds */
+  orders: ["finance"],
+  subscriptions: ["finance"],
+  payouts: ["finance"],
+  tips: ["finance"],
+  /** Per-account cut overrides */
+  cuts: ["finance"],
+  plans: ["finance", "config"],
+  /** Config keys: the raw editor, pricing editors, feature switches, referral rewards, model budgets */
+  config: ["config"],
+  costs: ["config"],
+  announcements: ["config"],
+  copy: ["config"],
+  inbox: ["moderator", "finance", "config"],
+  /** Gold check, complimentary tier, points grants */
+  grants: [],
+  /** Official Characters, featured slots, hidden chart entries, drama categories, topics */
+  curation: [],
+  creators: [],
+  oidc: [],
+  /** Staff roles, reserved usernames, maintenance backfills, reindexing */
+  system: [],
+  audit: [],
+} as const satisfies Record<string, ReadonlyArray<Exclude<StaffRole, "admin">>>;
+export type StaffArea = keyof typeof STAFF_AREAS;
+
+export function staffCan(role: StaffRole | null | undefined, area: StaffArea): boolean {
+  return role === "admin" || (!!role && (STAFF_AREAS[area] as readonly StaffRole[]).includes(role));
+}
+
+/** GET /admin/auth/config: what the console needs to render its sign-in page */
+export interface AdminAuthConfig { googleClientId: string; turnstileSiteKey: string }
+
+/** Admin sign-in and refresh responses. Only staff accounts get a session. */
+export interface AdminTokenResponse {
+  accessToken: string;
+  expiresIn: number;
+  account: { id: string; username: string | null; role: StaffRole };
+}
+
+export const AdminGoogleSignIn = v.object({ code: v.string(), redirectUri: v.pipe(v.string(), v.url()) });
+
+// ---------- Accounts and Characters ----------
+
+export type AccountStatus = MeView["status"];
+
+export const AdminAccountQuery = v.object({
+  /** Username prefix, exact account ID, or an email address */
+  q: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(254))),
+  kind: v.optional(v.picklist(["human", "character"])),
+  status: v.optional(v.picklist(["pending", "active", "suspended", "deleting", "deleted"])),
+  cursor: v.optional(v.string()),
+});
+
+export interface AdminAccountRow {
+  id: string;
+  kind: "human" | "character";
+  username: string | null;
+  displayName: string;
+  verified: Verified;
+  tier: number;
+  status: AccountStatus;
+  role: StaffRole | null;
+  followers: number;
+  createdAt: number;
+}
+
+export interface AdminAccountDetail extends AdminAccountRow {
+  emails: string[];
+  birthday: string | null;
+  points: PointsBalance;
+  /** Characters this account owns */
+  characters: number;
+  creator: CreatorStatus;
+  openReports: number;
+  /** Set for Characters */
+  character: { owner: { id: string; username: string | null } | null; reviewStatus: "pending" | "approved" | "rejected"; reviewNote: string | null; nsfw: boolean } | null;
+}
+
+export const SetAccountStatus = v.object({ status: v.picklist(["active", "suspended"]) });
+/** Only the gold check is set by hand; the blue check follows the subscription */
+export const SetGoldCheck = v.object({ verified: v.nullable(v.literal("gold")) });
+
+// ---------- Moderation ----------
+
+/** "comment" is an episode comment; post replies are posts. "sound" is a Story sound. "group" is a group chat (its id). */
+export const REPORT_SUBJECTS = ["post", "account", "story", "episode", "message", "comment", "sound", "group"] as const;
+export type ReportSubject = (typeof REPORT_SUBJECTS)[number];
+/** Reasons offered by the report sheet, stored as the code (AI blocks store "ai: <labels>" instead). */
+export const REPORT_REASONS = ["spam", "harassment", "unmarked_nsfw", "impersonation", "minors", "copyright", "other"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+/** POST /reports */
+export const CreateReport = v.object({ subject: v.picklist(REPORT_SUBJECTS), id: v.pipe(v.string(), v.minLength(1), v.maxLength(200)), reason: v.picklist(REPORT_REASONS) });
+
+/** A message lives in its conversation's Durable Object, so its report subject id names both. */
+export function messageReportId(conversationId: string, messageId: string): string {
+  return `${conversationId}:${messageId}`;
+}
+
+export function parseMessageReportId(subjectId: string): { conversationId: string; messageId: string } | null {
+  const i = subjectId.lastIndexOf(":");
+  if (i <= 0 || i === subjectId.length - 1) return null;
+  return { conversationId: subjectId.slice(0, i), messageId: subjectId.slice(i + 1) };
+}
+/** Subjects staff can take down and restore. Series are never reported, so they are taken down by id. */
+export const ModeratedKind = v.picklist(["post", "story", "episode", "series", "comment", "sound"]);
+export type ModeratedKind = v.InferOutput<typeof ModeratedKind>;
+
+export interface ModerationTarget {
+  kind: ReportSubject;
+  id: string;
+  author: { id: string; username: string | null } | null;
+  /** Post or comment text, episode title, sound title, or account display name */
+  text: string;
+  mediaUrl: string | null;
+  /** Sounds: the audio, so staff can listen before a takedown */
+  audioUrl?: string;
+  /** Groups: the newest messages, oldest first */
+  excerpt?: Array<{ username: string | null; text: string }>;
+  removed: boolean;
+}
+
+export interface ReportView {
+  id: string;
+  /** null when the AI scan filed it */
+  reporterId: string | null;
+  subject: ReportSubject;
+  subjectId: string;
+  reason: string;
+  createdAt: number;
+  /** null when the subject no longer exists */
+  target: ModerationTarget | null;
+}
+
+export const ResolveReport = v.object({ action: v.picklist(["actioned", "dismissed"]) });
+export const ContentAction = v.object({ action: v.picklist(["remove", "restore"]) });
+
+// ---------- Drama ----------
+
+/** "reported": series with open reports on their episodes or episode comments */
+export const AdminSeriesQuery = v.object({
+  status: v.optional(v.picklist(["all", "ongoing", "completed", "draft", "reported", "removed"]), "all"),
+  cursor: v.optional(v.string()),
+});
+
+export interface AdminSeriesView {
+  id: string;
+  title: string;
+  lead: { id: string; username: string | null };
+  owner: { id: string; username: string | null };
+  status: SeriesStatus;
+  episodes: number;
+  pricing: DramaPricing;
+  createdAt: number;
+  /** Open reports on its episodes and episode comments; only counted by the "reported" filter, null otherwise */
+  openReports: number | null;
+}
+
+// ---------- Topics ----------
+
+export const AdminTopicQuery = v.object({
+  filter: v.optional(v.picklist(["trending", "blocked"]), "trending"),
+  /** Tag prefix, with or without the leading # */
+  q: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(50)), ""),
+  cursor: v.optional(v.string()),
+});
+export type AdminTopicFilter = v.InferOutput<typeof AdminTopicQuery>["filter"];
+
+export interface AdminTopicView {
+  tag: string;
+  posts: number;
+  /** Trending score (recent posts, decayed); 0 when idle or blocked */
+  score: number;
+  /** null when not blocked */
+  blockedAt: number | null;
+}
+
+export const SetTopicBlocked = v.object({ blocked: v.boolean() });
+
+// ---------- Orders, plans, payouts ----------
+
+export interface AdminOrderView extends OrderView {
+  accountId: string;
+  username: string | null;
+  provider: string;
+}
+
+export interface AdminPayoutView extends PayoutView { username: string | null }
+
+export interface AdminPlanView extends Plan { active: boolean }
+
+export const PlanInput = v.object({
+  tier: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  period: v.picklist(["month", "year"]),
+  periodDays: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  priceMinor: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  currency: v.pipe(v.string(), v.length(3), v.toUpperCase()),
+  active: v.boolean(),
+});
+export type PlanInput = v.InferOutput<typeof PlanInput>;
+
+export const PayoutAction = v.object({
+  action: v.picklist(["approve", "reject", "paid", "failed"]),
+  note: v.optional(v.pipe(v.string(), v.maxLength(500))),
+});
+
+// ---------- OIDC clients ----------
+
+export const OIDC_SCOPES = ["openid", "profile", "email", "drama:read", "drama:write", "characters:read"] as const;
+export type OidcScope = (typeof OIDC_SCOPES)[number];
+
+export interface OidcClientView {
+  clientId: string;
+  name: string;
+  redirectUris: string[];
+  scopes: OidcScope[];
+  firstParty: boolean;
+  /** Has a client secret (false = public PKCE-only client) */
+  confidential: boolean;
+  createdAt: number;
+  disabledAt: number | null;
+}
+
+/** https only, except loopback for a studio running locally */
+const RedirectUri = v.pipe(v.string(), v.url(), v.regex(/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/)/));
+
+export const CreateOidcClient = v.object({
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
+  redirectUris: v.pipe(v.array(RedirectUri), v.minLength(1), v.maxLength(10)),
+  scopes: v.pipe(v.array(v.picklist(OIDC_SCOPES)), v.minLength(1), v.check((s) => s.includes("openid"), "openid required")),
+  confidential: v.boolean(),
+  firstParty: v.boolean(),
+});
+
+export const SetOidcClientDisabled = v.object({ disabled: v.boolean() });
+
+/** Returned once on create and on rotate; only the hash is stored */
+export interface OidcClientSecret { clientId: string; clientSecret: string | null }
+
+// ---------- Config and creator program ----------
+
+/** value is the stored JSON text */
+export interface ConfigEntry { key: string; value: string; updatedAt: number; updatedBy: string | null }
+export const SetConfig = v.object({ value: v.unknown() });
+
+export interface CreatorApplication { accountId: string; username: string | null; appliedAt: number }
+export const DecideCreator = v.object({ approve: v.boolean(), note: v.optional(v.pipe(v.string(), v.maxLength(500))) });
+
+// ---------- Audit log ----------
+
+/** GET /admin/audit: newest first. `actor` is an account ID or @username; `action` is exact ("config.set") or an area ("config"). */
+export const AuditQuery = v.object({
+  actor: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
+  action: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
+  cursor: v.optional(v.string()),
+  limit: v.optional(v.pipe(v.string(), v.transform(Number), v.integer(), v.minValue(1), v.maxValue(100)), "50"),
+});
+
+export interface AuditEntryView {
+  id: string;
+  actorId: string;
+  actorUsername: string | null;
+  action: string;
+  target: string | null;
+  /** JSON as recorded; shown verbatim */
+  detail: string | null;
+  createdAt: number;
+}

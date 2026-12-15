@@ -7,13 +7,16 @@
     "build": "cf build",
     "deploy": "cf deploy",
     "types": "cf workers types",
-    "typecheck": "cf workers types >/dev/null && tsc -p ."
+    "typecheck": "cf workers types >/dev/null && tsc -p .",
+    "test": "vitest run"
   },
   "dependencies": {
     "@app/contracts": "workspace:*",
     "@app/core": "workspace:*",
     "@app/db": "workspace:*",
     "@app/domain": "workspace:*",
+    "@app/i18n": "workspace:*",
+    "@app/model": "workspace:*",
     "aws4fetch": "^1.0.20",
     "hono": "^5.0.3",
     "valibot": "^1.6.0",
@@ -23,6 +26,7 @@
     "@cloudflare/vite-plugin": "^2.0.3",
     "cf": "^1.1.0",
     "typescript": "^5.9.3",
-    "vite": "^8.4.3"
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
   }
 }

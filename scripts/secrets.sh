@@ -11,13 +11,25 @@ put() { # worker name
 TOKEN_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
 for w in sp-api sp-realtime; do cf workers secrets update TOKEN_SECRET --worker "$w" --text "$TOKEN_SECRET" --type secret_text; done
 
-for name in GOOGLE_CLIENT_SECRET TURNSTILE_SECRET PAYMENT_API_KEY; do put sp-api "$name"; done
-for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
+# Episode playback tokens: signed by the API, checked by the web Worker.
+PLAYBACK_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
+for w in sp-api sp-web; do cf workers secrets update PLAYBACK_SECRET --worker "$w" --text "$PLAYBACK_SECRET" --type secret_text; done
+
+for name in GOOGLE_CLIENT_SECRET TURNSTILE_SECRET; do put sp-api "$name"; done
+# Jobs needs the payment key too: it sends approved payouts to the provider.
+for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY PAYMENT_API_KEY PAYMENT_WEBHOOK_SECRET; do
   read -r -s -p "$name: " value; echo
   for w in sp-api sp-jobs; do cf workers secrets update "$name" --worker "$w" --text "$value" --type secret_text; done
 done
-cf workers secrets update PAYMENT_API_KEY --worker sp-jobs --text "$(read -r -s -p 'PAYMENT_API_KEY for sp-jobs: ' v; echo "$v")" --type secret_text
+
+# Key of the OpenAI-compatible model endpoint set in admin config `ai.openai` (optional; Workers AI needs none).
+# The api Worker needs it for the composer's copywriting help.
+read -r -s -p "LLM_API_KEY: " value; echo
+for w in sp-api sp-jobs; do cf workers secrets update LLM_API_KEY --worker "$w" --text "$value" --type secret_text; done
 
 # OIDC signing key (ES256) for the identity provider.
 OIDC_JWK="$(node scripts/gen-oidc-key.mjs)"
 cf workers secrets update OIDC_PRIVATE_JWK --worker sp-api --text "$OIDC_JWK" --type secret_text
+
+# Web Push private key (base64url, from `npx web-push generate-vapid-keys`); its public key is VAPID_PUBLIC_KEY at deploy.
+put sp-jobs VAPID_PRIVATE_KEY

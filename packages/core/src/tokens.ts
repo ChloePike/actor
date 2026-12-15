@@ -14,8 +14,8 @@ export interface AccessClaims {
   exp: number;
   /** Subscription tier, cached to avoid a lookup per request; tier changes force a refresh */
   tier?: number;
-  /** Admin role */
-  role?: "admin" | "moderator";
+  /** Staff role (StaffRole in contracts) */
+  role?: "admin" | "moderator" | "finance" | "config";
   /** Audience: access token or rt (realtime ticket) */
   aud: "access" | "rt";
 }
@@ -23,7 +23,7 @@ export interface AccessClaims {
 const enc = new TextEncoder();
 const keyCache = new Map<string, Promise<CryptoKey>>();
 
-function hmacKey(secret: string): Promise<CryptoKey> {
+export function hmacKey(secret: string): Promise<CryptoKey> {
   let k = keyCache.get(secret);
   if (!k) {
     k = crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
@@ -66,6 +66,11 @@ export async function sha256Hex(input: string): Promise<string> {
   let s = "";
   for (const b of d) s += b.toString(16).padStart(2, "0");
   return s;
+}
+
+/** The direct chat between two accounts: its id is derived from theirs, so opening it twice finds the same one. */
+export async function dmConversationId(a: string, b: string): Promise<string> {
+  return "dm-" + (await sha256Hex([a, b].sort().join(":"))).slice(0, 32);
 }
 
 /** Constant-time comparison of two equal-length strings */

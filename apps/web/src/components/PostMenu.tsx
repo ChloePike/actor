@@ -1,0 +1,129 @@
+import type { PostView, PostVisibility } from "@app/contracts";
+import { useT } from "@app/i18n/react";
+import { Button, Dialog, Icon, MenuRow, Sheet } from "@app/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { useNavigate } from "react-router";
+import { api, ApiError } from "../lib/api.ts";
+import { useBlockToggle } from "./AccountActions.tsx";
+import { VisibilitySheet } from "./ComposeExtras.tsx";
+import { ReportSheet } from "./Report.tsx";
+
+/** Why a post left the viewer's screen; the card shows a line in its place. */
+export type PostGone = "notInterested" | "muted" | "blocked" | "deleted";
+
+/**
+ * The post "more" menu (board PostMenu). Someone else's post: bookmark, copy link, not interested (top-level posts
+ * only, since replies are never recommended), mute, block and report. One's own: bookmark, copy link, pin to the
+ * profile (top-level posts; unpin where it shows as pinned), edit, who can see it and boost (top-level posts; replies
+ * follow their parent) and delete.
+ */
+export function PostMenu({
+  post,
+  own,
+  pinned,
+  canEdit,
+  saved,
+  onBookmark,
+  onEdit,
+  onGone,
+  onVisibility,
+}: {
+  post: PostView;
+  own: boolean;
+  pinned: boolean;
+  canEdit: boolean;
+  saved: boolean;
+  onBookmark: (on: boolean) => void;
+  onEdit: () => void;
+  onGone: (why: PostGone) => void;
+  onVisibility: (v: PostVisibility) => void;
+}) {
+  const t = useT();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState<"menu" | "report" | "block" | "delete" | "visibility" | null>(null);
+  const username = post.author.username ?? "";
+  const close = () => setOpen(null);
+  const graph = useBlockToggle(post.author.id, () => {});
+  const notInterested = useMutation({
+    mutationFn: () => api(`/posts/${post.id}/not-interested`, { method: "POST" }),
+    onSuccess: () => onGone("notInterested"),
+  });
+  const remove = useMutation({
+    mutationFn: () => api(`/posts/${post.id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["post", post.id] });
+      onGone("deleted");
+    },
+  });
+  const pin = useMutation({
+    mutationFn: (on: boolean) => api(`/posts/${post.id}/pin`, { method: on ? "PUT" : "DELETE" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["profile", post.author.username] }),
+  });
+  const audience = useMutation({
+    mutationFn: (v: PostVisibility) => api(`/posts/${post.id}/visibility`, { method: "PUT", body: { visibility: v } }),
+    onSuccess: (_r, v) => {
+      void qc.invalidateQueries({ queryKey: ["post", post.id] });
+      onVisibility(v);
+    },
+  });
+  const act = (f: () => void) => () => {
+    close();
+    f();
+  };
+  return (
+    <>
+      <button type="button" className="post__action" aria-label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")}>
+        <Icon name="more" size={20} />
+      </button>
+      {open === "menu"
+        ? createPortal(
+            <Sheet label={t("post.menu")} onClose={close}>
+              <MenuRow onClick={act(() => onBookmark(!saved))}>{t(saved ? "post.unbookmark" : "post.bookmark")}</MenuRow>
+              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/p/${post.id}`))}>{t("post.copyLink")}</MenuRow>
+              {own ? (
+                <>
+                  {pinned ? <MenuRow onClick={act(() => pin.mutate(false))}>{t("post.unpin")}</MenuRow> : post.replyTo ? null : <MenuRow onClick={act(() => pin.mutate(true))}>{t("post.pin")}</MenuRow>}
+                  {canEdit ? <MenuRow onClick={act(onEdit)}>{t("post.edit")}</MenuRow> : null}
+                  {post.replyTo ? null : <MenuRow onClick={act(() => navigate(`/p/${post.id}/boost`))}>{t("post.boost")}</MenuRow>}
+                  {post.replyTo ? null : <MenuRow onClick={() => setOpen("visibility")}>{t("post.changeVisibility")}</MenuRow>}
+                  <MenuRow onClick={() => setOpen("delete")}>{t("post.delete")}</MenuRow>
+                </>
+              ) : (
+                <>
+                  {post.replyTo ? null : <MenuRow onClick={act(() => notInterested.mutate())}>{t("post.notInterested")}</MenuRow>}
+                  <MenuRow onClick={act(() => graph.mutate({ kind: "mute", on: true }, { onSuccess: () => onGone("muted") }))}>{t("post.muteAuthor", { username })}</MenuRow>
+                  <MenuRow onClick={() => setOpen("block")}>{t("post.blockAuthor", { username })}</MenuRow>
+                  <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow>
+                </>
+              )}
+            </Sheet>,
+            document.body,
+          )
+        : null}
+      {open === "report" ? <ReportSheet subject="post" id={post.id} onClose={close} /> : null}
+      {open === "visibility" ? <VisibilitySheet value={post.visibility} onChange={(v) => audience.mutate(v)} onClose={close} /> : null}
+      {audience.error ? <span role="alert" className="muted">{t(audience.error instanceof ApiError ? audience.error.messageKey : "common.error.title")}</span> : null}
+      {open === "block"
+        ? createPortal(
+            <Dialog title={t("post.blockAuthor", { username })} text={t("profile.blockConfirm")} onClose={close}>
+              <Button disabled={graph.isPending} onClick={() => graph.mutate({ kind: "block", on: true }, { onSuccess: () => onGone("blocked") })}>{t("profile.block")}</Button>
+              <Button variant="secondary" onClick={close}>{t("common.cancel")}</Button>
+            </Dialog>,
+            document.body,
+          )
+        : null}
+      {open === "delete"
+        ? createPortal(
+            <Dialog title={t("post.deleteTitle")} text={t("post.deleteText")} onClose={close}>
+              <Button disabled={remove.isPending} onClick={() => remove.mutate(undefined, { onSuccess: close })}>{t("post.delete")}</Button>
+              <Button variant="secondary" onClick={close}>{t("common.cancel")}</Button>
+            </Dialog>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}

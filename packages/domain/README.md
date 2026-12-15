@@ -1,8 +1,8 @@
 # @app/domain
 
-业务模块。每个模块一个目录，对外只暴露 `index.ts`。
+Business modules. One directory per module; each exposes only `index.ts`.
 
-规则（`pnpm check:boundaries` 会检查）：
-- 模块之间只能 import 对方的 `index.ts`（即 `@app/domain/<模块>`），不能伸手进别人的内部文件
-- 模块不认识 Hono、Durable Object、Queue：它们只拿到 `Ctx`（数据库会话、任务总线、配置、端口）
-- 需要实时推送时调用 `ctx.realtime`（接口），由 Worker 层注入实现
+Rules (checked by `pnpm check:boundaries`):
+- Modules may only import each other's `index.ts` (i.e. `@app/domain/<module>`), never reach into another module's internal files
+- Modules know nothing about Hono, Durable Objects or Queues: they only receive a `Ctx` (database sessions, job bus, config, ports)
+- When realtime push is needed, call `ctx.realtime` (an interface); the Worker layer injects the implementation

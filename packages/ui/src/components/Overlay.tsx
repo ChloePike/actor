@@ -19,6 +19,18 @@ export function Sheet({ title, label, onClose, children }: { title?: string; lab
 }
 
 export function MenuRow({ children, description, trailing, onClick }: { children: ReactNode; description?: ReactNode; trailing?: ReactNode; onClick?: () => void }) {
+  // Without onClick the row only frames its trailing control (a switch is itself a button, and buttons cannot nest).
+  if (!onClick) {
+    return (
+      <div className="sui-menurow">
+        <span className="sui-menurow__text">
+          <span>{children}</span>
+          {description ? <span className="sui-menurow__desc">{description}</span> : null}
+        </span>
+        {trailing ?? null}
+      </div>
+    );
+  }
   return (
     <button type="button" className="sui-menurow" onClick={onClick}>
       <span className="sui-menurow__text">

@@ -1,6 +1,6 @@
-积分数量：硬币图标加数字，代替“N 积分”的写法。
+Points amount: a coin icon plus a number, instead of writing "N points".
 
-- 所有出现积分数量的地方都用它：余额、价格、消耗、收入、明细。图标在数字前面，颜色跟随文字。
-- “积分”作为名词单独出现时（页面标题“积分”、按钮“充值积分”）仍然写字，不用图标。
-- 明细里的增减用 `sign` 传“+”或“−”。
-- 数字由调用方按语言格式化好再传入。图标的读屏名称默认“积分”，按界面语言翻译。
+- Use it everywhere a points amount appears: balance, prices, spending, earnings, history. The icon comes before the number, and its color follows the text.
+- When "points" appears on its own as a noun (the page title "Points", the button "Top up points") it is still written as a word, not an icon.
+- Increases and decreases in the history pass "+" or "−" through `sign`.
+- The caller formats the number for the language before passing it in. The icon's screen reader name defaults to "Points", translated into the interface language.

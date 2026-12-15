@@ -1,5 +1,5 @@
 import { bindings, defineConfig, defineContainer, defineWorker, exports, triggers } from "cf/config";
-import { COMPAT_DATE, COMPAT_FLAGS, D1, QUEUES, R2, SAMPLING, WORKERS } from "../../infra/resources.ts";
+import { ANALYTICS, COMPAT_DATE, COMPAT_FLAGS, D1, QUEUES, R2, SAMPLING, VECTORIZE, WORKERS } from "../../infra/resources.ts";
 import { worker as realtime } from "../realtime/cloudflare.config.ts";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
@@ -20,7 +20,7 @@ export const worker = defineWorker({
   compatibilityFlags: COMPAT_FLAGS,
   entrypoint,
   triggers: [
-    triggers.queue({ name: QUEUES.jobs, maxBatchSize: 100, maxBatchTimeout: 2, maxRetries: 5, deadLetterQueue: QUEUES.jobsDlq }),
+    triggers.queue({ name: QUEUES.jobs, maxBatchSize: 100, maxBatchTimeout: 2, maxRetries: 5 /* JOB_MAX_RETRIES in @app/core; dev cannot load a file the config and the Worker share */, deadLetterQueue: QUEUES.jobsDlq }),
     // Every minute: scheduled posts, episode releases. Every 10 minutes: trending scores, expiry sweeps.
     triggers.scheduled({ schedule: "* * * * *" }),
     triggers.scheduled({ schedule: "*/10 * * * *" }),
@@ -39,17 +39,44 @@ export const worker = defineWorker({
     DB_COMMERCE: bindings.d1({ name: D1.commerce }),
     MEDIA: bindings.r2({ name: R2.media }),
     MEDIA_BUCKET: bindings.text(R2.media),
+    EPISODES_BUCKET: bindings.text(R2.episodes),
+    // Private bucket: poster moderation reads it; account data exports are written here, never to the public media bucket
+    EPISODES: bindings.r2({ name: R2.episodes }),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     JOBS: bindings.queue<import("@app/core").Job>({ name: QUEUES.jobs }),
+    // Recommendations: content vectors and the impression/interaction log
+    VECTORS: bindings.vectorize({ name: VECTORIZE.content }),
+    RECOMMEND_EVENTS: bindings.analyticsEngineDataset({ name: ANALYTICS.recommend }),
     USER_HUB: bindings.durableObject({ worker: realtime, exportName: "UserHub" }),
     CONVERSATION: bindings.durableObject({ worker: realtime, exportName: "Conversation" }),
+    // Live post counters (likes Characters give in proactive rounds)
+    COUNTERS: bindings.durableObject({ worker: realtime, exportName: "CounterShard" }),
     AI: bindings.ai(),
+    // Character memory recall by meaning (packages/harness); without it recall goes by shared words
+    MEMORY_VECTORS: bindings.vectorize({ name: VECTORIZE.memory }),
+    // One row per model call (packages/model onCall)
+    MODEL_CALLS: bindings.analyticsEngineDataset({ name: ANALYTICS.modelCalls }),
+    // Image metadata and the downscaled copy sent to the image classifier
+    IMAGES: bindings.images(),
     EMAIL: bindings.sendEmail(),
     MAIL_FROM: bindings.text(process.env.MAIL_FROM ?? "no-reply@example.com"),
+    // "sandbox" settles instantly (local dev only); unset disables payments
+    PAYMENT_PROVIDER: bindings.text(process.env.PAYMENT_PROVIDER ?? "none"),
+    // "scripted" answers every model call with canned text (local dev, where Workers AI is unavailable); otherwise the
+    // per-purpose routes of admin config apply
+    MODEL_PROVIDER: bindings.text(process.env.MODEL_PROVIDER ?? "routes"),
     R2_ACCESS_KEY_ID: bindings.secret(),
     R2_SECRET_ACCESS_KEY: bindings.secret(),
     R2_ACCOUNT_ID: bindings.secret(),
     PAYMENT_API_KEY: bindings.secret(),
+    PAYMENT_WEBHOOK_SECRET: bindings.secret(),
+    // Key of the OpenAI-compatible model endpoint (admin config ai.openai); unset leaves only Workers AI
+    LLM_API_KEY: bindings.secret(),
+    // Web Push (VAPID): public key as in the api Worker, a contact for push services, and the private key (secret).
+    // Without the private key no pushes are sent.
+    VAPID_PUBLIC_KEY: bindings.text(process.env.VAPID_PUBLIC_KEY ?? ""),
+    VAPID_SUBJECT: bindings.text(process.env.VAPID_SUBJECT ?? "mailto:ops@example.com"),
+    VAPID_PRIVATE_KEY: bindings.secret(),
   },
 });
 

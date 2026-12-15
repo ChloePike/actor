@@ -1,17 +1,41 @@
-import { AppError, type ConfigCache, type DbSessions, type JobBus, type Logger, type MediaStore, type PaymentProvider } from "@app/core";
+import type { StaffRole } from "@app/contracts";
+import { AppError, type ConfigCache, type DbSessions, type EventLog, type JobBus, type Logger, type MediaStore, type PaymentProvider, type VectorIndex } from "@app/core";
+import type { ModelProvider } from "@app/model";
+import type { RateLimiter } from "./moderation/limits.ts";
+import type { RecommendStore } from "./recommend/state.ts";
 
 /** Realtime port, implemented with Durable Objects by the Worker layer */
 export interface RealtimePort {
   /** Push to every live connection of an account (notifications, unread counts, feed hints) */
   toAccount(accountId: string, event: RealtimeEvent): Promise<void>;
-  /** Counter delta, merged by CounterShard instead of writing D1 directly */
-  bumpCounter(postId: string, field: "likes" | "replies" | "reposts" | "views", delta: number): Promise<void>;
+  /**
+   * Counter delta, merged by CounterShard instead of writing D1 directly. key is a post id, episodeCounterKey() for
+   * an episode, whose comment count rides the "replies" field, or commentCounterKey() for an episode comment's likes.
+   */
+  bumpCounter(key: string, field: "likes" | "replies" | "reposts" | "views", delta: number): Promise<void>;
+  /** The account's recently watched series, kept in its UserHub (drama "Continue watching"). Unset outside the API. */
+  watching?: {
+    record(accountId: string, seriesId: string, episode: number, at: number): Promise<void>;
+    recent(accountId: string, limit: number): Promise<Array<{ seriesId: string; episode: number; at: number }>>;
+  };
 }
 
 export type RealtimeEvent =
   | { kind: "notification"; id: string; type: string; actorId: string; subjectId: string; createdAt: number }
   | { kind: "feed_hint"; newItems: number }
   | { kind: "config_changed"; version: number };
+
+/**
+ * What the recommender runs on. Each part is optional: without the index or the model (local dev, tests) the feeds
+ * fall back to trending plus affinity, and without the store to plain trending.
+ */
+export interface RecommendPorts {
+  vectors?: VectorIndex;
+  store?: RecommendStore;
+  events?: EventLog;
+  /** Only the jobs Worker embeds (at write time); request paths never call the model. */
+  model?: Pick<ModelProvider, "embed">;
+}
 
 /** Per-request context. Domain functions depend on nothing else. */
 export interface Ctx {
@@ -22,9 +46,12 @@ export interface Ctx {
   media: MediaStore;
   payments: PaymentProvider;
   log: Logger;
+  recommend?: RecommendPorts;
+  /** Per-account action counters (UserHub); without it actions are not rate-limited */
+  rate?: RateLimiter;
   now: number;
   /** Signed-in account, or null */
-  viewer: { id: string; tier: number; role?: "admin" | "moderator" } | null;
+  viewer: { id: string; tier: number; role?: StaffRole } | null;
 }
 
 export function requireViewer(ctx: Ctx): NonNullable<Ctx["viewer"]> {

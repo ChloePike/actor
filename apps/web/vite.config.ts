@@ -1,9 +1,24 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
+import { cloudflareDev, DEV_PORTS } from "../../infra/dev.ts";
 
-export default defineConfig({
-  plugins: [react(), cloudflare()],
+const api = `http://localhost:${DEV_PORTS.api}`;
+
+export default defineConfig(({ command }) => ({
+  plugins: [react(), cloudflare(cloudflareDev(command))],
+  // The Workers plugin handles every WebSocket upgrade on the dev server, so the SPA connects to realtime directly
+  define: command === "serve" ? { "import.meta.env.VITE_REALTIME_ORIGIN": JSON.stringify(`ws://localhost:${DEV_PORTS.realtime}`) } : {},
+  server: {
+    port: DEV_PORTS.web,
+    strictPort: true,
+    // Production serves these from the same hostname via routes (infra/resources.ts); locally the dev server proxies them.
+    proxy: {
+      "/api": api,
+      "/oauth": api,
+      "/.well-known": api,
+    },
+  },
   build: {
     // Split vendor code so app deploys don't invalidate the cached framework chunk.
     rollupOptions: {
@@ -16,4 +31,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));

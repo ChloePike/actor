@@ -20,8 +20,38 @@ export function MessageMeta({ time, status }: { time: string; status?: MessageSt
   );
 }
 
-/** Compact composer (iMessage style): shows Send when there is text, otherwise the mic. */
-export function Composer({ placeholder, onSend, onAdd, onMic }: { placeholder?: string; onSend?: (text: string) => void; onAdd?: () => void; onMic?: () => void }) {
+/** The reaction row on top of a message menu (board ChatMsgMenu); `current` is the viewer's own reaction. */
+export function ReactionPicker({ emojis, current, onPick }: { emojis: readonly string[]; current?: string; onPick: (emoji: string) => void }) {
+  const t = useT();
+  return (
+    <div className="sui-reactpick" role="group" aria-label={t("chat.react")}>
+      {emojis.map((e) => (
+        <button key={e} type="button" aria-pressed={e === current} onClick={() => onPick(e)}>{e}</button>
+      ))}
+    </div>
+  );
+}
+
+/** Reactions under a bubble, one chip per emoji with its count; the viewer's own is marked and tapping it takes it back. */
+export function MessageReactions({ items, onToggle }: { items: Array<{ emoji: string; count: number; mine: boolean }>; onToggle?: (emoji: string, mine: boolean) => void }) {
+  const t = useT();
+  if (!items.length) return null;
+  return (
+    <div className="sui-reactions">
+      {items.map((r) => (
+        <button key={r.emoji} type="button" className={cx("sui-reaction", r.mine && "sui-reaction--mine")} disabled={!onToggle} aria-pressed={r.mine} aria-label={t("chat.reaction.count", { emoji: r.emoji, n: r.count })} onClick={() => onToggle?.(r.emoji, r.mine)}>
+          {r.emoji}{r.count > 1 ? <span>{r.count}</span> : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Compact composer (iMessage style): shows Send when there is text, otherwise the mic.
+ * `onType` fires on every edit (the caller throttles typing indicators).
+ */
+export function Composer({ placeholder, onSend, onAdd, onMic, onType }: { placeholder?: string; onSend?: (text: string) => void; onAdd?: () => void; onMic?: () => void; onType?: () => void }) {
   const t = useT();
   placeholder ??= t("chat.placeholder");
   const [text, setText] = useState("");
@@ -40,7 +70,10 @@ export function Composer({ placeholder, onSend, onAdd, onMic }: { placeholder?: 
           placeholder={placeholder}
           aria-label={placeholder}
           dir="auto"
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            onType?.();
+          }}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) send(); }}
         />
         {text ? (
