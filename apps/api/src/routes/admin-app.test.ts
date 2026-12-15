@@ -58,8 +58,8 @@ describe("admin route permissions", () => {
     expect(allowed("finance")).toEqual(
       [
         "GET /dashboard", "GET /dashboard/export", "GET /accounts", "GET /accounts/export", "GET /accounts/:id", "PUT /accounts/:id/cuts", "GET /cuts", "GET /boosts", "GET /boosts/stats", "POST /boosts/:id/stop",
-        "GET /orders", "GET /orders/stats", "POST /orders/:id/refund", "GET /subscriptions", "GET /subscriptions/summary", "GET /payouts", "GET /payouts/stats", "POST /payouts/:id", "POST /maintenance/legacy-payouts",
-        "GET /tips", "GET /plans", "PUT /plans/:id",
+        "GET /orders", "GET /orders/export", "GET /orders/stats", "POST /orders/:id/refund", "GET /subscriptions", "GET /subscriptions/summary", "GET /payouts", "GET /payouts/stats", "POST /payouts/:id", "POST /maintenance/legacy-payouts",
+        "GET /tips", "GET /tips/export", "GET /messages", "GET /messages/export", "GET /plans", "PUT /plans/:id",
         "GET /inbox", "GET /inbox/unread", "POST /inbox/read", ...SECURITY,
       ].sort(),
     );

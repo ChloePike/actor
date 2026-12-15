@@ -285,6 +285,9 @@ export const TipLedgerQuery = v.object({
   cursor: v.optional(v.string()),
 });
 
+/** GET /admin/messages: paid messages, one row per charged message (same filters as tips) */
+export type MessageLedgerRow = Omit<TipLedgerRow, "subject">;
+
 export interface TipLedgerRow {
   id: string;
   from: { id: string; username: string | null };

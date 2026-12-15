@@ -34,6 +34,7 @@ export const router = createBrowserRouter([
           { path: "/pricing", lazy: screen(() => import("../screens/Pricing.tsx")) },
           { path: "/boosts", lazy: screen(() => import("../screens/Boosts.tsx")) },
           { path: "/tips", lazy: screen(() => import("../screens/Tips.tsx")) },
+          { path: "/messages", lazy: screen(() => import("../screens/Tips.tsx")) },
           { path: "/payouts", lazy: screen(() => import("../screens/Payouts.tsx")) },
           { path: "/creators", lazy: screen(() => import("../screens/Creators.tsx")) },
           { path: "/oidc", lazy: screen(() => import("../screens/OidcClients.tsx")) },

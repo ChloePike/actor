@@ -26,6 +26,7 @@ import {
   ADMIN_CONTENT_KINDS,
   type AdminSubscriptionView,
   type ChartEntryView,
+  type MessageLedgerRow,
   type Page,
   type StaffInboxCount,
   type StaffList,
@@ -69,6 +70,24 @@ async function accountRef(c: Context<AppEnv>, ref: string) {
   const a = await accounts.resolveRef(c.get("ctx"), ref);
   if (!a) throw new AppError("not_found");
   return a;
+}
+
+/** CSV of the tip or paid message ledger with the page's filters (up to 50,000 rows) */
+async function ledgerExport(c: Context<AppEnv>, kind: "tips" | "messages") {
+  staffOf(c);
+  const f = query(c, TipLedgerQuery);
+  const ctx = c.get("ctx");
+  const who = f.account ? await accounts.resolveRef(ctx, f.account) : null;
+  if (f.account && !who) throw new AppError("not_found");
+  c.header("content-type", "text/csv; charset=utf-8");
+  c.header("content-disposition", `attachment; filename="${kind}.csv"`);
+  return stream(
+    c,
+    async (s) => {
+      for await (const chunk of commerce.ledgerCsv(ctx, kind, { days: Number(f.days), accountId: who?.id }, 50_000)) await s.write(chunk);
+    },
+    (e) => ctx.log.error(`${kind} export failed`, { err: String(e) }),
+  );
 }
 
 export const adminConsoleRoutes = router()
@@ -279,6 +298,21 @@ export const adminConsoleRoutes = router()
   .get("/subscriptions/summary", async (c) => {
     staffOf(c);
     return c.json(await commerce.subscriptionSummary(c.get("ctx")));
+  })
+  .get("/tips/export", (c) => ledgerExport(c, "tips"))
+  .get("/messages/export", (c) => ledgerExport(c, "messages"))
+  .get("/messages", async (c) => {
+    staffOf(c);
+    const f = query(c, TipLedgerQuery);
+    const ctx = c.get("ctx");
+    const who = f.account ? await accounts.resolveRef(ctx, f.account) : null;
+    if (f.account && !who) return c.json({ items: [], next: null } satisfies Page<MessageLedgerRow>);
+    const page = await commerce.messageLedger(ctx, { days: Number(f.days), accountId: who?.id, cursor: f.cursor }, limitOf(c, 50, 100));
+    const names = await accounts.usernames(ctx, page.items.flatMap((t) => [t.fromId, t.toId]));
+    return c.json({
+      items: page.items.map(({ fromId, toId, ...t }) => ({ ...t, from: { id: fromId, username: names.get(fromId) ?? null }, to: { id: toId, username: names.get(toId) ?? null } })),
+      next: page.next,
+    } satisfies Page<MessageLedgerRow>);
   })
   .get("/tips", async (c) => {
     staffOf(c);

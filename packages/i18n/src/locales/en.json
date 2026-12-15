@@ -3026,5 +3026,7 @@
   "admin.cost.reuse": "Asset reuse",
   "admin.cost.reuseNote": "Share of {n} chat photos taken from the library",
   "admin.cost.hitRate": "Chat photo hit rate",
-  "admin.cost.hitRateNote": "Share of {n} photo requests that got a photo"
+  "admin.cost.hitRateNote": "Share of {n} photo requests that got a photo",
+  "admin.nav.messages": "Paid messages",
+  "admin.messages.empty": "No paid messages in this period"
 }

@@ -8,8 +8,8 @@ import { tierKey } from "../components/AccountPanel.tsx";
 import { Stat } from "../components/Charts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
 import { PageHeader } from "../components/Shell.tsx";
-import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
-import { adminApi } from "../lib/api.ts";
+import { Empty, ErrorLine, PagedView, TableSkeleton } from "../components/States.tsx";
+import { adminApi, adminDownload } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { money, useShortDate } from "../lib/format.ts";
 import { idPage, usePaged } from "../lib/paged.ts";
@@ -67,6 +67,7 @@ export default function Orders() {
   };
   const short = useShortDate();
   const list = usePaged(["orders", accountId, filter], (before) => idPage(adminApi<{ items: AdminOrderView[] }>("/orders", { query: { account: accountId, ...FILTERS[filter], before, limit: LIMIT } }), LIMIT));
+  const exporting = useMutation({ mutationFn: () => adminDownload("/orders/export", { account: accountId || undefined, ...FILTERS[filter] }, "orders.csv") });
   const [refunding, setRefunding] = useState<AdminOrderView | null>(null);
   const refund = useMutation({
     mutationFn: (id: string) => adminApi(`/orders/${id}/refund`, { method: "POST" }),
@@ -92,7 +93,9 @@ export default function Orders() {
       <div className="adm-toolbar">
         <SearchField placeholder={t("admin.orders.account")} value={account} onChange={(v) => setParam("account", v)} />
         {(Object.keys(FILTERS) as Filter[]).map((f) => <Chip key={f} selected={filter === f} onClick={() => setParam("filter", f)}>{t(`admin.orders.filter.${f}`)}</Chip>)}
+        <Button size="sm" variant="secondary" disabled={exporting.isPending} onClick={() => exporting.mutate()}>{t("admin.export.open")}</Button>
       </div>
+      <ErrorLine error={exporting.error} />
       <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="cash" title="admin.orders.empty" />}>
         {(rows) => (
           <div className="adm-table-pad">

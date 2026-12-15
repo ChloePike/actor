@@ -1,4 +1,5 @@
 import { AdminOrderQuery, DecideCreator, PayoutAction, PlanInput, validPayoutNetworks, SetConfig, SuspendCreator, type AdminOrderView, type AdminPayoutView, type ConfigEntry, type ConfigSaved, type CreatorApplication, type CreatorMember, type OrderStats, type Page, type PayoutStats, type StaffRole } from "@app/contracts";
+import { stream } from "hono/streaming";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import { deleteConfig, setConfig } from "@app/domain/config";
@@ -121,6 +122,20 @@ export const adminRoutes = router()
     const rows = await commerce.adminOrders(ctx, { accountId: f.account || undefined, kind: f.kind, status: f.status, before: f.before }, limitOf(c, 50, 200));
     const names = await accounts.usernames(ctx, rows.map((o) => o.accountId));
     return c.json({ items: rows.map((o): AdminOrderView => ({ ...o, username: names.get(o.accountId) ?? null })) });
+  })
+  .get("/orders/export", (c) => {
+    staffOf(c);
+    const f = query(c, AdminOrderQuery);
+    const ctx = c.get("ctx");
+    c.header("content-type", "text/csv; charset=utf-8");
+    c.header("content-disposition", 'attachment; filename="orders.csv"');
+    return stream(
+      c,
+      async (s) => {
+        for await (const chunk of commerce.ordersCsv(ctx, { accountId: f.account || undefined, kind: f.kind, status: f.status }, 50_000)) await s.write(chunk);
+      },
+      (e) => ctx.log.error("orders export failed", { err: String(e) }),
+    );
   })
   .get("/orders/stats", async (c) => {
     staffOf(c);

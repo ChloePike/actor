@@ -67,6 +67,7 @@ const GROUPS: GroupDef[] = [
     pages: [
       { path: "/payouts", label: "admin.nav.payouts", areas: ["payouts"] },
       { path: "/tips", label: "admin.nav.tips", areas: ["tips"] },
+      { path: "/messages", label: "admin.nav.messages", areas: ["tips"] },
       { path: "/creators", label: "admin.nav.creators", areas: ["creators"] },
     ],
   },

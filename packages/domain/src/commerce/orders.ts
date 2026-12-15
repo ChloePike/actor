@@ -4,7 +4,7 @@
  * provider webhook and is idempotent at every step, so the provider may redeliver freely.
  */
 import type { AdminOrderView, AdminPlanView, Catalog, CheckoutView, OrderItem, OrderView, Page, Plan, PlanInput, PointsPack, SubscriptionView } from "@app/contracts";
-import { AppError, idFloor, newId, type PaymentEvent } from "@app/core";
+import { AppError, csvLine, idFloor, newId, type PaymentEvent } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import type { TierEntitlements } from "../config/index.ts";
 import * as characters from "../characters/index.ts";
@@ -474,6 +474,19 @@ export async function adminOrders(ctx: Ctx, f: { accountId?: string; kind?: stri
     accountId: o.account_id,
     provider: o.provider,
   }));
+}
+
+/** CSV of the filtered order list, newest first, at most `max` rows */
+export async function* ordersCsv(ctx: Ctx, f: { accountId?: string; kind?: string; status?: string }, max: number): AsyncGenerator<string> {
+  yield csvLine(["id", "account_id", "kind", "sku", "quantity", "amount_minor", "currency", "status", "provider", "created_at", "paid_at"]);
+  let before: string | undefined;
+  for (let n = 0; n < max; ) {
+    const rows = await adminOrders(ctx, { ...f, before }, 500);
+    yield rows.map((o) => csvLine([o.id, o.accountId, o.kind, o.sku, o.quantity, o.amountMinor, o.currency, o.status, o.provider, new Date(o.createdAt).toISOString(), o.paidAt ? new Date(o.paidAt).toISOString() : ""])).join("");
+    n += rows.length;
+    if (rows.length < 500) return;
+    before = rows[rows.length - 1]!.id;
+  }
 }
 
 /** Every plan, inactive ones included. Primary, so an edit shows up on the next read. */

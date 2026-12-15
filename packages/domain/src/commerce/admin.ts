@@ -1,6 +1,6 @@
 /** Staff tools on money: points grants, complimentary membership, subscription records, the tip ledger. */
-import type { AdminSubscriptionView, OrderStats, Page, PayoutStats, SubscriptionSummary, TipLedgerRow } from "@app/contracts";
-import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
+import type { AdminSubscriptionView, MessageLedgerRow, OrderStats, Page, PayoutStats, SubscriptionSummary, TipLedgerRow } from "@app/contracts";
+import { AppError, csvLine, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
 import { credit, spend } from "./index.ts";
@@ -127,6 +127,54 @@ export async function tipLedger(ctx: Ctx, f: { days: number; accountId?: string;
     }),
     next: rows.length > limit && last ? encodeCursor([last.id]) : null,
   };
+}
+
+type LedgerFilter = { days: number; accountId?: string; cursor?: string };
+
+/**
+ * Paid messages over the last `days`: the payee's earn row (reason message_received) with its payer's debit, found by
+ * the shared idempotency key. An account filter matches either side through the account index.
+ */
+export async function messageLedger(ctx: Ctx, f: LedgerFilter, limit: number): Promise<Page<Omit<MessageLedgerRow, "from" | "to"> & { fromId: string; toId: string }>> {
+  const since = (ctx.now - f.days * DAY_MS).toString(36).padStart(10, "0");
+  const c = decodeCursor(f.cursor);
+  const before = c ? "AND e.id < ?" : "";
+  const tail = c ? [c[0]] : [];
+  const db = ctx.db.get("commerce");
+  const cols = "e.id, e.account_id AS to_id, e.delta AS net, p.account_id AS from_id, -p.delta AS points, e.created_at";
+  const join = "JOIN points_ledger p ON p.idem_key = substr(e.idem_key, 1, length(e.idem_key) - 5) || ':pay'";
+  const rows = await many<{ id: string; to_id: string; net: number; from_id: string; points: number; created_at: number }>(
+    db,
+    f.accountId
+      ? `SELECT * FROM (
+           SELECT ${cols} FROM points_ledger e INDEXED BY points_ledger_account ${join} WHERE e.account_id = ?1 AND e.reason = 'message_received' AND e.id >= ?2 ${before.replace("?", "?3")}
+           UNION
+           SELECT ${cols} FROM points_ledger p0 INDEXED BY points_ledger_account
+             JOIN points_ledger e ON e.idem_key = substr(p0.idem_key, 1, length(p0.idem_key) - 4) || ':earn'
+             ${join} WHERE p0.account_id = ?1 AND p0.reason = 'message_sent' AND p0.id >= ?2 ${before.replace("?", "?3")}
+         ) ORDER BY id DESC LIMIT ${c ? "?4" : "?3"}`
+      : `SELECT ${cols} FROM points_ledger e INDEXED BY points_ledger_message ${join} WHERE e.reason = 'message_received' AND e.id >= ? ${before} ORDER BY e.id DESC LIMIT ?`,
+    ...(f.accountId ? [f.accountId, since, ...tail, limit + 1] : [since, ...tail, limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({ id: r.id, fromId: r.from_id, toId: r.to_id, points: r.points, fee: r.points - r.net, net: r.net, createdAt: r.created_at })),
+    next: rows.length > limit && last ? encodeCursor([last.id]) : null,
+  };
+}
+
+/** CSV of a ledger (tips or paid messages) over the filter, at most `max` rows, in pages */
+export async function* ledgerCsv(ctx: Ctx, kind: "tips" | "messages", f: Omit<LedgerFilter, "cursor">, max: number): AsyncGenerator<string> {
+  yield csvLine(["time", "payer_id", "payee_id", "points", "fee", "net", ...(kind === "tips" ? ["subject"] : [])]);
+  let cursor: string | undefined;
+  for (let n = 0; n < max; ) {
+    const page = kind === "tips" ? await tipLedger(ctx, { ...f, cursor }, 500) : await messageLedger(ctx, { ...f, cursor }, 500);
+    yield page.items.map((r) => csvLine([new Date(r.createdAt).toISOString(), r.fromId, r.toId, r.points, r.fee, r.net, ...("subject" in r ? [r.subject] : [])])).join("");
+    n += page.items.length;
+    if (!page.next) return;
+    cursor = page.next;
+  }
 }
 
 const monthStart = (now: number) => {

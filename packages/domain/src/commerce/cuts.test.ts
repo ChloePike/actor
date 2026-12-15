@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { earningsSummary, payoutQuote, setCutOverride, tip, transfer } from "./index.ts";
+import { earningsSummary, ledgerCsv, messageLedger, payoutQuote, setCutOverride, tip, transfer } from "./index.ts";
 
 let env: TestEnv;
 const ctx = (): Ctx => testCtx(env, null, 1_800_000_000_000);
@@ -53,5 +53,23 @@ describe("platform cuts", () => {
     expect(s).toMatchObject({ total: 220, gross: 300, fee: 80 });
     expect(s.accounts.map((a) => [a.accountId, a.points])).toEqual([["char", 140], ["plain", 80]]);
     expect((await earningsSummary(ctx(), "plain", 0, 1_801_000_000_000)).total).toBe(300);
+  });
+});
+
+describe("paid message ledger", () => {
+  it("lists paid messages with payer, fee and net, filtered by either side, and exports them", async () => {
+    const at = (t: number): Ctx => testCtx(env, null, 1_800_000_000_000 + t);
+    await transfer(at(0), { payerId: "fan", payeeId: "plain", points: 100, paidReason: "message_sent", earnedReason: "message_received", ref: { type: "message", id: "m1" }, idemKey: "m1" });
+    await transfer(at(1000), { payerId: "fan", payeeId: "gold", points: 20, paidReason: "message_sent", earnedReason: "message_received", ref: { type: "message", id: "m2" }, idemKey: "m2" });
+    await tip(at(2000), "fan", "plain", 50, null, null, "t1");
+    const all = await messageLedger(at(3000), { days: 7 }, 1);
+    expect(all.items).toEqual([{ id: expect.any(String), fromId: "fan", toId: "gold", points: 20, fee: 1, net: 19, createdAt: 1_800_000_001_000 }]);
+    const rest = await messageLedger(at(3000), { days: 7, cursor: all.next! }, 10);
+    expect(rest.items.map((r) => [r.toId, r.fee])).toEqual([["plain", 30]]);
+    expect((await messageLedger(at(3000), { days: 7, accountId: "plain" }, 10)).items.map((r) => r.toId)).toEqual(["plain"]);
+    expect((await messageLedger(at(3000), { days: 7, accountId: "fan" }, 10)).items.map((r) => r.toId)).toEqual(["gold", "plain"]);
+    let csv = "";
+    for await (const chunk of ledgerCsv(at(3000), "messages", { days: 7 }, 100)) csv += chunk;
+    expect(csv.trim().split("\n")).toHaveLength(3);
   });
 });

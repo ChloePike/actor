@@ -1,6 +1,6 @@
 /** Admin console lookups. Staff-only, so they read from the primary: a moderator acting on stale data is worse than a slower page. */
 import { AUDIT_CATEGORIES, BLUE_TIER, type AdminAccountDetail, type AdminAccountRow, type AuditCategory, type AuditEntryView, type ConfigSaved, type Page } from "@app/contracts";
-import { decodeCursor, encodeCursor } from "@app/core";
+import { csvCell, decodeCursor, encodeCursor } from "@app/core";
 import { many, one, placeholders } from "@app/db";
 import type { Ctx } from "../context.ts";
 import type { AccountRow } from "./index.ts";
@@ -186,12 +186,6 @@ export async function auditLog(ctx: Ctx, f: AuditFilter, cursor: string | undefi
   };
 }
 
-const csvCell = (v: unknown) => {
-  const s = v == null ? "" : String(v);
-  // Leading = + - @ would run as a formula in a spreadsheet
-  const safe = /^[=+\-@]/.test(s) ? `'${s}` : s;
-  return /[",\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
-};
 
 /** CSV of the filtered account list, at most `max` rows, in pages */
 export async function* accountsCsv(ctx: Ctx, f: AdminAccountFilter, max: number): AsyncGenerator<string> {
