@@ -2511,5 +2511,20 @@
   "admin.blocks.overturnText": "内容会像从未被拦截一样恢复，这次下架不再计入账号记录，并通知对方。",
   "notifications.kind.content_restored": "我们复核了被自动审核下架的内容，现已恢复，不计入你的账号记录",
   "notifications.kind.ai_images_restored": "我们复核了被自动审核拦下的 AI 图片，现已放入你的生成结果，不另收积分",
-  "notifications.kind.unlock_refunded": "你解锁的短剧已下架，积分已退回。若之后恢复，需要重新解锁才能观看"
+  "notifications.kind.unlock_refunded": "你解锁的短剧已下架，积分已退回。若之后恢复，需要重新解锁才能观看",
+  "chat.preview.contact": "[名片]",
+  "chat.preview.location": "[位置]",
+  "chat.preview.music": "[音乐]",
+  "chat.attach.contact": "名片",
+  "chat.attach.location": "位置",
+  "chat.reply": "回复",
+  "chat.replying": "回复 {name}",
+  "chat.replyCancel": "取消回复",
+  "chat.saveImage": "收藏图片",
+  "chat.contact.title": "发送名片",
+  "chat.contact.unavailable": "该账号不可用",
+  "chat.sound.unavailable": "该音频不可用",
+  "chat.intro.starter": "聊聊{topic}",
+  "chat.intro.starters": "开场话题",
+  "sounds.share": "发到聊天"
 }

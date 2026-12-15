@@ -261,7 +261,18 @@ Voiceover is deferred.
   (never scanned) and Character library assets (paid per fan) are `not_forwardable`; a Story reply goes as its text.
   A takedown or unsend of the original removes the object from forwards too.
 - Read receipts toggle `accounts.read_receipts` (core/0023, `/me/messaging-privacy`), reciprocal: the UserHub keeps a
-  copy (`no_receipts`), skips sharing its reads and drops others' receipts; history `readUpTo` is filtered the same way.
+  copy (`no_receipts`), skips sharing its reads and drops others' receipts; history `readUpTo` is filtered the same way. The
+  inbox row keeps how far the other member of a DM read (`peer_read_seq`, from shared receipts), shown as the sent/read
+  mark (`ConversationSummary.receipt`) unless the hub's own receipts are off.
+- More message kinds (proto `MessageContent`): replies (`reply_to_id` from the client; the server freezes a `ReplyRef`
+  snapshot of a message the sender sees, shown as "[unsent]" once that one is unsent), contact cards (`AccountRef`,
+  hydrated as `contact`), places (`PlaceRef`: a typed label or a `/places` pick, map link for picked ones) and Story
+  sounds (`SoundRef`, sent from the sound page's "Send in a chat", hydrated by `stories.soundCards`). NSFW media follow
+  the reader's `nsfwDisplay` (show; blur until tapped; hide = covered for good). A Character's empty chat offers
+  openers from its topics. Save image downloads (falls back to a new tab where the media host refuses CORS).
+- Inbox rows (`apps/realtime/src/inbox.ts`, hub schema v3) refuse an empty conversation id; v3 dropped the rows that
+  Conversations wrote before they stored their id (their first `init` used to store ""). A Conversation without its id
+  refuses to post.
 - Reporting a group: report subject `group` (id = conversation id, content/0026), reporter must be a member; the admin
   queue loads it from the DO (`reportedGroup`: name, owner, recent texts); `POST /admin/content/group/:id` remove or
   restore sets the DO's `removed` flag (nothing read, sent or changed, `ConversationInfo.removed`), closes its reports
