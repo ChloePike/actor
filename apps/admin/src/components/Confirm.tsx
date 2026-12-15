@@ -1,10 +1,10 @@
 import { useT } from "@app/i18n/react";
 import { Button, Dialog, TextField } from "@app/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ErrorLine } from "./States.tsx";
 
-/** Confirmation for destructive or money-moving actions, with an optional note. */
-export function Confirm({ title, text, confirmLabel, withNote, pending, error, onConfirm, onClose }: {
+/** Confirmation for destructive or money-moving actions, with optional fields (children) and an optional note. */
+export function Confirm({ title, text, confirmLabel, withNote, pending, error, onConfirm, onClose, children }: {
   title: string;
   text?: string;
   confirmLabel: string;
@@ -13,6 +13,7 @@ export function Confirm({ title, text, confirmLabel, withNote, pending, error, o
   error?: unknown;
   onConfirm: (note: string) => void;
   onClose: () => void;
+  children?: ReactNode;
 }) {
   const t = useT();
   const [note, setNote] = useState("");
@@ -24,6 +25,7 @@ export function Confirm({ title, text, confirmLabel, withNote, pending, error, o
   }, [onClose]);
   return (
     <Dialog title={title} text={text} onClose={onClose}>
+      {children}
       {withNote ? <TextField label={t("admin.note")} value={note} onChange={setNote} multiline /> : null}
       <ErrorLine error={error} />
       <Button block disabled={pending} onClick={() => onConfirm(note.trim())}>{confirmLabel}</Button>

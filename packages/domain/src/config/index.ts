@@ -124,6 +124,8 @@ export const CONFIG_DEFAULTS = {
   /** Share of each limit a rate-limited account keeps, and the default length of a rate limit */
   "antispam.restricted_factor": 0.1,
   "antispam.restrict_hours": 24,
+  /** Days after a takedown or penalty during which the affected account can appeal it */
+  "moderation.appeal_days": 180,
   /** Spam blocks within a day that rate-limit the account automatically; 0 = never */
   "antispam.auto_restrict_after": 3,
   /** Spam and ad text check (moderation/spam.ts) */

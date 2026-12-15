@@ -39,8 +39,11 @@ describe("report outcomes", () => {
     env.jobs.length = 0;
     await setRemoved(as(null), "post", id, true);
     await setRemoved(as(null), "post", id, false);
-    expect(notices()).toEqual(["bo:report_actioned", "cy:report_actioned"]);
+    // The author gets the takedown notice, every reporter one outcome
+    expect(notices()).toEqual(["ann:content_removed", "bo:report_actioned", "cy:report_actioned"]);
     expect(env.content.prepare("SELECT COUNT(*) AS n FROM reports WHERE status = 'open'").get()).toEqual({ n: 0 });
+    // Its reason: the most common one of the reports it closed
+    expect(env.core.prepare("SELECT reason, actor_id FROM account_penalties").all()).toEqual([{ reason: "spam", actor_id: null }]);
   });
 
   it("files the outcome under system notices, which the reporter can switch off", () => {

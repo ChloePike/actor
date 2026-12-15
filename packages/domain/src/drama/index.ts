@@ -676,7 +676,6 @@ export async function applyCommentScan(ctx: Ctx, commentId: string, labels: stri
   ]);
   if (!r?.meta.changes) return false;
   await moderation.logBlock(ctx, "comment", commentId, c.author_id, labels);
-  await ctx.jobs.dispatch({ type: "notify", accountId: c.author_id, kind: "comment_flagged", actorId: "", subjectId: commentId });
   return true;
 }
 

@@ -46,7 +46,7 @@ export const adminAccountRoutes = router()
   })
   .put("/accounts/:id/status", async (c) => {
     const me = staffOf(c);
-    const { status } = await body(c, SetAccountStatus);
+    const { status, reason, note } = await body(c, SetAccountStatus);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
     const target = await accounts.adminDetail(ctx, id);
@@ -61,7 +61,7 @@ export const adminAccountRoutes = router()
       const hub = c.env.USER_HUB.getByName(id);
       await Promise.all(sids.map((sid) => hub.disconnectSession(sid)));
     }
-    if (target.status !== status) await moderation.recordSuspension(ctx, me.id, id, status === "suspended", "staff", null);
+    if (target.status !== status) await moderation.recordSuspension(ctx, me.id, id, status === "suspended", reason ?? "other", note?.trim() || null);
     await audit(db, me.id, "account.status", id, { from: target.status, to: status });
     return c.body(null, 204);
   })

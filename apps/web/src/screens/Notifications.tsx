@@ -1,10 +1,11 @@
 import type { EpisodeCommentTarget, ExportDownloadView, NotificationView, TipTarget } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Tabs } from "@app/ui";
+import { Avatar, Tabs, Tag } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
+import { reasonKey } from "../components/Decision.tsx";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";
@@ -42,7 +43,8 @@ function target(i: NotificationView, username: string | null | undefined): strin
   if (i.kind === "boost_ended") return `/boosts/${i.subjectId}`;
   if (i.kind.startsWith("ai_images_") || i.kind.startsWith("ai_video_")) return `/ai/images/${i.subjectId}`;
   if (i.kind === "asset_request_failed") return `/messages/${i.subjectId}`;
-  if (i.kind.startsWith("penalty_")) return "/settings/standing";
+  // Decisions and appeal outcomes name the decision: its statement of reasons and appeal
+  if (i.kind.startsWith("penalty_") || i.kind === "content_removed" || i.kind.startsWith("appeal_")) return `/settings/standing/${i.subjectId}`;
   if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;
   if (i.kind === "story_too_long") return "/compose/story";
   if (i.kind === "media_blocked" || i.kind === "comment_flagged" || i.kind === "report_actioned" || i.kind === "report_dismissed") return "/notifications";
@@ -88,7 +90,15 @@ export default function Notifications() {
               const body = (
                 <>
                   <Avatar src={i.actor?.avatar} size={40} alt={i.actor?.displayName} />
-                  <span className="grow">{t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor?.displayName ?? "" })}</span>
+                  <span className="grow stack" style={{ gap: 2 }}>
+                    <span>{t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor?.displayName ?? "" })}</span>
+                    {i.decision ? (
+                      <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>
+                        {t(reasonKey(i.decision.reason))} · {t(i.decision.automated ? "standing.automated" : "standing.byStaff")}
+                      </span>
+                    ) : null}
+                  </span>
+                  {i.decision?.appealable ? <Tag>{t("notifications.appeal")}</Tag> : null}
                   <span className="muted" style={{ fontSize: 13 }}>{relativeTime(i.createdAt)}</span>
                 </>
               );

@@ -39,6 +39,7 @@ const GROUPS: GroupDef[] = [
     pages: [
       { path: "/moderation", label: "admin.moderation.tab.queue", areas: ["moderation"] },
       { path: "/moderation/blocks", label: "admin.moderation.tab.blocks", areas: ["moderation"] },
+      { path: "/moderation/appeals", label: "admin.moderation.tab.appeals", areas: ["moderation"] },
     ],
   },
   {

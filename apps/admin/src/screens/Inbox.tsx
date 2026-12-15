@@ -26,7 +26,9 @@ export default function Inbox() {
   const text = (n: StaffNoticeView) =>
     n.kind === "cost_total"
       ? t("admin.cost.alertTotal", { day: n.day, cost: usd(n.cost), limit: usd(n.limit) })
-      : t("admin.cost.alertCharacter", { name: n.character.username ? `@${n.character.username}` : n.character.id, day: n.day, cost: usd(n.cost), limit: usd(n.limit) });
+      : n.kind === "appeal"
+        ? t("admin.inbox.appealText", { name: n.account.username ? `@${n.account.username}` : n.account.id, decision: t(`admin.penalty.kind.${n.decision}`) })
+        : t("admin.cost.alertCharacter", { name: n.character.username ? `@${n.character.username}` : n.character.id, day: n.day, cost: usd(n.cost), limit: usd(n.limit) });
   return (
     <>
       <PageHeader />
@@ -39,7 +41,7 @@ export default function Inbox() {
               columns={[
                 { key: "new", header: "", render: (n) => (n.unread ? <UnreadBadge label={t("admin.inbox.new")} /> : null) },
                 { key: "kind", header: t("admin.inbox.kind"), render: (n) => <Tag>{t(`admin.inbox.kind.${n.kind}`)}</Tag> },
-                { key: "text", header: t("admin.inbox.text"), render: (n) => <Link to={`/${n.area}`}>{text(n)}</Link> },
+                { key: "text", header: t("admin.inbox.text"), render: (n) => <Link to={n.kind === "appeal" ? "/moderation/appeals" : `/${n.area}`}>{text(n)}</Link> },
                 { key: "at", header: t("admin.col.created"), render: (n) => dateTime(n.createdAt, locale) },
               ]}
             />

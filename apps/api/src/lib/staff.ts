@@ -38,6 +38,8 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "PUT /content/:kind/:id/nsfw": "moderation",
   "GET /series": "moderation",
   "GET /series/rules": "moderation",
+  "GET /appeals": "moderation",
+  "POST /appeals/:id": "moderation",
 
   "GET /featured": "curation",
   "POST /featured": "curation",

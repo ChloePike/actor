@@ -78,7 +78,7 @@ export async function checks(ctx: Ctx, accountId: string): Promise<CreatorCheck[
     ),
     one<{ n: number }>(
       core,
-      `SELECT COUNT(*) AS n FROM account_penalties WHERE account_id IN (${placeholders(ids.length)}) AND kind IN ('takedown', 'restrict') AND created_at >= ?`,
+      `SELECT COUNT(*) AS n FROM account_penalties WHERE account_id IN (${placeholders(ids.length)}) AND kind IN ('takedown', 'restrict') AND reversed_at IS NULL AND created_at >= ?`,
       ...ids,
       ctx.now - cleanDays * DAY,
     ),

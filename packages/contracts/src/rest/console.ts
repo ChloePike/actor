@@ -293,7 +293,8 @@ export interface CostReport {
 
 export type StaffNotice =
   | { kind: "cost_total"; day: string; cost: number; limit: number }
-  | { kind: "cost_character"; day: string; cost: number; limit: number; character: { id: string; username: string | null } };
+  | { kind: "cost_character"; day: string; cost: number; limit: number; character: { id: string; username: string | null } }
+  | { kind: "appeal"; appealId: string; decision: "warn" | "restrict" | "suspend" | "takedown"; account: { id: string; username: string | null } };
 
 /** An alert for staff; money in USD cents. `area` is the console area it belongs to (and links to). */
 export type StaffNoticeView = StaffNotice & { id: string; area: StaffArea; createdAt: number; unread: boolean };

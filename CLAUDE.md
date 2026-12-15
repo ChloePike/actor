@@ -126,6 +126,7 @@ the owner's socket subscribes to the conversation with `as_account_id` (ownershi
 on the socket for 5 min), the Conversation keeps it in `watchers` and forwards messages, receipts and typing; reading
 and typing there count as the Character's; images are uploaded as the Character (`POST /characters/:id/uploads`) and
 claimed and scanned like any chat image; Character life, see below),
+appeals of takedowns and penalties (see "Growth, push and account rules"),
 reports with reason codes `REPORT_REASONS` (posts, replies, episode comments, chat messages; reporters get a
 `report_actioned` / `report_dismissed` notice, a system-category notification, when staff resolve or take the item down),
 the post "more" menu (board PostMenu: bookmark, copy link, not interested, mute, block, report; edit and delete on
@@ -380,6 +381,19 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   the first push inside the window queues one summary push for its end (`push.digest`), the rest are dropped
   (`push.quiet_digest: false` drops all). Expired subscriptions (404/410) are deleted. The service worker shows the
   push unless an app window is visible and keeps the last `/` as an offline shell.
+- Appeals (DSA internal complaint handling, core/0028, `moderation/appeals.ts`): every takedown record names its
+  item (`account_penalties.subject`, `subject_id`), reason (report reason code, or the AI label, spam first) and
+  decider (`actor_id`, null = automated); staff takedowns take the reason from `ContentAction.reason` or the closed
+  reports. The account (a Character's owner) gets `content_removed` / `penalty_*` with that statement
+  (`NotificationView.decision`) and appeals once within `moderation.appeal_days` (180) at `/settings/standing/:id`
+  (`/me/decisions/:id[/appeal]`); a staff notice goes to the moderation area. Console Moderation > Appeals
+  (`/admin/appeals`): uphold or reverse with a note, never one's own decision; reversal sets `reversed_at` (no longer
+  counted by creator eligibility or auto-restrict) and restores through `setRemoved` (groups through the Conversation
+  object, answers and Character reviews directly; deleted uploads cannot come back), recomputes a rate limit or ends
+  a suspension; the outcome is `appeal_upheld` / `appeal_reversed`. A suspended account can sign in: its token carries
+  `sus` and reaches only `/accounts/me`, standing, decisions, appeals and logout (`SUSPENDED_ROUTES`, api context),
+  other signed-in routes answer `account_suspended`; the web keeps it on `/settings/standing`. Generated pictures
+  that fail the scan are logged without a takedown record (they never went live).
 - Anti-spam and penalties: per-action limits (`antispam.limits`, counted in the UserHub `rate_hits` table via
   `ctx.rate`) on posts, replies, comments, messages and follows; restricted accounts get `antispam.restricted_factor`
   of each limit. Texts get a rule-based spam score (`antispam.text`: links, listed domains, phrases, repetition) plus

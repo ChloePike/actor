@@ -1,7 +1,7 @@
-import type { AdminAccountDetail } from "@app/contracts";
+import { REPORT_REASONS, type AdminAccountDetail, type ReportReason } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
-import { Avatar, Button, NameLine, Switch, Tag } from "@app/ui";
+import { Avatar, Button, Chip, NameLine, Switch, Tag } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -33,7 +33,11 @@ export function AccountPanel({ id, onClose }: { id: string; onClose: () => void 
     void qc.invalidateQueries({ queryKey: ["account", id] });
     void qc.invalidateQueries({ queryKey: ["accounts"] });
   };
-  const status = useMutation({ mutationFn: (s: "active" | "suspended") => adminApi(`/accounts/${id}/status`, { method: "PUT", body: { status: s } }), onSuccess: done });
+  const [suspendReason, setSuspendReason] = useState<ReportReason>("other");
+  const status = useMutation({
+    mutationFn: (v: { status: "active" | "suspended"; note?: string }) => adminApi(`/accounts/${id}/status`, { method: "PUT", body: v.status === "suspended" ? { ...v, reason: suspendReason, note: v.note || undefined } : v }),
+    onSuccess: done,
+  });
   const gold = useMutation({ mutationFn: (on: boolean) => adminApi(`/accounts/${id}/verified`, { method: "PUT", body: { verified: on ? "gold" : null } }), onSuccess: done });
 
   return (
@@ -110,7 +114,7 @@ export function AccountPanel({ id, onClose }: { id: string; onClose: () => void 
                   a.status === "active" ? (
                     <Button variant="secondary" size="sm" onClick={() => setConfirm(true)}>{t("admin.account.suspend")}</Button>
                   ) : (
-                    <Button size="sm" disabled={status.isPending} onClick={() => status.mutate("active")}>{t("admin.account.restore")}</Button>
+                    <Button size="sm" disabled={status.isPending} onClick={() => status.mutate({ status: "active" })}>{t("admin.account.restore")}</Button>
                   )
                 ) : null}
                 {can.orders ? <Link to={`/orders?account=${a.id}`} className="sui-btn sui-btn--secondary sui-btn--sm">{t("admin.account.orders")}</Link> : null}
@@ -127,11 +131,16 @@ export function AccountPanel({ id, onClose }: { id: string; onClose: () => void 
                   title={t("admin.account.suspendTitle", { name: a.username ? `@${a.username}` : a.id })}
                   text={t("admin.account.suspendText")}
                   confirmLabel={t("admin.account.suspend")}
+                  withNote
                   pending={status.isPending}
                   error={status.error}
-                  onConfirm={() => status.mutate("suspended")}
+                  onConfirm={(note) => status.mutate({ status: "suspended", note })}
                   onClose={() => setConfirm(false)}
-                />
+                >
+                  <div className="row" role="group" aria-label={t("admin.account.suspendReason")} style={{ gap: 6, flexWrap: "wrap" }}>
+                    {REPORT_REASONS.map((r) => <Chip key={r} selected={suspendReason === r} onClick={() => setSuspendReason(r)}>{t(`report.reason.${r}`)}</Chip>)}
+                  </div>
+                </Confirm>
               ) : null}
             </div>
           );

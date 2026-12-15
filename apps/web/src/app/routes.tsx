@@ -85,6 +85,7 @@ const routes: RouteObject[] = [
           { path: "/invite", lazy: named(() => import("../screens/Growth.tsx"), "Invite") },
           { path: "/analytics", lazy: named(() => import("../screens/Growth.tsx"), "Analytics") },
           { path: "/settings/standing", lazy: named(() => import("../screens/Growth.tsx"), "Standing") },
+          { path: "/settings/standing/:id", lazy: named(() => import("../screens/Growth.tsx"), "Decision") },
           { path: "/p/:id/boost", lazy: named(() => import("../screens/Boost.tsx"), "BoostNew") },
           { path: "/boosts", lazy: named(() => import("../screens/Boost.tsx"), "BoostList") },
           { path: "/boosts/:id", lazy: named(() => import("../screens/Boost.tsx"), "BoostDetail") },

@@ -125,8 +125,38 @@ export interface QuietHoursView extends QuietHours { timeZone: string | null }
 // ---------- Penalties ----------
 
 export type PenaltyKind = "warn" | "restrict" | "suspend" | "lift" | "takedown";
-export interface PenaltyView { id: string; kind: PenaltyKind; reason: string; note: string | null; until: number | null; createdAt: number }
+/** Decisions the affected account can appeal (a lift is not a decision against it) */
+export const APPEALABLE_KINDS = ["warn", "restrict", "suspend", "takedown"] as const satisfies readonly PenaltyKind[];
+export type AppealStatus = "open" | "upheld" | "reversed";
+export interface AppealSummary { id: string; status: AppealStatus; text: string; note: string | null; createdAt: number; decidedAt: number | null }
+/**
+ * A decision on an account, with its statement of reasons: `reason` is a REPORT_REASONS code or an AI label,
+ * `automated` is true for the AI check and automatic rules (no staff member decided).
+ */
+export interface PenaltyView {
+  id: string;
+  /** The account the decision is about: the viewer's own, or a Character the viewer owns */
+  accountId: string;
+  kind: PenaltyKind;
+  reason: string;
+  note: string | null;
+  until: number | null;
+  createdAt: number;
+  automated: boolean;
+  /** Takedowns: the kind and id of what was taken down (null on records from before appeals) */
+  subject: string | null;
+  subjectId: string | null;
+  /** An appeal reversed it */
+  reversed: boolean;
+  /** Last moment an appeal can be filed; null when the decision cannot be appealed */
+  appealUntil: number | null;
+  appeal: AppealSummary | null;
+}
 export interface AccountStanding { restrictedUntil: number | null; items: PenaltyView[] }
+/** The statement of reasons shown with a decision's notification (NotificationView.decision) */
+export interface DecisionSummary { reason: string; automated: boolean; appealable: boolean }
+/** POST /me/decisions/:id/appeal */
+export const FileAppeal = v.object({ text: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(1000)) });
 /** Staff penalty: a warning, a rate limit for `hours`, or lifting an active rate limit */
 export const ApplyPenalty = v.object({
   kind: v.picklist(["warn", "restrict", "lift"]),

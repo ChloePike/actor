@@ -114,7 +114,7 @@ describe("asset library", () => {
     env.jobs.length = 0;
     await takeDownMedia(ctx(), "u/mira/bad.jpg", ["hate"]);
     expect(env.core.prepare("SELECT COUNT(*) AS n FROM character_assets").get()).toEqual({ n: 0 });
-    expect(env.jobs[0]).toEqual({ type: "media.delete", keys: ["u/mira/bad.jpg"], prefixes: [] });
+    expect(env.jobs).toContainEqual({ type: "media.delete", keys: ["u/mira/bad.jpg"], prefixes: [] });
   });
 });
 
@@ -292,6 +292,8 @@ describe("a reported group", () => {
       { subject_id: "grp-2", status: "open" },
     ]);
     expect(env.jobs).toContainEqual(expect.objectContaining({ type: "notify", accountId: "bob", kind: "report_actioned" }));
-    expect(env.core.prepare("SELECT account_id, kind, reason FROM account_penalties").all()).toEqual([{ account_id: "alice", kind: "takedown", reason: "group" }]);
+    expect(env.core.prepare("SELECT account_id, kind, reason, subject, subject_id FROM account_penalties").all()).toEqual([
+      { account_id: "alice", kind: "takedown", reason: "harassment", subject: "group", subject_id: "grp-1" },
+    ]);
   });
 });

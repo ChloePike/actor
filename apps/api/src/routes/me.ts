@@ -10,6 +10,7 @@ import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as drama from "@app/domain/drama";
 import * as media from "@app/domain/media";
+import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
 import { many, run } from "@app/db";
 import { createT, resolveLocale, type MessageKey } from "@app/i18n";
@@ -17,12 +18,24 @@ import { router } from "../lib/app.ts";
 import { limit, viewerOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
 
+/** Notices of a decision on the account; their subject is the decision (account_penalties) id */
+const DECISION_KINDS = new Set(["penalty_warn", "penalty_restrict", "penalty_suspend", "content_removed"]);
+
 export const meRoutes = router()
   .get("/notifications", async (c) => {
     const me = viewerOf(c);
     const items = await c.env.USER_HUB.getByName(me.id).notifications(c.req.query("before") ?? null, limitOf(c, 30, 100));
-    const actors = await accounts.summaries(c.get("ctx"), items.map((i) => i.actor_id));
-    return c.json({ items: items.map((i): NotificationView => ({ id: i.id, kind: i.kind, actor: actors.get(i.actor_id) ?? null, subjectId: i.subject_id, createdAt: i.created_at, read: !!i.read })) });
+    const ctx = c.get("ctx");
+    const [actors, decisions] = await Promise.all([
+      accounts.summaries(ctx, items.map((i) => i.actor_id)),
+      moderation.decisionSummaries(ctx, items.filter((i) => DECISION_KINDS.has(i.kind)).map((i) => i.subject_id)),
+    ]);
+    return c.json({
+      items: items.map((i): NotificationView => {
+        const decision = DECISION_KINDS.has(i.kind) ? decisions.get(i.subject_id) : undefined;
+        return { id: i.id, kind: i.kind, actor: actors.get(i.actor_id) ?? null, subjectId: i.subject_id, createdAt: i.created_at, read: !!i.read, ...(decision ? { decision } : {}) };
+      }),
+    });
   })
   .get("/notification-prefs", async (c) => c.json(await accounts.notificationPrefs(c.get("ctx"), viewerOf(c).id)))
   .put("/notification-prefs", async (c) => {

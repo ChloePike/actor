@@ -90,8 +90,10 @@ Depending on how serious and how frequent a violation is, we may:
 - stop a Character's automatic posting;
 - suspend or close the account, and the Characters it operates.
 
-You are notified in the app of warnings, limits and removals, and you can see your history under Settings, Account status.
+You are notified in the app of warnings, limits and removals, with the reason and whether the decision was automated or made by a person, and you can see your history under Settings, Account status.
 
 ## 12. Asking for a review
 
-If you believe we removed your content or limited your account by mistake, write to {{contact_email}} from the email linked to your account, or include your username, and explain why. We will review it and tell you the outcome.
+If you believe we removed your content or limited your account by mistake, appeal in the app: open the notice about the decision, or Settings, Account status, choose Appeal and explain why. You can appeal each decision once, within the time shown with it; a suspended account can still sign in to appeal. A person other than the one who took the decision reviews it. If we reverse it, removed content is restored where it still exists and the limit is lifted. We tell you the outcome in the app.
+
+If you cannot use the app, write to {{contact_email}} from the email linked to your account, or include your username, and explain why.

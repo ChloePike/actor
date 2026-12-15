@@ -179,7 +179,7 @@ describe("takedown refunds", () => {
     const e = env.content.prepare("SELECT status, poster_moderation FROM episodes WHERE id = 'ep2'").get();
     expect(e).toEqual({ status: "removed", poster_moderation: "blocked" });
     expect(env.content.prepare("SELECT subject, subject_id, reporter_id FROM reports").all()).toEqual([{ subject: "episode", subject_id: "ep2", reporter_id: "system" }]);
-    expect(env.jobs.some((j) => j.type === "notify" && j.kind === "media_blocked" && j.accountId === "op")).toBe(true);
+    expect(env.jobs.some((j) => j.type === "notify" && j.kind === "content_removed" && j.accountId === "op")).toBe(true);
     await drainRefunds();
     expect(points("fan").balance).toBe(100);
   });
