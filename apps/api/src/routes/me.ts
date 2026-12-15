@@ -1,4 +1,4 @@
-import { ContentPrefsPatch, CreateOrder, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type EarningsSummary, type ExportDownloadView, type LedgerEntry, type MessagingPrivacy, type NotificationView, type Page, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
+import { ContentPrefsPatch, CreateOrder, DataExportRequest, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type DataExportView, type EarningsSummary, type ExportDownloadView, type LedgerEntry, type MessagingPrivacy, type NotificationView, type Page, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
 import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
@@ -86,18 +86,14 @@ export const meRoutes = router()
     return c.json(await commerce.balance(ctx, me.id));
   })
   .get("/points/ledger", async (c) => {
-    const me = viewerOf(c);
-    const before = c.req.query("cursor") ?? c.req.query("before");
     const direction = c.req.query("direction");
-    const limit = limitOf(c);
-    const where = [before ? "AND id < ?" : "", direction === "in" ? "AND delta > 0" : direction === "out" ? "AND delta < 0" : ""].join(" ");
-    const rows = await many<{ id: string; delta: number; bucket: LedgerEntry["bucket"]; reason: string; ref_type: string | null; ref_id: string | null; created_at: number }>(
-      c.get("ctx").db.get("commerce"),
-      `SELECT id, delta, bucket, reason, ref_type, ref_id, created_at FROM points_ledger WHERE account_id = ? ${where} ORDER BY id DESC LIMIT ?`,
-      ...(before ? [me.id, before, limit] : [me.id, limit]),
+    const page = await commerce.ledger(
+      c.get("ctx"),
+      viewerOf(c).id,
+      { before: c.req.query("cursor") ?? c.req.query("before"), direction: direction === "in" || direction === "out" ? direction : undefined },
+      limitOf(c),
     );
-    const items = rows.map((r): LedgerEntry => ({ id: r.id, delta: r.delta, bucket: r.bucket, reason: r.reason, refType: r.ref_type, refId: r.ref_id, createdAt: r.created_at }));
-    return c.json({ items, next: rows.length === limit ? rows.at(-1)!.id : null } satisfies Page<LedgerEntry>);
+    return c.json(page satisfies Page<LedgerEntry>);
   })
   .get("/earnings", async (c) => {
     const me = viewerOf(c);
@@ -281,9 +277,16 @@ export const meRoutes = router()
     await characters.leave(c.get("ctx"), viewerOf(c).id, c.req.param("agencyId"));
     return c.body(null, 204);
   })
+  .get("/export", async (c) => c.json({ current: await accounts.currentExport(c.get("ctx"), viewerOf(c).id) } satisfies { current: DataExportView | null }))
   .post("/export", async (c) => {
-    await c.get("ctx").jobs.dispatch({ type: "export.account", accountId: viewerOf(c).id });
-    return c.body(null, 202);
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const { parts } = await body(c, DataExportRequest);
+    return c.json(await accounts.requestExport(c.get("ctx"), me.id, parts), 202);
+  })
+  .delete("/export", async (c) => {
+    await accounts.cancelExport(c.get("ctx"), viewerOf(c).id);
+    return c.body(null, 204);
   })
   // Signed for the requesting account only; the web edge Worker checks the token and reads the private bucket.
   .get("/exports/:id/url", async (c) => {

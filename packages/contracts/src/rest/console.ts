@@ -185,6 +185,23 @@ export type Chart = (typeof CHARTS)[number];
 export const SetChartHidden = v.object({ hidden: v.boolean() });
 export interface ChartHiddenView { chart: Chart; subjectId: string; label: string | null; createdAt: number }
 
+/**
+ * GET /admin/charts/:chart/ranking: the live order with the score explore ranks by (followers for Characters, net
+ * follower growth for rising, the trending score for series and posts), hidden entries included and marked.
+ * Posts have no hidden list.
+ */
+export const RANKED_CHARTS = ["posts", ...CHARTS] as const;
+export type RankedChart = (typeof RANKED_CHARTS)[number];
+export interface ChartEntryView {
+  id: string;
+  label: string;
+  /** Account handle for accounts and posts; null for series */
+  username: string | null;
+  avatar: string | null;
+  score: number;
+  hidden: boolean;
+}
+
 /** Drama shelf category, defined in config `drama.categories`; names per locale, falling back to the first one given */
 export interface DramaCategory { key: string; names: Record<string, string> }
 export const DramaCategoryInput = v.object({
@@ -264,7 +281,7 @@ export interface ModelPrice { inputPerM?: number; outputPerM?: number; perCall?:
 /** `ai.budget`: daily limits in USD; 0 turns a check off */
 export interface CostBudget { dailyUsd: number; perCharacterDailyUsd: number }
 
-export const CostQuery = v.object({ days: v.optional(v.picklist(["1", "7", "30"]), "7") });
+export const CostQuery = v.object({ from: Day, to: Day });
 
 export interface ModelUsageRow { purpose: string; model: string; calls: number; failures: number; inputTokens: number; outputTokens: number; cost: number }
 
@@ -319,10 +336,19 @@ export const AnnouncementInput = v.object({
   locale: v.nullable(v.pipe(v.string(), v.maxLength(10))),
   startsAt: v.pipe(v.number(), v.integer()),
   endsAt: v.nullable(v.pipe(v.number(), v.integer())),
+  push: v.optional(v.boolean(), false),
 });
+/** POST /announcements/:id/seen: a device showed the banner, or dismissed it (once each per device) */
+export const AnnouncementSeen = v.object({ event: v.picklist(["view", "dismiss"]) });
 
 export interface AnnouncementView {
   id: string;
+  /** Also sent as a Web Push when it starts; pushedAt once delivery began */
+  push: boolean;
+  pushedAt: number | null;
+  /** Devices that showed it, and that dismissed it */
+  views: number;
+  dismissals: number;
   title: string;
   body: string;
   linkUrl: string | null;
@@ -344,6 +370,11 @@ export const CopyOverrideInput = v.object({
   value: v.nullable(v.pipe(v.string(), v.maxLength(2000))),
 });
 export interface CopyOverrideView { locale: string; key: string; value: string; updatedAt: number }
+/** PUT /admin/copy/import: the export's shape, { locale: { key: value } }; existing overrides of other keys stay */
+export const CopyImport = v.record(v.pipe(v.string(), v.maxLength(10)), v.record(v.pipe(v.string(), v.maxLength(120)), v.pipe(v.string(), v.minLength(1), v.maxLength(2000))));
+
+/** GET /admin/config/saved?keys=: the latest audited change of any of the keys */
+export interface ConfigSaved { at: number; by: { id: string; username: string | null } }
 
 /** `features`: switches read through ConfigCache; the public ones are in PublicConfig */
 export interface FeatureFlags {

@@ -1,4 +1,4 @@
-import { REPORT_REASONS, type ModeratedKind, type ModerationTarget, type Page, type ReportSubject, type ReportView } from "@app/contracts";
+import { REPORT_REASONS, type DoneReportView, type ModeratedKind, type ModerationCounts, type ModerationTarget, type Page, type ReportSubject, type ReportView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, episodeCounterKey, newId, type Moderator } from "@app/core";
 import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -6,7 +6,7 @@ import * as chat from "../chat/index.ts";
 import type { Ctx } from "../context.ts";
 import * as stories from "../stories/index.ts";
 import { recordTakedown } from "./penalties.ts";
-import { keptForReview, type Held } from "./review.ts";
+import { keptForReview, reviewBlock, type Held } from "./review.ts";
 import { spamLabels } from "./spam.ts";
 
 /** reporter_id of reports filed by the AI scan, so its blocks land in the same queue as user reports */
@@ -45,6 +45,47 @@ export async function queue(ctx: Ctx, cursor: string | undefined, limit: number)
   };
 }
 
+/** Closed reports, latest closed first (only those closed since closing was recorded). Cursor = (resolved_at, id). */
+export async function doneReports(ctx: Ctx, status: "all" | "actioned" | "dismissed", cursor: string | undefined, limit: number): Promise<Page<DoneReportView>> {
+  const c = decodeCursor(cursor);
+  const rows = await many<ReportRow & { status: "actioned" | "dismissed"; resolved_by: string | null; resolved_at: number }>(
+    ctx.db.get("content"),
+    `SELECT id, reporter_id, subject, subject_id, reason, created_at, status, resolved_by, resolved_at FROM reports INDEXED BY reports_resolved
+      WHERE resolved_at IS NOT NULL ${status === "all" ? "" : "AND status = ?"} ${c ? "AND (resolved_at, id) < (?, ?)" : ""} ORDER BY resolved_at DESC, id DESC LIMIT ?`,
+    ...(status === "all" ? [] : [status]),
+    ...(c ? [Number(c[0]), c[1]] : []),
+    limit + 1,
+  );
+  const page = rows.slice(0, limit);
+  const [targets, names] = await Promise.all([loadTargets(ctx, page), accounts.usernames(ctx, page.flatMap((r) => (r.resolved_by ? [r.resolved_by] : [])))]);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({
+      id: r.id,
+      reporterId: r.reporter_id === SYSTEM_REPORTER ? null : r.reporter_id,
+      subject: r.subject,
+      subjectId: r.subject_id,
+      reason: r.reason,
+      createdAt: r.created_at,
+      target: targets.get(`${r.subject}:${r.subject_id}`) ?? null,
+      status: r.status,
+      resolvedAt: r.resolved_at,
+      resolvedBy: r.resolved_by ? { id: r.resolved_by, username: names.get(r.resolved_by) ?? null } : null,
+    })),
+    next: rows.length > limit && last ? encodeCursor([String(last.resolved_at), last.id]) : null,
+  };
+}
+
+/** Counts for the console's badge and page headers; each is an index-only count */
+export async function counts(ctx: Ctx): Promise<ModerationCounts> {
+  const [reports, blocks, appeals] = await Promise.all([
+    one<{ n: number }>(ctx.db.get("content"), "SELECT COUNT(*) AS n FROM reports INDEXED BY reports_open WHERE status = 'open'"),
+    one<{ n: number }>(ctx.db.get("content"), "SELECT COUNT(*) AS n FROM moderation_blocks INDEXED BY moderation_blocks_status WHERE status = 'pending'"),
+    one<{ n: number }>(ctx.db.get("core"), "SELECT COUNT(*) AS n FROM appeals INDEXED BY appeals_status WHERE status = 'open'"),
+  ]);
+  return { reports: reports?.n ?? 0, blocks: blocks?.n ?? 0, appeals: appeals?.n ?? 0 };
+}
+
 const ids = (rows: ReportRow[], subject: ReportSubject) => [...new Set(rows.filter((r) => r.subject === subject).map((r) => r.subject_id))];
 
 /** One query per subject kind on the page, plus one for author handles. A page holds at most 100 reports. */
@@ -60,9 +101,9 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
     postIds.length ? many<{ id: string; author_id: string; text: string; media: string; status: string }>(db, `SELECT id, author_id, text, media, status FROM posts WHERE id IN (${placeholders(postIds.length)})`, ...postIds) : [],
     storyIds.length ? many<{ id: string; author_id: string; media: string; removed_at: number | null }>(db, `SELECT id, author_id, media, removed_at FROM stories WHERE id IN (${placeholders(storyIds.length)})`, ...storyIds) : [],
     episodeIds.length
-      ? many<{ id: string; title: string; status: string; poster_key: string | null; owner_id: string }>(
+      ? many<{ id: string; title: string; status: string; poster_key: string | null; poster_moderation: string | null; owner_id: string }>(
           db,
-          `SELECT e.id, e.title, e.status, e.poster_key, s.owner_id FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id IN (${placeholders(episodeIds.length)})`,
+          `SELECT e.id, e.title, e.status, e.poster_key, e.poster_moderation, s.owner_id FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id IN (${placeholders(episodeIds.length)})`,
           ...episodeIds,
         )
       : [],
@@ -80,19 +121,43 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
         ...accountIds,
       )
     : [];
-  const handles = await accounts.usernames(ctx, [...posts.map((p) => p.author_id), ...stories.map((s) => s.author_id), ...episodes.map((e) => e.owner_id), ...comments.map((x) => x.author_id), ...sounds.map((x) => x.owner_id)]);
+  const firstMedia = new Map<string, Media | undefined>([
+    ...posts.map((p) => [`post:${p.id}`, (JSON.parse(p.media) as Media[])[0]] as const),
+    ...stories.map((s) => [`story:${s.id}`, JSON.parse(s.media) as Media] as const),
+  ]);
+  const [handles, held] = await Promise.all([
+    accounts.usernames(ctx, [...posts.map((p) => p.author_id), ...stories.map((s) => s.author_id), ...episodes.map((e) => e.owner_id), ...comments.map((x) => x.author_id), ...sounds.map((x) => x.owner_id)]),
+    quarantined(ctx, [...firstMedia.values()].flatMap((m) => (m ? [m.key] : []))),
+  ]);
   const author = (id: string) => ({ id, username: handles.get(id) ?? null });
-  const preview = (m: Media | undefined) => (!m ? null : m.kind === "image" ? ctx.media.publicUrl(m.key) : m.poster ? ctx.media.publicUrl(m.poster) : null);
+  const imageKey = (m: Media) => (m.kind === "image" ? m.key : (m.poster ?? null));
+  // A blocked upload sits in quarantine: shown through its signed link (one per item on the page)
+  const quarantineUrls = new Map(
+    await Promise.all(
+      [...firstMedia.values()].flatMap((m) => {
+        const k = m && held.has(m.key) ? imageKey(m) : null;
+        return k ? [ctx.media.quarantineUrl(k).then((u) => [m!.key, u] as const)] : [];
+      }),
+    ),
+  );
+  const preview = (m: Media | undefined) => {
+    if (!m) return null;
+    if (held.has(m.key)) return quarantineUrls.get(m.key) ?? null;
+    const k = imageKey(m);
+    return k ? ctx.media.publicUrl(k) : null;
+  };
 
   const out = new Map<string, ModerationTarget>();
   for (const p of posts) {
-    out.set(`post:${p.id}`, { kind: "post", id: p.id, author: author(p.author_id), text: p.text, mediaUrl: preview((JSON.parse(p.media) as Media[])[0]), removed: p.status === "removed" });
+    out.set(`post:${p.id}`, { kind: "post", id: p.id, author: author(p.author_id), text: p.text, mediaUrl: preview(firstMedia.get(`post:${p.id}`)), removed: p.status === "removed" });
   }
   for (const s of stories) {
-    out.set(`story:${s.id}`, { kind: "story", id: s.id, author: author(s.author_id), text: "", mediaUrl: preview(JSON.parse(s.media) as Media), removed: s.removed_at !== null });
+    out.set(`story:${s.id}`, { kind: "story", id: s.id, author: author(s.author_id), text: "", mediaUrl: preview(firstMedia.get(`story:${s.id}`)), removed: s.removed_at !== null });
   }
-  for (const e of episodes) {
-    out.set(`episode:${e.id}`, { kind: "episode", id: e.id, author: author(e.owner_id), text: e.title, mediaUrl: e.poster_key ? ctx.media.episodePosterUrl(e.id) : null, removed: e.status === "removed" });
+  // A blocked poster is in quarantine: staff see it in the AI block list
+  const posters = await Promise.all(episodes.map((e) => (e.poster_key && e.poster_moderation !== "blocked" ? ctx.media.episodePosterUrl(e.id) : null)));
+  for (const [i, e] of episodes.entries()) {
+    out.set(`episode:${e.id}`, { kind: "episode", id: e.id, author: author(e.owner_id), text: e.title, mediaUrl: posters[i]!, removed: e.status === "removed" });
   }
   for (const x of comments) {
     out.set(`comment:${x.id}`, { kind: "comment", id: x.id, author: author(x.author_id), text: x.text, mediaUrl: null, removed: x.removed_at !== null });
@@ -104,6 +169,18 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
     out.set(`account:${a.id}`, { kind: "account", id: a.id, author: { id: a.id, username: a.username }, text: a.display_name, mediaUrl: a.avatar_key ? ctx.media.publicUrl(a.avatar_key) : null, removed: a.status === "suspended" });
   }
   return out;
+}
+
+/** Uploads among `keys` whose objects an AI block holds in quarantine */
+export async function quarantined(ctx: Ctx, keys: string[]): Promise<Set<string>> {
+  const unique = [...new Set(keys)];
+  if (!unique.length) return new Set();
+  const rows = await many<{ subject_id: string }>(
+    ctx.db.primary("content"),
+    `SELECT subject_id FROM moderation_blocks INDEXED BY moderation_blocks_subject WHERE subject = 'media' AND subject_id IN (${placeholders(unique.length)}) AND objects = 'held'`,
+    ...unique,
+  );
+  return new Set(rows.map((r) => r.subject_id));
 }
 
 /** Notification kind that tells a reporter how staff closed their report */
@@ -121,7 +198,7 @@ async function notifyReporters(ctx: Ctx, closed: Array<{ id: string; reporter_id
 }
 
 export async function resolve(ctx: Ctx, reportId: string, action: "actioned" | "dismissed"): Promise<void> {
-  const r = await one<{ id: string; reporter_id: string }>(ctx.db.primary("content"), "UPDATE reports SET status = ? WHERE id = ? AND status = 'open' RETURNING id, reporter_id", action, reportId);
+  const r = await one<{ id: string; reporter_id: string }>(ctx.db.primary("content"), "UPDATE reports SET status = ?, resolved_by = ?, resolved_at = ? WHERE id = ? AND status = 'open' RETURNING id, reporter_id", action, ctx.viewer?.id ?? null, ctx.now, reportId);
   if (!r) throw new AppError("not_found");
   await notifyReporters(ctx, [r], action);
 }
@@ -151,7 +228,9 @@ export async function groupRemoved(ctx: Ctx, groupId: string, ownerId: string | 
   if (!removed) return;
   const closed = await many<ClosedReport>(
     ctx.db.primary("content"),
-    "UPDATE reports SET status = 'actioned' WHERE subject = 'group' AND subject_id = ? AND status = 'open' RETURNING id, reporter_id, reason",
+    "UPDATE reports SET status = 'actioned', resolved_by = ?, resolved_at = ? WHERE subject = 'group' AND subject_id = ? AND status = 'open' RETURNING id, reporter_id, reason",
+    ctx.viewer?.id ?? null,
+    ctx.now,
     groupId,
   );
   await notifyReporters(ctx, closed, "actioned");
@@ -165,8 +244,19 @@ export async function groupRemoved(ctx: Ctx, groupId: string, ownerId: string | 
  */
 export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, removed: boolean, reason?: string): Promise<void> {
   const db = ctx.db.primary("content");
+  // Restoring an item the AI blocked overturns the block, so the takedown record and the review queue follow; the
+  // overturn restores the item through this function again, by then without a pending block.
+  if (!removed && ctx.viewer && (kind === "post" || kind === "comment")) {
+    const b = await one<{ id: string }>(
+      db,
+      "SELECT id FROM moderation_blocks INDEXED BY moderation_blocks_subject WHERE subject = ? AND subject_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
+      kind,
+      id,
+    );
+    if (b) await reviewBlock(ctx, ctx.viewer.id, b.id, "overturn");
+  }
   // Removal closes the item's open reports as actioned; RETURNING names the reporters to tell (last result of a batch).
-  const closeReports = stmt(db, "UPDATE reports SET status = 'actioned' WHERE subject = ? AND subject_id = ? AND status = 'open' RETURNING id, reporter_id, reason", kind, id);
+  const closeReports = stmt(db, "UPDATE reports SET status = 'actioned', resolved_by = ?, resolved_at = ? WHERE subject = ? AND subject_id = ? AND status = 'open' RETURNING id, reporter_id, reason", ctx.viewer?.id ?? null, ctx.now, kind, id);
   const closedOf = (results: D1Result[]) => (removed ? ((results[results.length - 1]?.results ?? []) as ClosedReport[]) : []);
   const closed = (results: D1Result[]) => notifyReporters(ctx, closedOf(results), "actioned");
   // A takedown counts on the owner's record (creator program eligibility) and can be appealed
@@ -293,6 +383,8 @@ export interface BlockOptions {
   held?: Held;
   /** The takedown record, when the caller wrote it itself */
   penaltyId?: string;
+  /** Where the held objects go: quarantine (default), or deleted at once (labels never kept for review) */
+  objects?: "held" | "deleted";
 }
 
 /**
@@ -311,7 +403,7 @@ export async function logBlock(
   const strike = opts.strike ?? true;
   const penaltyId = opts.penaltyId ?? (strike && ownerId ? await recordTakedown(ctx, ownerId, { reason: blockReason(labels), subject, subjectId, actorId: null }) : null);
   const id = newId(ctx.now);
-  const objects = opts.held?.keys?.length ? "held" : null;
+  const objects = opts.held?.keys?.length || opts.held?.privateKeys?.length ? (opts.objects ?? "held") : null;
   await run(
     ctx.db.get("content"),
     "INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, status, penalty_id, held, objects, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -469,8 +561,9 @@ export async function markEpisodeClean(ctx: Ctx, episodeId: string): Promise<voi
 }
 
 /**
- * Take down an episode whose poster was blocked. Its objects stay in the private episodes bucket; the block waits for
- * review (and is filed as a report too). Buyers are refunded as for any episode takedown.
+ * Take down an episode whose poster was blocked. Its playlists and segments stay in the private episodes bucket (no
+ * token is issued for a removed episode); the poster is quarantined. The block waits for review (and is filed as a
+ * report too). Buyers are refunded as for any episode takedown.
  */
 export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: string[]): Promise<void> {
   const db = ctx.db.primary("content");
@@ -488,7 +581,12 @@ export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: strin
   ]);
   // The record names the episode, so reversing an appeal or overturning the block restores it
   const penaltyId = await recordTakedown(ctx, e.owner_id, { reason: blockReason(labels), subject: "episode", subjectId: episodeId, actorId: null });
-  await logBlock(ctx, "media", e.poster_key ?? episodeId, e.owner_id, labels, { penaltyId, held: { episode: episodeId } });
+  // The poster moves to quarantine (or is deleted, for labels never kept), so tokens already handed out stop working
+  await logBlock(ctx, "media", e.poster_key ?? episodeId, e.owner_id, labels, {
+    penaltyId,
+    held: { episode: episodeId, ...(e.poster_key ? { privateKeys: [e.poster_key] } : {}) },
+    objects: keptForReview(labels) ? "held" : "deleted",
+  });
   await ctx.jobs.dispatch({ type: "drama.refund", seriesId: e.series_id, episodeIdx: e.idx });
 }
 export * from "./appeals.ts";

@@ -1,4 +1,4 @@
-import type { StaffArea, StaffInboxCount, StaffRole } from "@app/contracts";
+import type { ModerationCounts, StaffArea, StaffInboxCount, StaffRole } from "@app/contracts";
 import { staffCan } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
@@ -39,6 +39,7 @@ const GROUPS: GroupDef[] = [
     pages: [
       { path: "/moderation", label: "admin.moderation.tab.queue", areas: ["moderation"] },
       { path: "/moderation/blocks", label: "admin.moderation.tab.blocks", areas: ["moderation"] },
+      { path: "/moderation/done", label: "admin.moderation.tab.done", areas: ["moderation"] },
       { path: "/moderation/appeals", label: "admin.moderation.tab.appeals", areas: ["moderation"] },
     ],
   },
@@ -111,12 +112,19 @@ function groupOf(path: string): GroupDef | undefined {
   return GROUPS.find((g) => g.pages.some((p) => p.path === path));
 }
 
+/** Reports, AI blocks and appeals waiting for staff; shared by the nav badge and the Moderation headers */
+export function useModerationCounts(enabled = true): ModerationCounts | undefined {
+  return useQuery({ queryKey: ["moderation-counts"], queryFn: () => adminApi<ModerationCounts>("/moderation/counts"), enabled, refetchInterval: 60_000 }).data;
+}
+
 export function Shell() {
   const t = useT();
   const { account } = useSession();
   const loc = useLocation();
   const current = groupOf(loc.pathname);
   const unread = useQuery({ queryKey: ["inbox", "unread"], queryFn: () => adminApi<StaffInboxCount>("/inbox/unread"), enabled: !!account, refetchInterval: 60_000 }).data?.unread ?? 0;
+  const counts = useModerationCounts(!!account && staffCan(account.role, "moderation"));
+  const pending = counts ? counts.reports + counts.blocks + counts.appeals : 0;
   const groups = account ? GROUPS.map((g) => ({ ...g, pages: g.pages.filter((p) => canSee(account.role, p)) })).filter((g) => g.pages.length) : [];
   return (
     <div className="adm-shell">
@@ -127,6 +135,7 @@ export function Shell() {
             <Link key={g.key} to={g.pages[0]!.path} className="adm-nav__item" aria-current={g.key === current?.key ? "page" : undefined}>
               <span>{t(g.label)}</span>
               {g.key === "inbox" && unread ? <UnreadBadge count={unread} label={t("admin.inbox.unread", { n: unread })} /> : null}
+              {g.key === "moderation" && pending ? <UnreadBadge count={pending} label={t("admin.moderation.pending", { n: pending })} /> : null}
             </Link>
           ))}
         </div>

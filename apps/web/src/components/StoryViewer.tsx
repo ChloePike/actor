@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { relativeTime, shortAge } from "../lib/format.ts";
+import { shareLink } from "./AccountActions.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { HighlightActions, SaveToHighlight } from "./Highlights.tsx";
 import { PagedList } from "./PagedList.tsx";
@@ -277,11 +278,14 @@ export function StoryViewer({
             <IconButton variant="plain" icon={muted ? "volume-off" : "volume"} label={t(muted ? "stories.unmute" : "stories.mute")} aria-pressed={muted} onClick={() => setMuted(!muted)} />
           </span>
         ) : null}
-        {reel.canManage ? null : (
-          <span style={{ marginInlineStart: story.sound ? undefined : "auto" }}>
+        {/* Board StoryOwn: one's own Story has the manage menu up here as well */}
+        <span style={{ marginInlineStart: story.sound ? undefined : "auto" }}>
+          {reel.canManage ? (
+            <IconButton variant="plain" icon="more" label={t("stories.manage")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
+          ) : (
             <IconButton variant="plain" icon="more" label={t("report.action")} aria-haspopup="dialog" onClick={() => setReporting(true)} />
-          </span>
-        )}
+          )}
+        </span>
       </div>
       {story.sound ? (
         <Link to={`/sounds/${story.sound.id}`} className="story__sound">
@@ -291,6 +295,11 @@ export function StoryViewer({
       ) : null}
       {reel.canManage ? (
         <div className="story__foot">
+          {story.recentViewers?.length ? (
+            <span className="story__stack" aria-hidden>
+              {story.recentViewers.map((v) => <Avatar key={v.id} src={v.avatar} size={24} alt="" />)}
+            </span>
+          ) : null}
           <button type="button" className="story__views grow" aria-haspopup="dialog" onClick={() => setViewersOpen(true)}>
             {t("stories.views", { n: story.views ?? 0 })}
             {story.likes ? <> · {t("stories.likes", { n: story.likes })}</> : null}
@@ -300,6 +309,7 @@ export function StoryViewer({
               {t("stories.answers", { n: story.answers ?? 0 })}
             </button>
           ) : null}
+          <IconButton variant="plain" icon="share" label={t("post.share")} onClick={() => shareLink(`/stories/${account.username}`)} />
           <IconButton variant="plain" icon="more" label={t("stories.manage")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
         </div>
       ) : (

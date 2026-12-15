@@ -94,7 +94,7 @@ export async function checks(ctx: Ctx, accountId: string): Promise<CreatorCheck[
 
 export async function view(ctx: Ctx, accountId: string): Promise<CreatorView> {
   const [row, list, agreement, reapplyDays] = await Promise.all([
-    one<{ status: CreatorStatus; decided_at: number | null }>(ctx.db.get("core"), "SELECT status, decided_at FROM creator_program WHERE account_id = ?", accountId),
+    one<{ status: CreatorStatus; applied_at: number | null; decided_at: number | null }>(ctx.db.get("core"), "SELECT status, applied_at, decided_at FROM creator_program WHERE account_id = ?", accountId),
     checks(ctx, accountId),
     ctx.config.get<string>("creator.agreement_version", CONFIG_DEFAULTS["creator.agreement_version"]),
     num(ctx, "creator.reapply_days"),
@@ -106,6 +106,7 @@ export async function view(ctx: Ctx, accountId: string): Promise<CreatorView> {
     eligible: list.every((c) => c.ok) && !(reapplyAt && reapplyAt > ctx.now),
     reapplyAt: reapplyAt && reapplyAt > ctx.now ? reapplyAt : null,
     agreement,
+    appliedAt: row?.applied_at ?? null,
     decidedAt: row?.decided_at ?? null,
   };
 }
@@ -212,6 +213,13 @@ export async function poolAuthors(ctx: Ctx, operators: number): Promise<string[]
   return [...ops, ...chars.map((c) => c.id)];
 }
 
+/** A post's first picture, or its video's poster, as a public URL */
+function thumbOf(ctx: Ctx, media: string): string | null {
+  const m = (JSON.parse(media || "[]") as Array<{ key: string; kind: string; poster?: string }>)[0];
+  if (!m) return null;
+  return m.kind === "video" ? (m.poster ? ctx.media.publicUrl(m.poster) : null) : ctx.media.publicUrl(m.key);
+}
+
 /** Followers and interactions per day, one entry for each day that has either */
 function mergeDays(followers: Array<{ day: string; n: number }>, interactions: Array<{ day: string; n: number }>): CreatorAnalytics["daily"] {
   const by = new Map<string, { day: string; followers: number; interactions: number }>();
@@ -231,7 +239,7 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
   const content = ctx.db.get("content");
   const commerce = ctx.db.get("commerce");
   const [acct, daily, inter, top, ledger, st, perDay] = await Promise.all([
-    one<{ followers: number; kind: string }>(core, "SELECT followers, kind FROM accounts WHERE id = ?", accountId),
+    one<{ followers: number; kind: string; display_name: string }>(core, "SELECT followers, kind, display_name FROM accounts WHERE id = ?", accountId),
     many<{ day: string; n: number }>(
       core,
       "SELECT date(created_at / 1000, 'unixepoch') AS day, COUNT(*) AS n FROM follows INDEXED BY follows_followee WHERE followee_id = ? AND created_at >= ? GROUP BY day ORDER BY day",
@@ -244,9 +252,9 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
       accountId,
       floor,
     ),
-    many<{ id: string; text: string; views: number; likes: number }>(
+    many<{ id: string; text: string; views: number; likes: number; media: string }>(
       content,
-      "SELECT id, substr(text, 1, 140) AS text, views, likes FROM posts INDEXED BY posts_author WHERE author_id = ? AND status = 'published' AND kind <> 'reply' AND id >= ? ORDER BY views DESC LIMIT 3",
+      "SELECT id, substr(text, 1, 140) AS text, views, likes, media FROM posts INDEXED BY posts_author WHERE author_id = ? AND status = 'published' AND kind <> 'reply' AND id >= ? ORDER BY views DESC LIMIT 3",
       accountId,
       floor,
     ),
@@ -296,6 +304,7 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
   const spent = ledger.filter((l) => l.bucket === "balance" && l.total < 0 && l.reason !== "grant_expired").reduce((n, l) => n - l.total, 0) - Math.max(0, sum("refund", "balance"));
   return {
     days,
+    displayName: acct?.display_name ?? "",
     followers: { total: acct?.followers ?? 0, gained: daily.reduce((n, d) => n + d.n, 0) },
     interactions: { likes: inter?.likes ?? 0, replies: inter?.replies ?? 0, reposts: inter?.reposts ?? 0 },
     revenue: st === "approved" || st === "suspended" ? { tips: sum("tip_received", "earnings"), messages: sum("message_received", "earnings"), drama: sum("unlock_earned", "earnings") } : null,
@@ -310,6 +319,6 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
         }
       : null,
     daily: mergeDays(daily, perDay),
-    topPosts: top,
+    topPosts: top.map((p) => ({ id: p.id, text: p.text, views: p.views, likes: p.likes, thumb: thumbOf(ctx, p.media) })),
   };
 }

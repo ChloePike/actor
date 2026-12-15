@@ -6,7 +6,7 @@ import { PageHeader } from "../components/Shell.tsx";
 import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
-import { dateTime } from "../lib/format.ts";
+import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 
 const LIMIT = 50;
@@ -14,6 +14,7 @@ const LIMIT = 50;
 /** Read-only: every staff change, newest first, filtered by who did it and what kind of change. */
 export default function Audit() {
   const t = useT();
+  const short = useShortDate();
   const locale = useLocale();
   const [params, setParams] = useSearchParams();
   const actorInput = params.get("actor") ?? "";
@@ -42,7 +43,7 @@ export default function Audit() {
               rows={rows}
               rowKey={(e) => e.id}
               columns={[
-                { key: "created", header: t("admin.col.created"), render: (e) => dateTime(e.createdAt, locale) },
+                { key: "created", header: t("admin.col.created"), render: (e) => short(e.createdAt) },
                 { key: "actor", header: t("admin.col.actor"), render: (e) => <Link to={`/accounts?id=${e.actorId}`}>{e.actorUsername ? `@${e.actorUsername}` : e.actorId}</Link> },
                 { key: "action", header: t("admin.col.action"), render: (e) => <span className="adm-mono">{e.action}</span> },
                 { key: "target", header: t("admin.col.target"), render: (e) => <span className="adm-mono">{e.target ?? ""}</span> },

@@ -27,7 +27,7 @@ export function Analytics() {
   const now = Date.now();
   return (
     <>
-      <PageHeader back title={t("analytics.title")} />
+      <PageHeader back title={t("analytics.title")} subtitle={account ? q.data?.displayName : undefined} />
       <div className="chip-row">
         {ANALYTICS_RANGES.map((n, i) => <Chip key={n} selected={range === i} onClick={() => setRange(i)}>{t("analytics.days", { n })}</Chip>)}
       </div>
@@ -58,7 +58,7 @@ export function Analytics() {
               <>
                 <SetCaption>{t("analytics.topPosts")}</SetCaption>
                 {a.topPosts.map((p) => (
-                  <PostRow key={p.id} id={p.id} text={p.text} views={p.views} />
+                  <PostRow key={p.id} id={p.id} text={p.text} views={p.views} thumb={p.thumb} />
                 ))}
               </>
             ) : null}
@@ -88,10 +88,11 @@ function GenerationCost({ cost, days }: { cost: NonNullable<CreatorAnalytics["ge
   );
 }
 
-function PostRow({ id, text, views }: { id: string; text: string; views: number }) {
+function PostRow({ id, text, views, thumb }: { id: string; text: string; views: number; thumb: string | null }) {
   const t = useT();
   return (
     <Link to={`/p/${id}`} className="top-post">
+      <span className="top-post__thumb" role="img" aria-label={t("analytics.postThumb")}>{thumb ? <img src={thumb} alt="" loading="lazy" /> : null}</span>
       <span className="top-post__text">{text}</span>
       <span className="top-post__views">{t("analytics.views", { n: compactNumber(views) })}</span>
     </Link>

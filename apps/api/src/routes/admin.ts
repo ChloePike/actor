@@ -1,4 +1,4 @@
-import { DecideCreator, PayoutAction, PlanInput, validPayoutNetworks, SetConfig, SuspendCreator, type AdminOrderView, type AdminPayoutView, type ConfigEntry, type CreatorApplication, type CreatorMember, type Page } from "@app/contracts";
+import { AdminOrderQuery, DecideCreator, PayoutAction, PlanInput, validPayoutNetworks, SetConfig, SuspendCreator, type AdminOrderView, type AdminPayoutView, type ConfigEntry, type ConfigSaved, type CreatorApplication, type CreatorMember, type OrderStats, type Page, type PayoutStats } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import { deleteConfig, setConfig } from "@app/domain/config";
@@ -42,6 +42,12 @@ export const adminRoutes = router()
     await audit(db, me.id, "config.set", c.req.param("key"), { from: before ? (JSON.parse(before.value) as unknown) : null, to: value });
     // Other isolates revalidate within the ConfigCache TTL; clients refetch /api/v1/config on focus and every few minutes.
     return c.json({ version });
+  })
+  // When any of these keys (no keys: any key) last changed and by whom (audit log), for a page's "saved" line
+  .get("/config/saved", async (c) => {
+    staffOf(c);
+    const keys = (c.req.query("keys") ?? "").split(",").filter(Boolean).slice(0, 50);
+    return c.json({ saved: await accounts.configSaved(c.get("ctx"), keys) } satisfies { saved: ConfigSaved | null });
   })
   .delete("/config/:key", async (c) => {
     const me = staffOf(c);
@@ -104,9 +110,18 @@ export const adminRoutes = router()
   .get("/orders", async (c) => {
     staffOf(c);
     const ctx = c.get("ctx");
-    const rows = await commerce.adminOrders(ctx, { accountId: c.req.query("account"), before: c.req.query("before") }, limitOf(c, 50, 200));
+    const f = query(c, AdminOrderQuery);
+    const rows = await commerce.adminOrders(ctx, { accountId: f.account || undefined, kind: f.kind, status: f.status, before: f.before }, limitOf(c, 50, 200));
     const names = await accounts.usernames(ctx, rows.map((o) => o.accountId));
     return c.json({ items: rows.map((o): AdminOrderView => ({ ...o, username: names.get(o.accountId) ?? null })) });
+  })
+  .get("/orders/stats", async (c) => {
+    staffOf(c);
+    return c.json((await commerce.orderStats(c.get("ctx"))) satisfies OrderStats);
+  })
+  .get("/payouts/stats", async (c) => {
+    staffOf(c);
+    return c.json((await commerce.payoutStats(c.get("ctx"))) satisfies PayoutStats);
   })
   // Full refund through the provider; the order is revoked when the provider confirms (webhook, or at once in the sandbox)
   .post("/orders/:id/refund", async (c) => {

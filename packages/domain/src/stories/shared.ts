@@ -1,4 +1,5 @@
 import type { AccountSummary, MediaView, StoryOverlay, StorySoundView, StoryView } from "@app/contracts";
+import { many, placeholders } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import * as creator from "../creator/index.ts";
@@ -90,7 +91,16 @@ export interface StoryRow {
 export async function storyViews(ctx: Ctx, rows: StoryRow[], canManage: boolean): Promise<StoryView[]> {
   const overlays = rows.map((r) => (r.overlays ? (JSON.parse(r.overlays) as StoryOverlay[]) : []));
   const mentioned = overlays.flat().flatMap((o) => (o.type === "mention" ? [o.accountId] : []));
-  const named = [...new Set([...mentioned, ...rows.flatMap((r) => (r.sound_owner ? [r.sound_owner] : []))])];
+  // Managers see the newest three viewers of each Story as an avatar stack
+  const recent = canManage && rows.length
+    ? await many<{ story_id: string; viewer_id: string }>(
+        ctx.db.get("content"),
+        `SELECT story_id, viewer_id FROM (SELECT story_id, viewer_id, ROW_NUMBER() OVER (PARTITION BY story_id ORDER BY created_at DESC, viewer_id DESC) AS n
+           FROM story_views WHERE story_id IN (${placeholders(rows.length)})) WHERE n <= 3`,
+        ...rows.map((r) => r.id),
+      )
+    : [];
+  const named = [...new Set([...mentioned, ...rows.flatMap((r) => (r.sound_owner ? [r.sound_owner] : [])), ...recent.map((v) => v.viewer_id)])];
   const people = named.length ? await accounts.summaries(ctx, named) : new Map<string, AccountSummary>();
   const soundOf = (r: StoryRow): StorySoundView | null => {
     const owner = r.sound_owner ? people.get(r.sound_owner) : undefined;
@@ -105,6 +115,7 @@ export async function storyViews(ctx: Ctx, rows: StoryRow[], canManage: boolean)
       createdAt: new Date(r.created_at).toISOString(),
       seen: !!r.seen,
       views: canManage ? r.views : null,
+      ...(canManage ? { recentViewers: recent.flatMap((v) => (v.story_id === r.id && people.get(v.viewer_id)) || []) } : {}),
       overlays: overlays[i]!.flatMap((o): StoryOverlay[] => {
         if (o.type !== "mention") return [o];
         const a = people.get(o.accountId);

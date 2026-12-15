@@ -1,20 +1,55 @@
-import type { AdminOrderView, AdminPlanView } from "@app/contracts";
+import type { AdminOrderView, AdminPlanView, OrderStats } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, DataTable, SearchField, Tag } from "@app/ui";
+import { Button, Chip, DataTable, SearchField, Tag } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { tierKey } from "../components/AccountPanel.tsx";
+import { Stat } from "../components/Charts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
-import { dateTime, money } from "../lib/format.ts";
+import { money, useShortDate } from "../lib/format.ts";
 import { idPage, usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
 
 const LIMIT = 50;
+
+/** The board's filter chips: an order kind or an order status */
+const FILTERS = {
+  all: {},
+  subscription: { kind: "subscription" },
+  points: { kind: "points" },
+  character_slot: { kind: "character_slot" },
+  refunded: { status: "refunded" },
+  failed: { status: "failed" },
+} as const satisfies Record<string, { kind?: AdminOrderView["kind"]; status?: AdminOrderView["status"] }>;
+type Filter = keyof typeof FILTERS;
+
+function OrderStatCards() {
+  const t = useT();
+  const locale = useLocale();
+  const stats = useQuery({ queryKey: ["orders-stats"], queryFn: () => adminApi<OrderStats>("/orders/stats") }).data;
+  if (!stats) return null;
+  const { active, newThisMonth, endedThisMonth } = stats.subscriptions;
+  const activeTotal = Object.values(active).reduce((a, b) => a + b, 0);
+  const n = (x: number) => x.toLocaleString(locale);
+  return (
+    <div className="adm-stats">
+      <Stat
+        label={t("admin.orders.stat.active")}
+        value={n(activeTotal)}
+        note={Object.entries(active).map(([tier, c]) => `${t(tierKey(Number(tier)))} ${n(c)}`).join(" · ") || undefined}
+      />
+      <Stat label={t("admin.orders.stat.new")} value={n(newThisMonth)} />
+      <Stat label={t("admin.orders.stat.ended")} value={n(endedThisMonth)} note={activeTotal ? t("admin.orders.stat.churn", { pct: ((endedThisMonth / activeTotal) * 100).toFixed(1) }) : undefined} />
+      <Stat label={t("admin.orders.stat.topup")} value={money(stats.topupMinor, "USD", locale)} />
+      <Stat label={t("admin.orders.stat.refunds")} value={money(stats.refundMinor, "USD", locale)} note={t("admin.stat.count", { n: stats.refunds })} />
+    </div>
+  );
+}
 
 export default function Orders() {
   const t = useT();
@@ -23,13 +58,22 @@ export default function Orders() {
   const [params, setParams] = useSearchParams();
   const account = params.get("account") ?? "";
   const accountId = useDebounced(account.trim());
-  const list = usePaged(["orders", accountId], (before) => idPage(adminApi<{ items: AdminOrderView[] }>("/orders", { query: { account: accountId, before, limit: LIMIT } }), LIMIT));
+  const filter: Filter = (params.get("filter") ?? "") in FILTERS ? (params.get("filter") as Filter) : "all";
+  const setParam = (key: "account" | "filter", value: string) => {
+    const next = new URLSearchParams(params);
+    if (value && value !== "all") next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const short = useShortDate();
+  const list = usePaged(["orders", accountId, filter], (before) => idPage(adminApi<{ items: AdminOrderView[] }>("/orders", { query: { account: accountId, ...FILTERS[filter], before, limit: LIMIT } }), LIMIT));
   const [refunding, setRefunding] = useState<AdminOrderView | null>(null);
   const refund = useMutation({
     mutationFn: (id: string) => adminApi(`/orders/${id}/refund`, { method: "POST" }),
     onSuccess: () => {
       setRefunding(null);
       void qc.invalidateQueries({ queryKey: ["orders"] });
+      void qc.invalidateQueries({ queryKey: ["orders-stats"] });
     },
   });
   const plans = useQuery({ queryKey: ["plans"], queryFn: () => adminApi<{ items: AdminPlanView[] }>("/plans"), enabled: useCan("plans") }).data?.items;
@@ -44,8 +88,10 @@ export default function Orders() {
   return (
     <>
       <PageHeader />
+      <OrderStatCards />
       <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.orders.account")} value={account} onChange={(v) => setParams(v ? { account: v } : {}, { replace: true })} />
+        <SearchField placeholder={t("admin.orders.account")} value={account} onChange={(v) => setParam("account", v)} />
+        {(Object.keys(FILTERS) as Filter[]).map((f) => <Chip key={f} selected={filter === f} onClick={() => setParam("filter", f)}>{t(`admin.orders.filter.${f}`)}</Chip>)}
       </div>
       <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="cash" title="admin.orders.empty" />}>
         {(rows) => (
@@ -59,7 +105,7 @@ export default function Orders() {
                 { key: "item", header: t("admin.col.item"), render: item },
                 { key: "amount", header: t("admin.col.amount"), render: (o) => money(o.amountMinor, o.currency, locale) },
                 { key: "status", header: t("admin.col.status"), render: (o) => <Tag strong={o.status === "refunded" || o.status === "failed"}>{t(`admin.order.status.${o.status}`)}</Tag> },
-                { key: "created", header: t("admin.col.created"), render: (o) => dateTime(o.createdAt, locale) },
+                { key: "created", header: t("admin.col.created"), render: (o) => short(o.createdAt) },
                 { key: "actions", header: t("admin.col.actions"), render: (o) => (o.status === "paid" ? <Button size="sm" variant="secondary" onClick={() => { refund.reset(); setRefunding(o); }}>{t("admin.order.refund")}</Button> : "—") },
               ]}
             />

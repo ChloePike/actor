@@ -79,7 +79,7 @@ export function testCtx(env: TestEnv, viewer: Ctx["viewer"], now: number): Ctx {
     config: { get: async (k: string, fb: unknown) => env.config[k] ?? fb } as unknown as ConfigCache,
     media: {
       publicUrl: (k: string) => `https://m.test/${k}`,
-      episodePosterUrl: (id: string) => `https://m.test/poster/${id}`,
+      episodePosterUrl: async (id: string) => `https://m.test/poster/${id}`,
       episodePlaybackUrl: async (id: string) => `https://m.test/play/${id}`,
       quarantineUrl: async (k: string) => `https://m.test/q/${k}`,
     } as MediaStore,

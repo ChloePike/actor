@@ -3,13 +3,14 @@ import { useT } from "@app/i18n/react";
 import { Avatar, Button, Icon, IconButton, NameLine, Skeleton } from "@app/ui";
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { ShareToChatSheet } from "../components/ChatForward.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { ReportMenu } from "../components/Report.tsx";
 import { Empty, QueryView } from "../components/States.tsx";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-/** /sounds/:id: a Story sound, its live Stories, and "use this sound" (opens the Story composer with it) */
+/** /sounds/:id: a Story sound, its live Stories, "use this sound" (opens the Story composer with it) and sending it in chats */
 export function SoundScreen() {
   const t = useT();
   const { id = "" } = useParams();
@@ -47,6 +48,7 @@ function SoundHead({ sound }: { sound: SoundView }) {
   const navigate = useNavigate();
   const player = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
+  const [sharing, setSharing] = useState(false);
   return (
     <div className="sound-head">
       <span className="sound-head__icon">
@@ -60,11 +62,15 @@ function SoundHead({ sound }: { sound: SoundView }) {
           <NameLine name={sound.owner.displayName} verified={sound.owner.verified} ai={sound.owner.kind === "character"} />
         </Link>
         <span className="muted">{t("sounds.uses", { n: sound.uses })}</span>
-        <span>
+        <span className="row" style={{ gap: 8 }}>
           <Button size="sm" onClick={() => navigate("/compose/story", { state: { sound } })}>
             <Icon name="music" size={16} /> {t("sounds.use")}
           </Button>
+          <Button size="sm" variant="secondary" onClick={() => setSharing(true)}>
+            <Icon name="send" size={16} /> {t("sounds.share")}
+          </Button>
         </span>
+        {sharing ? <ShareToChatSheet content={{ sound: { soundId: sound.id } }} onClose={() => setSharing(false)} /> : null}
       </div>
       <ReportMenu subject="sound" id={sound.id} />
     </div>

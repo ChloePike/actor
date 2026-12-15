@@ -189,6 +189,8 @@ export interface QueueItem {
   ai: { status: "pending" | "flagged"; labels: string[] } | null;
   /** Planned time (pending, scheduled), publish time (published), or null for an unscheduled draft */
   publishAt: string | null;
+  /** Its picture being regenerated (POST /characters/queue/:postId/picture), or the last try that made nothing */
+  picture: "generating" | "failed" | null;
 }
 
 export const UpdateQueuedPost = v.partial(
@@ -197,6 +199,8 @@ export const UpdateQueuedPost = v.partial(
     nsfw: v.boolean(),
     /** ISO time; null clears the plan (scheduled posts go back to drafts) */
     publishAt: v.nullable(v.pipe(v.string(), v.isoTimestamp())),
+    /** Replaces the post's pictures with this one: an unused picture of the author that passed the scan (GET /characters/:id/pictures) */
+    pictureKey: v.string(),
   }),
 );
 

@@ -2,6 +2,7 @@ import * as v from "valibot";
 import type { MeView } from "./account.ts";
 import type { CreatorStatus, OrderView, PayoutView, Plan, PointsBalance } from "./commerce.ts";
 import { PageQuery, type Verified } from "./common.ts";
+import type { SubscriptionSummary } from "./console.ts";
 import type { DramaPricing, SeriesStatus } from "./drama.ts";
 
 export const STAFF_ROLES = ["admin", "moderator", "finance", "config"] as const;
@@ -196,6 +197,19 @@ export const BlockQuery = v.object({ ...PageQuery.entries, status: v.optional(v.
 export const ReviewBlock = v.object({ action: v.picklist(["confirm", "overturn"]) });
 
 export const ResolveReport = v.object({ action: v.picklist(["actioned", "dismissed"]) });
+
+/** What waits for staff in Moderation: open reports, pending AI blocks, open appeals */
+export interface ModerationCounts { reports: number; blocks: number; appeals: number }
+
+/** GET /admin/reports/done: closed reports, latest closed first */
+export const DoneReportQuery = v.object({ ...PageQuery.entries, status: v.optional(v.picklist(["all", "actioned", "dismissed"]), "all") });
+export interface DoneReportView extends ReportView {
+  status: "actioned" | "dismissed";
+  /** null for reports closed before this was recorded */
+  resolvedAt: number | null;
+  /** null when the system closed it or it was not recorded */
+  resolvedBy: { id: string; username: string | null } | null;
+}
 /** reason: the takedown's reason code; without it the open reports' most common reason (else "other") */
 export const ContentAction = v.object({ action: v.picklist(["remove", "restore"]), reason: v.optional(v.picklist(REPORT_REASONS)) });
 
@@ -210,7 +224,8 @@ export const AdminSeriesQuery = v.object({
 export interface AdminSeriesView {
   id: string;
   title: string;
-  lead: { id: string; username: string | null };
+  cover: string | null;
+  lead: { id: string; username: string | null; displayName: string; avatar: string | null; verified: Verified };
   owner: { id: string; username: string | null };
   status: SeriesStatus;
   episodes: number;
@@ -218,6 +233,8 @@ export interface AdminSeriesView {
   createdAt: number;
   /** Open reports on its episodes and episode comments; only counted by the "reported" filter, null otherwise */
   openReports: number | null;
+  /** Points paid for unlocks in the last 7 days, refunded ones left out */
+  revenue7d: number;
 }
 
 // ---------- Topics ----------
@@ -242,6 +259,38 @@ export interface AdminTopicView {
 export const SetTopicBlocked = v.object({ blocked: v.boolean() });
 
 // ---------- Orders, plans, payouts ----------
+
+export const ADMIN_ORDER_KINDS = ["points", "subscription", "character_slot"] as const;
+export const ADMIN_ORDER_STATUSES = ["pending", "paid", "failed", "refunded", "disputed"] as const;
+export const AdminOrderQuery = v.object({
+  account: v.optional(v.pipe(v.string(), v.maxLength(64))),
+  kind: v.optional(v.picklist(ADMIN_ORDER_KINDS)),
+  status: v.optional(v.picklist(ADMIN_ORDER_STATUSES)),
+  before: v.optional(v.string()),
+});
+
+/** Orders page header, USD only; the month is the current UTC month */
+export interface OrderStats {
+  subscriptions: SubscriptionSummary;
+  /** Points packs paid this month, minor units */
+  topupMinor: number;
+  /** Orders paid this month that were refunded since */
+  refunds: number;
+  refundMinor: number;
+}
+
+/** Payouts page header: points moved this month (UTC) and payouts in USD */
+export interface PayoutStats {
+  tips: number;
+  messages: number;
+  /** What payers paid minus what payees earned (tips, paid messages, unlocks) */
+  cut: number;
+  /** cut over what payers paid; null when nothing was paid */
+  cutPct: number | null;
+  pending: number;
+  pendingMinor: number;
+  sentMinor: number;
+}
 
 export interface AdminOrderView extends OrderView {
   accountId: string;

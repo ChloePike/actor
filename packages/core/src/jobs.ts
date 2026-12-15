@@ -11,6 +11,8 @@ export type Job =
   | { type: "push.send"; accountId: string; kind: string; actorId: string; subjectId: string }
   /** The summary push at the end of the account's quiet hours */
   | { type: "push.digest"; accountId: string }
+  /** An announcement's Web Push, one page of subscribed accounts per run (after = last account id) */
+  | { type: "announcement.push"; id: string; after?: string }
   /** A paid subscription: the inviter's reward if this account was referred */
   | { type: "referral.subscribed"; accountId: string }
   | { type: "media.transcode"; key: string; ownerId: string; target: "post" | "story" | "episode" | "chat"; refId: string }
@@ -22,6 +24,11 @@ export type Job =
    * bucket, or deleted). It reads the row, so jobs that run out of order end in the same place.
    */
   | { type: "media.hold"; blockId: string }
+  /**
+   * Drop edge-cached copies of objects that were quarantined or deleted (at most PURGE_MAX_URLS keys per job): public
+   * media by its MEDIA_ORIGIN URL, episode objects by the web Worker's Cache API path (episodeCachePath)
+   */
+  | { type: "cache.purge"; media: string[]; episodes: string[] }
   /** "episode" scans the episode's poster frame; "comment" is an episode comment; "answer" a Q&A answer ("<storyId>:<responderId>") */
   | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode" | "comment" | "answer"; id: string }
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }
@@ -31,6 +38,8 @@ export type Job =
    */
   | { type: "character.comment"; characterId: string; postId: string; reason?: "reply" | "mention" | "proactive"; quote?: boolean }
   | { type: "character.autopost"; characterId: string; kind: "post" | "story" }
+  /** A new picture for a queued post (studio queue editor); nonce keeps each request's generation apart */
+  | { type: "character.repicture"; characterId: string; postId: string; nonce: string }
   /** A reply or a post with @mentions was published: the Characters it concerns answer (characters.responders) */
   | { type: "character.engage"; postId: string }
   /** One proactive round of a Character: likes, a follow, a comment or quote (characters.roundFor) */
@@ -69,7 +78,7 @@ export type Job =
   | { type: "posts.privacy"; authorId: string }
   /** One-off backfill: posts.privacy for every private account, a page per run */
   | { type: "posts.privacy_backfill"; after?: string }
-  | { type: "export.account"; accountId: string }
+  | { type: "export.account"; accountId: string; exportId: string }
   | { type: "delete.account"; accountId: string }
   | { type: "payout.process"; payoutId: string }
   | { type: "order.refund"; orderId: string }

@@ -33,6 +33,8 @@ async function withoutHidden<T extends { id: string }>(c: Context<AppEnv>, chart
 const AccountSearch = v.object({
   q: v.pipe(v.string(), v.maxLength(100)),
   kind: v.optional(v.picklist(["human", "character"])),
+  /** "1": a mention picker; leaves out accounts the viewer may not @mention */
+  mention: v.optional(v.picklist(["1"])),
 });
 
 const Rising = v.object({ period: v.optional(v.picklist(GROWTH_PERIODS), "week"), rings: v.optional(v.literal("1")) });
@@ -133,8 +135,8 @@ export const exploreRoutes = router()
     return c.json({ items } satisfies { items: TopicView[] });
   })
   .get("/search/accounts", async (c) => {
-    const { q, kind } = query(c, AccountSearch);
-    const items = await accounts.search(c.get("ctx"), q, kind, limitOf(c));
+    const { q, kind, mention } = query(c, AccountSearch);
+    const items = await accounts.search(c.get("ctx"), q, kind, limitOf(c), { mention: !!mention });
     cacheFor(c, 30, true);
     return c.json({ items });
   });

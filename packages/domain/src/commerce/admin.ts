@@ -1,5 +1,5 @@
 /** Staff tools on money: points grants, complimentary membership, subscription records, the tip ledger. */
-import type { AdminSubscriptionView, Page, SubscriptionSummary, TipLedgerRow } from "@app/contracts";
+import type { AdminSubscriptionView, OrderStats, Page, PayoutStats, SubscriptionSummary, TipLedgerRow } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
@@ -126,5 +126,62 @@ export async function tipLedger(ctx: Ctx, f: { days: number; accountId?: string;
       return { id: t.id, fromId: t.from_id, toId: t.to_id, points: t.points, fee: t.points - net, net, subject: t.subject, createdAt: t.created_at };
     }),
     next: rows.length > limit && last ? encodeCursor([last.id]) : null,
+  };
+}
+
+const monthStart = (now: number) => {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+};
+
+/** Orders page header: subscriptions, and USD points packs paid this month and the part of them refunded since */
+export async function orderStats(ctx: Ctx): Promise<OrderStats> {
+  const month = monthStart(ctx.now);
+  const commerce = ctx.db.get("commerce");
+  const [subscriptions, paid] = await Promise.all([
+    subscriptionSummary(ctx),
+    many<{ kind: string; status: string; amount: number; n: number }>(
+      commerce,
+      "SELECT kind, status, SUM(amount_minor) AS amount, COUNT(*) AS n FROM orders INDEXED BY orders_paid WHERE paid_at >= ? AND currency = 'USD' GROUP BY kind, status",
+      month,
+    ),
+  ]);
+  const refunded = paid.filter((p) => p.status === "refunded");
+  return {
+    subscriptions,
+    topupMinor: paid.filter((p) => p.kind === "points" && p.status === "paid").reduce((a, p) => a + p.amount, 0),
+    refunds: refunded.reduce((a, p) => a + p.n, 0),
+    refundMinor: refunded.reduce((a, p) => a + p.amount, 0),
+  };
+}
+
+/**
+ * Payouts page header. Points flows come from the dashboard's daily rollup (stats_daily "points:<reason>", today's
+ * row partial); payouts in USD from the payouts table.
+ */
+export async function payoutStats(ctx: Ctx): Promise<PayoutStats> {
+  const month = monthStart(ctx.now);
+  const commerce = ctx.db.get("commerce");
+  const [flow, pending, sent] = await Promise.all([
+    many<{ metric: string; value: number }>(
+      ctx.db.get("core"),
+      "SELECT metric, SUM(value) AS value FROM stats_daily WHERE day >= ? AND metric IN ('points:tip_sent', 'points:message_sent', 'points:unlock_paid', 'points:tip_received', 'points:message_received', 'points:unlock_earned') GROUP BY metric",
+      new Date(month).toISOString().slice(0, 10),
+    ),
+    one<{ n: number; amount: number | null }>(commerce, "SELECT COUNT(*) AS n, SUM(amount_minor) AS amount FROM payouts INDEXED BY payouts_status WHERE status = 'requested' AND currency = 'USD'"),
+    one<{ amount: number | null }>(commerce, "SELECT SUM(amount_minor - fee_minor) AS amount FROM payouts INDEXED BY payouts_status WHERE status = 'sent' AND updated_at >= ? AND currency = 'USD'", month),
+  ]);
+  const f = new Map(flow.map((r) => [r.metric.slice("points:".length), r.value]));
+  const g = (k: string) => f.get(k) ?? 0;
+  const paid = -(g("tip_sent") + g("message_sent") + g("unlock_paid"));
+  const cut = paid - (g("tip_received") + g("message_received") + g("unlock_earned"));
+  return {
+    tips: -g("tip_sent"),
+    messages: -g("message_sent"),
+    cut,
+    cutPct: paid > 0 ? cut / paid : null,
+    pending: pending?.n ?? 0,
+    pendingMinor: pending?.amount ?? 0,
+    sentMinor: sent?.amount ?? 0,
   };
 }

@@ -261,6 +261,8 @@ export interface StoryView {
   seen: boolean;
   /** Distinct viewers; only present for accounts the viewer manages */
   views: number | null;
+  /** The three newest viewers (avatar stack on one's own Story); only for accounts the viewer manages */
+  recentViewers?: AccountSummary[];
   overlays: StoryOverlay[];
   /** Present when the Story has a poll. counts: per option, for managers and for viewers who voted; voted: the viewer's option */
   poll: { counts: number[] | null; voted: number | null } | null;

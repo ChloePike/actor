@@ -284,7 +284,7 @@ export function PointsScreen() {
             {(r) => (
               <div key={r.id} className="ledger-row">
                 <span className="grow">
-                  <span style={{ display: "block" }}>{t(`points.reason.${r.reason}` as MessageKey)}</span>
+                  <span style={{ display: "block" }}>{r.detail ? t(`points.detail.${r.detail.code}`, r.detail.params) : t(`points.reason.${r.reason}` as MessageKey)}</span>
                   <span className="ledger-row__time">{relativeTime(r.createdAt)}</span>
                 </span>
                 <b className="tnum"><Points value={Math.abs(r.delta)} sign={r.delta >= 0 ? "+" : "−"} size={15} /></b>

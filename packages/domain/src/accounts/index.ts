@@ -253,6 +253,20 @@ export async function activeIdsPage(ctx: Ctx, afterRowid: number, limit: number)
   return many<{ id: string; rowid: number }>(ctx.db.get("core"), "SELECT id, rowid FROM accounts WHERE rowid > ? AND status = 'active' ORDER BY rowid LIMIT ?", afterRowid, limit);
 }
 
+/** Whether account `a` lets the bound account (?) @mention it (accounts.mention_policy) */
+const MENTIONABLE = "(a.mention_policy = 'everyone' OR (a.mention_policy = 'following' AND EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = a.id AND f.followee_id = ?)))";
+
+/**
+ * The accounts among `ids` that let `actorId` @mention them (who can @mention me: everyone, accounts they follow,
+ * nobody). The others are not notified, not offered in pickers and not marked in group chats; the text stays as written.
+ */
+export async function mentionable(ctx: Ctx, actorId: string, ids: string[]): Promise<Set<string>> {
+  const uniq = [...new Set(ids)];
+  if (!uniq.length) return new Set();
+  const rows = await many<{ id: string }>(ctx.db.get("core"), `SELECT a.id FROM accounts a WHERE a.id IN (SELECT value FROM json_each(?)) AND ${MENTIONABLE}`, JSON.stringify(uniq), actorId);
+  return new Set(rows.map((r) => r.id));
+}
+
 /** Display-name bigram hits get re-checked in core; capped so a common gram stays one bounded read. */
 const BIGRAM_HITS = 200;
 
@@ -264,13 +278,15 @@ const BIGRAM_HITS = 200;
  * 2-character CJK name, say), use prefix ranges: usernames, then display names on accounts_display_prefix; an input
  * of exactly two non-ASCII letters also matches inside names through accounts_bigrams (most followed first).
  */
-export async function search(ctx: Ctx, q: string, kind: AccountSearchKind | undefined, limit: number): Promise<AccountCard[]> {
+export async function search(ctx: Ctx, q: string, kind: AccountSearchKind | undefined, limit: number, opts: { mention?: boolean } = {}): Promise<AccountCard[]> {
   const core = ctx.db.get("core");
   const input = q.trim();
   const handle = HANDLE.exec(input)?.[1]?.toLowerCase();
-  // Accounts that blocked the viewer do not show up for them.
-  const filterSql = `${kind ? "AND a.kind = ?" : ""} ${ctx.viewer ? "AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.account_id = a.id AND b.target_id = ? AND b.kind = 'block')" : ""}`;
-  const filterArgs = [...(kind ? [kind] : []), ...(ctx.viewer ? [ctx.viewer.id] : [])];
+  // Accounts that blocked the viewer do not show up for them; a mention picker also leaves out those the viewer may
+  // not @mention.
+  const mention = !!opts.mention && !!ctx.viewer;
+  const filterSql = `${kind ? "AND a.kind = ?" : ""} ${ctx.viewer ? "AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.account_id = a.id AND b.target_id = ? AND b.kind = 'block')" : ""} ${mention ? `AND ${MENTIONABLE}` : ""}`;
+  const filterArgs = [...(kind ? [kind] : []), ...(ctx.viewer ? [ctx.viewer.id] : []), ...(mention ? [ctx.viewer!.id] : [])];
   // Usernames are [a-z0-9_], all of which sort below "~".
   const usernamePrefix = (prefix: string) =>
     many<CardRow>(core, `SELECT ${CARD_COLS} FROM accounts a WHERE a.username >= ? AND a.username < ? AND ${LISTABLE} ${filterSql} ORDER BY a.username LIMIT ?`, prefix, `${prefix}~`, ...filterArgs, limit);
@@ -440,3 +456,4 @@ export * from "./admin.ts";
 export * from "./staff.ts";
 export * from "./notifications.ts";
 export * from "./settings.ts";
+export * from "./exports.ts";

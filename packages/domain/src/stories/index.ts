@@ -14,7 +14,7 @@ export { hlsPrefix };
 
 export { createHighlight, deleteHighlight, highlightReel, highlights, reorderHighlights, updateHighlight } from "./highlights.ts";
 export { library } from "./library.ts";
-export { createSound, sound, soundLimits, soundStories } from "./sounds.ts";
+export { createSound, sound, soundCards, soundLimits, soundStories } from "./sounds.ts";
 
 /** Daily cap from the poster's tier; the window is the last 24 hours, not the calendar day. */
 export async function quota(ctx: Ctx, authorId: string): Promise<StoryQuotaView> {
@@ -93,7 +93,7 @@ export async function create(
     const [, inserted] = await batch(db, [stmt(db, "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = ? AND ref IS NULL", `story:${id}`, media.key, actorId, media.kind), insert, ...countUse]);
     if (!inserted?.meta.changes) throw new AppError("media_in_use");
   } else await batch(db, [insert, ...countUse]);
-  const mentioned = [...new Set(overlays.flatMap((o) => (o.type === "mention" && o.accountId !== input.authorId ? [o.accountId] : [])))];
+  const mentioned = [...(await accounts.mentionable(ctx, input.authorId, overlays.flatMap((o) => (o.type === "mention" && o.accountId !== input.authorId ? [o.accountId] : []))))];
   if (mentioned.length) await ctx.jobs.dispatchMany(mentioned.map((accountId) => ({ type: "notify" as const, accountId, kind: "story_mention", actorId: input.authorId, subjectId: id })));
   return id;
 }

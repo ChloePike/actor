@@ -28,6 +28,8 @@ a.studio-row:hover { background: var(--surface); }
 .wizard-steps span[data-done] { background: var(--text); }
 .wizard-count { padding: 8px 16px 0; font-size: 12px; line-height: 16px; color: var(--text-muted); }
 .wizard-avatar { display: flex; align-items: center; gap: 16px; padding: 16px; }
+.wizard-avatar__actions { display: flex; flex-direction: column; gap: 8px; }
+.wizard-ai-avatar { width: 160px; height: 160px; border-radius: 50%; object-fit: cover; align-self: center; background: var(--placeholder); }
 .wizard-field { padding: 12px 16px 0; }
 .wizard-label { padding: 16px 16px 8px; font-size: 12px; line-height: 16px; color: var(--text-muted); }
 .wizard-chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px; }
@@ -92,6 +94,10 @@ a.studio-row:hover { background: var(--surface); }
 .queue-card__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .queue-thumb { flex: none; display: block; overflow: hidden; background: var(--placeholder); }
 .queue-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* Queue editor (board QueueEdit) */
+.queue-edit__picture { display: flex; gap: 8px; padding: 0 16px; }
+.queue-edit__actions { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
+.queue-edit__when { min-height: 64px; }
 .queue-line { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
 .queue-line:hover { background: var(--surface); }
 .queue-line:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }

@@ -40,6 +40,16 @@ export const AiLookRequest = v.object({
   count: v.picklist(AI_IMAGE_COUNTS),
 });
 
+/**
+ * POST /ai/avatars: an avatar for a Character that is still being created (the creation wizard), from a description.
+ * Paid like a look candidate (AiLookInfo from GET /ai/avatars/info); the picture is the viewer's own scanned upload,
+ * so it goes in as the new Character's avatarKey. Polled with GET /ai/images/:id.
+ */
+export const AiAvatarRequest = v.object({
+  description: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(AI_PROMPT_MAX)),
+  nsfw: v.optional(v.boolean(), false),
+});
+
 /** GET /ai/images/info: the prices and the viewer's balance */
 export interface AiImageInfo {
   pointsPerImage: number;
@@ -47,7 +57,7 @@ export interface AiImageInfo {
   balance: number;
 }
 
-/** GET /ai/looks/:characterId/info: the price per candidate picture and the owner's balance */
+/** GET /ai/looks/:characterId/info and GET /ai/avatars/info: the price per candidate picture and the owner's balance */
 export interface AiLookInfo {
   pointsPerImage: number;
   balance: number;

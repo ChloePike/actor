@@ -88,6 +88,8 @@
 
 .adm-banner { margin: 16px 24px 0; padding: 12px 16px; border-radius: 12px; background: var(--surface); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .adm-num { width: 96px; }
+.adm-dates { display: inline-flex; align-items: center; gap: 6px; }
+.adm-date { height: 34px; box-sizing: border-box; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: transparent; color: inherit; font: inherit; font-size: 13px; }
 .adm-inline { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
 .adm-inline > * { flex: 1; min-width: 120px; }
 .adm-inline > .sui-btn { flex: none; min-width: 0; }
@@ -143,6 +145,7 @@
 .adm-actions > * { width: 100%; }
 .adm-thumbline { display: flex; align-items: center; gap: 10px; min-width: 0; max-width: 420px; }
 .adm-thumb { flex: none; width: 36px; height: 36px; border-radius: 6px; background: var(--placeholder) center / cover; }
+.adm-cover { flex: none; width: 30px; height: 40px; border-radius: 6px; background: var(--placeholder) center / cover; }
 .adm-ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adm-wrap { display: block; min-width: 200px; white-space: normal; font-size: 14px; line-height: 20px; }
 .adm-preview { aspect-ratio: 4 / 3; border-radius: 16px; background: var(--placeholder) center / cover; }
