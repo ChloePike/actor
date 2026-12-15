@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import {
+  answer,
+  answers,
   create,
   createHighlight,
   deleteHighlight,
@@ -12,11 +14,13 @@ import {
   like,
   markReplied,
   markSeen,
+  react,
   reel,
   remove,
   reorderHighlights,
   replyTarget,
   sweepExpired,
+  tip,
   updateHighlight,
   viewers,
   vote,
@@ -220,5 +224,91 @@ describe("library", () => {
     // Purging the Story keeps a library object
     await remove(ctx("alice"), "alice", id);
     expect(content.prepare("SELECT COUNT(*) AS n FROM media WHERE key = 'u/alice/3.mp4'").get()).toEqual({ n: 1 });
+  });
+});
+
+describe("Q&A sticker", () => {
+  const ask = (n = 1) =>
+    create(ctx("alice"), "alice", { authorId: "alice", media: upload("alice", n), nsfw: false, overlays: [{ type: "question", prompt: "Ask me anything", x: 0.5, y: 0.6, scale: 1, rotation: 0 }] });
+
+  it("takes one final answer per viewer, notifies the author and lists answers to managers only", async () => {
+    const id = await ask();
+    await answer(ctx("bob"), "bob", id, "Favourite film?");
+    await answer(ctx("bob", NOW + 1), "bob", id, "Changed my mind");
+    await answer(ctx("carol", NOW + 2), "carol", id, "Where was this taken?");
+    expect(env.jobs.filter((j) => j.type === "notify" && j.kind === "story_answer")).toEqual([
+      { type: "notify", accountId: "alice", kind: "story_answer", actorId: "bob", subjectId: id },
+      { type: "notify", accountId: "alice", kind: "story_answer", actorId: "carol", subjectId: id },
+    ]);
+    const first = await answers(ctx("alice"), "alice", id, undefined, 1);
+    expect(first.items.map((a) => [a.account.id, a.text])).toEqual([["carol", "Where was this taken?"]]);
+    const rest = await answers(ctx("alice"), "alice", id, first.next!, 5);
+    expect(rest).toMatchObject({ items: [{ account: { id: "bob" }, text: "Favourite film?" }], next: null });
+    await expect(answers(ctx("bob"), "bob", id, undefined, 5)).rejects.toMatchObject({ code: "forbidden" });
+
+    expect((await reel(ctx("alice"), "alice")).items[0]).toMatchObject({ answers: 2, answered: false });
+    expect((await reel(ctx("bob"), "alice")).items[0]).toMatchObject({ answers: null, answered: true });
+    // Answering counts as a view
+    expect(content.prepare("SELECT views FROM stories").get()).toEqual({ views: 2 });
+
+    await remove(ctx("alice"), "alice", id);
+    expect(count("SELECT COUNT(*) AS n FROM story_answers")).toBe(0);
+  });
+
+  it("refuses answers to Stories without a question and to your own", async () => {
+    const plain = await post(1);
+    await expect(answer(ctx("bob"), "bob", plain, "hi")).rejects.toMatchObject({ code: "bad_request" });
+    const id = await ask(2);
+    await expect(answer(ctx("alice"), "alice", id, "hi")).rejects.toMatchObject({ code: "bad_request" });
+  });
+});
+
+describe("reactions", () => {
+  it("keeps the latest reaction per viewer, shows it to the owner and notifies only the first time", async () => {
+    const id = await post(1);
+    await react(ctx("bob"), "bob", id, "\u{1F525}");
+    await react(ctx("bob"), "bob", id, "\u{1F602}");
+    expect(env.jobs.filter((j) => j.type === "notify" && j.kind === "story_reaction")).toEqual([
+      { type: "notify", accountId: "alice", kind: "story_reaction", actorId: "bob", subjectId: id },
+    ]);
+    expect((await reel(ctx("bob"), "alice")).items[0]!.reaction).toBe("\u{1F602}");
+    expect((await viewers(ctx("alice"), "alice", id, undefined, 10)).items).toMatchObject([{ account: { id: "bob" }, reaction: "\u{1F602}" }]);
+    expect(content.prepare("SELECT views FROM stories").get()).toEqual({ views: 1 });
+    await expect(react(ctx("alice"), "alice", id, "\u{1F602}")).rejects.toMatchObject({ code: "bad_request" });
+  });
+});
+
+describe("tips", () => {
+  const points = (id: string) => env.commerce.prepare("SELECT balance, earnings FROM points_balance WHERE account_id = ?").get(id) as { balance: number; earnings: number } | undefined;
+  beforeEach(() => {
+    env.commerce.prepare("INSERT INTO points_balance (account_id, balance, updated_at) VALUES ('bob', 100, 0)").run();
+    env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, owner_id, status, created_at, updated_at) VALUES ('chara', 'character', 'chara', 'Chara', 'alice', 'active', 0, 0)").run();
+  });
+
+  it("pays the author minus the fee once per idempotency key, only while they are in the creator program", async () => {
+    const id = await post(1);
+    await expect(tip(ctx("bob"), "bob", id, 50, null, "k1")).rejects.toMatchObject({ code: "creator_program_required" });
+    expect((await reel(ctx("bob"), "alice")).tippable).toBe(false);
+
+    env.core.prepare("INSERT INTO creator_program (account_id, status, applied_at) VALUES ('alice', 'approved', 0)").run();
+    expect((await reel(ctx("bob"), "alice")).tippable).toBe(true);
+    expect((await reel(ctx("alice"), "alice")).tippable).toBe(false);
+    const t1 = await tip(ctx("bob"), "bob", id, 50, null, "k1");
+    expect(await tip(ctx("bob"), "bob", id, 50, null, "k1")).toBe(t1);
+    expect(points("bob")).toEqual({ balance: 50, earnings: 0 });
+    expect(points("alice")).toEqual({ balance: 0, earnings: 40 });
+    expect(env.commerce.prepare("SELECT id, subject, subject_id FROM tips").all()).toEqual([{ id: t1, subject: "story", subject_id: id }]);
+    expect(env.jobs.filter((j) => j.type === "notify" && j.kind === "tip")).toHaveLength(1);
+    await expect(tip(ctx("bob"), "bob", id, 80, null, "k2")).rejects.toMatchObject({ code: "payment_required" });
+    await expect(tip(ctx("alice"), "alice", id, 10, null, "k3")).rejects.toMatchObject({ code: "bad_request" });
+  });
+
+  it("does not let a manager tip the Character they run", async () => {
+    env.core.prepare("INSERT INTO creator_program (account_id, status, applied_at) VALUES ('chara', 'approved', 0)").run();
+    const id = await create(ctx("alice"), "alice", { authorId: "chara", media: upload("alice", 1), nsfw: false });
+    env.commerce.prepare("INSERT INTO points_balance (account_id, balance, updated_at) VALUES ('alice', 100, 0)").run();
+    await expect(tip(ctx("alice"), "alice", id, 10, null, "k1")).rejects.toMatchObject({ code: "bad_request" });
+    await tip(ctx("bob"), "bob", id, 10, null, "k2");
+    expect(points("chara")).toEqual({ balance: 0, earnings: 8 });
   });
 });

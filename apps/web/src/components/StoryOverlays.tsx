@@ -41,6 +41,7 @@ function Face({ o }: { o: StoryOverlay | StoryOverlayInput }) {
         </span>
       );
     case "poll":
+    case "question":
       return null;
   }
 }
@@ -74,10 +75,29 @@ function Poll({ o, result, onVote }: { o: Extract<StoryOverlay, { type: "poll" }
 }
 
 /**
+ * Q&A sticker. A viewer who has not answered taps it to answer (onAnswer); everyone else sees the prompt, and the
+ * viewer who answered sees that it was sent.
+ */
+function Question({ prompt, answered, onAnswer }: { prompt: string; answered?: boolean; onAnswer?: () => void }) {
+  const t = useT();
+  const field = answered ? t("stories.question.sent") : t("stories.question.placeholder");
+  return (
+    <div className="story-ov__poll" role="group" aria-label={prompt}>
+      <b dir="auto">{prompt}</b>
+      {onAnswer && !answered ? (
+        <button type="button" className="story-ov__option story-ov__field" onClick={onAnswer}>{field}</button>
+      ) : (
+        <span className="story-ov__option story-ov__field">{field}</span>
+      )}
+    </div>
+  );
+}
+
+/**
  * Overlays as the viewer sees them. Mentions, links and the poll take taps (and stop them from reaching the tap
  * layer that moves between Stories); text and emoji let taps through.
  */
-export function StoryOverlays({ story, onVote }: { story: StoryView; onVote?: (option: number) => void }) {
+export function StoryOverlays({ story, onVote, onAnswer }: { story: StoryView; onVote?: (option: number) => void; onAnswer?: () => void }) {
   const stop = (e: React.PointerEvent) => e.stopPropagation();
   return (
     <div className="story-ov" aria-hidden={!story.overlays.length || undefined}>
@@ -101,6 +121,13 @@ export function StoryOverlays({ story, onVote }: { story: StoryView; onVote?: (o
           return (
             <div key={i} className="story-ov__item story-ov__item--live" style={style} onPointerDown={stop} onPointerUp={stop}>
               <Poll o={o} result={story.poll} onVote={onVote} />
+            </div>
+          );
+        }
+        if (o.type === "question") {
+          return (
+            <div key={i} className="story-ov__item story-ov__item--live" style={style} onPointerDown={stop} onPointerUp={stop}>
+              <Question prompt={o.prompt} answered={story.answered} onAnswer={onAnswer} />
             </div>
           );
         }
@@ -148,7 +175,7 @@ export function OverlayEditor({ overlays, onChange }: { overlays: StoryOverlayIn
             setSelected(i);
           }}
         >
-          {o.type === "poll" ? <Poll o={o} result={null} /> : <Face o={o} />}
+          {o.type === "poll" ? <Poll o={o} result={null} /> : o.type === "question" ? <Question prompt={o.prompt} /> : <Face o={o} />}
           {selected === i ? (
             <button
               type="button"
@@ -202,8 +229,9 @@ export function OverlayForm({ kind, onAdd }: { kind: OverlayKind; onAdd: (o: Sto
     else if (kind === "mention") onAdd({ type: "mention", username: text.trim().replace(/^@/, ""), ...CENTER });
     else if (kind === "link") onAdd({ type: "link", url, label: label.trim() || undefined, ...CENTER });
     else if (kind === "poll") onAdd({ type: "poll", question: text.trim(), options: options.map((o) => o.trim()).filter(Boolean), ...CENTER, y: 0.6 });
+    else if (kind === "question") onAdd({ type: "question", prompt: text.trim(), ...CENTER, y: 0.6 });
   };
-  const max = { text: 200, mention: 30, link: 500, poll: 80 }[kind];
+  const max = { text: 200, mention: 30, link: 500, poll: 80, question: 80 }[kind];
   return (
     <form
       className="page-section stack"

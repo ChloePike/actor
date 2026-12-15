@@ -231,7 +231,7 @@ describe("transfer", () => {
     commerce.raw.exec("INSERT INTO points_balance (account_id, balance, earnings, updated_at) VALUES ('u1', 100, 0, 0)");
     const input = { payerId: "u1", payeeId: "u2", points: 60, paidReason: "tip_sent" as const, earnedReason: "tip_received" as const, ref: { type: "tip", id: "t1" }, idemKey: "tip1" };
     await transfer(ctx, input);
-    await expect(transfer(ctx, input)).resolves.toEqual({ fee: 12, net: 48 });
+    await expect(transfer(ctx, input)).resolves.toEqual({ fee: 12, net: 48, replayed: true });
     expect(await balance(ctx, "u1")).toEqual({ balance: 40, earnings: 0, granted: 0, nextExpiry: null });
     expect((await balance(ctx, "u2")).earnings).toBe(48);
   });

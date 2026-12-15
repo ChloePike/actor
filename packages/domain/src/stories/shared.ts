@@ -1,6 +1,7 @@
 import type { AccountSummary, MediaView, StoryOverlay, StoryView } from "@app/contracts";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
+import * as creator from "../creator/index.ts";
 import * as graph from "../graph/index.ts";
 
 export const DAY = 24 * 3600_000;
@@ -26,6 +27,11 @@ export async function access(ctx: Ctx, authorId: string): Promise<{ canManage: b
   return rel.canView ? { canManage: rel.manages } : null;
 }
 
+/** Whether the viewer gets a tip button: not on Stories they manage, and only for creator-program members */
+export async function tippable(ctx: Ctx, authorId: string, canManage: boolean): Promise<boolean> {
+  return !canManage && (await creator.status(ctx, authorId)) === "approved";
+}
+
 /** HLS output prefix of a video upload; the transcode job writes there */
 export function hlsPrefix(key: string): string {
   return key.replace(/\.[a-z0-9]+$/, "") + "/hls";
@@ -42,12 +48,13 @@ export function mediaView(ctx: Ctx, m: StoredMedia): MediaView {
   };
 }
 
-/** Story columns plus the viewer's own state; bind the viewer id twice, before the query's own parameters. */
-export const STORY_SELECT = `SELECT s.id, s.media, s.nsfw, s.views, s.likes, s.overlays, s.poll_counts, s.created_at,
-    v.viewer_id IS NOT NULL AS seen, COALESCE(v.liked, 0) AS liked, p.option AS voted
+/** Story columns plus the viewer's own state; bind the viewer id three times, before the query's own parameters. */
+export const STORY_SELECT = `SELECT s.id, s.media, s.nsfw, s.views, s.likes, s.answers, s.overlays, s.poll_counts, s.created_at,
+    v.viewer_id IS NOT NULL AS seen, COALESCE(v.liked, 0) AS liked, v.reaction, p.option AS voted, a.story_id IS NOT NULL AS answered
   FROM stories s
   LEFT JOIN story_views v ON v.story_id = s.id AND v.viewer_id = ?
-  LEFT JOIN story_poll_votes p ON p.story_id = s.id AND p.voter_id = ?`;
+  LEFT JOIN story_poll_votes p ON p.story_id = s.id AND p.voter_id = ?
+  LEFT JOIN story_answers a ON a.story_id = s.id AND a.responder_id = ?`;
 
 export interface StoryRow {
   id: string;
@@ -55,12 +62,15 @@ export interface StoryRow {
   nsfw: number;
   views: number;
   likes: number;
+  answers: number;
   overlays: string | null;
   poll_counts: string | null;
   created_at: number;
   seen: number;
   liked: number;
+  reaction: string | null;
   voted: number | null;
+  answered: number;
 }
 
 /**
@@ -88,6 +98,9 @@ export async function storyViews(ctx: Ctx, rows: StoryRow[], canManage: boolean)
       poll: counts ? { counts: canManage || r.voted !== null ? counts : null, voted: r.voted } : null,
       liked: !!r.liked,
       likes: canManage ? r.likes : null,
+      answered: !!r.answered,
+      answers: canManage ? r.answers : null,
+      reaction: r.reaction,
     };
   });
 }

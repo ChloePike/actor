@@ -1,11 +1,13 @@
-import type { Page, StoryOverlay, StoryOverlayInput, StoryQuotaView, StoryReelView, StoryRingView, StoryView, StoryViewerView } from "@app/contracts";
+import type { Page, StoryAnswerView, StoryOverlay, StoryOverlayInput, StoryQuotaView, StoryReelView, StoryRingView, StoryView, StoryViewerView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, many, one, placeholders, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
+import * as commerce from "../commerce/index.ts";
 import type { TierEntitlements } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
+import * as creator from "../creator/index.ts";
 import * as graph from "../graph/index.ts";
-import { access, DAY, hlsPrefix, mediaView, STORY_SELECT, storyViews, type StoredMedia, type StoryRow } from "./shared.ts";
+import { access, DAY, hlsPrefix, mediaView, STORY_SELECT, storyViews, tippable, type StoredMedia, type StoryRow } from "./shared.ts";
 
 export { hlsPrefix };
 
@@ -154,13 +156,14 @@ export async function reel(ctx: Ctx, username: string): Promise<StoryReelView> {
   if (!allowed) throw new AppError("not_found");
   const { canManage } = allowed;
   const viewer = ctx.viewer?.id ?? "";
-  const [summaries, rows] = await Promise.all([
+  const [summaries, rows, tips] = await Promise.all([
     accounts.summaries(ctx, [author.id]),
-    many<StoryRow>(ctx.db.get("content"), `${STORY_SELECT} WHERE s.author_id = ? AND s.expires_at > ? AND s.removed_at IS NULL ORDER BY s.id LIMIT 100`, viewer, viewer, author.id, ctx.now),
+    many<StoryRow>(ctx.db.get("content"), `${STORY_SELECT} WHERE s.author_id = ? AND s.expires_at > ? AND s.removed_at IS NULL ORDER BY s.id LIMIT 100`, viewer, viewer, viewer, author.id, ctx.now),
+    tippable(ctx, author.id, canManage),
   ]);
   const account = summaries.get(author.id);
   if (!account) throw new AppError("not_found");
-  return { account, items: await storyViews(ctx, rows, canManage), canManage };
+  return { account, items: await storyViews(ctx, rows, canManage), canManage, tippable: tips };
 }
 
 /**
@@ -182,9 +185,9 @@ export async function viewers(ctx: Ctx, actorId: string, storyId: string, cursor
   if (!s) throw new AppError("not_found");
   if (!(await accounts.canManage(ctx, actorId, s.author_id))) throw new AppError("forbidden");
   const c = decodeCursor(cursor);
-  const rows = await many<{ viewer_id: string; created_at: number; liked: number; replied: number }>(
+  const rows = await many<{ viewer_id: string; created_at: number; liked: number; replied: number; reaction: string | null }>(
     db,
-    `SELECT viewer_id, created_at, liked, replied FROM story_views INDEXED BY story_views_recent
+    `SELECT viewer_id, created_at, liked, replied, reaction FROM story_views INDEXED BY story_views_recent
       WHERE story_id = ? AND viewer_id <> ? ${c ? "AND (created_at, viewer_id) < (?, ?)" : ""}
       ORDER BY created_at DESC, viewer_id DESC LIMIT ?`,
     storyId,
@@ -197,7 +200,7 @@ export async function viewers(ctx: Ctx, actorId: string, storyId: string, cursor
   return {
     items: page.flatMap((r) => {
       const account = summaries.get(r.viewer_id);
-      return account ? [{ account, viewedAt: new Date(r.created_at).toISOString(), liked: !!r.liked, replied: !!r.replied }] : [];
+      return account ? [{ account, viewedAt: new Date(r.created_at).toISOString(), liked: !!r.liked, replied: !!r.replied, reaction: r.reaction }] : [];
     }),
     next: rows.length > limit && last ? encodeCursor([last.created_at, last.viewer_id]) : null,
   };
@@ -212,7 +215,7 @@ export async function remove(ctx: Ctx, actorId: string, storyId: string): Promis
 
 
 /**
- * Delete Stories with their views, votes and Highlight entries and the uploads they claimed, in one batch. A
+ * Delete Stories with their views, votes, answers and Highlight entries and the uploads they claimed, in one batch. A
  * Highlight left without Stories goes too. The R2 objects (the upload and, for videos, its HLS output) are deleted by
  * a media.delete job.
  */
@@ -233,6 +236,7 @@ export async function purge(ctx: Ctx, storyIds: string[]): Promise<void> {
     stmt(db, `UPDATE highlights SET cover_story_id = NULL WHERE cover_story_id IN (${ids})`, ...storyIds),
     stmt(db, `DELETE FROM highlight_items WHERE story_id IN (${ids})`, ...storyIds),
     stmt(db, `DELETE FROM story_poll_votes WHERE story_id IN (${ids})`, ...storyIds),
+    stmt(db, `DELETE FROM story_answers WHERE story_id IN (${ids})`, ...storyIds),
     stmt(db, `DELETE FROM story_views WHERE story_id IN (${ids})`, ...storyIds),
     stmt(db, `DELETE FROM stories WHERE id IN (${ids})`, ...storyIds),
     stmt(db, `DELETE FROM media WHERE ref IN (${ids})`, ...refs),
@@ -292,21 +296,22 @@ export async function byMedia(ctx: Ctx, key: string): Promise<{ id: string; auth
   return s && { id: s.id, authorId: s.author_id, postedBy: s.posted_by };
 }
 
-interface Target { author_id: string; media: string; nsfw: number; poll_counts: string | null }
+interface Target { author_id: string; media: string; nsfw: number; overlays: string | null; poll_counts: string | null; canManage: boolean }
 
 /**
- * A Story the viewer can like, vote on or reply to: visible to them, not taken down, and live or kept in a
- * Highlight. Not their own.
+ * A Story the viewer can like, vote on, answer, react to, tip or reply to: visible to them, not taken down, and live
+ * or kept in a Highlight. Not their own.
  */
 async function target(ctx: Ctx, viewerId: string, storyId: string): Promise<Target> {
-  const s = await one<Target & { expires_at: number; pinned: number; removed_at: number | null }>(
+  const s = await one<Omit<Target, "canManage"> & { expires_at: number; pinned: number; removed_at: number | null }>(
     ctx.db.get("content"),
-    "SELECT author_id, media, nsfw, poll_counts, expires_at, pinned, removed_at FROM stories WHERE id = ?",
+    "SELECT author_id, media, nsfw, overlays, poll_counts, expires_at, pinned, removed_at FROM stories WHERE id = ?",
     storyId,
   );
-  if (!s || s.removed_at !== null || (s.expires_at <= ctx.now && !s.pinned) || !(await access(ctx, s.author_id))) throw new AppError("not_found");
+  const allowed = s && s.removed_at === null && (s.expires_at > ctx.now || s.pinned) ? await access(ctx, s.author_id) : null;
+  if (!s || !allowed) throw new AppError("not_found");
   if (s.author_id === viewerId) throw new AppError("bad_request");
-  return s;
+  return { ...s, canManage: allowed.canManage };
 }
 
 /** Inserts the view row when the viewer interacts before the view was recorded, counting it as a view */
@@ -359,4 +364,74 @@ export async function replyTarget(ctx: Ctx, viewerId: string, storyId: string): 
 export async function markReplied(ctx: Ctx, viewerId: string, storyId: string): Promise<void> {
   const db = ctx.db.get("content");
   await batch(db, [...viewStmts(ctx, viewerId, storyId), stmt(db, "UPDATE story_views SET replied = 1 WHERE story_id = ? AND viewer_id = ?", storyId, viewerId)]);
+}
+
+/**
+ * Answer the Q&A sticker, once per viewer and final; a repeated answer changes nothing. The author is notified of
+ * each new answer.
+ */
+export async function answer(ctx: Ctx, viewerId: string, storyId: string, text: string): Promise<void> {
+  const s = await target(ctx, viewerId, storyId);
+  if (!(s.overlays && (JSON.parse(s.overlays) as StoryOverlay[]).some((o) => o.type === "question"))) throw new AppError("bad_request");
+  const db = ctx.db.get("content");
+  const [, , inserted] = await batch(db, [
+    ...viewStmts(ctx, viewerId, storyId),
+    stmt(db, "INSERT OR IGNORE INTO story_answers (story_id, responder_id, text, created_at) VALUES (?, ?, ?, ?)", storyId, viewerId, text, ctx.now),
+    stmt(db, "UPDATE stories SET answers = answers + 1 WHERE id = ? AND changes() = 1", storyId),
+  ]);
+  if (inserted?.meta.changes) await ctx.jobs.dispatch({ type: "notify", accountId: s.author_id, kind: "story_answer", actorId: viewerId, subjectId: storyId });
+}
+
+/** Answers to a Story's Q&A sticker, most recent first; managers of the author only. */
+export async function answers(ctx: Ctx, actorId: string, storyId: string, cursor: string | undefined, limit: number): Promise<Page<StoryAnswerView>> {
+  const db = ctx.db.get("content");
+  const s = await one<{ author_id: string }>(db, "SELECT author_id FROM stories WHERE id = ?", storyId);
+  if (!s) throw new AppError("not_found");
+  if (!(await accounts.canManage(ctx, actorId, s.author_id))) throw new AppError("forbidden");
+  const c = decodeCursor(cursor);
+  const rows = await many<{ responder_id: string; text: string; created_at: number }>(
+    db,
+    `SELECT responder_id, text, created_at FROM story_answers INDEXED BY story_answers_recent
+      WHERE story_id = ? ${c ? "AND (created_at, responder_id) < (?, ?)" : ""}
+      ORDER BY created_at DESC, responder_id DESC LIMIT ?`,
+    storyId,
+    ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  const summaries = await accounts.summaries(ctx, page.map((r) => r.responder_id));
+  return {
+    items: page.flatMap((r) => {
+      const account = summaries.get(r.responder_id);
+      return account ? [{ account, text: r.text, answeredAt: new Date(r.created_at).toISOString() }] : [];
+    }),
+    next: rows.length > limit && last ? encodeCursor([last.created_at, last.responder_id]) : null,
+  };
+}
+
+/**
+ * Quick reaction: one emoji per viewer, a new one replaces it. It is kept on the view row for the owner's viewers
+ * list rather than sent as a DM, so it never costs points, counts against the Character chat cap or asks a Character
+ * for a reply. Only the viewer's first reaction to a Story notifies the author.
+ */
+export async function react(ctx: Ctx, viewerId: string, storyId: string, emoji: string): Promise<void> {
+  const s = await target(ctx, viewerId, storyId);
+  const db = ctx.db.get("content");
+  const [, , first] = await batch(db, [
+    ...viewStmts(ctx, viewerId, storyId),
+    stmt(db, "UPDATE story_views SET reaction = ? WHERE story_id = ? AND viewer_id = ? AND reaction IS NULL", emoji, storyId, viewerId),
+    stmt(db, "UPDATE story_views SET reaction = ? WHERE story_id = ? AND viewer_id = ?", emoji, storyId, viewerId),
+  ]);
+  if (first?.meta.changes) await ctx.jobs.dispatch({ type: "notify", accountId: s.author_id, kind: "story_reaction", actorId: viewerId, subjectId: storyId });
+}
+
+/**
+ * Tip on a Story, paid to its author, who must be in the creator program. Managers cannot tip the accounts they
+ * run. The idempotency key makes a retried request a no-op.
+ */
+export async function tip(ctx: Ctx, fromId: string, storyId: string, points: number, note: string | null, idemKey: string): Promise<string> {
+  const s = await target(ctx, fromId, storyId);
+  if (s.canManage) throw new AppError("bad_request");
+  await creator.requireCreator(ctx, s.author_id);
+  return commerce.tip(ctx, fromId, s.author_id, points, { type: "story", id: storyId }, note, idemKey);
 }

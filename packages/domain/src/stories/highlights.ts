@@ -8,7 +8,7 @@ import { AppError, newId } from "@app/core";
 import { batch, many, one, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
-import { access, mediaView, STORY_SELECT, storyViews, type StoredMedia, type StoryRow } from "./shared.ts";
+import { access, mediaView, STORY_SELECT, storyViews, tippable, type StoredMedia, type StoryRow } from "./shared.ts";
 
 const MAX_HIGHLIGHTS = 100;
 const MAX_ITEMS = 100;
@@ -159,6 +159,7 @@ export async function highlightReel(ctx: Ctx, highlightId: string): Promise<High
       `${STORY_SELECT} JOIN highlight_items hi ON hi.story_id = s.id WHERE hi.highlight_id = ? AND s.removed_at IS NULL ORDER BY s.id LIMIT ?`,
       viewer,
       viewer,
+      viewer,
       highlightId,
       MAX_ITEMS,
     ),
@@ -167,5 +168,5 @@ export async function highlightReel(ctx: Ctx, highlightId: string): Promise<High
   const account = summaries.get(h.account_id);
   if (!account) throw new AppError("not_found");
   const items = (await storyViews(ctx, rows, allowed.canManage)).map((s) => ({ ...s, seen: true }));
-  return { account, items, canManage: allowed.canManage, highlight: view! };
+  return { account, items, canManage: allowed.canManage, tippable: await tippable(ctx, h.account_id, allowed.canManage), highlight: view! };
 }

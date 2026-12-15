@@ -91,8 +91,8 @@ with an "edited" mark), feeds (Following = fan-out plus fan-in of large accounts
 `domain/recommend`), follows and privacy (private accounts, follow requests, blocks, mutes, `graph.visibility`),
 chat over WS (paid messages, read receipts, daily Character chat cap, image scanning), Character replies and memory
 (`packages/harness`, with the nightly pass: story summary, merged and faded notes), notifications and preferences,
-Stories (viewer, composer with album/library/camera, overlays, polls, likes, DM replies, viewers, Highlights, profile
-ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
+Stories (viewer, composer with album/library/camera, overlays, polls, Q&A sticker, likes, quick reactions (kept on the
+view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
 playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
 takedown refunds), comments (post replies are posts; episode comments have likes via CounterShard key `c:<id>`,
 owner and like notifications, the AI check after the fact, reports and staff takedown as subject `comment`), explore
@@ -144,7 +144,7 @@ Open items (roughly in priority order):
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
    admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, optional `LLM_API_KEY`;
    after deploy run `POST /api/v1/admin/maintenance/post-privacy` and the recommend reindex once.
-2. Story Q&A sticker, reactions and tips; music.
+2. Sharing a Story answer to a new Story (not on the boards); Story music.
 3. Drama: "tipped the creator watches free" pricing; admin series takedown button; studio cadence UI.
 4. Explore: display-name search needs 3+ characters (trigram), so 2-character CJK names only match by username.
 5. R2 lifecycle rule for `exports/` in `sp-episodes`.

@@ -1,4 +1,4 @@
-import { CreateHighlight, CreatePost, CreateReport, CreateStory, EditPost, parseMessageReportId, PollVote, ReorderHighlights, StoryReply, UpdateHighlight } from "@app/contracts";
+import { CreateHighlight, CreatePost, CreateReport, CreateStory, EditPost, parseMessageReportId, PollVote, ReorderHighlights, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateHighlight } from "@app/contracts";
 import { ErrorCode } from "@app/contracts/realtime";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -160,6 +160,26 @@ export const contentRoutes = router()
   .post("/stories/:id/vote", async (c) => {
     const { option } = await body(c, PollVote);
     return c.json(await stories.vote(c.get("ctx"), viewerOf(c).id, c.req.param("id"), option));
+  })
+  .post("/stories/:id/answer", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const { text } = await body(c, StoryAnswer);
+    await stories.answer(c.get("ctx"), me.id, c.req.param("id"), text);
+    return c.body(null, 204);
+  })
+  .get("/stories/:id/answers", async (c) => c.json(await stories.answers(c.get("ctx"), viewerOf(c).id, c.req.param("id"), c.req.query("cursor"), limitOf(c))))
+  .put("/stories/:id/reaction", async (c) => {
+    const { emoji } = await body(c, StoryReaction);
+    await stories.react(c.get("ctx"), viewerOf(c).id, c.req.param("id"), emoji);
+    return c.body(null, 204);
+  })
+  .post("/stories/:id/tip", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, StoryTip);
+    const ctx = c.get("ctx");
+    const id = await stories.tip(ctx, me.id, c.req.param("id"), input.points, input.note ?? null, `story-tip:${me.id}:${c.req.header("idempotency-key") ?? ctx.now}`);
+    return c.json({ id }, 201);
   })
   /** A reply is a DM to the author quoting the Story; paid-message pricing and the Character chat cap apply as in chat. */
   .post("/stories/:id/reply", async (c) => {

@@ -1,10 +1,10 @@
-import type { EpisodeCommentView, EpisodeView, PointsBalance } from "@app/contracts";
+import type { EpisodeCommentView, EpisodeView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, IconButton, Icon, NameLine, Points, Sheet } from "@app/ui";
+import { Avatar, Button, IconButton, Icon, NameLine, Sheet } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { compactNumber, relativeTime } from "../lib/format.ts";
 import { useApi, usePaged } from "../lib/hooks.ts";
@@ -12,6 +12,7 @@ import { useSession } from "../lib/session.tsx";
 import { LikeButton } from "./Like.tsx";
 import { ReportMenu } from "./Report.tsx";
 import { Empty, ErrorView, ListSkeleton } from "./States.tsx";
+import { TipSheet } from "./TipSheet.tsx";
 
 /** Like, comment and tip buttons of the player rail. Likes are optimistic; counts merge through CounterShard. */
 export function EpisodeLike({ episode }: { episode: EpisodeView }) {
@@ -60,7 +61,7 @@ export function EpisodeTip({ episode }: { episode: EpisodeView }) {
       <button type="button" className="dact" aria-label={t("drama.tip.label")} onClick={() => setOpen(true)}>
         <Icon name="gift" size={28} />
       </button>
-      {open ? <TipSheet episode={episode} onClose={() => setOpen(false)} /> : null}
+      {open ? <TipSheet title={t("drama.tip.title", { n: episode.idx })} path={`/drama/episodes/${episode.id}/tip`} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
@@ -133,48 +134,6 @@ function CommentsSheet({ episode, count, onCount, onClose }: { episode: EpisodeV
         <Button type="submit" disabled={!text.trim() || send.isPending}>{t("common.send")}</Button>
       </form>
       {send.error ? <div role="alert" className="ep-comments__error">{send.error instanceof ApiError ? t(send.error.messageKey) : t("common.error.title")}</div> : null}
-    </Sheet>,
-    document.body,
-  );
-}
-
-const TIP_AMOUNTS = [10, 50, 100, 500];
-
-function TipSheet({ episode, onClose }: { episode: EpisodeView; onClose: () => void }) {
-  const t = useT();
-  const navigate = useNavigate();
-  const qc = useQueryClient();
-  const balance = useApi<PointsBalance>(["points"], "/me/points");
-  const [amount, setAmount] = useState(TIP_AMOUNTS[1]!);
-  // One key per sheet: a retried send cannot tip twice.
-  const [idempotencyKey] = useState(() => crypto.randomUUID());
-  const send = useMutation({
-    mutationFn: () => api(`/drama/episodes/${episode.id}/tip`, { method: "POST", body: { points: amount }, idempotencyKey: `${idempotencyKey}:${amount}` }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["points"] });
-      onClose();
-    },
-  });
-  const short = send.error instanceof ApiError && send.error.code === "payment_required";
-  return createPortal(
-    <Sheet title={t("drama.tip.title", { n: episode.idx })} onClose={onClose}>
-      <div className="stack" style={{ padding: "8px 20px 20px" }}>
-        <div className="row" style={{ flexWrap: "wrap" }}>
-          {TIP_AMOUNTS.map((n) => (
-            <Chip key={n} selected={n === amount} onClick={() => setAmount(n)}>
-              <Points value={n} />
-            </Chip>
-          ))}
-        </div>
-        {balance.data ? <div className="muted">{t("points.balance")} · <Points value={balance.data.balance} /></div> : null}
-        <Button block disabled={send.isPending} onClick={() => send.mutate()}>{t("drama.tip.send", { n: amount })}</Button>
-        {send.error ? (
-          <div role="alert" className="row">
-            <span className="grow">{send.error instanceof ApiError ? t(send.error.messageKey) : t("common.error.title")}</span>
-            {short ? <Button variant="secondary" size="sm" onClick={() => navigate("/points")}>{t("drama.noPoints.topup")}</Button> : null}
-          </div>
-        ) : null}
-      </div>
     </Sheet>,
     document.body,
   );
