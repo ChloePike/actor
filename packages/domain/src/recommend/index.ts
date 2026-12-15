@@ -193,7 +193,8 @@ async function postSources(ctx: Ctx, authors: string[], s: Settings): Promise<So
       ? many<Row>(
           db,
           `SELECT ${POST_COLS} FROM posts INDEXED BY posts_author
-            WHERE author_id IN (${placeholders(authors.length)}) AND status = 'published' AND kind <> 'reply' AND id > ? ORDER BY id DESC LIMIT 100`,
+            WHERE author_id IN (${placeholders(authors.length)}) AND status = 'published' AND kind <> 'reply' AND kind IN ('post', 'quote') AND id > ?
+            ORDER BY id DESC LIMIT 100`,
           ...authors,
           minId,
         )
