@@ -23,6 +23,7 @@ export { coreNotes, recall, noteLine, weekdayDate } from "./memory/select";
 export { recallPool } from "./memory/pool";
 export { noteRecall } from "./memory/recall";
 export { buildScrubPrompt, mentioning, parseScrub } from "./memory/scrub";
+export { buildSummaryPrompt, parseSummary } from "./memory/summary";
 export { LocalVectorStore, within, type NoteVector, type VectorHit, type VectorStore } from "./memory/vectors";
 
 export { crisisCountry, type Whereabouts } from "./safety/crisisCountry";

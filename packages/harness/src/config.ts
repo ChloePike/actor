@@ -137,6 +137,9 @@ export const HARNESS_DEFAULTS = {
     upcomingDays: 31,
     /** Cosine a faded note needs to come back as a candidate. */
     fadedMinScore: 0.6,
+    /** The relationship summary is rewritten by the memory job once this many more messages were exchanged. */
+    summaryEveryMessages: 40,
+    summaryWords: 120,
   },
   quietHours: {
     /** Characters never text first inside these local hours, unless the person is up anyway (check-ins). */

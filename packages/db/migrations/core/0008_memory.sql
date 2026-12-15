@@ -60,8 +60,9 @@ CREATE TABLE relationships (
   stage_warmth         INTEGER NOT NULL DEFAULT 0,
   flirt_days           INTEGER NOT NULL DEFAULT 0,
   flirt_day            TEXT,
-  -- Written by a summarizer that is not ported yet; the reply prompt shows them when set
+  -- Relationship summary, rewritten by the memory job every few dozen messages; story has no writer yet
   summary              TEXT,
+  summary_messages     INTEGER NOT NULL DEFAULT 0,
   story                TEXT,
   -- Set when they talked of harming themselves: the check-ins count from here (harness/safety/checkin.ts)
   check_in_from        INTEGER,

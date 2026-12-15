@@ -14,13 +14,14 @@ export async function extract(env: Env, job: Extract<Job, { type: "memory.extrac
   const theirs = lines.filter((l) => ids.has(l.id));
   if (!theirs.length) return;
   const first = lines.indexOf(theirs[0]!);
-  const context = lines.slice(Math.max(0, first - config.memory.contextMessages), first).map((l) => `${l.senderId === job.characterId ? "Character" : "Them"}: ${l.text}`);
+  const said = (l: (typeof lines)[number]) => `${l.senderId === job.characterId ? "Character" : "Them"}: ${l.text}`;
+  const context = lines.slice(Math.max(0, first - config.memory.contextMessages), first).map(said);
   await runMemoryJob(
     env.DB_CORE,
     model,
     vectorStore(env),
     job,
-    { userLines: theirs.map((l) => l.text), contextLines: context, asksLanguage: theirs.flatMap((l) => (l.asksLanguage ? [l.asksLanguage] : [])) },
+    { userLines: theirs.map((l) => l.text), contextLines: context, asksLanguage: theirs.flatMap((l) => (l.asksLanguage ? [l.asksLanguage] : [])), chat: lines.map(said) },
     await ctx.config.get("ai.default_timezone", "UTC"),
   );
 }

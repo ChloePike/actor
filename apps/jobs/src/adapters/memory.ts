@@ -1,8 +1,9 @@
 import type { Job } from "@app/core";
-import { batch, many, run, stmt } from "@app/db";
+import { batch, many, one, run, stmt } from "@app/db";
 import {
   buildExtractionPrompt,
   buildScrubPrompt,
+  buildSummaryPrompt,
   characterCard,
   config,
   mentioning,
@@ -10,6 +11,7 @@ import {
   noteRecall,
   parseExtraction,
   parseScrub,
+  parseSummary,
   planMemoryChanges,
   todayFor,
   type CharacterProfile,
@@ -139,7 +141,7 @@ export async function runMemoryJob(
   model: ModelProvider,
   store: VectorStore | null,
   job: Extract<Job, { type: "memory.extract" }>,
-  lines: { userLines: string[]; contextLines: string[]; asksLanguage: string[] },
+  lines: { userLines: string[]; contextLines: string[]; asksLanguage: string[]; /** The chat window, "Name: text", for the relationship summary */ chat: string[] },
   timeZone: string,
 ): Promise<void> {
   const people = await many<{ id: string; display_name: string; username: string | null; persona: string | null }>(
@@ -239,6 +241,7 @@ export async function runMemoryJob(
     ...(plan.inserts.some((i) => i.subject === "user") ? [stmt(db, "UPDATE relationships SET stage_warmth = stage_warmth + 1 WHERE user_id = ? AND character_id = ?", user.id, character.id)] : []),
   ];
   if (writes.length) await batch(db, writes);
+  await refreshSummary(db, model, { userId: user.id, userName, character, notes: existing, lines: lines.chat, forgotten: [...deleted, ...forgotten.map((f) => f.text)] });
   // So the next reply can recall what was just learned; a failure here is left for the cron.
   await syncNoteVectors(db, model, store).catch((err) => console.warn("vector sync failed", String(err)));
 }
@@ -248,3 +251,33 @@ export async function markRecalled(db: D1Database, userId: string, ids: string[]
   if (ids.length) await run(db, "UPDATE memories SET recalled_count = recalled_count + 1, last_recalled_at = ? WHERE user_id = ? AND id IN (SELECT value FROM json_each(?))", Date.now(), userId, JSON.stringify(ids));
 }
 
+
+/**
+ * Rewrites the relationship summary once `config.memory.summaryEveryMessages` more messages were exchanged since the
+ * last one. A failed or unreadable rewrite keeps the previous summary and is tried again after the next exchange.
+ */
+async function refreshSummary(
+  db: D1Database,
+  model: ModelProvider,
+  a: { userId: string; userName: string; character: CharacterProfile; notes: Memory[]; lines: string[]; forgotten: string[] },
+): Promise<void> {
+  const rel = await one<{ summary: string | null; summary_messages: number; stage_messages: number }>(
+    db,
+    "SELECT summary, summary_messages, stage_messages FROM relationships WHERE user_id = ? AND character_id = ?",
+    a.userId,
+    a.character.id,
+  );
+  if (!rel || rel.stage_messages - rel.summary_messages < config.memory.summaryEveryMessages) return;
+  const out = await model
+    .complete({
+      purpose: "memory",
+      json: true,
+      temperature: 0,
+      maxTokens: 400,
+      messages: buildSummaryPrompt({ characterName: a.character.displayName, userName: a.userName, card: characterCard(a.character), previous: rel.summary, notes: a.notes, lines: a.lines, forgotten: a.forgotten }),
+    })
+    .catch(() => null);
+  const summary = out && parseSummary(out.text);
+  if (!summary) return;
+  await run(db, "UPDATE relationships SET summary = ?, summary_messages = ?, updated_at = ? WHERE user_id = ? AND character_id = ?", summary, rel.stage_messages, Date.now(), a.userId, a.character.id);
+}

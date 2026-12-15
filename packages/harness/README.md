@@ -30,7 +30,7 @@ sees it. Code outside it writes such characters as `\u` escapes.
 3. `labelTurn` (purpose `classify`) reads the turn while the reply is written; `writeReply` reviews the draft
    (role breaks, language, crisis line, history support; at most two extra calls) and writes again in a safety mode
    the read caught. High-risk turns are checked against the constitution.
-4. Texts go to the Conversation DO with their times (`scheduleReply`); its alarm shows typing and sends each one.
+4. Texts go to the Conversation DO with their times (`scheduleReply`, queue in `apps/realtime/src/reply-queue.ts`); its alarm shows typing and sends each one.
    Alarms beat delayed queue messages here: one DO wake per step, against a queue operation, a Worker invocation and
    an RPC per text. A new message from the person drops what is still waiting.
 5. After the last text, `memory.extract` runs as a delayed queue job.
@@ -52,8 +52,14 @@ sees it. Code outside it writes such characters as `\u` escapes.
 - Relationship stages count days, messages and warmth; Emberlit's sparks and gifts are not here.
 - Time zone: accounts have none yet, so the person's local day uses admin config `ai.default_timezone`.
 - Crisis country: the stated country (`ai_user_signals`, read by the classifier) and the latest session's country.
-- Relationship summary and story summary: Emberlit's nightly job wrote them. The columns exist and the prompt shows
-  them; nothing writes them yet.
+- Relationship summary: Emberlit's nightly "dream" pass rewrote it with much else. Here only the summary is kept,
+  from the same instruction (`data/prompts/memory/summary.md`), rewritten by the memory job every
+  `summaryEveryMessages` messages. The story summary and note fading (`faded`) have no writer: both came from that
+  nightly pass, which is not ported.
+- Owner takeover: a message from the Character that `postAsCharacter` did not write counts as its owner writing.
+  The chat has no way yet for an owner to write as their Character (the realtime ticket is only ever for the
+  signed-in account), so this holds back nothing until that path exists; it must send through `Conversation.send`.
+- Character studio fields (speaking style, topics, appearance) go on the card.
 - Model calls go through `packages/model` (`ModelProvider`, per-purpose routes).
 - Dates are stored as epoch milliseconds, the repo convention; the harness works in ISO strings.
 

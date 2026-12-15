@@ -121,3 +121,17 @@ describe("scrub", () => {
     expect(parseScrub("nonsense", { s: texts.s })).toBeNull();
   });
 });
+
+describe("relationship summary", () => {
+  it("asks with the previous summary, the notes, the chat and what to forget, and reads the answer", async () => {
+    const { buildSummaryPrompt, parseSummary } = await import("./summary");
+    const msgs = buildSummaryPrompt({ characterName: "Caelan", userName: "Mia", card: "Spymaster.", previous: "Rivals.", notes: [mem("a", "c1", "Lives in Leeds.")], lines: ["Them: hi"], forgotten: ["Her ex Tom."] });
+    expect(msgs[0]!.content).toMatch(/under 120 words/);
+    expect(msgs[1]!.content).toContain("Previous relationship summary: Rivals.");
+    expect(msgs[1]!.content).toContain("- Lives in Leeds.");
+    expect(msgs[1]!.content).toContain("Mia asked to forget:\n- Her ex Tom.");
+    expect(parseSummary('```json\n{"relationshipSummary":" Rivals who trade tea. "}\n```')).toBe("Rivals who trade tea.");
+    expect(parseSummary('{"relationshipSummary":""}')).toBeNull();
+    expect(parseSummary("nope")).toBeNull();
+  });
+});
