@@ -15,7 +15,7 @@ describe("announcement push", () => {
     add.run("a4", "human", "a4", 1, "en", "suspended");
     add.run("a5", "human", "a5", 1, "en", "active");
     const sub = env.core.prepare("INSERT INTO push_subscriptions (endpoint, account_id, p256dh, auth, created_at) VALUES (?, ?, 'k', 'a', 0)");
-    for (const [e, a] of [["e1", "a1"], ["e1b", "a1"], ["e2", "a2"], ["e3", "a3"], ["e4", "a4"], ["e5", "a5"]]) sub.run(e, a);
+    for (const [e, a] of [["e1", "a1"], ["e1b", "a1"], ["e2", "a2"], ["e3", "a3"], ["e4", "a4"], ["e5", "a5"]] as const) sub.run(e, a);
     const ctx = (now: number) => testCtx(env, { id: "staff", tier: 0 }, now);
 
     const id = await saveAnnouncement(ctx(T0), "staff", null, { title: "T", body: "B", linkUrl: null, audience: "members", locale: "en", startsAt: T0 + 20 * HOUR, endsAt: null, push: true });

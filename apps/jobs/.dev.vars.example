@@ -13,3 +13,5 @@ PAYMENT_WEBHOOK_SECRET=local-dev-webhook-secret
 VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=
 VAPID_SUBJECT=mailto:you@example.com
+# Edge cache purge (production only): leave empty locally, purges are then skipped
+CF_PURGE_TOKEN=

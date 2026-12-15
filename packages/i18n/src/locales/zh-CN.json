@@ -2581,5 +2581,20 @@
   "admin.copy.import": "导入",
   "admin.copy.export": "导出",
   "admin.copy.importHint": "导出为按语言和键名分组的 JSON 文件；导入同样格式的文件会覆盖其中的键，其他覆盖保持不变。",
-  "admin.copy.importInvalid": "文件格式不对，或包含不存在的键名，没有保存任何内容。"
+  "admin.copy.importInvalid": "文件格式不对，或包含不存在的键名，没有保存任何内容。",
+  "chat.preview.contact": "[名片]",
+  "chat.preview.location": "[位置]",
+  "chat.preview.music": "[音乐]",
+  "chat.attach.contact": "名片",
+  "chat.attach.location": "位置",
+  "chat.reply": "回复",
+  "chat.replying": "回复 {name}",
+  "chat.replyCancel": "取消回复",
+  "chat.saveImage": "收藏图片",
+  "chat.contact.title": "发送名片",
+  "chat.contact.unavailable": "该账号不可用",
+  "chat.sound.unavailable": "该音频不可用",
+  "chat.intro.starter": "聊聊{topic}",
+  "chat.intro.starters": "开场话题",
+  "sounds.share": "发到聊天"
 }

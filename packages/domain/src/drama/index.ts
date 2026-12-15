@@ -2,7 +2,7 @@
  * Drama: a series belongs to one lead Character (plus supporting cast). Episodes are not generated here:
  * the external studio, authorized via OIDC (scope drama:write), delivers them through ingestEpisode.
  */
-import type { AccountSummary, AdminSeriesView, DramaCadence, DramaFeedItem, DramaGenre, DramaPricing, EpisodeCommentTarget, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesStatus, SeriesView, StudioSeries } from "@app/contracts";
+import type { AccountSummary, AdminSeriesView, DramaCadence, DramaFeedItem, DramaGenre, DramaPricing, EpisodeCommentTarget, EpisodePlayback, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesStatus, SeriesView, StudioSeries } from "@app/contracts";
 import { AppError, commentCounterKey, decodeCursor, encodeCursor, episodeCounterKey, episodeSourcePrefix, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt, type Db } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -284,8 +284,13 @@ export async function follow(ctx: Ctx, accountId: string, seriesId: string, on: 
 interface SeriesRow { id: string; title: string; synopsis: string; cover_key: string | null; lead_id: string; owner_id: string; episodes: number; pricing: string; nsfw: number; score: number; last_episode_at: number | null }
 const SERIES_COLS = "id, title, synopsis, cover_key, lead_id, owner_id, episodes, pricing, nsfw, score, last_episode_at";
 
-interface EpisodeRow { id: string; idx: number; title: string; hls_key: string | null; poster_key: string | null; likes: number; comments: number }
-const EPISODE_COLS = "id, idx, title, hls_key, poster_key, likes, comments";
+interface EpisodeRow { id: string; idx: number; title: string; hls_key: string | null; poster_key: string | null; poster_moderation: string | null; likes: number; comments: number }
+const EPISODE_COLS = "id, idx, title, hls_key, poster_key, poster_moderation, likes, comments";
+
+/** A poster the AI scan blocked sits in quarantine until the block is overturned; nobody gets a URL for it meanwhile. */
+export function posterShown(e: { poster_key: string | null; poster_moderation: string | null }): boolean {
+  return !!e.poster_key && e.poster_moderation !== "blocked";
+}
 
 async function toCards(ctx: Ctx, rows: SeriesRow[], leads?: Map<string, AccountSummary>): Promise<SeriesCard[]> {
   const leadMap = leads ?? (await accounts.summaries(ctx, rows.map((r) => r.lead_id)));
@@ -412,7 +417,7 @@ async function episodeView(ctx: Ctx, e: EpisodeRow, price: number, unlocked: boo
     locked: !unlocked,
     price,
     hls: unlocked && e.hls_key ? await ctx.media.episodePlaybackUrl(e.id) : null,
-    poster: e.poster_key ? ctx.media.episodePosterUrl(e.id) : null,
+    poster: posterShown(e) ? await ctx.media.episodePosterUrl(e.id) : null,
     likes: e.likes,
     comments: e.comments,
     liked,
@@ -504,7 +509,7 @@ async function feedItems(ctx: Ctx, page: SeriesRow[]): Promise<DramaFeedItem[]> 
   if (!page.length) return [];
   const firsts = await many<EpisodeRow & { series_id: string }>(
     ctx.db.get("content"),
-    `SELECT e.id, e.series_id, e.idx, e.title, e.hls_key, e.poster_key, e.likes, e.comments FROM episodes e
+    `SELECT e.id, e.series_id, e.idx, e.title, e.hls_key, e.poster_key, e.poster_moderation, e.likes, e.comments FROM episodes e
       WHERE e.series_id IN (${placeholders(page.length)}) AND e.status = 'published'
         AND e.idx = (SELECT MIN(idx) FROM episodes WHERE series_id = e.series_id AND status = 'published')`,
     ...page.map((r) => r.id),
@@ -528,6 +533,25 @@ async function feedItems(ctx: Ctx, page: SeriesRow[]): Promise<DramaFeedItem[]> 
     items.push({ series: views[i]!, lead, episode, tippable: creators.has(row.owner_id) });
   }
   return items;
+}
+
+/**
+ * A fresh playback URL for an episode the viewer may watch now. Playback tokens live PLAYBACK_TTL_SEC and the player
+ * renews them here, so access is checked again every few minutes: a refunded unlock, a takedown or an unpublish ends
+ * playback without any check at the edge. Free episodes, tipper access and series buyers renew like any unlock.
+ */
+export async function playback(ctx: Ctx, episodeId: string): Promise<EpisodePlayback> {
+  const e = await one<{ idx: number; hls_key: string | null; series_id: string; pricing: string; owner_id: string; lead_id: string }>(
+    ctx.db.get("content"),
+    `SELECT e.idx, e.hls_key, e.series_id, s.pricing, s.owner_id, s.lead_id FROM episodes e JOIN series s ON s.id = e.series_id
+      WHERE e.id = ? AND e.status = 'published' AND s.status IN ('ongoing', 'completed')`,
+    episodeId,
+  );
+  if (!e?.hls_key || !(await forViewer(ctx, [e as unknown as SeriesRow], false)).length) throw new AppError("not_found");
+  const pricing = JSON.parse(e.pricing) as Pricing;
+  const [tipperFree] = await tippersFree(ctx, ctx.viewer?.id, [{ pricing, owner_id: e.owner_id, lead_id: e.lead_id }]);
+  if (!(await viewerUnlocked(ctx, e.series_id, pricing, e.idx, tipperFree!))) throw new AppError("forbidden");
+  return { hls: await ctx.media.episodePlaybackUrl(episodeId) };
 }
 
 /** An episode played to the end: feeds the viewer's interests and affinity to the lead (recommend.signal). */

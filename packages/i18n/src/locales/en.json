@@ -2581,5 +2581,20 @@
   "admin.copy.import": "Import",
   "admin.copy.export": "Export",
   "admin.copy.importHint": "Export downloads a JSON file grouped by locale and key; importing a file in that shape overwrites its keys and leaves other overrides as they are.",
-  "admin.copy.importInvalid": "The file is not in the export format or has unknown keys; nothing was saved."
+  "admin.copy.importInvalid": "The file is not in the export format or has unknown keys; nothing was saved.",
+  "chat.preview.contact": "[Contact]",
+  "chat.preview.location": "[Location]",
+  "chat.preview.music": "[Music]",
+  "chat.attach.contact": "Contact",
+  "chat.attach.location": "Location",
+  "chat.reply": "Reply",
+  "chat.replying": "Replying to {name}",
+  "chat.replyCancel": "Cancel reply",
+  "chat.saveImage": "Save image",
+  "chat.contact.title": "Send a contact",
+  "chat.contact.unavailable": "This account is unavailable",
+  "chat.sound.unavailable": "This sound is unavailable",
+  "chat.intro.starter": "Let's talk about {topic}",
+  "chat.intro.starters": "Conversation starters",
+  "sounds.share": "Send in a chat"
 }

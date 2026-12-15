@@ -1,11 +1,13 @@
-import type { AccountSummary, AssetPrices, AssetRequestResult } from "@app/contracts";
+import type { AccountSummary, AssetPrices, AssetRequestResult, PlaceRef } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, Composer, Icon, Points, Sheet, TextField, type IconName } from "@app/ui";
+import { Button, Chip, Composer, Icon, IconButton, Points, Sheet, TextField, type IconName } from "@app/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
+import { AccountPicker } from "./AccountPicker.tsx";
 import { formatDuration } from "./ChatThread.tsx";
+import { LocationSheet } from "./ComposeExtras.tsx";
 import { TipSheet } from "./TipSheet.tsx";
 
 /** Longest voice message */
@@ -14,23 +16,35 @@ const MAX_VOICE_MS = 5 * 60_000;
 const VOICE_TYPES = ["audio/mp4", "audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus"];
 
 /**
- * The chat composer: text, the attach sheet (photos and videos, asking a Character for a photo or video) and voice
- * messages recorded in the browser. Sending is the screen's: it gets the text, the picked files or the recording.
+ * The chat composer: text, the attach sheet (photos and videos, a contact card, a place, asking a Character for a
+ * photo or video) and voice messages recorded in the browser. Sending is the screen's: it gets the text, the picked
+ * files, the recording, the account or the place. `replying` shows the quoted message above the box.
  */
 export function ChatComposer({
   placeholder,
+  disabled,
   onText,
   onFiles,
   onVoice,
+  onContact,
+  onPlace,
   onType,
+  replying,
+  onCancelReply,
   ask,
   tipTo,
 }: {
   placeholder?: string;
+  /** Shown but not usable yet (the chat is loading) */
+  disabled?: boolean;
   onText: (text: string) => void;
   onFiles: (files: File[]) => void;
   onVoice: (file: File, durationMs: number) => void;
+  onContact: (account: AccountSummary) => void;
+  onPlace: (label: string, place: PlaceRef | null) => void;
   onType?: () => void;
+  replying?: { name: string; text: string } | null;
+  onCancelReply?: () => void;
   /** Characters in the chat that can be asked for a photo or video from their asset library */
   ask?: { conversationId: string; characters: AccountSummary[] };
   /** The other member of a DM, who can be tipped from the attach sheet */
@@ -42,6 +56,8 @@ export function ChatComposer({
   const [attach, setAttach] = useState(false);
   const [tipping, setTipping] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [contact, setContact] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [recording, setRecording] = useState(false);
   const canRecord = typeof MediaRecorder !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
   const pick = (input: HTMLInputElement) => {
@@ -59,10 +75,19 @@ export function ChatComposer({
     <>
       <input ref={photos} type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" multiple hidden onChange={(e) => pick(e.currentTarget)} />
       <input ref={videos} type="file" accept="video/mp4,video/quicktime,video/webm" hidden onChange={(e) => pick(e.currentTarget)} />
+      {replying ? (
+        <div className="chat-replying" role="status">
+          <span>
+            <b>{t("chat.replying", { name: replying.name })}</b>
+            <span dir="auto">{replying.text}</span>
+          </span>
+          <IconButton variant="plain" icon="close" label={t("chat.replyCancel")} onClick={onCancelReply} />
+        </div>
+      ) : null}
       {recording ? (
         <VoiceRecorder onDone={(r) => { setRecording(false); if (r) onVoice(r.file, r.durationMs); }} />
       ) : (
-        <Composer placeholder={placeholder} onSend={onText} onAdd={() => setAttach(true)} onMic={canRecord ? () => setRecording(true) : undefined} onType={onType} />
+        <Composer placeholder={placeholder} disabled={disabled} onSend={onText} onAdd={() => setAttach(true)} onMic={canRecord ? () => setRecording(true) : undefined} onType={onType} />
       )}
       {attach ? (
         <Sheet label={t("chat.attach")} onClose={() => setAttach(false)}>
@@ -72,12 +97,20 @@ export function ChatComposer({
             {canRecord ? tile("mic", t("chat.attach.voice"), () => setRecording(true)) : null}
             {tipTo ? tile("gift", t("chat.attach.tip"), () => setTipping(true)) : null}
             {ask?.characters.length ? tile("character", t("chat.attach.ask"), () => setAsking(true)) : null}
+            {tile("profile", t("chat.attach.contact"), () => setContact(true))}
+            {tile("pin", t("chat.attach.location"), () => setLocating(true))}
           </div>
           {ask?.characters.length ? <AskPrices /> : null}
         </Sheet>
       ) : null}
       {tipping && tipTo ? <TipSheet to={tipTo} path={`/accounts/${tipTo.id}/tips`} onClose={() => setTipping(false)} /> : null}
       {asking && ask ? <AskSheet conversationId={ask.conversationId} characters={ask.characters} onClose={() => setAsking(false)} /> : null}
+      {contact ? (
+        <Sheet title={t("chat.contact.title")} onClose={() => setContact(false)}>
+          <AccountPicker selected={[]} onToggle={(a) => { setContact(false); onContact(a); }} />
+        </Sheet>
+      ) : null}
+      {locating ? <LocationSheet value="" submitLabel={t("common.send")} onChange={(label, place) => { if (label) onPlace(label, place); }} onClose={() => setLocating(false)} /> : null}
     </>
   );
 }

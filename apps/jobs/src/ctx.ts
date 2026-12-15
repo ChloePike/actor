@@ -1,4 +1,4 @@
-import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, createLogger, manualStablecoinPayouts, paymentProvider, posterPath, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
+import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, createLogger, manualStablecoinPayouts, paymentProvider, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 import type { RateLimiter } from "@app/domain/moderation";
@@ -14,7 +14,7 @@ export function mediaStore(env: Env): MediaStore {
     presignPut: () => Promise.reject(new Error("uploads are not issued from jobs")),
     publicUrl: (key) => `${env.MEDIA_ORIGIN}/${key}`,
     episodePlaybackUrl: () => Promise.reject(new Error("playback URLs are not issued from jobs")),
-    episodePosterUrl: posterPath,
+    episodePosterUrl: () => Promise.reject(new Error("poster URLs are not issued from jobs")),
     quarantineUrl: () => Promise.reject(new Error("quarantine links are not issued from jobs")),
   };
 }
