@@ -1,4 +1,4 @@
-import { staffSession } from "../support/auth.ts";
+import { staffSession, staffTotp } from "../support/auth.ts";
 import { ADMIN, ADMIN_EMAIL } from "../support/env.ts";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures.ts";
@@ -90,8 +90,12 @@ test.describe("admin console", () => {
   });
 
   // Last, so the resend cooldown of its code does not hold up the API sign-in of the staff session above
-  test("staff sign in with an emailed code and sign out", async ({ page }) => {
+  test("staff sign in with an emailed code and sign out", async ({ page, staff }) => {
+    // The API session enrols the authenticator the console then asks for
+    await staff();
     await uiSignIn(page, ADMIN_EMAIL, `${ADMIN}/login`);
+    await page.getByLabel(t("admin.2fa.code")).fill(await staffTotp(ADMIN_EMAIL));
+    await page.getByRole("button", { name: t("login.verify"), exact: true }).click();
     const nav = page.getByRole("navigation", { name: t("admin.title") });
     await expect(nav.getByRole("link", { name: t("admin.nav.moderation"), exact: true })).toBeVisible();
     await expect(nav.getByText(t("admin.role.admin"), { exact: true })).toBeVisible();

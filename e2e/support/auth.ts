@@ -113,6 +113,13 @@ async function nextTotp(email: string, secret: string): Promise<string> {
   return totpCode(secret, step);
 }
 
+/** The next TOTP code of a staff account the API helper enrolled (staffSession), for the console's UI step */
+export async function staffTotp(email: string): Promise<string> {
+  const secret = readStore()[email]?.totp;
+  if (!secret) throw new Error(`no TOTP secret stored for ${email}; sign in through staffSession first`);
+  return nextTotp(email, secret);
+}
+
 type SignIn = { accessToken: string; account: { id: string; username: string | null; needsSignup?: boolean } };
 
 /** Second factor after the console's email step: TOTP (enrolled here on first use), else a stored recovery code */
