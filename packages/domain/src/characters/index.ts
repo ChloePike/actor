@@ -152,6 +152,7 @@ export async function settings(ctx: Ctx, actorId: string, id: string): Promise<C
     limits,
     pending: pending.get(id) ?? 0,
     canConfigure: role !== "editor",
+    isOwner: account.owner_id === actorId,
     timeZone: row.time_zone,
     activeFrom: row.active_from,
     activeTo: row.active_to,

@@ -1,7 +1,7 @@
 /** Test-only harness: the real migrations on node:sqlite behind a minimal D1 surface, and a Ctx around them. */
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import type { ConfigCache, DbSessions, Job, JobBus, Logger, MediaStore, PaymentProvider } from "@app/core";
+import { manualStablecoinPayouts, type ConfigCache, type DbSessions, type Job, type JobBus, type Logger, type MediaStore, type PaymentProvider } from "@app/core";
 import { MIGRATION_DIRS } from "@app/db";
 import type { Ctx, RealtimePort } from "../context.ts";
 import { RecommendState, type RecommendStore } from "../recommend/index.ts";
@@ -85,6 +85,7 @@ export function testCtx(env: TestEnv, viewer: Ctx["viewer"], now: number): Ctx {
     jobs,
     realtime: { bumpCounter: async (key, field, delta) => void env.bumps.push([key, field, delta]) } as RealtimePort,
     payments: {} as PaymentProvider,
+    stablecoins: manualStablecoinPayouts,
     log: quiet,
     now,
     viewer,

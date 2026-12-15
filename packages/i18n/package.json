@@ -2,7 +2,7 @@
   "name": "@app/i18n",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./react": "./src/react.tsx" },
+  "exports": { ".": "./src/index.ts", "./react": "./src/react.tsx", "./legal": "./src/legal/index.ts" },
   "scripts": { "typecheck": "tsc -p .", "test": "vitest run" },
   "peerDependencies": { "react": "^19.0.0" },
   "devDependencies": { "@types/react": "^19.2.0", "react": "^19.2.0", "typescript": "^5.9.3", "vitest": "^5.1.2" }

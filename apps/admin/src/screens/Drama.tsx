@@ -48,7 +48,7 @@ export default function Drama() {
 
   return (
     <>
-      <PageHeader title="admin.nav.drama">
+      <PageHeader>
         {canConfig ? <Button size="sm" variant="secondary" onClick={() => setRules(true)}>{t("admin.drama.rules")}</Button> : null}
       </PageHeader>
       <div className="adm-toolbar">
@@ -68,15 +68,14 @@ export default function Drama() {
                 { key: "title", header: t("admin.col.series"), render: (r) => <span dir="auto">{r.title}</span> },
                 { key: "lead", header: t("admin.col.lead"), render: (r) => (r.lead.username ? `@${r.lead.username}` : r.lead.id) },
                 { key: "owner", header: t("admin.col.owner"), render: (r) => (r.owner.username ? `@${r.owner.username}` : r.owner.id) },
-                { key: "episodes", header: t("admin.col.episodes"), align: "end", render: (r) => r.episodes.toLocaleString(locale) },
+                { key: "episodes", header: t("admin.col.episodes"), render: (r) => r.episodes.toLocaleString(locale) },
                 { key: "status", header: t("admin.col.status"), render: (r) => <Tag strong={r.status === "removed"}>{t(`drama.status.${r.status}`)}</Tag> },
                 { key: "pricing", header: t("admin.col.pricing"), render: pricing },
-                ...(status === "reported" ? [{ key: "reports", header: t("admin.drama.openReports"), align: "end" as const, render: (r: AdminSeriesView) => (r.openReports ?? 0).toLocaleString(locale) }] : []),
+                ...(status === "reported" ? [{ key: "reports", header: t("admin.drama.openReports"), render: (r: AdminSeriesView) => (r.openReports ?? 0).toLocaleString(locale) }] : []),
                 { key: "created", header: t("admin.col.created"), render: (r) => dateTime(r.createdAt, locale) },
                 {
                   key: "actions",
-                  header: "",
-                  align: "end",
+                  header: t("admin.col.actions"),
                   render: (r) => (
                     <Button size="sm" variant="secondary" onClick={() => { act.reset(); setTarget(r); }}>
                       {t(r.status === "removed" ? "admin.drama.restore" : "admin.drama.takeDown")}

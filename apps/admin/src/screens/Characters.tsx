@@ -1,6 +1,6 @@
 import { USERNAME_RE, type AdminCharacterRow, type Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Sheet, Switch, Tag, TextField } from "@app/ui";
+import { Avatar, Button, Chip, DataTable, NameLine, SearchField, Sheet, Switch, Tag, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -8,7 +8,7 @@ import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
-import { date, money } from "../lib/format.ts";
+import { money } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
 
@@ -35,7 +35,7 @@ export default function Characters() {
 
   return (
     <>
-      <PageHeader title="admin.nav.characters">
+      <PageHeader>
         {curation ? <Button size="sm" onClick={() => setCreating(true)}>{t("admin.char.newOfficial")}</Button> : null}
       </PageHeader>
       <div className="adm-toolbar">
@@ -54,42 +54,36 @@ export default function Characters() {
                   key: "name",
                   header: t("admin.col.character"),
                   render: (r) => (
-                    <div>
-                      <Link to={`/accounts?id=${r.id}`} className="adm-strong">{r.displayName}</Link>
-                      <div className="muted">{name(r)}</div>
-                    </div>
+                    <Link to={`/accounts?id=${r.id}`} className="adm-who" title={name(r)}>
+                      <Avatar size={28} />
+                      <NameLine name={r.displayName} ai />
+                    </Link>
                   ),
                 },
-                { key: "owner", header: t("admin.account.owner"), render: (r) => (r.owner ? <Link to={`/accounts?id=${r.owner.id}`}>{name(r.owner)}</Link> : "-") },
-                { key: "followers", header: t("admin.col.followers"), align: "end", render: (r) => r.followers.toLocaleString(locale) },
-                { key: "posts", header: t("admin.char.postsPerDay"), align: "end", render: (r) => r.postsPerDay },
+                { key: "owner", header: t("admin.account.owner"), render: (r) => (r.official ? t("admin.char.official") : r.owner ? <Link to={`/accounts?id=${r.owner.id}`}>{name(r.owner)}</Link> : "—") },
+                { key: "followers", header: t("admin.col.followers"), render: (r) => r.followers.toLocaleString(locale) },
                 {
-                  key: "cost",
-                  header: t("admin.char.costToday"),
-                  align: "end",
-                  render: (r) => (r.overBudget ? <Tag strong>{money(r.costToday, "USD", locale)}</Tag> : money(r.costToday, "USD", locale)),
+                  key: "posts",
+                  header: t("admin.char.production"),
+                  render: (r) => (r.publishMode === "agency" ? t("admin.char.agency") : r.postsPerDay ? t("admin.char.selfDaily", { n: r.postsPerDay }) : t("admin.char.selfOff")),
                 },
+                { key: "cost", header: t("admin.char.costToday"), render: (r) => money(r.costToday, "USD", locale) },
                 {
                   key: "state",
                   header: t("admin.col.status"),
-                  render: (r) => (
-                    <div className="row" style={{ gap: 4 }}>
-                      {r.status !== "active" ? <Tag strong>{t(`admin.status.${r.status}`)}</Tag> : null}
-                      {r.pausedAt !== null ? <Tag strong>{t("admin.char.paused")}</Tag> : null}
-                      {r.official ? <Tag>{t("admin.char.official")}</Tag> : null}
-                      {r.publishMode === "agency" ? <Tag>{t("admin.char.agency")}</Tag> : null}
-                    </div>
-                  ),
+                  render: (r) =>
+                    r.status !== "active" ? <Tag strong>{t(`admin.status.${r.status}`)}</Tag>
+                    : r.pausedAt !== null ? <Tag strong>{t("admin.char.paused")}</Tag>
+                    : r.overBudget ? <Tag strong>{t("admin.char.overBudget")}</Tag>
+                    : <Tag>{t("admin.char.running")}</Tag>,
                 },
-                { key: "created", header: t("admin.col.created"), render: (r) => date(r.createdAt, locale) },
                 {
                   key: "actions",
-                  header: "",
-                  align: "end",
+                  header: t("admin.col.actions"),
                   render: (r) => (
-                    <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
+                    <div className="row">
                       <Button size="sm" variant="secondary" disabled={pause.isPending} onClick={() => pause.mutate(r)}>{t(r.pausedAt === null ? "admin.char.pause" : "admin.char.resume")}</Button>
-                      {curation ? <Switch label={t("admin.char.official")} checked={r.official} disabled={official.isPending} onChange={() => official.mutate(r)} /> : null}
+                      {curation ? <Button size="sm" variant="secondary" disabled={official.isPending} onClick={() => official.mutate(r)}>{t(r.official ? "admin.char.unsetOfficial" : "admin.char.setOfficial")}</Button> : null}
                     </div>
                   ),
                 },
@@ -98,7 +92,7 @@ export default function Characters() {
           </div>
         )}
       </PagedView>
-      <p className="muted adm-section">{t("admin.char.pauseNote")}</p>
+      <p className="adm-note">{t("admin.char.pauseNote")}</p>
       {creating ? <OfficialForm onClose={() => setCreating(false)} onSaved={() => { setCreating(false); refresh(); }} /> : null}
     </>
   );

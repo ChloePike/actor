@@ -1,4 +1,4 @@
-import type { Catalog, CheckoutView, CreatorStatus, CreatorView, LedgerEntry, OrderItem, PayoutList, PayoutMethodView, PayoutQuote, Plan, PointsBalance, PublicConfig, SubscriptionView } from "@app/contracts";
+import { isPayoutAddress, type Catalog, type CheckoutView, type CreatorRates, type CreatorStatus, type CreatorView, type LedgerEntry, type OrderItem, type PayoutList, type PayoutMethodView, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type Plan, type PointsBalance, type PublicConfig, type StableToken, type SubscriptionView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button, Chip, Dialog, EmptyState, Icon, MenuRow, Points, Tabs, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -12,6 +12,7 @@ import { money, relativeTime, shortDate } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { LegalLink } from "../components/LegalLink.tsx";
 
 /** Creates the order and leaves for the provider's hosted checkout; the provider sends the user back with ?order= */
 function useCheckout() {
@@ -78,6 +79,7 @@ export function Membership() {
           </QueryView>
         )}
       </QueryView>
+      <div className="page-section"><LegalLink doc="paid-services" /></div>
       {checkout.error ? <ErrorView error={checkout.error} /> : null}
     </>
   );
@@ -130,6 +132,7 @@ export function PointsScreen() {
               );
             })}
             <span className="muted">{t("points.noRefund")}</span>
+            <LegalLink doc="paid-services" />
             {pack ? (
               <Button block disabled={checkout.isPending} onClick={() => checkout.mutate({ kind: "points", sku: pack.sku })}>
                 {t("points.topupFor", { price: money(pack.priceMinor, pack.currency) })}
@@ -186,6 +189,7 @@ export function CreatorProgram() {
                 <h1 style={{ margin: 0, fontSize: 28 }}>{t(c.status === "approved" ? "creator.joined.title" : "creator.status.suspended")}</h1>
                 {c.status === "approved" && c.decidedAt ? <span className="muted">{t("creator.joined.since", { date: shortDate(c.decidedAt) })}</span> : null}
                 {c.status === "suspended" ? <span className="muted">{t("creator.suspendedText")}</span> : null}
+                <CreatorRatesCard />
                 <MenuRow onClick={() => navigate("/wallet")} trailing={<Icon name="back" size={18} className="flip" />}><span className="row"><Icon name="wallet" size={20} />{t("creator.benefit.wallet")}</span></MenuRow>
                 {c.status === "approved" ? (
                   <>
@@ -222,6 +226,7 @@ export function CreatorProgram() {
                     <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
                     <span>{t("creator.agree", { version: c.agreement })}</span>
                   </label>
+                  <LegalLink doc="creator-agreement" />
                   <Button disabled={!agreed || apply.isPending} onClick={() => apply.mutate(c.agreement)}>{t("creator.submit")}</Button>
                   {apply.error ? <ErrorView error={apply.error} /> : null}
                 </Dialog>
@@ -234,13 +239,59 @@ export function CreatorProgram() {
   );
 }
 
+/** Boards CreatorJoined: every rate that applies to the creator now (cuts, overrides, payout fee, hold, networks) */
+function CreatorRatesCard() {
+  const t = useT();
+  const q = useApi<CreatorRates>(["creator-rates"], "/me/creator/rates");
+  return (
+    <QueryView query={q} skeleton={<ListSkeleton rows={4} lines={1} avatar={0} />}>
+      {(r) => (
+        <div className="card stack" style={{ gap: 8 }}>
+          <b>{t("creator.rates.title")}</b>
+          {(["tip", "message", "drama"] as const).map((k) => (
+            <div key={k} className="row">
+              <span className="grow">{t(`creator.rates.cut.${k}`)}</span>
+              <span>{t("creator.rates.pct", { n: r.cuts[k].pct })}</span>
+              {r.cuts[k].source !== "default" ? <span className="muted" style={{ fontSize: 13 }}>{t(`creator.rates.source.${r.cuts[k].source}`)}</span> : null}
+            </div>
+          ))}
+          <div className="row">
+            <span className="grow">{t("creator.rates.payoutFee")}</span>
+            <span>{t("creator.rates.pct", { n: r.payoutFeePct })}</span>
+            {r.payoutFeeOverride ? <span className="muted" style={{ fontSize: 13 }}>{t("creator.rates.source.override")}</span> : null}
+          </div>
+          <div className="row">
+            <span className="grow">{t("creator.rates.hold")}</span>
+            <span>{t("wallet.hold.days", { n: r.hold.days })}</span>
+          </div>
+          <span className="muted" style={{ fontSize: 13 }}>{t(`wallet.hold.reason.${r.hold.reason}`)}</span>
+          <b style={{ marginTop: 8 }}>{t("creator.rates.networks")}</b>
+          {r.networks.map((n) => (
+            <div key={n.id} className="row">
+              <span className="grow">{`${n.name} \u00b7 ${n.tokens.join(" / ")}`}</span>
+              <span className="muted" style={{ fontSize: 13 }}>{t("creator.rates.network", { min: n.minPoints, fee: money(n.feeMinor, "USD") })}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </QueryView>
+  );
+}
+
+/**
+ * Wallet: withdrawable and held earnings of the viewer or, with ?account=, of a Character the viewer owns, payouts in
+ * USDC/USDT to the viewer's payout address, and the payout history.
+ */
 export function Wallet() {
   const t = useT();
+  const [params, setParams] = useSearchParams();
+  const account = params.get("account");
   const creator = useApi<{ status: CreatorStatus }>(["creator"], "/me/creator");
-  const balance = useApi<PointsBalance>(["points"], "/me/points");
-  const payouts = useApi<PayoutList>(["payouts"], "/me/payouts");
+  const sources = useApi<{ items: PayoutSource[] }>(["payout-sources"], "/me/payouts/sources");
+  const payouts = useApi<PayoutList>(["payouts", account], account ? `/me/payouts?account=${encodeURIComponent(account)}` : "/me/payouts");
   // Members removed from the program can still withdraw what they earned
   const open = creator.data?.status === "approved" || creator.data?.status === "suspended";
+  const chars = sources.data?.items.filter((x) => x.character) ?? [];
   return (
     <>
       <PageHeader back title={t("wallet.title")} />
@@ -248,20 +299,40 @@ export function Wallet() {
         <EmptyState icon="wallet" title={t("wallet.title")} text={t("wallet.locked")} />
       ) : (
         <>
-          <div className="page-section card stack" style={{ margin: 16 }}>
-            <span className="muted">{t("wallet.earnings")}</span>
-            <span style={{ fontSize: 32, fontWeight: 800 }}><Points value={balance.data?.earnings ?? 0} size={28} /></span>
-          </div>
-          {payouts.data && balance.data ? <WithdrawForm earnings={balance.data.earnings} minPoints={payouts.data.minPoints} /> : null}
-          <h2 className="page-section" style={{ fontSize: 18, margin: 0 }}>{t("wallet.records")}</h2>
-          <QueryView query={payouts} skeleton={<ListSkeleton rows={3} lines={1} avatar={0} />} empty={(d) => (d.items.length ? null : <Empty icon="cash" title="wallet.empty" />)}>
-            {(d) =>
-              d.items.map((p) => (
-                <MenuRow key={p.id} description={`${relativeTime(p.createdAt)} \u00b7 ${t(`wallet.status.${p.status}`)}${p.note && p.status === "rejected" ? ` \u00b7 ${p.note}` : ""}`} trailing={<b>{money(p.amountMinor, p.currency)}</b>}>
-                  <Points value={p.points} />
-                </MenuRow>
-              ))
-            }
+          {chars.length ? (
+            <div className="page-section row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <Chip selected={!account} onClick={() => setParams({}, { replace: true })}>{t("wallet.source.me")}</Chip>
+              {chars.map((c) => <Chip key={c.accountId} selected={account === c.accountId} onClick={() => setParams({ account: c.accountId }, { replace: true })}>{c.displayName}</Chip>)}
+            </div>
+          ) : null}
+          <QueryView query={payouts} skeleton={<ListSkeleton rows={3} lines={1} avatar={0} />}>
+            {(d) => (
+              <>
+                <div className="page-section card stack" style={{ margin: 16 }}>
+                  <span className="muted">{t("wallet.earnings")}</span>
+                  <span style={{ fontSize: 32, fontWeight: 800 }}><Points value={d.earnings.available} size={28} /></span>
+                  {d.earnings.available < 0 ? <span className="muted">{t("wallet.negative")}</span> : null}
+                  <div className="row"><span className="grow muted">{t("wallet.pending")}</span><Points value={d.earnings.pending} /></div>
+                  {d.earnings.nextRelease ? <span className="muted" style={{ fontSize: 13 }}>{t("wallet.nextRelease", { n: d.earnings.nextRelease.points, date: shortDate(d.earnings.nextRelease.at) })}</span> : null}
+                  <span className="muted" style={{ fontSize: 13 }}>{`${t("wallet.hold.days", { n: d.hold.days })} \u00b7 ${t(`wallet.hold.reason.${d.hold.reason}`)}`}</span>
+                </div>
+                <WithdrawForm accountId={account} available={d.earnings.available} networks={d.networks} />
+                <h2 className="page-section" style={{ fontSize: 18, margin: 0 }}>{t("wallet.records")}</h2>
+                {d.items.length ? (
+                  d.items.map((p) => (
+                    <MenuRow
+                      key={p.id}
+                      description={`${relativeTime(p.createdAt)} \u00b7 ${t(`wallet.status.${p.status}`)}${p.token && p.network ? ` \u00b7 ${p.token} ${d.networks.find((n) => n.id === p.network)?.name ?? p.network}` : ""}${p.note && p.status === "rejected" ? ` \u00b7 ${p.note}` : ""}`}
+                      trailing={p.explorerUrl ? <a href={p.explorerUrl} target="_blank" rel="noreferrer"><b>{money(p.amountMinor - p.feeMinor, p.currency)}</b></a> : <b>{money(p.amountMinor - p.feeMinor, p.currency)}</b>}
+                    >
+                      <Points value={p.points} />
+                    </MenuRow>
+                  ))
+                ) : (
+                  <Empty icon="cash" title="wallet.empty" />
+                )}
+              </>
+            )}
           </QueryView>
         </>
       )}
@@ -269,72 +340,88 @@ export function Wallet() {
   );
 }
 
-function WithdrawForm({ earnings, minPoints }: { earnings: number; minPoints: number }) {
+/** Amount, fees and the payout address; the address form shows when none is set or the creator changes it */
+function WithdrawForm({ accountId, available, networks }: { accountId: string | null; available: number; networks: PayoutNetworkView[] }) {
   const t = useT();
   const qc = useQueryClient();
-  const [points, setPoints] = useState(String(Math.max(minPoints, earnings)));
+  const [points, setPoints] = useState(String(Math.max(0, available)));
   const [key, setKey] = useState(() => crypto.randomUUID());
+  const [editing, setEditing] = useState(false);
   const n = Math.floor(Number(points)) || 0;
   const method = useApi<{ method: PayoutMethodView | null }>(["payout-method"], "/me/payout-method");
   const quote = useApi<PayoutQuote>(["payout-quote", n], `/me/payouts/quote?points=${n}`);
   const submit = useMutation({
-    mutationFn: () => api<{ id: string }>("/me/payouts", { method: "POST", body: { points: n }, idempotencyKey: key }),
+    mutationFn: () => api<{ id: string }>("/me/payouts", { method: "POST", body: { points: n, accountId: accountId ?? undefined }, idempotencyKey: key }),
     onSuccess: () => {
       setKey(crypto.randomUUID());
       void qc.invalidateQueries({ queryKey: ["payouts"] });
+      void qc.invalidateQueries({ queryKey: ["payout-sources"] });
       void qc.invalidateQueries({ queryKey: ["points"] });
     },
   });
   if (method.isPending) return <ListSkeleton rows={2} lines={1} avatar={0} />;
   if (method.error) return <ErrorView error={method.error} onRetry={() => void method.refetch()} />;
   const m = method.data?.method;
-  if (!m?.ready) return <PayoutSetup pending={!!m} />;
+  if (!m || editing) return <PayoutAddressForm current={m ?? null} networks={networks} onDone={() => setEditing(false)} />;
+  const network = networks.find((x) => x.id === m.network);
+  const held = m.usableAt > Date.now();
   return (
     <section className="page-section stack">
       <TextField label={t("wallet.points")} type="number" inputMode="numeric" value={points} onChange={setPoints} />
       {quote.data ? (
         <>
-          <div className="row"><span className="grow muted">{t("wallet.amount")}</span><b>{money(quote.data.amountMinor - quote.data.feeMinor, quote.data.currency)}</b></div>
-          <div className="row"><span className="grow muted">{t("wallet.fee")}</span><span>{money(quote.data.feeMinor, quote.data.currency)}</span></div>
+          <div className="row"><span className="grow muted">{t("wallet.amount")}</span><b>{money(Math.max(0, quote.data.amountMinor - quote.data.feeMinor), quote.data.currency)}</b></div>
+          <div className="row"><span className="grow muted">{t("wallet.fee")}</span><span>{money(quote.data.feeMinor - quote.data.networkFeeMinor, quote.data.currency)}</span></div>
+          <div className="row"><span className="grow muted">{t("wallet.networkFee")}</span><span>{money(quote.data.networkFeeMinor, quote.data.currency)}</span></div>
         </>
       ) : null}
       <div className="row">
         <span className="grow muted">{t("wallet.method")}</span>
-        <span>{m.method ? (m.masked ? t("wallet.methodMasked", { method: t(`wallet.method.${m.method}`), last4: m.masked }) : t(`wallet.method.${m.method}`)) : null}</span>
+        <span>{`${m.token} \u00b7 ${network?.name ?? m.network}`}</span>
       </div>
-      <span className="muted">{t("wallet.minimum", { n: minPoints })}</span>
-      <Button block disabled={submit.isPending || n < minPoints || n > earnings} onClick={() => submit.mutate()}>{t("wallet.submit")}</Button>
+      <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 13, overflowWrap: "anywhere" }}>{m.address}</span>
+      {held ? <span className="muted">{t("wallet.addressHold", { date: shortDate(m.usableAt) })}</span> : null}
+      <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>{t("wallet.changeAddress")}</Button>
+      {quote.data ? <span className="muted">{t("wallet.minimum", { n: quote.data.minPoints })}</span> : null}
+      <Button block disabled={submit.isPending || held || !quote.data || n < quote.data.minPoints || n > available} onClick={() => submit.mutate()}>{t("wallet.submit")}</Button>
       {submit.error ? <ErrorView error={submit.error} /> : null}
     </section>
   );
 }
 
-/** Payout details are entered on the provider's page; on return (?setup=1) the status is refreshed once */
-function PayoutSetup({ pending }: { pending: boolean }) {
+/** Network, token and address; the address is checked against the network's format here and on the server */
+function PayoutAddressForm({ current, networks, onDone }: { current: PayoutMethodView | null; networks: PayoutNetworkView[]; onDone: () => void }) {
   const t = useT();
   const qc = useQueryClient();
-  const [params, setParams] = useSearchParams();
-  const returned = params.get("setup") === "1";
-  const refresh = useMutation({
-    mutationFn: () => api<{ method: PayoutMethodView | null }>("/me/payout-method/refresh", { method: "POST" }),
-    onSettled: () => {
-      setParams({}, { replace: true });
+  const [network, setNetwork] = useState(current?.network ?? networks[0]?.id ?? "");
+  const net = networks.find((x) => x.id === network);
+  const [token, setToken] = useState<StableToken>(current?.token ?? net?.tokens[0] ?? "USDC");
+  const [address, setAddress] = useState(current?.address ?? "");
+  const valid = !!net && net.tokens.includes(token) && isPayoutAddress(net.family, address.trim());
+  const save = useMutation({
+    mutationFn: () => api<{ method: PayoutMethodView }>("/me/payout-method", { method: "PUT", body: { network, token, address: address.trim() } }),
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["payout-method"] });
+      onDone();
     },
   });
-  useEffect(() => {
-    if (returned && !refresh.isPending) refresh.mutate();
-  }, [returned]); // once per return from the provider
-  const setup = useMutation({
-    mutationFn: () => api<{ redirectUrl: string }>("/me/payout-method/setup", { method: "POST" }),
-    onSuccess: (r) => window.location.assign(r.redirectUrl),
-  });
-  if (refresh.isPending) return <ListSkeleton rows={1} lines={1} avatar={0} />;
   return (
     <section className="page-section stack">
-      {pending ? <span className="muted">{t("wallet.setupPending")}</span> : null}
-      <Button block disabled={setup.isPending} onClick={() => setup.mutate()}>{t(pending ? "wallet.setupResume" : "wallet.setup")}</Button>
-      {setup.error ? <ErrorView error={setup.error} /> : null}
+      <b>{t("wallet.address.title")}</b>
+      <span className="muted">{t("wallet.address.text")}</span>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        {networks.map((x) => (
+          <Chip key={x.id} selected={network === x.id} onClick={() => { setNetwork(x.id); if (!x.tokens.includes(token)) setToken(x.tokens[0]!); }}>{x.name}</Chip>
+        ))}
+      </div>
+      <div className="row" style={{ gap: 8 }}>
+        {(net?.tokens ?? []).map((tk) => <Chip key={tk} selected={token === tk} onClick={() => setToken(tk)}>{tk}</Chip>)}
+      </div>
+      <TextField label={t("wallet.address.label")} value={address} onChange={setAddress} error={address.trim() && !valid ? t("error.payout_address_invalid") : undefined} />
+      {current ? <span className="muted">{t("wallet.address.holdNote")}</span> : null}
+      <Button block disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
+      {current ? <Button block variant="secondary" onClick={onDone}>{t("common.cancel")}</Button> : null}
+      {save.error ? <ErrorView error={save.error} /> : null}
     </section>
   );
 }

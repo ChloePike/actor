@@ -5,8 +5,6 @@
 .shell__side, .shell__rail, .shell__label, .shell__wide { display: none; }
 .shell__topbar { position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; height: 52px; padding: 0 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .shell__topbar-title { text-align: center; font-weight: 700; font-size: 17px; }
-.shell--task .shell__bottom { display: none; }
-.shell--task .shell__main { padding-bottom: 0; }
 .shell__bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding-bottom: env(safe-area-inset-bottom); background: var(--bg); }
 @container (min-width: 700px) {
   .shell__side { display: flex; flex-direction: column; gap: 4px; width: 72px; align-items: center; position: sticky; top: 0; height: 100dvh; padding: 12px 12px 16px; flex: none; }
@@ -55,3 +53,8 @@
   .home-top { display: none; }
   .home-tabs { display: block; }
 }
+/* Messages: the inbox column and the open chat share the space of main and rail (board Messages, Chat) */
+.shell[data-split] .shell__main { flex: 1 1 auto; max-width: none; border-inline: 0; }
+.shell[data-split] .shell__rail { display: none; }
+.shell[data-full] .shell__main { padding-bottom: 0; }
+.shell[data-full] .shell__bottom { display: none; }

@@ -11,6 +11,7 @@ import { api } from "../lib/api.ts";
 import { compactNumber, relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { LegalLink } from "../components/LegalLink.tsx";
 
 const DAY = 86_400_000;
 const GOAL_ICON: Record<BoostGoal, IconName> = { views: "trend", followers: "invite", chats: "message" };
@@ -83,6 +84,7 @@ function BoostForm({ post, settings }: { post: PostDetailView; settings: PublicC
       <div className="boost-label">{t("boost.estimate")}</div>
       <div className="boost-fact"><span className="muted">{t("boost.impressions")}</span><span>{t("boost.impressionsValue", { n: compactNumber(impressionsFor(points, settings.pointsPer1000)) })}</span></div>
       <div className="boost-fact"><span className="muted">{t("boost.mark")}</span><span>{t("boost.markYes")}</span></div>
+      <div className="page-section"><LegalLink doc="paid-services" /></div>
       {start.error ? <ErrorView error={start.error} /> : null}
       <div className="grow" />
       <div className="boost-bar">

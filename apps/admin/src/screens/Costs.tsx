@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { Bars, RangeChips, Stat } from "../components/Charts.tsx";
 import { PageHeader } from "../components/Shell.tsx";
-import { ErrorLine, PanelSkeleton, QueryView, TableSkeleton } from "../components/States.tsx";
+import { DashSkeleton, ErrorLine, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { useCan } from "../lib/session.tsx";
 import { useConfigValues, useSaveConfig } from "../lib/config.ts";
@@ -38,10 +38,10 @@ export default function Costs() {
 
   return (
     <>
-      <PageHeader title="admin.nav.costs">
+      <PageHeader>
         <RangeChips days={range} onChange={setRange} />
       </PageHeader>
-      <QueryView query={q} skeleton={<PanelSkeleton />}>
+      <QueryView query={q} skeleton={<DashSkeleton stats={3} />}>
         {(r) => {
           const total = r.daily.reduce((s, d) => s + d.cost, 0);
           const calls = r.daily.reduce((s, d) => s + d.calls, 0);
@@ -60,7 +60,7 @@ export default function Costs() {
               <div className="adm-stats">
                 <Stat label={t("admin.cost.total")} value={usd(total)} />
                 <Stat label={t("admin.cost.calls")} value={n(calls)} />
-                <Stat label={t("admin.cost.perDau")} value={r.avgDau ? usd(total / r.daily.length / r.avgDau) : "-"} note={t("admin.cost.avgDau", { n: n(r.avgDau) })} />
+                <Stat label={t("admin.cost.perDau")} value={r.avgDau ? usd(total / r.daily.length / r.avgDau) : "—"} note={t("admin.cost.avgDau", { n: n(r.avgDau) })} />
               </div>
               {r.daily.length > 1 ? (
                 <div className="adm-grid2">
@@ -76,11 +76,11 @@ export default function Costs() {
                     columns={[
                       { key: "purpose", header: t("admin.cost.purpose"), render: (u) => <span className="adm-mono">{u.purpose}</span> },
                       { key: "model", header: t("admin.cost.model"), render: (u) => <span className="adm-mono">{u.model}</span> },
-                      { key: "calls", header: t("admin.cost.calls"), align: "end", render: (u) => n(u.calls) },
-                      { key: "failures", header: t("admin.cost.failures"), align: "end", render: (u) => n(u.failures) },
-                      { key: "in", header: t("admin.cost.inputTokens"), align: "end", render: (u) => n(u.inputTokens) },
-                      { key: "out", header: t("admin.cost.outputTokens"), align: "end", render: (u) => n(u.outputTokens) },
-                      { key: "cost", header: t("admin.cost.cost"), align: "end", render: (u) => usd(u.cost) },
+                      { key: "calls", header: t("admin.cost.calls"), render: (u) => n(u.calls) },
+                      { key: "failures", header: t("admin.cost.failures"), render: (u) => n(u.failures) },
+                      { key: "in", header: t("admin.cost.inputTokens"), render: (u) => n(u.inputTokens) },
+                      { key: "out", header: t("admin.cost.outputTokens"), render: (u) => n(u.outputTokens) },
+                      { key: "cost", header: t("admin.cost.cost"), render: (u) => usd(u.cost) },
                     ]}
                   />
                 ) : <p className="muted">{t("admin.cost.noUsage")}</p>}
@@ -93,7 +93,7 @@ export default function Costs() {
                     rowKey={(c) => c.character.id}
                     columns={[
                       { key: "c", header: t("admin.col.character"), render: (c) => <Link to={`/accounts?id=${c.character.id}`}>{c.character.username ? `@${c.character.username}` : c.character.id}</Link> },
-                      { key: "cost", header: t("admin.cost.cost"), align: "end", render: (c) => usd(c.cost) },
+                      { key: "cost", header: t("admin.cost.cost"), render: (c) => usd(c.cost) },
                     ]}
                   />
                 ) : <p className="muted">{t("admin.cost.noUsage")}</p>}
@@ -117,7 +117,7 @@ function BudgetEditor() {
   return (
     <section className="adm-section">
       <h2>{t("admin.cost.budget")}</h2>
-      <p className="muted">{t("admin.cost.budgetHint")}</p>
+      <p className="adm-hint">{t("admin.cost.budgetHint")}</p>
       <QueryView query={q} skeleton={<TableSkeleton rows={1} cols={2} />}>
         {(v) => {
           const d = draft ?? { daily: String(v["ai.budget"].dailyUsd), perCharacter: String(v["ai.budget"].perCharacterDailyUsd) };
@@ -144,7 +144,7 @@ function RoutesEditor() {
   return (
     <section className="adm-section">
       <h2>{t("admin.cost.routes")}</h2>
-      <p className="muted">{t("admin.cost.routesHint")}</p>
+      <p className="adm-hint">{t("admin.cost.routesHint")}</p>
       <QueryView query={q} skeleton={<TableSkeleton rows={6} cols={3} />}>
         {(v) => {
           const d = draft ?? { "ai.models": v["ai.models"], "ai.embed_models": v["ai.embed_models"] };
@@ -191,7 +191,7 @@ function PricesEditor() {
   return (
     <section className="adm-section">
       <h2>{t("admin.cost.prices")}</h2>
-      <p className="muted">{t("admin.cost.pricesHint")}</p>
+      <p className="adm-hint">{t("admin.cost.pricesHint")}</p>
       <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={4} />}>
         {(v) => {
           const rows = draft ?? Object.entries(v["ai.prices"]).map(([model, p]) => ({ model, inputPerM: str(p.inputPerM), outputPerM: str(p.outputPerM), perCall: str(p.perCall) }));
@@ -208,7 +208,7 @@ function PricesEditor() {
                   { key: "in", header: t("admin.cost.inputPerM"), render: (r) => <TextField label={t("admin.cost.inputPerM")} inputMode="numeric" value={r.inputPerM} onChange={(inputPerM) => edit(r.i, { inputPerM })} /> },
                   { key: "out", header: t("admin.cost.outputPerM"), render: (r) => <TextField label={t("admin.cost.outputPerM")} inputMode="numeric" value={r.outputPerM} onChange={(outputPerM) => edit(r.i, { outputPerM })} /> },
                   { key: "call", header: t("admin.cost.perCall"), render: (r) => <TextField label={t("admin.cost.perCall")} inputMode="numeric" value={r.perCall} onChange={(perCall) => edit(r.i, { perCall })} /> },
-                  { key: "x", header: "", align: "end", render: (r) => <Button size="sm" variant="secondary" onClick={() => setDraft(rows.filter((_, j) => j !== r.i))}>{t("admin.remove")}</Button> },
+                  { key: "x", header: t("admin.col.actions"), render: (r) => <Button size="sm" variant="secondary" onClick={() => setDraft(rows.filter((_, j) => j !== r.i))}>{t("admin.remove")}</Button> },
                 ]}
               />
               <div className="row" style={{ gap: 8, marginTop: 12 }}>

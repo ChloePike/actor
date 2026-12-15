@@ -30,7 +30,7 @@ export default function Subscriptions() {
 
   return (
     <>
-      <PageHeader title="admin.nav.subscriptions" />
+      <PageHeader />
       {summary.data ? (
         <div className="adm-stats">
           {Object.entries(summary.data.active).map(([tier, n]) => <Stat key={tier} label={t("admin.subs.active", { tier: t(tierKey(Number(tier))) })} value={n.toLocaleString(locale)} />)}

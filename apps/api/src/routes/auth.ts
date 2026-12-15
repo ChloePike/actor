@@ -4,6 +4,7 @@ import * as accounts from "@app/domain/accounts";
 import * as auth from "@app/domain/auth";
 import * as referrals from "@app/domain/referrals";
 import * as commerce from "@app/domain/commerce";
+import { TERMS_VERSION } from "@app/i18n/legal";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
 import * as v from "valibot";
@@ -69,7 +70,8 @@ export const authRoutes = router()
     const me = viewerOf(c);
     const input = await body(c, CompleteSignup);
     const ctx = c.get("ctx");
-    const done = await auth.completeSignup(ctx, me.id, input);
+    // Only the version this API ships counts as accepted; an older bundle's leaves it unset, so the person is asked again.
+    const done = await auth.completeSignup(ctx, me.id, { ...input, termsVersion: input.termsVersion === TERMS_VERSION ? TERMS_VERSION : null });
     if (done && input.inviteCode) {
       const ip = c.req.header("cf-connecting-ip");
       await referrals.attach(ctx, me.id, input.inviteCode, ip ? await referrals.hashIp(ip, c.env.TOKEN_SECRET) : null);

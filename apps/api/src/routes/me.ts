@@ -1,4 +1,4 @@
-import { ContentPrefsPatch, CreateOrder, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, SetInterests, type ExportDownloadView, type LedgerEntry, type MessagingPrivacy, type NotificationView, type PayoutList, type TipTarget } from "@app/contracts";
+import { ContentPrefsPatch, CreateOrder, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type ExportDownloadView, type LedgerEntry, type MessagingPrivacy, type NotificationView, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
 import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
@@ -122,27 +122,38 @@ export const meRoutes = router()
   .get("/orders/:id", async (c) => c.json(await commerce.getOrder(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
   .get("/subscriptions", async (c) => c.json({ items: await commerce.subscriptionsOf(c.get("ctx"), viewerOf(c).id) }))
   .get("/payout-method", async (c) => c.json({ method: await commerce.payoutMethod(c.get("ctx"), viewerOf(c).id) }))
-  // Payout details are entered on the provider's onboarding page; the user comes back to /wallet?setup=1
-  .post("/payout-method/setup", async (c) => {
+  // A stablecoin address; a changed one is usable after payout.address_change_hold_hours
+  .put("/payout-method", async (c) => {
     const me = viewerOf(c);
+    const input = await body(c, SetPayoutMethod);
     const ctx = c.get("ctx");
     await creator.requireCanWithdraw(ctx, me.id);
-    return c.json(await commerce.startPayoutSetup(ctx, me.id, `${c.env.PUBLIC_ORIGIN}/wallet?setup=1`));
+    await limit(c, c.env.RL_WRITE);
+    return c.json({ method: await commerce.setPayoutMethod(ctx, me.id, input) });
   })
-  .post("/payout-method/refresh", async (c) => c.json({ method: await commerce.refreshPayoutMethod(c.get("ctx"), viewerOf(c).id) }))
+  // ?account= one of the viewer's own Characters; default the viewer (whose list includes payouts from their Characters)
   .get("/payouts", async (c) => {
     const ctx = c.get("ctx");
     const me = viewerOf(c);
-    const [items, quote] = await Promise.all([commerce.payoutsOf(ctx, me.id, c.req.query("before") ?? null, limitOf(c)), commerce.payoutQuote(ctx, me.id, 0)]);
-    return c.json({ items, minPoints: quote.minPoints, currency: quote.currency } satisfies PayoutList);
+    const account = c.req.query("account");
+    if (account) await commerce.requireWithdrawSource(ctx, me.id, account);
+    const before = c.req.query("before") ?? null;
+    const [items, earnings, networks, hold] = await Promise.all([
+      commerce.payoutsOf(ctx, account ? { accountId: account } : { requestedBy: me.id }, before, limitOf(c)),
+      commerce.earningsOf(ctx, account ?? me.id),
+      commerce.payoutNetworks(ctx),
+      commerce.holdFor(ctx, account ?? me.id),
+    ]);
+    return c.json({ items, earnings, networks: commerce.networkViews(networks), hold } satisfies PayoutList);
   })
-  .get("/payouts/quote", async (c) => c.json(await commerce.payoutQuote(c.get("ctx"), viewerOf(c).id, Math.max(0, Math.floor(Number(c.req.query("points")) || 0)))))
+  .get("/payouts/sources", async (c) => c.json({ items: (await commerce.payoutSources(c.get("ctx"), viewerOf(c).id)) satisfies PayoutSource[] }))
+  .get("/payouts/quote", async (c) => c.json((await commerce.payoutQuote(c.get("ctx"), viewerOf(c).id, Math.max(0, Math.floor(Number(c.req.query("points")) || 0)))) satisfies PayoutQuote))
   .post("/payouts", async (c) => {
     const me = viewerOf(c);
-    const { points } = await body(c, v.object({ points: v.pipe(v.number(), v.integer(), v.minValue(1)) }));
+    const { points, accountId } = await body(c, RequestPayout);
     const ctx = c.get("ctx");
     await creator.requireCanWithdraw(ctx, me.id);
-    const id = await commerce.requestPayout(ctx, me.id, points, c.req.header("idempotency-key") ?? `${ctx.now}`);
+    const id = await commerce.requestPayout(ctx, me.id, accountId ?? me.id, points, c.req.header("idempotency-key") ?? `${ctx.now}`);
     return c.json({ id }, 201);
   })
   .put("/message-pricing", async (c) => {

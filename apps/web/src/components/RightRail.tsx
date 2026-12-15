@@ -6,6 +6,7 @@ import { useState } from "react";
 import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { FollowButton } from "./AccountRow.tsx";
+import { LegalLinks } from "./Legal.tsx";
 
 function RailAccount({ account }: { account: AccountCard }) {
   const href = `/u/${account.username}`;
@@ -23,7 +24,7 @@ function RailAccount({ account }: { account: AccountCard }) {
   );
 }
 
-/** Desktop-only right column: search, suggested follows and trending topics. */
+/** Desktop-only right column: search, suggested follows, trending topics and the legal links. */
 export function RightRail() {
   const t = useT();
   const navigate = useNavigate();
@@ -57,6 +58,9 @@ export function RightRail() {
           <p className="rail-muted" style={{ margin: 0 }}>{t("rail.trendingEmpty")}</p>
         )}
       </section>
+      <footer className="rail-footer">
+        <LegalLinks />
+      </footer>
     </div>
   );
 }

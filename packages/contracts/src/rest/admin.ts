@@ -158,6 +158,9 @@ export interface ReportView {
   target: ModerationTarget | null;
 }
 
+/** GET /admin/moderation/blocks: uploads the AI scan blocked, newest first */
+export interface ModerationBlockView { id: string; subject: string; subject_id: string; owner_id: string | null; labels: string[]; created_at: number }
+
 export const ResolveReport = v.object({ action: v.picklist(["actioned", "dismissed"]) });
 export const ContentAction = v.object({ action: v.picklist(["remove", "restore"]) });
 
@@ -225,9 +228,11 @@ export const PlanInput = v.object({
 });
 export type PlanInput = v.InferOutput<typeof PlanInput>;
 
+/** sent records the transaction hash of a payout staff sent from the treasury; failed returns the points */
 export const PayoutAction = v.object({
-  action: v.picklist(["approve", "reject", "paid", "failed"]),
+  action: v.picklist(["approve", "reject", "sent", "failed"]),
   note: v.optional(v.pipe(v.string(), v.maxLength(500))),
+  txHash: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(100))),
 });
 
 // ---------- OIDC clients ----------
@@ -271,6 +276,10 @@ export const SetConfig = v.object({ value: v.unknown() });
 
 export interface CreatorApplication { accountId: string; username: string | null; appliedAt: number }
 export const DecideCreator = v.object({ approve: v.boolean(), note: v.optional(v.pipe(v.string(), v.maxLength(500))) });
+/** GET /admin/creators?status=approved|suspended: members, latest decision first; note is the removal reason */
+export interface CreatorMember { accountId: string; username: string | null; status: "approved" | "suspended"; decidedAt: number | null; note: string | null }
+/** Remove from the program (reason required) or reinstate */
+export const SuspendCreator = v.object({ reason: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(500)) });
 
 // ---------- Audit log ----------
 

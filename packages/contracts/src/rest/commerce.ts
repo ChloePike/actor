@@ -38,7 +38,8 @@ export type OrderItem = v.InferOutput<typeof OrderItem>;
 export const CreateOrder = v.object({ item: OrderItem, locale: v.optional(v.string()) });
 export interface CheckoutView { orderId: string; redirectUrl: string }
 
-export type OrderStatus = "pending" | "paid" | "failed" | "refunded";
+/** disputed: the card payment was disputed; the points it bought were clawed back */
+export type OrderStatus = "pending" | "paid" | "failed" | "refunded" | "disputed";
 export interface OrderView {
   id: string;
   kind: "points" | "subscription" | "character_slot";
@@ -55,10 +56,27 @@ export interface OrderView {
 export interface SubscriptionView { id: string; planId: string; tier: number; start: number; end: number }
 
 /**
+ * Earnings of one account. available can be withdrawn; pending is still in the holding period and
+ * nextRelease is the earliest date some of it becomes available (see HoldView). available is negative after a clawback that took
+ * more than the account had; payouts stay blocked until later earnings cover it.
+ */
+/** The holding period new earnings of an account get, and why: established payee, young account, or no payout yet */
+export interface HoldView { days: number; reason: "established" | "new_account" | "first_payout" }
+export interface EarningsView { available: number; pending: number; nextRelease: { points: number; at: number } | null }
+
+/**
  * balance is everything spendable. granted is the part of it from monthly membership grants, spent first;
  * the rest was bought. nextExpiry is the earliest date granted points expire and how many expire then.
+ * earnings is the withdrawable part of the earnings (EarningsView.available), pending the held part.
  */
-export interface PointsBalance { balance: number; earnings: number; granted: number; nextExpiry: { points: number; at: number } | null }
+export interface PointsBalance {
+  balance: number;
+  earnings: number;
+  pending: number;
+  nextRelease: EarningsView["nextRelease"];
+  granted: number;
+  nextExpiry: { points: number; at: number } | null;
+}
 export interface LedgerEntry { id: string; delta: number; bucket: "balance" | "earnings"; reason: string; refType: string | null; refId: string | null; createdAt: number }
 
 /** Where a tip notification leads: what was tipped, or the tipper's profile when the tip was for the account. */
@@ -70,21 +88,81 @@ export type TipTarget =
 
 export type CreatorStatus = "none" | "applied" | "approved" | "rejected" | "suspended";
 
-export type PayoutStatus = "requested" | "approved" | "processing" | "paid" | "rejected" | "failed";
+// ---------- Payouts (stablecoins) ----------
+
+export const STABLE_TOKENS = ["USDC", "USDT"] as const;
+export type StableToken = (typeof STABLE_TOKENS)[number];
+export const CHAIN_FAMILIES = ["evm", "tron", "solana"] as const;
+export type ChainFamily = (typeof CHAIN_FAMILIES)[number];
+
+const BASE58 = "[1-9A-HJ-NP-Za-km-z]";
+/** Address formats per chain family; checksums are not verified, so staff check the address before sending */
+const ADDRESS: Record<ChainFamily, RegExp> = {
+  evm: /^0x[0-9a-fA-F]{40}$/,
+  tron: new RegExp(`^T${BASE58}{33}$`),
+  solana: new RegExp(`^${BASE58}{32,44}$`),
+};
+const TX_HASH: Record<ChainFamily, RegExp> = {
+  evm: /^0x[0-9a-fA-F]{64}$/,
+  tron: /^[0-9a-fA-F]{64}$/,
+  solana: new RegExp(`^${BASE58}{64,90}$`),
+};
+export const isPayoutAddress = (family: ChainFamily, address: string) => ADDRESS[family].test(address);
+export const isTxHash = (family: ChainFamily, hash: string) => TX_HASH[family].test(hash);
+
+/**
+ * One payout network (admin config payout.crypto.networks, keyed by network id): the tokens paid on it, the smallest
+ * payout in points, a flat network fee in USD cents taken from each payout, and the explorer link with {tx} for the
+ * transaction hash.
+ */
+export const PayoutNetwork = v.object({
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
+  family: v.picklist(CHAIN_FAMILIES),
+  tokens: v.pipe(v.array(v.picklist(STABLE_TOKENS)), v.minLength(1)),
+  minPoints: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  feeMinor: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  explorer: v.pipe(v.string(), v.url(), v.includes("{tx}")),
+});
+export type PayoutNetwork = v.InferOutput<typeof PayoutNetwork>;
+export const PayoutNetworks = v.record(v.pipe(v.string(), v.regex(/^[a-z0-9_-]{1,32}$/)), PayoutNetwork);
+export type PayoutNetworks = v.InferOutput<typeof PayoutNetworks>;
+export const validPayoutNetworks = (x: unknown): x is PayoutNetworks => v.safeParse(PayoutNetworks, x).success;
+export interface PayoutNetworkView extends Omit<PayoutNetwork, "explorer"> { id: string }
+
+/** requested -> approved (staff) -> sent (tx hash recorded) | failed, or requested -> rejected */
+export type PayoutStatus = "requested" | "approved" | "processing" | "sent" | "rejected" | "failed";
 export interface PayoutView {
   id: string;
+  /** Whose earnings were withdrawn: the requester or one of their Characters */
   accountId: string;
+  requestedBy: string;
   points: number;
   amountMinor: number;
+  /** Payout fee plus the network fee; the requester receives amountMinor - feeMinor */
   feeMinor: number;
   currency: string;
+  /** null on payouts made before stablecoin payouts */
+  network: string | null;
+  token: StableToken | null;
+  address: string | null;
+  txHash: string | null;
+  explorerUrl: string | null;
   status: PayoutStatus;
   note: string | null;
   createdAt: number;
   updatedAt: number;
 }
-export type PayoutMethodKind = "bank_account" | "card";
-/** method is null until the provider onboarding is finished */
-export interface PayoutMethodView { method: PayoutMethodKind | null; masked: string; ready: boolean }
-export interface PayoutQuote { amountMinor: number; feeMinor: number; currency: string; minPoints: number }
-export interface PayoutList { items: PayoutView[]; minPoints: number; currency: string }
+/** A changed address can be used from usableAt (payout.address_change_hold_hours later) */
+export interface PayoutMethodView { network: string; token: StableToken; address: string; usableAt: number }
+export const SetPayoutMethod = v.object({
+  network: v.pipe(v.string(), v.maxLength(32)),
+  token: v.picklist(STABLE_TOKENS),
+  address: v.pipe(v.string(), v.trim(), v.maxLength(100)),
+});
+export interface PayoutQuote { amountMinor: number; feeMinor: number; networkFeeMinor: number; currency: string; minPoints: number }
+/** GET /me/payouts: payouts of the account (the viewer, or ?account= one of the viewer's Characters) */
+export interface PayoutList { items: PayoutView[]; earnings: EarningsView; networks: PayoutNetworkView[]; hold: HoldView }
+/** GET /me/payouts/sources: the viewer and the Characters they own, with their earnings */
+export interface PayoutSource { accountId: string; username: string; displayName: string; character: boolean; earnings: EarningsView }
+/** accountId: one of the requester's own Characters; default the requester */
+export const RequestPayout = v.object({ points: v.pipe(v.number(), v.integer(), v.minValue(1)), accountId: v.optional(v.string()) });

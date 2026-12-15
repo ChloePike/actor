@@ -77,14 +77,19 @@ function activeBottom(path: string): BottomNavKey | null {
   return null;
 }
 
-/** Full-screen tasks with their own actions at the top or bottom (boards ComposeMobile, EditProfileMobile, BoostMobile): no bottom nav */
-const isTask = (path: string) => path === "/compose" || path === "/settings/profile" || /^\/p\/[^/]+\/boost$/.test(path);
+/** The inbox and an open chat use the full width beside the side nav (list and chat side by side, no rail). */
+const SPLIT = /^\/messages(\/(?!new$|requests$)[^/]+)?$/;
+/**
+ * An open chat, a new chat, group settings, the Character wizard, the AI tool, the composer, edit profile and boost
+ * setup fill the phone screen, without the bottom nav (they carry their own actions)
+ */
+const FULL = /^\/messages\/(?!requests$).+|^\/studio\/new$|^\/ai\/images|^\/compose$|^\/settings\/profile$|^\/p\/[^/]+\/boost$/;
 
 export function AppShell() {
   const { pathname } = useLocation();
   const unread = useUnread();
   return (
-    <div className={isTask(pathname) ? "shell shell--task" : "shell"}>
+    <div className="shell" data-split={SPLIT.test(pathname) || undefined} data-full={FULL.test(pathname) || undefined}>
       <div className="shell__row">
         <Sidebar />
         <main className="shell__main">

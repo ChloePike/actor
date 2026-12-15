@@ -1,11 +1,11 @@
-import { CUT_CATEGORIES, type CutOverrideView, type Page } from "@app/contracts";
+import { CUT_CATEGORIES, STABLE_TOKENS, validPayoutNetworks, type PayoutNetworks, type CutOverrideView, type Page, type StableToken, type TierEntitlements } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, DataTable, Switch, TextField } from "@app/ui";
+import { Button, Chip, DataTable, Switch, TextField } from "@app/ui";
 import { useState } from "react";
 import { tierKey } from "../components/AccountPanel.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Link } from "react-router";
-import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
+import { ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
@@ -14,6 +14,7 @@ import { dateTime, money } from "../lib/format.ts";
 
 interface Pack { sku: string; points: number; priceMinor: number; currency: string }
 type Tiers = Record<string, Record<string, number | boolean | null>>;
+const TIER_FIELDS = new Set<string>(["characterSlots", "storiesPerDay", "autoPostsPerDay", "autoStory", "proactiveComments", "chatPerDay", "monthlyPoints", "editContent", "priority", "monetization", "blueCheck"] satisfies Array<keyof TierEntitlements>);
 const isInt = (s: string) => /^\d+$/.test(s.trim());
 
 /** Editors for the price and quota config keys (each save applies without a deploy and is audited), and cut overrides. */
@@ -22,17 +23,24 @@ export default function Pricing() {
   const cuts = useCan("cuts");
   return (
     <>
-      <PageHeader title="admin.nav.pricing" />
-      {config ? <Rates /> : null}
-      {config ? <Cuts /> : null}
-      {cuts ? <CutOverrides /> : null}
-      {config ? <Packs /> : null}
-      {config ? <TierQuotas /> : null}
+      <PageHeader />
+      <div className="adm-cols">
+        <div>
+          {config ? <Rates /> : null}
+          {config ? <Packs /> : null}
+          {config ? <PayoutNetworksEditor /> : null}
+        </div>
+        <div>
+          {config ? <TierQuotas /> : null}
+          {config ? <Cuts /> : null}
+          {cuts ? <CutOverrides /> : null}
+        </div>
+      </div>
     </>
   );
 }
 
-const RATE_KEYS = ["points.usd_cents_per_point", "payout.min_points", "payout.fee_pct", "boost.points_per_1000", "boost.min_points", "boost.max_points", "boost.max_days"] as const;
+const RATE_KEYS = ["points.usd_cents_per_point", "payout.fee_pct", "payout.hold_days", "payout.new_hold_days", "payout.new_account_days", "payout.address_change_hold_hours", "boost.points_per_1000", "boost.min_points", "boost.max_points", "boost.max_days"] as const;
 type RateKey = (typeof RATE_KEYS)[number];
 
 function Rates() {
@@ -43,21 +51,33 @@ function Rates() {
   return (
     <section className="adm-section">
       <h2>{t("admin.pricing.rates")}</h2>
-      <QueryView query={q} skeleton={<TableSkeleton rows={1} cols={4} />}>
+      <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={3} />}>
         {(v) => (
-          <div className="stack" style={{ gap: 12, maxWidth: 640 }}>
-            {RATE_KEYS.map((k) => {
-              const value = draft[k] ?? String(v[k]);
-              const ok = Number.isFinite(Number(value)) && Number(value) >= 0 && value.trim() !== "";
-              return (
-                <div key={k} className="adm-inline">
-                  <TextField label={t(`admin.pricing.${k}`)} hint={t(`admin.pricing.${k}.hint`)} inputMode="numeric" value={value} onChange={(x) => setDraft({ ...draft, [k]: x })} />
-                  <Button style={{ flex: "none" }} disabled={draft[k] === undefined || !ok || save.isPending} onClick={() => save.mutate({ key: k, value: Number(value) }, { onSuccess: () => setDraft((d) => ({ ...d, [k]: undefined })) })}>{t("common.save")}</Button>
-                </div>
-              );
-            })}
+          <>
+            <DataTable
+              rows={[...RATE_KEYS]}
+              rowKey={(k) => k}
+              columns={[
+                { key: "rule", header: t("admin.sys.rule"), render: (k) => <span className="adm-wrap">{t(`admin.pricing.${k}`)}</span> },
+                {
+                  key: "value",
+                  header: t("admin.sys.value"),
+                  render: (k) => {
+                    const value = draft[k] ?? String(v[k]);
+                    const ok = Number.isFinite(Number(value)) && Number(value) >= 0 && value.trim() !== "";
+                    return (
+                      <div className="row" style={{ flexWrap: "nowrap" }}>
+                        <span className="adm-num"><TextField label={t(`admin.pricing.${k}`)} inputMode="numeric" value={value} onChange={(x) => setDraft({ ...draft, [k]: x })} /></span>
+                        {draft[k] !== undefined ? <Button size="sm" className="adm-btn" disabled={!ok || save.isPending} onClick={() => save.mutate({ key: k, value: Number(value) }, { onSuccess: () => setDraft((d) => ({ ...d, [k]: undefined })) })}>{t("common.save")}</Button> : null}
+                      </div>
+                    );
+                  },
+                },
+                { key: "hint", header: t("admin.sys.note"), render: (k) => <span className="adm-wrap muted">{t(`admin.pricing.${k}.hint`)}</span> },
+              ]}
+            />
             <ErrorLine error={save.error} />
-          </div>
+          </>
         )}
       </QueryView>
     </section>
@@ -75,7 +95,7 @@ function Packs() {
   return (
     <section className="adm-section">
       <h2>{t("admin.pricing.packs")}</h2>
-      <p className="muted">{t("admin.pricing.packsHint")}</p>
+      <p className="adm-hint">{t("admin.pricing.packsHint")}</p>
       <QueryView query={q} skeleton={<TableSkeleton rows={3} cols={4} />}>
         {(v) => {
           const rows = draft ?? v["points.packs"].map((p) => ({ sku: p.sku, points: String(p.points), priceMinor: String(p.priceMinor), currency: p.currency }));
@@ -90,9 +110,9 @@ function Packs() {
                   { key: "sku", header: t("admin.pricing.sku"), render: (r) => <TextField label={t("admin.pricing.sku")} value={r.sku} onChange={(sku) => edit(r.i, { sku: sku.toLowerCase() })} /> },
                   { key: "points", header: t("admin.pricing.points"), render: (r) => <TextField label={t("admin.pricing.points")} inputMode="numeric" value={r.points} onChange={(points) => edit(r.i, { points })} /> },
                   { key: "price", header: t("admin.plan.price"), render: (r) => <TextField label={t("admin.plan.price")} inputMode="numeric" value={r.priceMinor} onChange={(priceMinor) => edit(r.i, { priceMinor })} /> },
-                  { key: "shown", header: t("admin.pricing.shown"), align: "end", render: (r) => (isInt(r.priceMinor) && /^[A-Z]{3}$/.test(r.currency) ? money(Number(r.priceMinor), r.currency, locale) : "-") },
+                  { key: "shown", header: t("admin.pricing.shown"), render: (r) => (isInt(r.priceMinor) && /^[A-Z]{3}$/.test(r.currency) ? money(Number(r.priceMinor), r.currency, locale) : "—") },
                   { key: "currency", header: t("admin.plan.currency"), render: (r) => <TextField label={t("admin.plan.currency")} value={r.currency} onChange={(currency) => edit(r.i, { currency: currency.toUpperCase() })} /> },
-                  { key: "x", header: "", align: "end", render: (r) => <Button size="sm" variant="secondary" onClick={() => setDraft(rows.filter((_, j) => j !== r.i))}>{t("admin.remove")}</Button> },
+                  { key: "x", header: t("admin.col.actions"), render: (r) => <Button size="sm" variant="secondary" onClick={() => setDraft(rows.filter((_, j) => j !== r.i))}>{t("admin.remove")}</Button> },
                 ]}
               />
               <div className="row" style={{ gap: 8, marginTop: 12 }}>
@@ -120,7 +140,7 @@ function TierQuotas() {
   return (
     <section className="adm-section">
       <h2>{t("admin.pricing.tiers")}</h2>
-      <p className="muted">{t("admin.pricing.tiersHint")}</p>
+      <p className="adm-hint">{t("admin.pricing.tiersHint")}</p>
       <QueryView query={q} skeleton={<TableSkeleton rows={8} cols={4} />}>
         {(v) => {
           const tiers = Object.keys(v.tiers).sort();
@@ -136,7 +156,7 @@ function TierQuotas() {
                 rows={fields}
                 rowKey={(f) => f}
                 columns={[
-                  { key: "field", header: t("admin.pricing.field"), render: (f) => <span className="adm-mono">{f}</span> },
+                  { key: "field", header: t("admin.pricing.field"), render: (f) => (TIER_FIELDS.has(f) ? <span className="adm-wrap">{t(`admin.tier.${f as keyof TierEntitlements}`)}</span> : <span className="adm-mono">{f}</span>) },
                   ...tiers.map((k) => ({
                     key: k,
                     header: t(tierKey(Number(k))),
@@ -173,7 +193,7 @@ function Cuts() {
   return (
     <section className="adm-section">
       <h2>{t("admin.pricing.cuts")}</h2>
-      <p className="muted">{t("admin.pricing.cutsHint")}</p>
+      <p className="adm-hint">{t("admin.pricing.cutsHint")}</p>
       <QueryView query={q} skeleton={<TableSkeleton rows={3} cols={3} />}>
         {(v) => {
           const d = draft ?? Object.fromEntries(CUT_KEYS.map((k) => [k, Object.fromEntries(RATE_CATEGORIES.map((c) => [c, String(v[k][c] ?? "")]))]));
@@ -185,7 +205,7 @@ function Cuts() {
                 rows={[...RATE_CATEGORIES]}
                 rowKey={(c) => c}
                 columns={[
-                  { key: "c", header: t("admin.pricing.category"), render: (c) => t(`admin.cut.${c}`) },
+                  { key: "c", header: t("admin.pricing.category"), render: (c) => <span style={{ whiteSpace: "nowrap" }}>{t(`admin.cut.${c}`)}</span> },
                   ...CUT_KEYS.map((k) => ({
                     key: k,
                     header: t(k === "commerce.cuts" ? "admin.pricing.cutAll" : "admin.pricing.cutGold"),
@@ -217,7 +237,7 @@ function CutOverrides() {
   return (
     <section className="adm-section">
       <h2>{t("admin.pricing.cutOverrides")}</h2>
-      <PagedView query={list} skeleton={<TableSkeleton rows={3} />} empty={<Empty icon="cash" title="admin.pricing.noOverrides" />}>
+      <PagedView query={list} skeleton={<TableSkeleton rows={3} />} empty={<p className="adm-hint">{t("admin.pricing.noOverrides")}</p>}>
         {(rows) => (
           <DataTable
             rows={rows}
@@ -225,13 +245,76 @@ function CutOverrides() {
             columns={[
               { key: "a", header: t("admin.col.account"), render: (r) => <Link to={`/accounts?id=${r.accountId}`} className="adm-mono">{r.accountId}</Link> },
               { key: "c", header: t("admin.pricing.category"), render: (r) => t(`admin.cut.${r.category}`) },
-              { key: "p", header: t("admin.cut.pct"), align: "end", render: (r) => `${r.pct}%` },
-              { key: "n", header: t("admin.note"), render: (r) => r.note ?? "-" },
+              { key: "p", header: t("admin.cut.pct"), render: (r) => `${r.pct}%` },
+              { key: "n", header: t("admin.note"), render: (r) => r.note ?? "—" },
               { key: "u", header: t("admin.config.updated"), render: (r) => dateTime(r.updatedAt, locale) },
             ]}
           />
         )}
       </PagedView>
+    </section>
+  );
+}
+
+/**
+ * Stablecoin payout networks (payout.crypto.networks): tokens offered, smallest payout and flat network fee per network.
+ * Adding or removing a network, or changing its explorer link, goes through the raw config editor.
+ */
+function PayoutNetworksEditor() {
+  const t = useT();
+  const locale = useLocale();
+  const q = useConfigValues<{ "payout.crypto.networks": PayoutNetworks }>(["payout.crypto.networks"]);
+  const save = useSaveConfig(() => setDraft(null));
+  const [draft, setDraft] = useState<Record<string, { tokens: StableToken[]; minPoints: string; feeMinor: string }> | null>(null);
+  return (
+    <section className="adm-section">
+      <h2>{t("admin.pricing.networks")}</h2>
+      <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={4} />}>
+        {(cfg) => {
+          const stored = cfg["payout.crypto.networks"];
+          const rows = draft ?? Object.fromEntries(Object.entries(stored).map(([id, n]) => [id, { tokens: n.tokens, minPoints: String(n.minPoints), feeMinor: String(n.feeMinor) }]));
+          const next = Object.fromEntries(Object.entries(stored).map(([id, n]) => [id, { ...n, tokens: rows[id]!.tokens, minPoints: Number(rows[id]!.minPoints), feeMinor: Number(rows[id]!.feeMinor) }]));
+          const ok = Object.values(rows).every((r) => isInt(r.minPoints) && isInt(r.feeMinor)) && validPayoutNetworks(next);
+          const edit = (id: string, patch: Partial<(typeof rows)[string]>) => setDraft({ ...rows, [id]: { ...rows[id]!, ...patch } });
+          return (
+            <>
+              <DataTable
+                rows={Object.keys(stored)}
+                rowKey={(id) => id}
+                columns={[
+                  { key: "network", header: t("admin.pricing.network"), render: (id) => stored[id]!.name },
+                  {
+                    key: "tokens",
+                    header: t("admin.pricing.tokens"),
+                    render: (id) => (
+                      <span className="row" style={{ gap: 6 }}>
+                        {STABLE_TOKENS.map((tk) => {
+                          const on = rows[id]!.tokens.includes(tk);
+                          return <Chip key={tk} selected={on} onClick={() => edit(id, { tokens: on ? rows[id]!.tokens.filter((x) => x !== tk) : [...rows[id]!.tokens, tk] })}>{tk}</Chip>;
+                        })}
+                      </span>
+                    ),
+                  },
+                  { key: "min", header: t("admin.pricing.networkMin"), render: (id) => <span className="adm-num"><TextField label={t("admin.pricing.networkMin")} inputMode="numeric" value={rows[id]!.minPoints} onChange={(x) => edit(id, { minPoints: x })} /></span> },
+                  {
+                    key: "fee",
+                    header: t("admin.pricing.networkFee"),
+                    render: (id) => (
+                      <span className="row" style={{ flexWrap: "nowrap" }}>
+                        <span className="adm-num"><TextField label={t("admin.pricing.networkFee")} inputMode="numeric" value={rows[id]!.feeMinor} onChange={(x) => edit(id, { feeMinor: x })} /></span>
+                        <span className="muted">{isInt(rows[id]!.feeMinor) ? money(Number(rows[id]!.feeMinor), "USD", locale) : ""}</span>
+                      </span>
+                    ),
+                  },
+                ]}
+              />
+              <p className="muted" style={{ fontSize: 13 }}>{t("admin.pricing.networks.hint")}</p>
+              {draft ? <Button size="sm" className="adm-btn" disabled={!ok || save.isPending} onClick={() => save.mutate({ key: "payout.crypto.networks", value: next })}>{t("common.save")}</Button> : null}
+              <ErrorLine error={save.error} />
+            </>
+          );
+        }}
+      </QueryView>
     </section>
   );
 }
