@@ -10,7 +10,11 @@ import { body } from "../lib/validate.ts";
 
 const REFRESH_COOKIE = "sp_rt";
 
+/** Cloudflare's documented always-pass test secret: siteverify would accept anything, so local dev skips the network call. */
+const TURNSTILE_TEST_SECRET = "1x0000000000000000000000000000000AA";
+
 async function turnstile(c: Context<AppEnv>, token: string): Promise<void> {
+  if (c.env.TURNSTILE_SECRET === TURNSTILE_TEST_SECRET) return;
   const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
     method: "POST",
     body: new URLSearchParams({ secret: c.env.TURNSTILE_SECRET, response: token, remoteip: c.req.header("cf-connecting-ip") ?? "" }),

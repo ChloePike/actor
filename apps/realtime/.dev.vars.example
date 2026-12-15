@@ -1,0 +1,2 @@
+# Copy to .dev.vars for `pnpm dev:realtime`. Must match TOKEN_SECRET in apps/api/.dev.vars.
+TOKEN_SECRET=local-dev-token-secret-change-me

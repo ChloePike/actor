@@ -75,7 +75,9 @@ export class RealtimeClient {
       return this.retry();
     }
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}/rt/connect?t=${encodeURIComponent(ticket)}`, [REALTIME_SUBPROTOCOL]);
+    // Set only by the dev server (see vite.config.ts): its Workers plugin owns WebSocket upgrades, so /rt cannot be proxied
+    const origin = import.meta.env.VITE_REALTIME_ORIGIN ?? `${proto}://${location.host}`;
+    const ws = new WebSocket(`${origin}/rt/connect?t=${encodeURIComponent(ticket)}`, [REALTIME_SUBPROTOCOL]);
     ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.onopen = () => {
