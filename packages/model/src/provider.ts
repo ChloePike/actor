@@ -23,8 +23,11 @@ export interface ChatMessage {
 export const PURPOSES = ["reply", "classify", "check", "owncheck", "locate", "memory", "comment", "post", "moderation"] as const;
 export type Purpose = (typeof PURPOSES)[number];
 
-/** What an embedding is for: `memory` is recall by meaning of a relationship's notes. */
-export const EMBED_PURPOSES = ["memory"] as const;
+/**
+ * What an embedding is for: `memory` is recall by meaning of a relationship's notes; `recommend` is the feed's
+ * content vectors (posts and series), whose dimensions must match the recommendation Vectorize index.
+ */
+export const EMBED_PURPOSES = ["memory", "recommend"] as const;
 export type EmbedPurpose = (typeof EMBED_PURPOSES)[number];
 
 export interface CompletionRequest {

@@ -25,6 +25,7 @@ export const DEFAULT_ROUTES: Record<Purpose, Route> = {
  */
 export const DEFAULT_EMBED_ROUTES: Record<EmbedPurpose, Route> = {
   memory: { provider: "workers-ai", model: "@cf/baai/bge-m3" },
+  recommend: { provider: "workers-ai", model: "@cf/baai/bge-m3" },
 };
 
 /** `ai.openai`: the OpenAI-compatible endpoint. Its key is the `LLM_API_KEY` secret; with no key the backend is off. */
