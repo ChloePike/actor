@@ -35,8 +35,11 @@ export function ReportCard({ report: r, onDone }: { report: ReportView; onDone: 
             {target.text ? <div className="adm-card__text">{target.text}</div> : null}
           </>
         ) : r.subject === "message" ? (
-          // Messages live in conversation Durable Objects, so the queue shows the reference only
-          <div className="adm-mono">{r.subjectId}</div>
+          // Deleted conversation, or a report from someone outside the conversation: only the reference is shown
+          <div className="stack" style={{ gap: 4 }}>
+            <div className="muted">{t("admin.report.messageUnavailable")}</div>
+            <div className="adm-mono">{r.subjectId}</div>
+          </div>
         ) : (
           <div className="muted">{t("admin.report.missing")}</div>
         )}

@@ -26,17 +26,27 @@ export function extractHashtags(text: string): string[] {
 }
 
 /**
- * Records a published post's hashtags. Each counter write only happens when the (tag, post) row is new,
- * so redelivered jobs do not double count.
+ * Brings a published post's hashtags in line with its text: tags no longer in it are removed, new ones added
+ * (edits re-run this). Each counter write only happens when the (tag, post) row was actually inserted or deleted,
+ * so redelivered jobs do not double count. topic_hours is not decremented for removed tags: it only feeds the
+ * 24-hour trending score, which the stale count leaves within a day.
  */
 export async function indexPost(ctx: Ctx, postId: string, text: string): Promise<void> {
   const tags = extractHashtags(text);
-  if (!tags.length) return;
   const db = ctx.db.get("content");
+  const current = await many<{ tag: string }>(db, "SELECT tag FROM hashtags WHERE post_id = ?", postId);
+  const wanted = new Set(tags.map((t) => t.toLowerCase()));
+  const had = new Set(current.map((r) => r.tag.toLowerCase()));
+  const removed = current.filter((r) => !wanted.has(r.tag.toLowerCase())).map((r) => r.tag);
+  const added = tags.filter((t) => !had.has(t.toLowerCase()));
+  if (!removed.length && !added.length) return;
   const hour = Math.floor(ctx.now / HOUR);
-  await batch(
-    db,
-    tags.flatMap((tag) => [
+  await batch(db, [
+    ...removed.flatMap((tag) => [
+      stmt(db, "DELETE FROM hashtags WHERE tag = ? AND post_id = ?", tag, postId),
+      stmt(db, "UPDATE topics SET posts = MAX(posts - 1, 0) WHERE tag = ? AND changes() = 1", tag),
+    ]),
+    ...added.flatMap((tag) => [
       stmt(db, "INSERT OR IGNORE INTO hashtags (tag, post_id) VALUES (?, ?)", tag, postId),
       stmt(
         db,
@@ -46,7 +56,7 @@ export async function indexPost(ctx: Ctx, postId: string, text: string): Promise
       ),
       stmt(db, "INSERT INTO topic_hours (hour, tag, posts) SELECT ?, ?, 1 WHERE changes() = 1 ON CONFLICT(hour, tag) DO UPDATE SET posts = posts + 1", hour, tag),
     ]),
-  );
+  ]);
 }
 
 /** Cron: score = posts in the last 24 hours, each hour weighted down linearly with age. Idle tags drop to 0. */

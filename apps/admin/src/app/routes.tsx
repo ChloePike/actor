@@ -27,6 +27,7 @@ export const router = createBrowserRouter([
           { path: "/creators", lazy: screen(() => import("../screens/Creators.tsx")) },
           { path: "/oidc", lazy: screen(() => import("../screens/OidcClients.tsx")) },
           { path: "/config", lazy: screen(() => import("../screens/Config.tsx")) },
+          { path: "/audit", lazy: screen(() => import("../screens/Audit.tsx")) },
           { path: "*", element: null },
         ],
       },

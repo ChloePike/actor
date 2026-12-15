@@ -6,6 +6,7 @@ import type { AppEnv } from "./lib/app.ts";
 import { accountRoutes } from "./routes/accounts.ts";
 import { adminRoutes } from "./routes/admin.ts";
 import { adminAccountRoutes } from "./routes/admin-accounts.ts";
+import { adminAuditRoutes } from "./routes/admin-audit.ts";
 import { adminModerationRoutes } from "./routes/admin-moderation.ts";
 import { adminOidcRoutes } from "./routes/admin-oidc.ts";
 import { adminAuthRoutes, authRoutes } from "./routes/auth.ts";
@@ -54,7 +55,8 @@ const v1 = new Hono<AppEnv>()
   .route("/admin", adminRoutes)
   .route("/admin", adminAccountRoutes)
   .route("/admin", adminModerationRoutes)
-  .route("/admin", adminOidcRoutes);
+  .route("/admin", adminOidcRoutes)
+  .route("/admin", adminAuditRoutes);
 
 app.route("/api/v1", v1);
 app.route("/oauth", oauthRoutes);

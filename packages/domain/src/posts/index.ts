@@ -22,9 +22,10 @@ export interface PostRow {
   views: number;
   boost_until: number | null;
   created_at: number;
+  edited_at: number | null;
 }
 
-const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, likes, replies, reposts, views, boost_until, created_at";
+const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, likes, replies, reposts, views, boost_until, created_at, edited_at";
 
 interface StoredMedia {
   key: string;
@@ -133,7 +134,8 @@ export async function remove(ctx: Ctx, actorId: string, postId: string): Promise
 
 /**
  * Text edit of a published or scheduled post, a membership entitlement (tiers[n].editContent) of the acting account.
- * Search and moderation run again on the new text.
+ * Search, topics (search.index diffs the hashtags) and moderation run again on the new text. Only edits of a
+ * published post are marked: a scheduled post has not been seen yet.
  */
 export async function edit(ctx: Ctx, actorId: string, postId: string, text: string): Promise<void> {
   const db = ctx.db.get("content");
@@ -142,7 +144,11 @@ export async function edit(ctx: Ctx, actorId: string, postId: string, text: stri
   if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
   if (!(await entitlementsOf(ctx, actorId))?.editContent) throw new AppError("forbidden", "editing requires membership");
   if (!text.trim() && p.media === "[]") throw new AppError("bad_request", "empty post");
-  await run(db, "UPDATE posts SET text = ?, updated_at = ? WHERE id = ?", text, ctx.now, postId);
+  await run(
+    db,
+    "UPDATE posts SET text = ?1, updated_at = ?2, edited_at = CASE WHEN status = 'published' THEN ?2 ELSE edited_at END WHERE id = ?3",
+    text, ctx.now, postId,
+  );
   if (p.status === "published") {
     await ctx.jobs.dispatchMany([
       { type: "search.index", postId },
@@ -216,6 +222,7 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
       viewer: { liked: likedSet.has(r.id), reposted: false, bookmarked: savedSet.has(r.id) },
       replyTo: r.reply_to,
       boosted: !!r.boost_until && r.boost_until > ctx.now,
+      editedAt: r.edited_at ? new Date(r.edited_at).toISOString() : null,
     });
   }
   return out;

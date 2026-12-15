@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePlaybackPath, playbackPath, posterPath, signPlayback, verifyPlayback } from "./playback.ts";
+import { exportKey, exportPath, parseExportPath, parsePlaybackPath, playbackPath, posterPath, signExport, signPlayback, verifyExport, verifyPlayback } from "./playback.ts";
 
 const EP = "0000abcdef0123456789";
 const OTHER = "0000abcdef0123456780";
@@ -47,5 +47,26 @@ describe("playback paths", () => {
     expect(parsePlaybackPath(`/play/${EP}/tok/a/b/c.ts`)).toBeNull();
     expect(parsePlaybackPath(`/play/${EP}/tok`)).toBeNull();
     expect(parsePlaybackPath(`/media/${EP}/tok/master.m3u8`)).toBeNull();
+  });
+});
+
+describe("export download URLs", () => {
+  const ACCOUNT = "0000abcdefghij012345";
+  const EXPORT = "1800000000000";
+
+  it("round-trips the path and verifies only for that export until expiry", async () => {
+    const tok = await signExport("secret", ACCOUNT, EXPORT, NOW + 60);
+    const parsed = parseExportPath(exportPath(ACCOUNT, EXPORT, tok));
+    expect(parsed).toEqual({ token: tok, key: exportKey(ACCOUNT, EXPORT) });
+    expect(await verifyExport("secret", parsed!.key, tok, NOW)).toBe(true);
+    expect(await verifyExport("secret", parsed!.key, tok, NOW + 61)).toBe(false);
+    expect(await verifyExport("secret", exportKey(ACCOUNT, "1800000000001"), tok, NOW)).toBe(false);
+  });
+
+  it("does not accept playback tokens or other paths", async () => {
+    const play = await signPlayback("secret", EP, NOW + 60);
+    expect(await verifyExport("secret", `e/${EP}`, play, NOW)).toBe(false);
+    expect(parseExportPath(`/dl/a.b/${ACCOUNT}/../x.json`)).toBeNull();
+    expect(parseExportPath(`/dl/a.b/${ACCOUNT}/${EXPORT}.txt`)).toBeNull();
   });
 });

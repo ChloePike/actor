@@ -38,6 +38,8 @@ export const worker = defineWorker({
     DB_CONTENT: bindings.d1({ name: D1.content }),
     DB_COMMERCE: bindings.d1({ name: D1.commerce }),
     MEDIA: bindings.r2({ name: R2.media }),
+    // Private bucket: account data exports are written here, never to the public media bucket
+    EPISODES: bindings.r2({ name: R2.episodes }),
     MEDIA_BUCKET: bindings.text(R2.media),
     EPISODES_BUCKET: bindings.text(R2.episodes),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),

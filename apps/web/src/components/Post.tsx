@@ -77,6 +77,7 @@ export function PostCard({ post }: { post: PostView }) {
   const [likes, setLikes] = useState(post.counts.likes);
   const [saved, setSaved] = useState(post.viewer.bookmarked);
   const [text, setText] = useState(post.text);
+  const [editedAt, setEditedAt] = useState(post.editedAt);
   const [editing, setEditing] = useState(false);
   const canEdit = useCanEdit(post);
   const like = useMutation({
@@ -111,6 +112,7 @@ export function PostCard({ post }: { post: PostView }) {
           <NameLine name={post.author.displayName} verified={post.author.verified} ai={post.author.kind === "character"} />
           <span className="post__handle">
             @{post.author.username} · {relativeTime(post.createdAt)}
+            {editedAt ? <span title={new Date(editedAt).toLocaleString()}> · {t("post.edited")}</span> : null}
           </span>
         </Link>
       </div>
@@ -118,7 +120,10 @@ export function PostCard({ post }: { post: PostView }) {
         <PostEditor
           post={{ ...post, text }}
           onDone={(next) => {
-            if (next !== null) setText(next);
+            if (next !== null) {
+              setText(next);
+              setEditedAt(new Date().toISOString());
+            }
             setEditing(false);
           }}
         />

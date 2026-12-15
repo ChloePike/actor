@@ -1,5 +1,5 @@
 /** Admin console lookups. Staff-only, so they read from the primary: a moderator acting on stale data is worse than a slower page. */
-import type { AdminAccountDetail, AdminAccountRow, Page } from "@app/contracts";
+import type { AdminAccountDetail, AdminAccountRow, AuditEntryView, Page } from "@app/contracts";
 import { decodeCursor, encodeCursor } from "@app/core";
 import { many, one, placeholders } from "@app/db";
 import type { Ctx } from "../context.ts";
@@ -104,4 +104,50 @@ export async function usernames(ctx: Ctx, ids: string[]): Promise<Map<string, st
     for (const r of rows) out.set(r.id, r.username);
   }
   return out;
+}
+
+const ACCOUNT_ID = /^[0-9a-z]{20}$/;
+
+/**
+ * Audit log, newest first. An action without a dot is an area: "config" matches "config.set" and "config.delete"
+ * as one index range (audit_log_action). An actor that matches no account yields an empty page.
+ */
+export async function auditLog(ctx: Ctx, f: { actor?: string; action?: string }, cursor: string | undefined, limit: number): Promise<Page<AuditEntryView>> {
+  const db = ctx.db.primary("core");
+  const where: string[] = [];
+  const params: unknown[] = [];
+  if (f.actor) {
+    const handle = f.actor.replace(/^@/, "").toLowerCase();
+    const id = ACCOUNT_ID.test(f.actor) ? f.actor : (await one<{ id: string }>(db, "SELECT id FROM accounts WHERE username = ?", handle))?.id;
+    if (!id) return { items: [], next: null };
+    where.push("actor_id = ?");
+    params.push(id);
+  }
+  if (f.action) {
+    if (f.action.includes(".")) {
+      where.push("action = ?");
+      params.push(f.action);
+    } else {
+      // "." + 1 = "/": every action that starts with "<area>."
+      where.push("action >= ? AND action < ?");
+      params.push(`${f.action}.`, `${f.action}/`);
+    }
+  }
+  const c = decodeCursor(cursor);
+  if (c) {
+    where.push("id < ?");
+    params.push(c[0]);
+  }
+  const rows = await many<{ id: string; actor_id: string; action: string; target: string | null; detail: string | null; created_at: number }>(
+    db,
+    `SELECT id, actor_id, action, target, detail, created_at FROM audit_log ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`,
+    ...params, limit + 1,
+  );
+  const page = rows.slice(0, limit);
+  const names = await usernames(ctx, page.map((r) => r.actor_id));
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({ id: r.id, actorId: r.actor_id, actorUsername: names.get(r.actor_id) ?? null, action: r.action, target: r.target, detail: r.detail, createdAt: r.created_at })),
+    next: rows.length > limit && last ? encodeCursor([last.id]) : null,
+  };
 }

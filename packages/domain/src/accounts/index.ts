@@ -212,3 +212,4 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
   await ctx.jobs.dispatch({ type: "search.index", postId: `account:${targetId}` });
 }
 export * from "./admin.ts";
+export * from "./notifications.ts";

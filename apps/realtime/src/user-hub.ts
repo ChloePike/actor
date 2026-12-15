@@ -13,6 +13,7 @@ import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
 import { REALTIME_SUBPROTOCOL, decodeClient, NotificationKind } from "@app/contracts/realtime";
 import { createLogger } from "@app/core";
+import { MESSAGES_OFF_BIT, notificationAllowed } from "@app/domain/accounts";
 import { frame } from "./frames.ts";
 
 const TIMELINE_CAP = 1000;
@@ -53,6 +54,8 @@ const NOTIF_KIND: Record<string, NotificationKind> = {
 
 export class UserHub extends DurableObject<RealtimeEnv> {
   private sql: SqlStorage;
+  /** Copy of accounts.notify_off, pushed by the API when the account changes it */
+  private notifyOff = 0;
 
   constructor(ctx: DurableObjectState, env: RealtimeEnv) {
     super(ctx, env);
@@ -66,7 +69,10 @@ export class UserHub extends DurableObject<RealtimeEnv> {
         CREATE INDEX IF NOT EXISTS conversations_time ON conversations (updated_at DESC);
         CREATE TABLE IF NOT EXISTS chat_sends (at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS chat_sends_at ON chat_sends (at);
+        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
       `);
+      const off = this.sql.exec("SELECT value FROM settings WHERE key = 'notify_off'").toArray()[0];
+      this.notifyOff = (off?.value as number | undefined) ?? 0;
     });
     // Auto-answer text heartbeats without waking the object
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -179,7 +185,9 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     this.broadcast(bytes);
   }
 
+  /** The notify job already filters by accounts.notify_off; this catches jobs queued before a change. */
   notify(n: { id: string; kind: string; actorId: string; subjectId: string; createdAt: number }): void {
+    if (!notificationAllowed(this.notifyOff, n.kind)) return;
     this.sql.exec("INSERT OR IGNORE INTO notifications (id, kind, actor_id, subject_id, created_at) VALUES (?, ?, ?, ?, ?)", n.id, n.kind, n.actorId, n.subjectId, n.createdAt);
     this.sql.exec(`DELETE FROM notifications WHERE id IN (SELECT id FROM notifications ORDER BY id DESC LIMIT -1 OFFSET ${NOTIF_CAP})`);
     this.broadcast(
@@ -196,6 +204,12 @@ export class UserHub extends DurableObject<RealtimeEnv> {
       ? this.sql.exec("SELECT id, kind, actor_id, subject_id, created_at, read FROM notifications WHERE id < ? ORDER BY id DESC LIMIT ?", before, limit).toArray()
       : this.sql.exec("SELECT id, kind, actor_id, subject_id, created_at, read FROM notifications ORDER BY id DESC LIMIT ?", limit).toArray();
     return rows as Array<{ id: string; kind: string; actor_id: string; subject_id: string; created_at: number; read: number }>;
+  }
+
+  setNotificationPrefs(notifyOff: number): void {
+    this.notifyOff = notifyOff;
+    this.sql.exec("INSERT INTO settings (key, value) VALUES ('notify_off', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", notifyOff);
+    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
   }
 
   markNotificationsRead(): void {
@@ -272,8 +286,9 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     this.broadcast(frame({ case: "configChanged", value: { version: BigInt(version) } }));
   }
 
+  /** With message notifications off the badge stays at 0; each conversation still shows its own unread state. */
   unreadSummary(): { messages: number; notifications: number } {
-    const m = this.sql.exec("SELECT COUNT(*) AS n FROM conversations WHERE last_seq > last_read_seq").one().n as number;
+    const m = this.notifyOff & MESSAGES_OFF_BIT ? 0 : (this.sql.exec("SELECT COUNT(*) AS n FROM conversations WHERE last_seq > last_read_seq").one().n as number);
     const n = this.sql.exec("SELECT COUNT(*) AS n FROM notifications WHERE read = 0").one().n as number;
     return { messages: m, notifications: n };
   }

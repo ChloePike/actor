@@ -19,5 +19,6 @@ export async function indexForSearch(env: Env, job: Extract<Job, { type: "search
   const stmts = [env.DB_CONTENT.prepare("DELETE FROM posts_fts WHERE rowid = ?").bind(p.rowid)];
   if (published) stmts.push(env.DB_CONTENT.prepare("INSERT INTO posts_fts (rowid, text) VALUES (?, ?)").bind(p.rowid, p.text));
   await env.DB_CONTENT.batch(stmts);
-  if (published) await topics.indexPost(jobCtx(env), job.postId, p.text);
+  // Also for a published post edited down to no text, so its old hashtags are removed
+  if (p.status === "published") await topics.indexPost(jobCtx(env), job.postId, p.text);
 }

@@ -52,6 +52,8 @@ export interface PostView {
   viewer: { liked: boolean; reposted: boolean; bookmarked: boolean };
   replyTo: string | null;
   boosted: boolean;
+  /** Last text edit after publishing; null if never edited */
+  editedAt: string | null;
 }
 
 export interface StoryRingView {

@@ -1,7 +1,9 @@
+import { serveExport } from "./download.ts";
 import { servePlayback } from "./playback.ts";
 
 /**
- * Runs only for share links (/u/:username, /p/:id, /s/:id) and episode media (/play/*, see playback.ts). Fetches the static index.html,
+ * Runs only for share links (/u/:username, /p/:id, /s/:id), episode media (/play/*, see playback.ts) and account
+ * exports (/dl/*, see download.ts). Fetches the static index.html,
  * injects meta tags and a plain-text summary for crawlers, and caches the result at the edge.
  * The SPA still boots normally on top of it; nothing is hydrated server-side.
  */
@@ -60,6 +62,7 @@ export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/play/")) return servePlayback(request, env, ctx);
+    if (url.pathname.startsWith("/dl/")) return serveExport(request, env);
     const cache = caches.default;
     const cacheKey = new Request(url.origin + url.pathname, { method: "GET" });
     const hit = await cache.match(cacheKey);

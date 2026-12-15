@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import type { AccountSummary, Verified } from "./common.ts";
 import type { TierEntitlements } from "./commerce.ts";
 
@@ -65,6 +66,27 @@ export interface PublicConfig {
 }
 
 export interface NotificationView { id: string; kind: string; actor: AccountSummary | null; subjectId: string; createdAt: number; read: boolean }
+
+/** GET /me/exports/:id/url: a short-lived link to a data export (subjectId of its export_ready notification) */
+export interface ExportDownloadView { url: string; expiresAt: number }
+
+/** Notification categories the account can switch off; notification kinds outside them (tips, exports) always arrive. */
+export const NOTIFICATION_PREF_KEYS = ["likes", "replies", "mentions", "follows", "followRequests", "messages", "drama", "system"] as const;
+export type NotificationPrefKey = (typeof NOTIFICATION_PREF_KEYS)[number];
+/** GET/PUT /me/notification-prefs: true = on */
+export type NotificationPrefs = Record<NotificationPrefKey, boolean>;
+export const NotificationPrefsPatch = v.partial(
+  v.object({
+    likes: v.boolean(),
+    replies: v.boolean(),
+    mentions: v.boolean(),
+    follows: v.boolean(),
+    followRequests: v.boolean(),
+    messages: v.boolean(),
+    drama: v.boolean(),
+    system: v.boolean(),
+  }),
+);
 
 export interface ConversationSummary {
   conversationId: string;
