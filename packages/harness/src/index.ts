@@ -10,7 +10,7 @@ export { buildReplyPrompt, buildCheckInPrompt, characterCard, countryName, mayDe
 export { baseLayer, PLATFORM_RULES, heavyTurn } from "./harness/rules";
 export { labelTurn, ownFixed, writeReply, type Label, type Labels } from "./harness/labels";
 export { fillLines, withLine, type Reviewed } from "./harness/review";
-export { plannedDelay } from "./harness/reply";
+export { parseReply, plannedDelay } from "./harness/reply";
 export { classify, type Mode } from "./harness/turn";
 export { historyWindowStart, sessionWindowStart } from "./harness/window";
 export { splitBubbles, plainText } from "./harness/bubbles";
@@ -21,6 +21,7 @@ export { noteLanguage } from "./harness/language";
 export { buildExtractionPrompt, parseExtraction, planMemoryChanges, type MemoryChanges, type MemoryOp } from "./memory/extract";
 export { coreNotes, recall, noteLine, weekdayDate } from "./memory/select";
 export { recallPool } from "./memory/pool";
+export { noteRecall } from "./memory/recall";
 export { buildScrubPrompt, mentioning, parseScrub } from "./memory/scrub";
 export { LocalVectorStore, within, type NoteVector, type VectorHit, type VectorStore } from "./memory/vectors";
 

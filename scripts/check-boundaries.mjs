@@ -16,9 +16,13 @@ function* walk(dir, skip = ["design"]) {
 }
 
 const CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+// Model-facing data: prompts and word lists the Character reply harness reads. They hold CJK on purpose (examples of
+// how people text in those languages, helpline names, stop words); nothing in there is shown to users.
+const MODEL_DATA = "packages/harness/src/data/";
 // design/ boards (*.dc.html) carry the original copy; only its Markdown docs are checked
 for (const file of walk(root, [])) {
   const rel = relative(root, file);
+  if (rel.startsWith(MODEL_DATA)) continue;
   if (rel.endsWith(".md") && CJK.test(readFileSync(file, "utf8"))) errors.push(`${rel}: CJK text in docs (docs are English)`);
 }
 for (const file of walk(root)) {
