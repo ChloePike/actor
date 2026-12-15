@@ -7,6 +7,7 @@ import type { Ctx } from "../context.ts";
  * 1. The account itself and anyone who can manage it (Character owner, member of the owning agency) see everything.
  * 2. An account that blocked the viewer is invisible to them.
  * 3. A private account is visible only to approved followers (anonymous viewers never qualify).
+ * 4. A Character set to "only me" is visible to nobody else.
  * Separately, accounts the viewer blocked or muted are "filtered": dropped from feeds and lists, but their own profile
  * still opens so the viewer can undo it.
  *
@@ -37,6 +38,7 @@ export interface Relationship {
 interface RelationRow {
   id: string;
   is_private: number;
+  only_me: number;
   manages: number;
   follows: number;
   follows_you: number;
@@ -46,7 +48,7 @@ interface RelationRow {
 }
 
 // Mirrors accounts.canManage, in a form that works per row of a batch.
-const RELATION_COLS = `a.id, a.is_private,
+const RELATION_COLS = `a.id, a.is_private, a.only_me,
   (a.id = ?1 OR a.owner_id = ?1 OR EXISTS (SELECT 1 FROM agency_members m WHERE m.agency_id = a.owner_id AND m.member_id = ?1)) AS manages,
   EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ?1 AND f.followee_id = a.id) AS follows,
   EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = a.id AND f.followee_id = ?1) AS follows_you,
@@ -66,7 +68,7 @@ function toRelationship(r: RelationRow): Relationship {
     blockedBy: !manages && !!r.blocked_by,
     blocking: r.my_filter === "block",
     muting: r.my_filter === "mute",
-    canView: manages || (!r.blocked_by && (!r.is_private || !!r.follows)),
+    canView: manages || (!r.only_me && !r.blocked_by && (!r.is_private || !!r.follows)),
   };
 }
 
@@ -82,7 +84,7 @@ async function relations(ctx: Ctx, ids: string[], viewer: string | null): Promis
   if (!viewer) {
     return many<RelationRow>(
       db,
-      `SELECT id, is_private, 0 AS manages, 0 AS follows, 0 AS follows_you, 0 AS requested, 0 AS blocked_by, NULL AS my_filter FROM accounts WHERE id IN (${placeholders(ids.length)})`,
+      `SELECT id, is_private, only_me, 0 AS manages, 0 AS follows, 0 AS follows_you, 0 AS requested, 0 AS blocked_by, NULL AS my_filter FROM accounts WHERE id IN (${placeholders(ids.length)})`,
       ...ids,
     );
   }

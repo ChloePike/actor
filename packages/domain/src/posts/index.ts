@@ -44,6 +44,14 @@ interface StoredMedia {
   poster?: string;
 }
 
+/** A picture a Character generated: stored under its own upload prefix and scanned before it is attached */
+export interface GeneratedMedia {
+  key: string;
+  kind: "image";
+  width: number;
+  height: number;
+}
+
 export interface CreatePostInput {
   authorId: string;
   text: string;
@@ -124,7 +132,7 @@ const storedImage = (m: StoredMedia): StoredMedia => ({ key: m.key, kind: "image
  * column on every toggle and hydrate still filters by graph.visibility, so a stale value never exposes a post.
  */
 async function authorPrivate(ctx: Ctx, authorId: string): Promise<number> {
-  const a = await one<{ is_private: number }>(ctx.db.get("core"), "SELECT is_private FROM accounts WHERE id = ?", authorId);
+  const a = await one<{ is_private: number }>(ctx.db.get("core"), "SELECT MAX(is_private, only_me) AS is_private FROM accounts WHERE id = ?", authorId);
   return a?.is_private ? 1 : 0;
 }
 
@@ -133,20 +141,27 @@ async function authorPrivate(ctx: Ctx, authorId: string): Promise<number> {
  * check: with review off it is a draft waiting for the moderation.scan verdict (applyScan publishes it); with review
  * on it waits in the content queue as a draft planned for now, and approval hands it to the same check.
  */
-export async function createGenerated(ctx: Ctx, authorId: string, input: { text: string; nsfw: boolean; review: boolean; replyTo?: string }): Promise<string> {
+export async function createGenerated(
+  ctx: Ctx,
+  authorId: string,
+  input: { text: string; nsfw: boolean; review: boolean; replyTo?: string; quoteOf?: string; media?: GeneratedMedia[] },
+): Promise<string> {
   const id = newId(ctx.now);
-  // A comment: the same gate, under a post the Character can see.
+  // A comment or a quote: the same gate, of a post the Character can see.
   const rootId = input.replyTo ? await visiblePost(ctx, input.replyTo, authorId).then((parent) => parent.root_id ?? parent.id) : null;
+  if (input.quoteOf) await visiblePost(ctx, input.quoteOf, authorId);
   await run(
     ctx.db.get("content"),
-    "INSERT INTO posts (id, author_id, kind, text, nsfw, reply_to, root_id, status, review, ai_status, publish_at, author_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO posts (id, author_id, kind, text, media, nsfw, reply_to, root_id, quote_of, status, review, ai_status, publish_at, author_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
     id,
     authorId,
-    input.replyTo ? "reply" : "post",
+    input.replyTo ? "reply" : input.quoteOf ? "quote" : "post",
     input.text,
+    JSON.stringify(input.media ?? []),
     input.nsfw ? 1 : 0,
     input.replyTo ?? null,
     rootId,
+    input.quoteOf ?? null,
     input.review ? 1 : 0,
     input.review ? null : "pending",
     input.review ? ctx.now : null,
@@ -215,7 +230,8 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
 }
 
 /**
- * Post-publish side effects, all asynchronous: fan-out, search, moderation, notifications, counters.
+ * Post-publish side effects, all asynchronous: fan-out, search, moderation, notifications, counters, and Characters
+ * answering replies and mentions.
  * `scanned`: the text has just passed the AI check, so it is not scanned again.
  */
 export async function afterPublish(ctx: Ctx, postId: string, authorId: string, replyTo: string | null, opts: { scanned?: boolean } = {}): Promise<void> {
@@ -230,8 +246,12 @@ export async function afterPublish(ctx: Ctx, postId: string, authorId: string, r
       jobs.push({ type: "notify", accountId: parent.author_id, kind: "reply", actorId: authorId, subjectId: postId });
       jobs.push({ type: "recommend.signal", accountId: authorId, signal: "reply", subject: "post", id: replyTo });
     }
+    // Characters answer replies to them (character.engage decides whether the parent's author is one).
+    jobs.push({ type: "character.engage", postId });
   } else {
     jobs.push({ type: "fanout.post", postId, authorId });
+    const p = await one<{ text: string }>(ctx.db.get("content"), "SELECT text FROM posts WHERE id = ?", postId);
+    if (p?.text.includes("@")) jobs.push({ type: "character.engage", postId });
     // Recommended only once the text has passed the AI check (applyScan indexes the ones scanned after publishing).
     if (opts.scanned) jobs.push({ type: "recommend.index", subject: "post", id: postId });
   }
@@ -883,7 +903,7 @@ export const PRIVACY_CHUNK = 500;
  * Returns true when more rows remain (the caller enqueues the job again).
  */
 export async function syncAuthorPrivacy(ctx: Ctx, authorId: string, chunk = PRIVACY_CHUNK): Promise<boolean> {
-  const a = await one<{ is_private: number }>(ctx.db.primary("core"), "SELECT is_private FROM accounts WHERE id = ?", authorId);
+  const a = await one<{ is_private: number }>(ctx.db.primary("core"), "SELECT MAX(is_private, only_me) AS is_private FROM accounts WHERE id = ?", authorId);
   if (!a) return false;
   const r = await run(
     ctx.db.get("content"),

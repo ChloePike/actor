@@ -1,6 +1,8 @@
 /**
- * Character studio: settings within the owner's tier, the auto-post plan, generated content intake, and agency
+ * Character studio: settings within the owner's tier, status, the auto-post plan, generated content intake, and agency
  * members. Who may do what comes from accounts.access: owners and managers configure, editors only work the queue.
+ * Auto-interaction is in interact.ts, the scheduler in schedule.ts, extra slots in slots.ts, analytics and templates
+ * in studio.ts.
  */
 import type {
   AgencyInvite,
@@ -8,6 +10,7 @@ import type {
   AgencyRole,
   CharacterCard,
   CharacterSettings,
+  CharacterStatus,
   CharacterStyle,
   CommentLevel,
   PublishMode,
@@ -21,6 +24,13 @@ import * as accounts from "../accounts/index.ts";
 import { effectiveTier } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 import * as posts from "../posts/index.ts";
+import { dueInSlot, hash, type Window } from "./schedule.ts";
+import { allowance, syncSlots } from "./slots.ts";
+
+export * from "./interact.ts";
+export * from "./schedule.ts";
+export * from "./slots.ts";
+export * from "./studio.ts";
 
 interface CharacterRow {
   account_id: string;
@@ -34,7 +44,18 @@ interface CharacterRow {
   topics: string;
   appearance: string;
   review_status: CharacterSettings["reviewStatus"];
+  time_zone: string;
+  active_from: number;
+  active_to: number;
+  initiate: number;
+  paused: number;
+  slot_paused: number;
+  ref_images: string;
+  style_lock: string;
+  template: number;
 }
+
+export const statusOf = (r: { paused: number }, onlyMe: number): CharacterStatus => (onlyMe ? "only_me" : r.paused ? "paused" : "active");
 
 /** characters.proactive holds the comment level as 0/1/2 */
 const LEVELS: readonly CommentLevel[] = ["off", "passive", "proactive"];
@@ -64,13 +85,12 @@ export async function create(ctx: Ctx, actor: { id: string; tier: number }, inpu
   nsfw: boolean;
   publishMode: PublishMode;
   review: boolean;
+  style?: CharacterStyle[];
+  topics?: string[];
 }): Promise<string> {
   const core = ctx.db.get("core");
-  const tiers = await ctx.config.get<Record<string, TierEntitlements>>("tiers", {});
-  const owned = await one<{ n: number }>(core, "SELECT COUNT(*) AS n FROM accounts WHERE owner_id = ? AND kind = 'character' AND status <> 'deleted'", actor.id);
-  const extra = await one<{ n: number }>(ctx.db.get("commerce"), "SELECT COUNT(*) AS n FROM points_ledger WHERE account_id = ? AND reason = 'character_slot'", actor.id);
-  const slots = (tiers[String(actor.tier)]?.characterSlots ?? 1) + (extra?.n ?? 0);
-  if ((owned?.n ?? 0) >= slots) throw new AppError("payment_required", "character slots exhausted");
+  const owned = await one<{ n: number }>(ctx.db.primary("core"), "SELECT COUNT(*) AS n FROM accounts WHERE owner_id = ? AND kind = 'character' AND status NOT IN ('deleting', 'deleted')", actor.id);
+  if ((owned?.n ?? 0) >= (await allowance(ctx, actor.id))) throw new AppError("character_slots_full");
   if (input.avatarKey && !input.avatarKey.startsWith(`u/${actor.id}/`)) throw new AppError("forbidden");
   if (await one(core, "SELECT 1 FROM accounts WHERE username = ?", input.username)) throw new AppError("conflict", "username taken");
   const id = newId(ctx.now);
@@ -88,7 +108,11 @@ export async function create(ctx: Ctx, actor: { id: string; tier: number }, inpu
       ctx.now,
       ctx.now,
     ),
-    stmt(core, "INSERT INTO characters (account_id, persona, greeting, nsfw, review, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)", id, input.persona, input.greeting, input.nsfw ? 1 : 0, input.review ? 1 : 0, ctx.now, ctx.now),
+    stmt(
+      core,
+      "INSERT INTO characters (account_id, persona, greeting, nsfw, review, style, topics, time_zone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT time_zone FROM accounts WHERE id = ?), 'UTC'), ?, ?)",
+      id, input.persona, input.greeting, input.nsfw ? 1 : 0, input.review ? 1 : 0, JSON.stringify([...new Set(input.style ?? [])]), JSON.stringify([...new Set(input.topics ?? [])]), actor.id, ctx.now, ctx.now,
+    ),
   ]);
   // User-created Characters are reviewed by AI before they can post or chat proactively.
   await ctx.jobs.dispatchMany([
@@ -128,6 +152,15 @@ export async function settings(ctx: Ctx, actorId: string, id: string): Promise<C
     limits,
     pending: pending.get(id) ?? 0,
     canConfigure: role !== "editor",
+    timeZone: row.time_zone,
+    activeFrom: row.active_from,
+    activeTo: row.active_to,
+    initiate: !!row.initiate,
+    status: statusOf(row, account.only_me),
+    slotPaused: !!row.slot_paused,
+    refImages: (JSON.parse(row.ref_images) as string[]).map((key) => ({ key, url: ctx.media.publicUrl(key) })),
+    styleLock: row.style_lock,
+    template: !!row.template,
   };
 }
 
@@ -159,6 +192,8 @@ export async function update(ctx: Ctx, actorId: string, id: string, input: Updat
     throw new AppError("tier_required", "proactive comments require a higher tier");
   }
 
+  // Reference pictures, like avatars, must be the actor's own uploads.
+  if (input.refImages?.some((k) => !k.startsWith(`u/${actorId}/`))) throw new AppError("forbidden");
   const { displayName, bio, avatarKey, bannerKey } = input;
   if ([displayName, bio, avatarKey, bannerKey].some((v) => v !== undefined)) await accounts.updateProfile(ctx, actorId, id, { displayName, bio, avatarKey, bannerKey });
 
@@ -172,6 +207,13 @@ export async function update(ctx: Ctx, actorId: string, id: string, input: Updat
   if (input.review !== undefined) cols.push(["review", input.review ? 1 : 0]);
   if (input.comments !== undefined) cols.push(["proactive", LEVELS.indexOf(input.comments)]);
   if (input.autopost !== undefined) cols.push(["autopost", JSON.stringify(input.autopost)]);
+  if (input.timeZone !== undefined) cols.push(["time_zone", input.timeZone]);
+  if (input.activeFrom !== undefined) cols.push(["active_from", input.activeFrom]);
+  if (input.activeTo !== undefined) cols.push(["active_to", input.activeTo]);
+  if (input.initiate !== undefined) cols.push(["initiate", input.initiate ? 1 : 0]);
+  if (input.refImages !== undefined) cols.push(["ref_images", JSON.stringify([...new Set(input.refImages)])]);
+  if (input.styleLock !== undefined) cols.push(["style_lock", input.styleLock]);
+  if (input.template !== undefined) cols.push(["template", input.template ? 1 : 0]);
   const core = ctx.db.get("core");
   const writes = [];
   if (cols.length) {
@@ -187,18 +229,22 @@ interface ManagedRow {
   publish_mode: PublishMode | null;
   review: number;
   role: AgencyRole | "owner" | null;
+  paused: number;
+  slot_paused: number;
+  only_me: number;
+  followers: number;
 }
 
 /** Characters the actor owns or manages through an accepted agency membership (at most 100, oldest first) */
 async function managed(ctx: Ctx, actorId: string): Promise<ManagedRow[]> {
   return many<ManagedRow>(
     ctx.db.get("core"),
-    `SELECT a.id, a.publish_mode, c.review, NULL AS role FROM accounts a JOIN characters c ON c.account_id = a.id
-      WHERE a.owner_id = ? AND a.kind = 'character' AND a.status <> 'deleted'
+    `SELECT a.id, a.publish_mode, c.review, NULL AS role, c.paused, c.slot_paused, a.only_me, a.followers FROM accounts a JOIN characters c ON c.account_id = a.id
+      WHERE a.owner_id = ? AND a.kind = 'character' AND a.status NOT IN ('deleting', 'deleted')
      UNION ALL
-     SELECT a.id, a.publish_mode, c.review, m.role FROM agency_members m
+     SELECT a.id, a.publish_mode, c.review, m.role, c.paused, c.slot_paused, a.only_me, a.followers FROM agency_members m
        JOIN accounts a ON a.owner_id = m.agency_id JOIN characters c ON c.account_id = a.id
-      WHERE m.member_id = ? AND m.accepted_at IS NOT NULL AND a.kind = 'character' AND a.status <> 'deleted'
+      WHERE m.member_id = ? AND m.accepted_at IS NOT NULL AND a.kind = 'character' AND a.status NOT IN ('deleting', 'deleted')
      ORDER BY 1 LIMIT 100`,
     actorId,
     actorId,
@@ -223,52 +269,72 @@ export async function studio(ctx: Ctx, actorId: string): Promise<StudioCharacter
     const account = people.get(r.id);
     if (!account) return [];
     const role = r.role === null ? null : r.role === "editor" ? "editor" : "manager";
-    return [{ account, publishMode: r.publish_mode ?? "self", review: !!r.review, pending: pending.get(r.id) ?? 0, role }];
+    return [{ account, publishMode: r.publish_mode ?? "self", review: !!r.review, pending: pending.get(r.id) ?? 0, role, status: statusOf(r, r.only_me), slotPaused: !!r.slot_paused, followers: r.followers }];
   });
 }
 
 /**
- * Text a Character wrote on its own schedule. Nothing is posted while an operator publishes by hand
- * (publish mode "agency"). It goes live only after the AI check; with review on, it first waits in the queue.
+ * Content a Character wrote on its own. Nothing is posted while an operator publishes by hand (publish mode
+ * "agency") or while the Character is paused or only visible to its managers. It goes live only after the AI check;
+ * with review on, it first waits in the queue. Media are generated pictures already scanned and stored as the
+ * Character's own.
  */
-export async function publishGenerated(ctx: Ctx, characterId: string, text: string, opts: { replyTo?: string } = {}): Promise<string | null> {
+export async function publishGenerated(
+  ctx: Ctx,
+  characterId: string,
+  text: string,
+  opts: { replyTo?: string; quoteOf?: string; media?: posts.GeneratedMedia[] } = {},
+): Promise<string | null> {
   const r = await one<{ publish_mode: PublishMode | null; review: number; nsfw: number }>(
     ctx.db.get("core"),
-    "SELECT a.publish_mode, c.review, c.nsfw FROM accounts a JOIN characters c ON c.account_id = a.id WHERE a.id = ? AND a.status = 'active' AND c.review_status = 'approved'",
+    `SELECT a.publish_mode, c.review, c.nsfw FROM accounts a JOIN characters c ON c.account_id = a.id
+      WHERE a.id = ? AND a.status = 'active' AND a.only_me = 0 AND c.review_status = 'approved' AND c.paused = 0 AND c.slot_paused = 0`,
     characterId,
   );
   if (!r || r.publish_mode === "agency") return null;
   return posts.createGenerated(ctx, characterId, { text, nsfw: !!r.nsfw, review: !!r.review, ...opts });
 }
 
+interface AutopostRow {
+  account_id: string;
+  autopost: string;
+  tier: number;
+  verified: string | null;
+  time_zone: string;
+  active_from: number;
+  active_to: number;
+}
+
 /**
- * Characters due for an auto-post in this 10-minute slot. Posts per day are clamped to the owner's current tier,
- * so a downgrade takes effect without touching the stored plan. 144 slots per day; each Character gets an
- * evenly spaced subset, offset by a hash of its id.
+ * Characters due for an auto-post or auto Story in this 10-minute slot. Posts per day are clamped to the owner's
+ * current tier, so a downgrade takes effect without touching the stored plan; Stories need the tier's autoStory and
+ * come once a day. Runs are spread evenly over the Character's active hours, offset by a hash of its id.
  */
-export async function dueAutoposts(ctx: Ctx): Promise<string[]> {
-  const rows = await many<{ account_id: string; autopost: string; tier: number; verified: string | null }>(
+export async function dueAutoposts(ctx: Ctx): Promise<Array<{ characterId: string; kind: "post" | "story" }>> {
+  const rows = await many<AutopostRow>(
     ctx.db.get("core"),
-    `SELECT c.account_id, c.autopost, o.tier, o.verified FROM characters c
+    `SELECT c.account_id, c.autopost, o.tier, o.verified, c.time_zone, c.active_from, c.active_to FROM characters c
        JOIN accounts a ON a.id = c.account_id JOIN accounts o ON o.id = a.owner_id
-      WHERE c.review_status = 'approved' AND c.autopost <> '{}' AND a.status = 'active' AND COALESCE(a.publish_mode, 'self') = 'self'
+      WHERE c.review_status = 'approved' AND c.autopost <> '{}' AND c.paused = 0 AND c.slot_paused = 0
+        AND a.status = 'active' AND a.only_me = 0 AND COALESCE(a.publish_mode, 'self') = 'self'
       LIMIT 500`,
   );
   const tiers = await ctx.config.get<Record<string, TierEntitlements>>("tiers", {});
-  const slot = Math.floor(ctx.now / 600_000);
-  const due = rows
-    .filter((r) => {
-      const cap = tiers[String(effectiveTier(r.tier, r.verified))]?.autoPostsPerDay ?? 0;
-      const perDay = Math.min(schedule(r.autopost).postsPerDay, cap, 24);
-      return perDay > 0 && (hash(r.account_id) + slot) % Math.floor(144 / perDay) === 0;
-    })
-    .map((r) => r.account_id);
+  const due: Array<{ characterId: string; kind: "post" | "story" }> = [];
+  for (const r of rows) {
+    const ent = tiers[String(effectiveTier(r.tier, r.verified))];
+    const plan = schedule(r.autopost);
+    const w: Window = { timeZone: r.time_zone, from: r.active_from, to: r.active_to };
+    const perDay = Math.min(plan.postsPerDay, ent?.autoPostsPerDay ?? 0, 24);
+    if (dueInSlot(w, ctx.now, perDay, hash(r.account_id))) due.push({ characterId: r.account_id, kind: "post" });
+    if (plan.story && ent?.autoStory && dueInSlot(w, ctx.now, 1, hash(r.account_id) >> 3)) due.push({ characterId: r.account_id, kind: "story" });
+  }
   // Generation costs money: stop writing while a backlog (unreviewed, in the AI check or flagged) sits in the queue.
-  const out: string[] = [];
+  const out: Array<{ characterId: string; kind: "post" | "story" }> = [];
   for (let i = 0; i < due.length; i += 100) {
     const chunk = due.slice(i, i + 100);
-    const pending = await posts.backlogCounts(ctx, chunk);
-    out.push(...chunk.filter((id) => (pending.get(id) ?? 0) < MAX_PENDING));
+    const pending = await posts.backlogCounts(ctx, [...new Set(chunk.map((d) => d.characterId))]);
+    out.push(...chunk.filter((d) => (pending.get(d.characterId) ?? 0) < MAX_PENDING));
   }
   return out;
 }
@@ -276,10 +342,35 @@ export async function dueAutoposts(ctx: Ctx): Promise<string[]> {
 /** Generated drafts not yet live after which a Character stops auto-posting */
 export const MAX_PENDING = 20;
 
-function hash(id: string): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-  return Math.abs(h);
+/**
+ * Status management: running, paused (no posts, replies or chat; the profile stays), or only visible to its
+ * managers. Only-me changes who sees its posts, so their privacy copy and search entry are refreshed.
+ */
+export async function setStatus(ctx: Ctx, actorId: string, id: string, status: CharacterStatus): Promise<void> {
+  if (!(await accounts.canConfigure(ctx, actorId, id))) throw new AppError("forbidden");
+  const { account } = await load(ctx, id);
+  const onlyMe = status === "only_me" ? 1 : 0;
+  const core = ctx.db.get("core");
+  await batch(core, [
+    stmt(core, "UPDATE characters SET paused = ?, updated_at = ? WHERE account_id = ?", status === "paused" ? 1 : 0, ctx.now, id),
+    stmt(core, "UPDATE accounts SET only_me = ?, updated_at = ? WHERE id = ?", onlyMe, ctx.now, id),
+  ]);
+  if (account.only_me !== onlyMe) {
+    await ctx.jobs.dispatchMany([
+      { type: "posts.privacy", authorId: id },
+      { type: "search.index", postId: `account:${id}` },
+    ]);
+  }
+}
+
+/** Deleting a Character is the owner's alone; it goes through account deletion and frees its slot at once. */
+export async function remove(ctx: Ctx, actorId: string, id: string): Promise<void> {
+  if ((await accounts.access(ctx, actorId, id)) !== "owner") throw new AppError("forbidden");
+  await load(ctx, id);
+  const r = await run(ctx.db.get("core"), "UPDATE accounts SET status = 'deleting', updated_at = ? WHERE id = ? AND status = 'active'", ctx.now, id);
+  if (!r.meta.changes) throw new AppError("conflict");
+  await ctx.jobs.dispatch({ type: "delete.account", accountId: id });
+  await syncSlots(ctx, actorId);
 }
 
 // Agency members. Any human account can act as an agency for the Characters it owns.

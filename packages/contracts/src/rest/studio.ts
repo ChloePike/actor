@@ -1,6 +1,6 @@
 import * as v from "valibot";
 import type { AccountSummary } from "./common.ts";
-import { Username } from "./common.ts";
+import { TimeZone, Username } from "./common.ts";
 import type { MediaView } from "./content.ts";
 
 export const CHARACTER_STYLES = ["brief", "chatty", "snarky", "gentle", "emoji"] as const;
@@ -15,12 +15,27 @@ export type PublishMode = "self" | "agency";
 
 export type AgencyRole = "manager" | "editor";
 
+/** active: runs on its schedule; paused: no posts, replies or chat, profile still visible; only_me: hidden from everyone but its managers */
+export const CHARACTER_STATUSES = ["active", "paused", "only_me"] as const;
+export type CharacterStatus = (typeof CHARACTER_STATUSES)[number];
+export const SetCharacterStatus = v.object({ status: v.picklist(CHARACTER_STATUSES) });
+
+/** Starter templates of the creation wizard; their name, persona and topics are copy (i18n `character.template.<key>.*`) */
+export const BUILTIN_TEMPLATES = [
+  { key: "shopkeeper", style: ["brief", "snarky"] },
+  { key: "radio", style: ["chatty", "gentle"] },
+  { key: "cook", style: ["chatty", "emoji"] },
+  { key: "photographer", style: ["brief", "gentle"] },
+] as const satisfies ReadonlyArray<{ key: string; style: readonly CharacterStyle[] }>;
+
 const Persona = v.pipe(v.string(), v.minLength(1), v.maxLength(8000));
 const Greeting = v.pipe(v.string(), v.maxLength(1000));
 const Styles = v.pipe(v.array(v.picklist(CHARACTER_STYLES)), v.maxLength(CHARACTER_STYLES.length));
 const Topics = v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(20))), v.maxLength(10));
 const Appearance = v.pipe(v.string(), v.maxLength(300));
 const Mode = v.picklist(["self", "agency"]);
+const Hour = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(23));
+export const MAX_REF_IMAGES = 4;
 
 export const CreateCharacter = v.object({
   username: Username,
@@ -33,6 +48,9 @@ export const CreateCharacter = v.object({
   publishMode: v.optional(Mode, "self"),
   /** Hold generated posts for the operator's approval; off by default, since every generated post is AI-checked */
   review: v.optional(v.boolean(), false),
+  /** Filled from a template */
+  style: v.optional(Styles, []),
+  topics: v.optional(Topics, []),
 });
 
 /** PATCH /characters/:id. Tier limits are checked only for values that change. */
@@ -55,6 +73,17 @@ export const UpdateCharacter = v.partial(
       postsPerDay: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(24)),
       story: v.boolean(),
     }),
+    timeZone: TimeZone,
+    activeFrom: Hour,
+    activeTo: Hour,
+    /** Text people who chatted with it, on its own */
+    initiate: v.boolean(),
+    /** Reference pictures: keys of the actor's own image uploads */
+    refImages: v.pipe(v.array(v.string()), v.maxLength(MAX_REF_IMAGES)),
+    /** Art style kept in every generated picture; empty unlocks it */
+    styleLock: v.pipe(v.string(), v.trim(), v.maxLength(200)),
+    /** Offer its persona as a template in other people's creation wizard */
+    template: v.boolean(),
   }),
 );
 export type UpdateCharacterInput = v.InferOutput<typeof UpdateCharacter>;
@@ -86,6 +115,17 @@ export interface CharacterSettings {
   pending: number;
   /** The viewer may change settings (owner or manager); editors only work the queue */
   canConfigure: boolean;
+  /** Scheduler: its time zone and active hours there, [activeFrom, activeTo), wrapping past midnight */
+  timeZone: string;
+  activeFrom: number;
+  activeTo: number;
+  initiate: boolean;
+  status: CharacterStatus;
+  /** Paused because the owner has more Characters than slots; resumes when a slot is bought or another goes */
+  slotPaused: boolean;
+  refImages: Array<{ key: string; url: string }>;
+  styleLock: string;
+  template: boolean;
 }
 
 /** GET /me/characters: Characters the viewer owns or manages through an agency */
@@ -96,6 +136,54 @@ export interface StudioCharacter {
   pending: number;
   /** null when the viewer owns it */
   role: AgencyRole | null;
+  status: CharacterStatus;
+  slotPaused: boolean;
+  followers: number;
+}
+
+/** GET /me/character-slots: slots included in the tier, extra slots, and their prices */
+export interface CharacterSlots {
+  included: number;
+  extra: CharacterSlotView[];
+  /** Characters owned (not deleted) */
+  used: number;
+  pricePoints: number;
+  priceMinor: number;
+  currency: string;
+}
+
+export interface CharacterSlotView {
+  id: string;
+  method: "points" | "order";
+  paidUntil: number;
+  /** Points slots renew from the balance until stopped; paid slots run out unless another period is bought */
+  renew: boolean;
+}
+
+/** GET /characters/templates: Characters whose owners offer them as templates, most followed first */
+export interface CharacterTemplate {
+  account: AccountSummary;
+  persona: string;
+  greeting: string;
+  style: CharacterStyle[];
+  topics: string[];
+}
+
+/** GET /characters/:id/analytics?days=7|30|90 */
+export interface CharacterAnalytics {
+  days: number;
+  followers: { total: number; gained: number };
+  /** Likes, replies and reposts on posts published in the range */
+  engagement: { total: number; likes: number; replies: number; reposts: number };
+  /** People who wrote to it in the range */
+  chats: number;
+  /** Points earned in the range, by source */
+  earnings: { total: number; tips: number; messages: number; other: number };
+  /** Points the owner spent on it (generated images and video) */
+  pointsSpent: number;
+  /** One entry per day, oldest first (UTC days) */
+  daily: Array<{ day: string; followers: number; engagement: number }>;
+  topPosts: Array<{ id: string; text: string; views: number; likes: number }>;
 }
 
 export const QUEUE_TABS = ["pending", "scheduled", "published", "drafts"] as const;

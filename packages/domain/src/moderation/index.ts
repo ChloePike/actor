@@ -311,8 +311,8 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
     await chat.dropBlockedAsset(ctx, key);
     await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [stories.hlsPrefix(key)] : [] });
   } else if (m.ref?.startsWith("post:")) {
-    // A post image (claimed by the post, whatever its status). The jobs Worker cannot reach CounterShard, so a reply's
-    // parent count is corrected in D1, only when this takedown unpublished it.
+    // A post image (claimed by the post, whatever its status). A reply's parent count is corrected in D1, only when
+    // this takedown unpublished it.
     const postId = m.ref.slice("post:".length);
     const p = await one<{ status: string; reply_to: string | null }>(content, "SELECT status, reply_to FROM posts WHERE id = ?", postId);
     await batch(content, [

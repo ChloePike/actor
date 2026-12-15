@@ -49,6 +49,7 @@ export const accountRoutes = router()
       usernameChangeableAt: changeAt && changeAt > ctx.now ? new Date(changeAt).toISOString() : null,
       timeZone: a.time_zone,
       textFirst: !!a.text_first,
+      textFirstRate: a.text_first_rate,
     } satisfies MeView);
   })
   .put("/:id/username", async (c) => {

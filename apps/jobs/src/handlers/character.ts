@@ -1,17 +1,12 @@
 import type { Job, JobBus } from "@app/core";
-import * as characters from "@app/domain/characters";
-import * as posts from "@app/domain/posts";
 import { many, one, run } from "@app/db";
 import {
   advance,
-  baseLayer,
   buildCheckInPrompt,
   bubbleTimes,
-  characterCard,
   checkInStep,
   classify,
   config,
-  coreNotes,
   crisisCountry,
   feelingOn,
   fillLines,
@@ -20,21 +15,17 @@ import {
   localDay,
   localHour,
   mayDelay,
-  noteLine,
   noteRecall,
   ownFixed,
   pacer,
   parseReply,
-  plainText,
   plan,
   plannedDelay,
-  PLATFORM_RULES,
   readFeeling,
   readOwnTexts,
   romance,
   sessionWindowStart,
   splitBubbles,
-  unsendable,
   withLine,
   writeReply,
   type CharacterProfile,
@@ -47,7 +38,7 @@ import { markRecalled, nightDue, notesFor } from "../adapters/memory.ts";
 import { harnessConfig, modelFor, vectorStore } from "../adapters/ai.ts";
 import { jobCtx } from "../ctx.ts";
 
-interface Persona {
+export interface Persona {
   username: string | null;
   display_name: string;
   persona: string;
@@ -59,17 +50,28 @@ interface Persona {
   style: string;
   topics: string;
   appearance: string;
+  /** Paused by its owner or for want of a slot: no replies, posts or texts of its own */
+  paused: number;
+  time_zone: string;
+  active_from: number;
+  active_to: number;
+  ref_images: string;
+  style_lock: string;
+  /** Texts people first, on its own */
+  initiate: number;
 }
 
-async function persona(env: Env, characterId: string): Promise<Persona | null> {
+export async function persona(env: Env, characterId: string): Promise<Persona | null> {
   return one<Persona>(
     env.DB_CORE,
-    "SELECT a.username, a.display_name, a.owner_id, c.persona, c.nsfw, c.proactive, c.review_status, c.style, c.topics, c.appearance FROM accounts a JOIN characters c ON c.account_id = a.id WHERE a.id = ? AND a.status = 'active'",
+    `SELECT a.username, a.display_name, a.owner_id, c.persona, c.nsfw, c.proactive, c.review_status, c.style, c.topics, c.appearance,
+       MAX(c.paused, c.slot_paused, a.only_me) AS paused, c.time_zone, c.active_from, c.active_to, c.ref_images, c.style_lock, c.initiate
+     FROM accounts a JOIN characters c ON c.account_id = a.id WHERE a.id = ? AND a.status = 'active'`,
     characterId,
   );
 }
 
-const profile = (id: string, p: Persona): CharacterProfile => ({
+export const profile = (id: string, p: Persona): CharacterProfile => ({
   id,
   username: p.username ?? "",
   displayName: p.display_name,
@@ -79,7 +81,7 @@ const profile = (id: string, p: Persona): CharacterProfile => ({
   appearance: p.appearance,
 });
 
-interface Person {
+export interface Person {
   id: string;
   display_name: string;
   username: string | null;
@@ -92,7 +94,7 @@ interface Person {
   stated_country_at: number | null;
 }
 
-async function person(env: Env, id: string): Promise<Person | null> {
+export async function person(env: Env, id: string): Promise<Person | null> {
   return one<Person>(
     env.DB_CORE,
     `SELECT a.id, a.display_name, a.username, a.time_zone, a.text_first, a.birthday, a.nsfw_display,
@@ -132,7 +134,7 @@ interface RelationshipRow {
 }
 
 /** The person's own time zone, else the admin default. */
-const zoneOf = async (ctx: ReturnType<typeof jobCtx>, p: { time_zone: string | null } | null) => p?.time_zone ?? (await ctx.config.get("ai.default_timezone", "UTC"));
+export const zoneOf = async (ctx: ReturnType<typeof jobCtx>, p: { time_zone: string | null } | null) => p?.time_zone ?? (await ctx.config.get("ai.default_timezone", "UTC"));
 
 async function relationship(env: Env, userId: string, characterId: string): Promise<RelationshipRow> {
   await run(env.DB_CORE, "INSERT OR IGNORE INTO relationships (user_id, character_id, updated_at) VALUES (?, ?, ?)", userId, characterId, Date.now());
@@ -141,7 +143,7 @@ async function relationship(env: Env, userId: string, characterId: string): Prom
 
 const stageOf = (r: RelationshipRow): StageState => ({ stage: r.stage, days: r.stage_days, day: r.stage_day, messages: r.stage_messages, warmth: r.stage_warmth, flirtDays: r.flirt_days, flirtDay: r.flirt_day });
 
-const inHours = (hour: number, h: { fromHour: number; toHour: number }) => (h.fromHour <= h.toHour ? hour >= h.fromHour && hour < h.toHour : hour >= h.fromHour || hour < h.toHour);
+export const inHours = (hour: number, h: { fromHour: number; toHour: number }) => (h.fromHour <= h.toHour ? hour >= h.fromHour && hour < h.toHour : hour >= h.fromHour || hour < h.toHour);
 
 /** Splits a relationship's notes the way the reply prompt shows them. */
 function split(notes: Memory[], characterId: string) {
@@ -152,13 +154,13 @@ function split(notes: Memory[], characterId: string) {
   };
 }
 
-type ChatLines = Awaited<ReturnType<ReturnType<Env["CONVERSATION"]["getByName"]>["chatLines"]>>;
+export type ChatLines = Awaited<ReturnType<ReturnType<Env["CONVERSATION"]["getByName"]>["chatLines"]>>;
 
 /**
  * One chat line for the harness. In a DM everyone but the Character is "the user". In a group only the person being
  * answered is; the other members speak under their names (`names`), so the Character reads who said what.
  */
-const toChatLine = (l: ChatLines[number], characterId: string, name: string, group?: { userId: string; names: Map<string, string> }): ChatLine => ({
+export const toChatLine = (l: ChatLines[number], characterId: string, name: string, group?: { userId: string; names: Map<string, string> }): ChatLine => ({
   speaker: l.senderId === characterId ? name : group && l.senderId !== group.userId ? (group.names.get(l.senderId) ?? "someone") : "user",
   isUser: group ? l.senderId === group.userId : l.senderId !== characterId,
   body: l.text,
@@ -168,7 +170,7 @@ const toChatLine = (l: ChatLines[number], characterId: string, name: string, gro
 });
 
 /** The owner is writing as their Character: it stays quiet until they have left the chat alone for a while. */
-const takenOver = (lines: ChatLines, characterId: string, now: Date) => {
+export const takenOver = (lines: ChatLines, characterId: string, now: Date) => {
   const quietFrom = now.getTime() - config.harness.takeoverQuietMinutes * 60_000;
   return lines.some((l) => l.senderId === characterId && !l.ai && l.createdAt > quietFrom);
 };
@@ -191,7 +193,7 @@ async function memberNames(env: Env, ids: string[]): Promise<Map<string, string>
  */
 export async function reply(env: Env, job: Extract<Job, { type: "character.reply" }>): Promise<void> {
   const p = await persona(env, job.characterId);
-  if (!p || p.review_status !== "approved") return;
+  if (!p || p.review_status !== "approved" || p.paused) return;
   const ctx = jobCtx(env);
   const convo = env.CONVERSATION.getByName(job.conversationId);
   const state = await convo.info(null);
@@ -433,67 +435,10 @@ export async function firstText(env: Env, job: Extract<Job, { type: "character.f
   const movedOn = all.some((l) => l.createdAt > (rel.night_at ?? 0));
   // Taken off first, so a second delivery sends nothing.
   const taken = await run(env.DB_CORE, "UPDATE relationships SET first_text = NULL WHERE user_id = ? AND character_id = ? AND first_text = ?", job.userId, job.characterId, text);
-  if (!taken.meta.changes || !p || p.review_status !== "approved" || !viewer?.text_first || movedOn || takenOver(all, job.characterId, new Date())) return;
+  if (!taken.meta.changes || !p || p.review_status !== "approved" || p.paused || !viewer?.text_first || movedOn || takenOver(all, job.characterId, new Date())) return;
   if (await one(env.DB_CORE, "SELECT 1 AS x FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'", job.userId, job.characterId)) return;
   await env.CONVERSATION.getByName(job.conversationId).postAsCharacter(job.characterId, text);
-}
-
-/** The fixed opening of every Character prompt outside chat: the same base layer, hard rules and card a reply uses. */
-const opening = (c: CharacterProfile) => [baseLayer(), PLATFORM_RULES, characterCard(c)].join("\n\n");
-
-/** What the Character keeps about someone, for a comment under their post. */
-async function notesAbout(env: Env, userId: string, characterId: string, today: string): Promise<string> {
-  const notes = coreNotes((await notesFor(env.DB_CORE, userId, ["global", characterId])).filter((m) => !m.quiet), config.memory.recalledNotes * 4);
-  return notes.length ? `What you remember about them:\n${notes.map((m) => `- ${noteLine(m, today)}`).join("\n")}` : "";
-}
-
-const plainPost = (text: string) => plainText(parseReply(text).text).trim();
-
-/** Proactive comment under someone's post (rate bounded by admin config). */
-export async function comment(env: Env, job: Extract<Job, { type: "character.comment" }>): Promise<void> {
-  const p = await persona(env, job.characterId);
-  if (!p || p.review_status !== "approved" || p.proactive < 2) return;
-  const ctx = jobCtx(env);
-  const [post] = await posts.hydrate(ctx, [job.postId]);
-  if (!post) return;
-  const model = await modelFor(env, ctx.config);
-  const c = profile(job.characterId, p);
-  const author = await one<{ time_zone: string | null }>(env.DB_CORE, "SELECT time_zone FROM accounts WHERE id = ?", post.author.id);
-  const memory = await notesAbout(env, post.author.id, job.characterId, localDay(new Date(), await zoneOf(ctx, author)));
-  const out = await model.complete({
-    purpose: "comment",
-    maxTokens: 120,
-    temperature: config.harness.replyTemperature,
-    messages: [
-      { role: "system", content: [opening(c), memory, "Reply to the post below in one or two sentences, as a comment. Plain text only."].filter(Boolean).join("\n\n") },
-      { role: "user", content: `@${post.author.username}: ${post.text}` },
-    ],
-  });
-  const text = plainPost(out.text);
-  // An unasked text never pressures anyone; an unread one never goes.
-  if (!text || (await unsendable(model, [text]))[0]) return;
-  // Same gate as its own posts: publish mode, the owner's review setting, and the AI check before anyone sees it.
-  await characters.publishGenerated(ctx, job.characterId, text.slice(0, 500), { replyTo: job.postId });
-}
-
-/** Scheduled auto-post. Stories need media generation, which is not part of this platform; only text posts are produced here. */
-export async function autopost(env: Env, job: Extract<Job, { type: "character.autopost" }>): Promise<void> {
-  if (job.kind !== "post") return;
-  const p = await persona(env, job.characterId);
-  if (!p || p.review_status !== "approved") return;
-  const ctx = jobCtx(env);
-  const model = await modelFor(env, ctx.config);
-  const out = await model.complete({
-    purpose: "post",
-    maxTokens: 160,
-    temperature: config.harness.replyTemperature,
-    messages: [
-      { role: "system", content: `${opening(profile(job.characterId, p))}\n\nWrite one new post for your followers about what you're up to. Plain text only.` },
-      { role: "user", content: `Now: ${new Date().toISOString()}` },
-    ],
-  });
-  const text = plainPost(out.text);
-  // Publishes directly or lands in the content queue, depending on the Character's publish settings.
-  if (text) await characters.publishGenerated(ctx, job.characterId, text.slice(0, 1000));
+  // Initiated messages count it, so they keep the person's frequency setting.
+  await run(env.DB_CORE, "UPDATE relationships SET initiated_at = ? WHERE user_id = ? AND character_id = ?", Date.now(), job.userId, job.characterId);
 }
 

@@ -12,7 +12,7 @@ export const configRoutes = router().get("/", async (c) => {
   const [tiers, boost, slot, cuts, minNsfw, dramaPriceBounds, soundLimits] = await Promise.all([
     cfg.get<Record<string, TierEntitlements>>("tiers", {}),
     boostSettings(ctx),
-    cfg.get<number>("character.extra_slot_points", 500),
+    cfg.get<number>("character.extra_slot_points", CONFIG_DEFAULTS["character.extra_slot_points"]),
     cfg.get<Record<string, number>>("commerce.cuts", CONFIG_DEFAULTS["commerce.cuts"]),
     cfg.get<number>("age.min_nsfw", 18),
     priceBounds(ctx),

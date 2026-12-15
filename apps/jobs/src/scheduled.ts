@@ -1,6 +1,7 @@
+import type { Job } from "@app/core";
 import { dueDeletions } from "@app/domain/accounts";
 import { settle as settleBoosts } from "@app/domain/boost";
-import { dueAutoposts } from "@app/domain/characters";
+import { dueAutoposts, dueRounds, slotTick } from "@app/domain/characters";
 import { subscriptionTick } from "@app/domain/commerce";
 import { refreshGrowth } from "@app/domain/graph";
 import { publishDue } from "@app/domain/posts";
@@ -23,7 +24,8 @@ export async function everyMinute(env: Env): Promise<void> {
 
 /**
  * Every 10 minutes: trending scores (posts, series, topics), story and subscription expiry, account deletions past
- * their undo period, Character auto-post scheduling; once an hour (the run in the first 10 minutes) the Characters growth ranking.
+ * their undo period, extra Character slot renewals, Character auto-posts, proactive rounds and initiated messages;
+ * once an hour (the run in the first 10 minutes) the Characters growth ranking.
  */
 export async function everyTenMinutes(env: Env): Promise<void> {
   const now = Date.now();
@@ -49,8 +51,17 @@ export async function everyTenMinutes(env: Env): Promise<void> {
   await subscriptionTick(jobCtx(env));
   const due = await dueDeletions(jobCtx(env), 100);
   if (due.length) await env.JOBS.sendBatch(due.map((accountId) => ({ body: { type: "delete.account" as const, accountId }, contentType: "json" as const })));
+  await slotTick(jobCtx(env));
 
-  const jobs = (await dueAutoposts(jobCtx(env))).map((characterId) => ({ body: { type: "character.autopost" as const, characterId, kind: "post" as const }, contentType: "json" as const }));
+  const ctx = jobCtx(env);
+  const rounds = await dueRounds(ctx);
+  // Rounds are spread over the slot so a burst of Characters does not hit the model at once.
+  const spread = () => Math.floor(Math.random() * 540);
+  const jobs: MessageSendRequest<Job>[] = [
+    ...(await dueAutoposts(ctx)).map((d) => ({ body: { type: "character.autopost" as const, ...d }, contentType: "json" as const })),
+    ...rounds.interact.map((characterId) => ({ body: { type: "character.interact" as const, characterId }, contentType: "json" as const, delaySeconds: spread() })),
+    ...rounds.initiate.map((characterId) => ({ body: { type: "character.initiate" as const, characterId }, contentType: "json" as const, delaySeconds: spread() })),
+  ];
   for (let i = 0; i < jobs.length; i += 100) await env.JOBS.sendBatch(jobs.slice(i, i + 100));
 }
 

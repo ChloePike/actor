@@ -9,7 +9,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { ChatMessageView, ChatSearchMessage, GroupRole, MessageQuote } from "@app/contracts";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
-import { AppError, newId, type ErrorCode as ApiErrorCode } from "@app/core";
+import { AppError, counterShardOf, newId, type ErrorCode as ApiErrorCode } from "@app/core";
 import { one } from "@app/db";
 import * as commerce from "@app/domain/commerce";
 import * as media from "@app/domain/media";
@@ -21,7 +21,7 @@ import { frame } from "./frames.ts";
 import { groupResponders } from "./group-replies.ts";
 import { messagePrice, type PriceLookup } from "./pricing.ts";
 import { REPLY_QUEUE_SCHEMA, ReplyQueue, type ReplyStep } from "./reply-queue.ts";
-import { shardOf, type ConversationUpdate } from "./user-hub.ts";
+import type { ConversationUpdate } from "./user-hub.ts";
 
 export interface OutgoingMessage {
   clientId: string;
@@ -144,7 +144,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   private realtimePort(): RealtimePort {
     return {
       toAccount: async () => {},
-      bumpCounter: async (postId, field, delta) => own(this.ctx).CounterShard.getByName(shardOf(postId)).bump(postId, field, delta),
+      bumpCounter: async (postId, field, delta) => own(this.ctx).CounterShard.getByName(counterShardOf(postId)).bump(postId, field, delta),
     };
   }
 

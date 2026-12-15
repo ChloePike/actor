@@ -38,9 +38,14 @@ export interface MeView {
   usernameChangeableAt: string | null;
   /** IANA time zone; null until the first sign-in that sends one */
   timeZone: string | null;
-  /** Characters may send the first text their night wrote */
+  /** Characters may text this person first (the night's first text, initiated messages) */
   textFirst: boolean;
+  /** How often they may */
+  textFirstRate: TextFirstRate;
 }
+
+export const TEXT_FIRST_RATES = ["low", "normal", "often"] as const;
+export type TextFirstRate = (typeof TEXT_FIRST_RATES)[number];
 
 /** Public part of a Character's persona on its profile */
 export interface CharacterCard {
@@ -227,6 +232,7 @@ export const ProfilePatch = v.partial(
     locale: v.string(),
     timeZone: TimeZone,
     textFirst: v.boolean(),
+    textFirstRate: v.picklist(TEXT_FIRST_RATES),
   }),
 );
 

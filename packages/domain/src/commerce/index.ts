@@ -10,7 +10,7 @@ import { cutOf, cutPct, type CutCategory } from "./cuts.ts";
 
 export type Reason =
   | "topup" | "subscription_grant" | "grant_expired" | "tip_sent" | "tip_received" | "message_sent" | "message_received"
-  | "unlock_paid" | "unlock_earned" | "boost" | "character_slot" | "invite_reward" | "payout" | "refund" | "admin_adjust" | "platform_fee";
+  | "unlock_paid" | "unlock_earned" | "boost" | "character_slot" | "generation" | "invite_reward" | "payout" | "refund" | "admin_adjust" | "platform_fee";
 
 export async function balance(ctx: Ctx, accountId: string): Promise<PointsBalance> {
   const db = ctx.db.get("commerce");

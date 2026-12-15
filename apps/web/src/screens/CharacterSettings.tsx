@@ -1,14 +1,18 @@
-import { CHARACTER_STYLES, COMMENT_LEVELS, type CharacterSettings, type CharacterStyle, type UpdateCharacterInput } from "@app/contracts";
+import { CHARACTER_STATUSES, CHARACTER_STYLES, COMMENT_LEVELS, MAX_REF_IMAGES, type CharacterSettings, type CharacterStatus, type CharacterStyle, type UpdateCharacterInput } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, Icon, Skeleton, Switch, TextField } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, Icon, MenuRow, Skeleton, Switch, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { ListSkeleton, QueryView } from "../components/States.tsx";
-import { CharacterHeader, ChoiceRow, DisclosureNote, ImagePicker, SaveError, SettingRow } from "../components/Studio.tsx";
+import { CharacterHeader, ChoiceRow, DisclosureNote, ImagePicker, RefThumb, SaveError, SettingRow } from "../components/Studio.tsx";
+import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
+
+/** "09:00" for an hour of the day */
+const hourLabel = (h: number) => `${String(h).padStart(2, "0")}:00`;
 
 /** Choices offered for posts per day; those above the owner's tier are shown disabled. */
 const POSTS_PER_DAY = [0, 1, 3, 10];
@@ -54,6 +58,12 @@ export function CharacterSettingsIndex() {
         {(s) => (
           <>
             <CharacterHeader settings={s} />
+            {s.slotPaused ? (
+              <div className="page-section stack" role="status" style={{ gap: 8 }}>
+                <span>{t("character.slotPaused")}</span>
+                {s.canConfigure ? <Button size="sm" onClick={() => navigate("/studio/slots")}>{t("character.slotPaused.buy")}</Button> : null}
+              </div>
+            ) : null}
             <div className="page-section"><DisclosureNote account={s.account} /></div>
             {s.canConfigure ? <SettingRow icon="profile" label={t("character.settings.profile")} onClick={() => navigate(`/studio/${id}/profile`)} /> : null}
             <SettingRow icon="calendar" label={t("studio.queue")} value={t("studio.pendingCount", { n: s.pending })} onClick={() => navigate(`/studio/queue?c=${id}`)} />
@@ -80,8 +90,28 @@ export function CharacterSettingsIndex() {
                   />
                 </div>
                 <SettingRow icon="comment" label={t("character.comments")} value={t(`character.comments.${s.comments}`)} onClick={() => navigate(`/studio/${id}/comments`)} />
+                <div className="list-row">
+                  <Icon name="send" size={18} />
+                  <span className="grow" style={{ display: "flex", flexDirection: "column" }}>
+                    {t("character.initiate")}
+                    <span className="muted" style={{ fontSize: 13 }}>{t("character.initiate.hint")}</span>
+                  </span>
+                  <Switch label={t("character.initiate")} checked={s.initiate} disabled={save.isPending} onChange={(on) => save.mutate({ initiate: on })} />
+                </div>
+                <SettingRow icon="images" label={t("character.appearanceLock")} value={s.refImages.length || s.styleLock ? t("character.appearanceLock.on") : undefined} onClick={() => navigate(`/studio/${id}/appearance`)} />
+                <SettingRow icon="calendar" label={t("character.schedule")} value={t("character.schedule.value", { from: hourLabel(s.activeFrom), to: hourLabel(s.activeTo) })} onClick={() => navigate(`/studio/${id}/schedule`)} />
                 <SettingRow icon="message" label={t("studio.chats.title")} onClick={() => navigate(`/studio/${id}/chats`)} />
                 <SettingRow icon="images" label={t("assets.title")} onClick={() => navigate(`/studio/${id}/assets`)} />
+                <SettingRow icon="trend" label={t("character.analytics")} onClick={() => navigate(`/studio/${id}/analytics`)} />
+                <div className="list-row">
+                  <Icon name="sparkle" size={18} />
+                  <span className="grow" style={{ display: "flex", flexDirection: "column" }}>
+                    {t("character.templateOffer")}
+                    <span className="muted" style={{ fontSize: 13 }}>{t("character.templateOffer.hint")}</span>
+                  </span>
+                  <Switch label={t("character.templateOffer")} checked={s.template} disabled={save.isPending} onChange={(on) => save.mutate({ template: on })} />
+                </div>
+                <SettingRow icon="eye-off" label={t("character.statusSetting")} value={t(`character.state.${s.status}`)} onClick={() => navigate(`/studio/${id}/status`)} />
               </>
             ) : (
               <p className="page-section muted" style={{ margin: 0, fontSize: 13 }}>{t("character.editorNote")}</p>
@@ -260,6 +290,114 @@ export function CharacterComments() {
               />
             ))}
             <div className="page-section"><SaveError error={save.error} /></div>
+          </>
+        )}
+      </QueryView>
+    </>
+  );
+}
+
+/** /studio/:id/appearance: reference pictures and a locked art style, kept in every picture generated of it. */
+export function CharacterAppearance() {
+  const t = useT();
+  const { query } = useCharacter();
+  return (
+    <>
+      <PageHeader back title={t("character.appearanceLock")} />
+      <QueryView query={query} skeleton={<SettingsSkeleton />}>{(s) => <AppearanceForm s={s} />}</QueryView>
+    </>
+  );
+}
+
+function AppearanceForm({ s }: { s: CharacterSettings }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const [refs, setRefs] = useState(s.refImages);
+  const [styleLock, setStyleLock] = useState(s.styleLock);
+  const save = useSave(s.account.id, () => navigate(-1));
+  return (
+    <form className="page-section stack" onSubmit={(e) => { e.preventDefault(); save.mutate({ refImages: refs.map((r) => r.key), styleLock }); }}>
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t("character.refImages.hint", { n: MAX_REF_IMAGES })}</p>
+      <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
+        {refs.map((r) => (
+          <RefThumb key={r.key} url={r.url} label={t("character.refImages.remove")} onRemove={() => setRefs(refs.filter((x) => x.key !== r.key))} />
+        ))}
+      </div>
+      {refs.length < MAX_REF_IMAGES ? <ImagePicker label={t("character.refImages.add")} onPicked={(key, url) => setRefs([...refs, { key, url }])} /> : null}
+      <TextField label={t("character.styleLock")} hint={`${styleLock.length} / 200`} value={styleLock} onChange={setStyleLock} multiline />
+      <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t("character.styleLock.hint")}</p>
+      <SaveError error={save.error} />
+      <Button type="submit" disabled={save.isPending || styleLock.length > 200}>{t("common.save")}</Button>
+    </form>
+  );
+}
+
+/** /studio/:id/schedule: its time zone and the hours it is active there. */
+export function CharacterSchedule() {
+  const t = useT();
+  const { id, query } = useCharacter();
+  const save = useSave(id);
+  const hours = (v: string) => Number(v.slice(0, 2));
+  return (
+    <>
+      <PageHeader back title={t("character.schedule")} />
+      <QueryView query={query} skeleton={<ListSkeleton rows={4} lines={1} avatar={0} />}>
+        {(s) => (
+          <>
+            <div className="page-section stack">
+              <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t("character.schedule.hint")}</p>
+              <div className="row" style={{ gap: 8 }}>
+                <span className="grow"><TextField label={t("character.schedule.from")} type="time" value={hourLabel(s.activeFrom)} onChange={(v) => v && save.mutate({ activeFrom: hours(v) })} /></span>
+                <span className="grow"><TextField label={t("character.schedule.to")} type="time" value={hourLabel(s.activeTo)} onChange={(v) => v && save.mutate({ activeTo: hours(v) })} /></span>
+              </div>
+              <SaveError error={save.error} />
+            </div>
+            <TimeZonePicker value={s.timeZone} hint={t("character.schedule.zoneHint")} onPick={(z) => save.mutate({ timeZone: z })} />
+          </>
+        )}
+      </QueryView>
+    </>
+  );
+}
+
+/** /studio/:id/status: running, paused or only me, and deleting it (owner only). */
+export function CharacterStatusSettings() {
+  const t = useT();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const { id, query } = useCharacter();
+  const [confirm, setConfirm] = useState(false);
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: ["character", id] });
+    void qc.invalidateQueries({ queryKey: ["me", "characters"] });
+  };
+  const status = useMutation({ mutationFn: (s: CharacterStatus) => api(`/characters/${id}/status`, { method: "POST", body: { status: s } }), onSuccess: done });
+  const remove = useMutation({
+    mutationFn: () => api(`/characters/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      done();
+      navigate("/studio", { replace: true });
+    },
+  });
+  return (
+    <>
+      <PageHeader back title={t("character.statusSetting")} />
+      <QueryView query={query} skeleton={<ListSkeleton rows={4} lines={2} avatar={0} />}>
+        {(s) => (
+          <>
+            {CHARACTER_STATUSES.map((x) => (
+              <ChoiceRow key={x} label={t(`character.state.${x}`)} hint={t(`character.state.${x}.hint`)} selected={s.status === x} disabled={status.isPending} onSelect={() => status.mutate(x)} />
+            ))}
+            <MenuRow onClick={() => setConfirm(true)} description={t("character.delete.hint")}>
+              <span className="row" style={{ color: "var(--unread)" }}><Icon name="delete" size={18} />{t("character.delete")}</span>
+            </MenuRow>
+            <div className="page-section"><SaveError error={status.error ?? remove.error} /></div>
+            {confirm ? (
+              <Dialog title={t("character.delete")} text={t("character.delete.confirm", { name: s.account.displayName })} onClose={() => setConfirm(false)}>
+                <Button disabled={remove.isPending} onClick={() => remove.mutate()}>{t("character.delete")}</Button>
+                <Button variant="secondary" onClick={() => setConfirm(false)}>{t("common.cancel")}</Button>
+              </Dialog>
+            ) : null}
           </>
         )}
       </QueryView>

@@ -1,6 +1,8 @@
 import { createLogger, type Job } from "@app/core";
 import { deleteAccount, exportAccount, postPrivacy, postPrivacyBackfill } from "./handlers/account.ts";
 import * as character from "./handlers/character.ts";
+import * as content from "./handlers/character-content.ts";
+import * as social from "./handlers/character-social.ts";
 import { sendOtp } from "./handlers/email.ts";
 import { fanoutPost } from "./handlers/fanout.ts";
 import { deleteObjects, image, refreshSeries, transcode } from "./handlers/media.ts";
@@ -36,8 +38,12 @@ const handlers: Handlers = {
   "media.image": image,
   "media.delete": deleteObjects,
   "character.reply": character.reply,
-  "character.comment": character.comment,
-  "character.autopost": character.autopost,
+  "character.comment": social.comment,
+  "character.engage": social.engage,
+  "character.interact": social.interact,
+  "character.autopost": content.autopost,
+  "character.initiate": content.initiate,
+  "character.video": content.video,
   "character.checkin": character.checkin,
   "character.first_text": character.firstText,
   "memory.extract": extract,

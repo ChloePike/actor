@@ -1,6 +1,6 @@
 import type { AccountSummary, CharacterSettings, QueueItem, StudioCharacter } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Icon, MenuRow, NameLine, NsfwMask, Sheet, Switch, TextField } from "@app/ui";
+import { Avatar, Button, Icon, IconButton, MenuRow, NameLine, NsfwMask, Sheet, Switch, TextField } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -58,6 +58,8 @@ export function StudioRow({ item }: { item: StudioCharacter }) {
   const a = item.account;
   const parts = [t(`studio.mode.${item.publishMode}`), t("studio.pendingCount", { n: item.pending })];
   if (item.role) parts.unshift(t(`studio.role.${item.role}`));
+  if (item.slotPaused) parts.unshift(t("character.state.slotPaused"));
+  else if (item.status !== "active") parts.unshift(t(`character.state.${item.status}`));
   return (
     <Link to={`/studio/${a.id}`} className="list-row">
       <Avatar src={a.avatar} size={52} alt={a.displayName} />
@@ -128,6 +130,39 @@ export function QueueEditor({ item, onClose, onSaved }: { item: QueueItem; onClo
         </div>
       </form>
     </Sheet>
+  );
+}
+
+/** A reference picture with a remove button. */
+export function RefThumb({ url, label, onRemove }: { url: string; label: string; onRemove: () => void }) {
+  return (
+    <span style={{ position: "relative", width: 88, height: 88, borderRadius: 12, overflow: "hidden", display: "inline-block" }}>
+      <img src={url} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+      <IconButton icon="close" label={label} onClick={onRemove} style={{ position: "absolute", top: 4, right: 4 }} />
+    </span>
+  );
+}
+
+/** One figure of the analytics dashboard, with an optional line under it. */
+export function StatTile({ label, value, sub }: { label: string; value: string; sub?: string }) {
+  return (
+    <div className="stack" style={{ gap: 2, padding: 12, border: "1px solid var(--line)", borderRadius: 12, minWidth: 0 }}>
+      <span className="muted" style={{ fontSize: 13 }}>{label}</span>
+      <b style={{ fontSize: 22 }}>{value}</b>
+      {sub ? <span className="muted ellipsis" style={{ fontSize: 13 }}>{sub}</span> : null}
+    </div>
+  );
+}
+
+/** Daily values as bars, oldest on the left; the label names the series for screen readers. */
+export function DailyBars({ label, values }: { label: string; values: number[] }) {
+  const max = Math.max(1, ...values);
+  return (
+    <div role="img" aria-label={label} style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 80 }}>
+      {values.map((v, i) => (
+        <span key={i} style={{ flex: 1, height: `${Math.max(2, (v / max) * 100)}%`, background: "var(--primary)", opacity: v ? 0.8 : 0.2, borderRadius: 2 }} />
+      ))}
+    </div>
   );
 }
 

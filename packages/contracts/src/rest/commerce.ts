@@ -30,6 +30,8 @@ export interface Catalog { packs: PointsPack[]; plans: Plan[] }
 export const OrderItem = v.variant("kind", [
   v.object({ kind: v.literal("points"), sku: v.string() }),
   v.object({ kind: v.literal("subscription"), planId: v.string() }),
+  /** One more 30-day period of an extra Character slot paid directly; slotId renews an existing one */
+  v.object({ kind: v.literal("character_slot"), slotId: v.optional(v.string()) }),
 ]);
 export type OrderItem = v.InferOutput<typeof OrderItem>;
 /** locale names the purchase on the provider's checkout page */
@@ -39,7 +41,7 @@ export interface CheckoutView { orderId: string; redirectUrl: string }
 export type OrderStatus = "pending" | "paid" | "failed" | "refunded";
 export interface OrderView {
   id: string;
-  kind: "points" | "subscription";
+  kind: "points" | "subscription" | "character_slot";
   sku: string;
   /** Points for a pack, days for a plan */
   quantity: number;

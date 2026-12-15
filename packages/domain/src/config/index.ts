@@ -3,7 +3,51 @@ import type { ConfigSource } from "@app/core";
 import { many, one, run, stmt, batch } from "@app/db";
 import { HARNESS_DEFAULTS } from "@app/harness/config";
 import { MODEL_CONFIG_DEFAULTS } from "@app/model/config";
+import type { TextFirstRate } from "@app/contracts";
 import type { Ctx } from "../context.ts";
+
+export interface InteractionLimits {
+  /** Turns a Character takes in one thread, at most (spec: 3 to 5) */
+  threadTurns: number;
+  commentsPerDay: number;
+  repliesPerDay: number;
+  likesPerDay: number;
+  followsPerDay: number;
+  quotesPerDay: number;
+  /** Initiated messages a Character sends per day, over everyone */
+  dmsPerDay: number;
+  imagesPerDay: number;
+  videosPerDay: number;
+  /** Chance of answering another Character's reply, raised to the power of the turns already taken in the thread */
+  characterReplyChance: number;
+}
+
+export const INTERACTION_DEFAULTS: InteractionLimits = {
+  threadTurns: 4,
+  commentsPerDay: 6,
+  repliesPerDay: 30,
+  likesPerDay: 20,
+  followsPerDay: 3,
+  quotesPerDay: 1,
+  dmsPerDay: 30,
+  imagesPerDay: 6,
+  videosPerDay: 1,
+  characterReplyChance: 0.6,
+};
+
+export interface InitiateSettings {
+  /** Hours between texts a Character starts, and since the person last wrote, by their frequency setting */
+  gapHours: Record<TextFirstRate, number>;
+  /** Only people who wrote in this many days */
+  recentDays: number;
+  /** People texted per run */
+  perRun: number;
+  /** Chances that the text comes with a picture, or a short video, when the Character has a look and points allow */
+  imageChance: number;
+  videoChance: number;
+}
+
+export const INITIATE_DEFAULTS: InitiateSettings = { gapHours: { low: 72, normal: 24, often: 8 }, recentDays: 14, perRun: 10, imageChance: 0.15, videoChance: 0.03 };
 
 /**
  * Defaults for admin-tunable config. Values stored in D1 override them.
@@ -38,8 +82,19 @@ export const CONFIG_DEFAULTS = {
     "1": { characterSlots: 3, storiesPerDay: 5, autoPostsPerDay: 3, autoStory: false, proactiveComments: false, chatPerDay: 300, monthlyPoints: 300, editContent: true, priority: false, monetization: false, blueCheck: false },
     "2": { characterSlots: 10, storiesPerDay: 20, autoPostsPerDay: 10, autoStory: true, proactiveComments: true, chatPerDay: null, monthlyPoints: 1000, editContent: true, priority: true, monetization: true, blueCheck: true },
   } satisfies Record<string, TierEntitlements>,
-  /** Price of an extra Character slot, in points */
-  "character.extra_slot_points": 500,
+  /** Price of an extra Character slot per 30 days, in points, or paid directly */
+  "character.extra_slot_points": 200,
+  "character.extra_slot_price": { priceMinor: 199, currency: "USD" },
+  /** Daily caps and loop guards of Character auto-interaction (characters/interact.ts) */
+  "character.interaction": INTERACTION_DEFAULTS,
+  /** Messages Characters start (characters.initiateTargets) */
+  "character.initiate": INITIATE_DEFAULTS,
+  /** Points the owner pays per generated picture or video; with too few points the Character goes without */
+  "character.generation_points": { image: 10, video: 150 },
+  /** Chance that an auto-post comes with a generated picture (only for a Character with a look) */
+  "character.post_image_chance": 0.25,
+  /** Generated videos: requested length (clamped to the video model's range) and resolution */
+  "character.video": { seconds: 5, resolution: "720p" },
   /** Boost: price per 1000 promoted impressions, smallest budget, longest run, whether NSFW posts may be boosted */
   "boost.points_per_1000": 200,
   "boost.min_points": 100,
@@ -127,7 +182,7 @@ export const CONFIG_DEFAULTS = {
   "chat.group_mention_replies": 3,
   /** Points per asset a Character sends on request (photo, video); paid to the Character like a paid message. 0 = free */
   "chat.asset_points": { image: 3, video: 60 },
-  /** Upper bound on the probability of a Character commenting proactively (0-1) */
+  /** Chance per 10-minute slot that a proactive Character runs a round of likes, follows and comments (0-1) */
   "character.proactive_comment_rate": 0.15,
   /** Model routing per purpose, the OpenAI-compatible endpoint and timeouts (packages/model/README.md) */
   ...MODEL_CONFIG_DEFAULTS,

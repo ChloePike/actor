@@ -8,6 +8,8 @@ export interface Route {
   hedge?: string;
   /** No answer in this long: the call fails (the callers' own shorter bounds still apply). Unset: `defaultTimeoutMs`. */
   timeoutMs?: number;
+  /** Video routes: the shortest and longest clip the model makes, in seconds */
+  seconds?: [number, number];
 }
 
 export interface RouterOptions {

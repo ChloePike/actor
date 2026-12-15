@@ -1,3 +1,4 @@
+import type { GeneratedFile, ImageRequest, MediaModels, VideoJob, VideoRequest } from "./media.ts";
 import type { CompletionRequest, CompletionResult, ModelProvider } from "./provider.ts";
 
 export type Script = (req: CompletionRequest) => string | Promise<string>;
@@ -69,5 +70,28 @@ function defaultScript(req: CompletionRequest): string {
     case "moderation":
     case "moderation_image":
       return JSON.stringify({ labels: [] });
+  }
+}
+
+/** A 1x1 PNG */
+const PIXEL = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+
+/** Deterministic media for tests and local dev: a pixel for every image, a video that is done at the first poll. */
+export class ScriptedMedia implements MediaModels {
+  readonly calls: Array<{ kind: "image" | "video"; req: ImageRequest | VideoRequest }> = [];
+
+  async image(req: ImageRequest): Promise<GeneratedFile> {
+    this.calls.push({ kind: "image", req });
+    return { bytes: PIXEL, contentType: "image/png" };
+  }
+  async startVideo(req: VideoRequest): Promise<VideoJob> {
+    this.calls.push({ kind: "video", req });
+    return { id: `scripted-${req.idempotencyKey}`, status: "queued" };
+  }
+  async video(id: string): Promise<VideoJob> {
+    return { id, status: "completed" };
+  }
+  async videoContent(_id: string, variant: "video" | "thumbnail"): Promise<GeneratedFile> {
+    return variant === "video" ? { bytes: new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), contentType: "video/mp4" } : { bytes: PIXEL, contentType: "image/png" };
   }
 }

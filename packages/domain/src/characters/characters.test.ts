@@ -287,7 +287,7 @@ describe("auto-post plan", () => {
     expect(await dueAutoposts(ctx(null, slot))).toEqual([]);
 
     core.prepare("UPDATE accounts SET publish_mode = 'self' WHERE id = 'mira'").run();
-    expect(await dueAutoposts(ctx(null, slot))).toEqual(["mira"]);
+    expect(await dueAutoposts(ctx(null, slot))).toEqual([{ characterId: "mira", kind: "post" }]);
     core.prepare("UPDATE characters SET review = 1 WHERE account_id = 'mira'").run();
     for (let i = 0; i < MAX_PENDING; i++) await publishGenerated(ctx(null, NOW + i), "mira", `p${i}`);
     expect(await dueAutoposts(ctx(null, slot))).toEqual([]);

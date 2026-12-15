@@ -29,6 +29,7 @@ export type ErrorCode =
   | "price_out_of_range"
   | "episode_has_unlocks"
   | "series_published"
+  | "character_slots_full"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -62,6 +63,7 @@ const STATUS: Record<ErrorCode, number> = {
   price_out_of_range: 400,
   episode_has_unlocks: 409,
   series_published: 409,
+  character_slots_full: 402,
   internal: 500,
 };
 

@@ -1,4 +1,4 @@
-import { ConfigCache, DbSessions, analyticsEventLog, createLogger, paymentProvider, posterPath, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
+import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, createLogger, paymentProvider, posterPath, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 import type { RateLimiter } from "@app/domain/moderation";
@@ -24,8 +24,8 @@ export function realtimePort(env: Env): RealtimePort {
       if (event.kind === "notification") await env.USER_HUB.getByName(accountId).notify({ id: event.id, kind: event.type, actorId: event.actorId, subjectId: event.subjectId, createdAt: event.createdAt });
       else if (event.kind === "config_changed") await env.USER_HUB.getByName(accountId).configChanged(event.version);
     },
-    async bumpCounter() {
-      // Jobs never bump counters directly.
+    async bumpCounter(postId, field, delta) {
+      await env.COUNTERS.getByName(counterShardOf(postId)).bump(postId, field, delta);
     },
   };
 }

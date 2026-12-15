@@ -18,8 +18,20 @@ export type Job =
   /** "episode" scans the episode's poster frame; "comment" is an episode comment; "answer" a Q&A answer ("<storyId>:<responderId>") */
   | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode" | "comment" | "answer"; id: string }
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }
-  | { type: "character.comment"; characterId: string; postId: string }
+  /**
+   * A Character writes under a post: answering a reply to it or an @mention, or by itself in a proactive round
+   * (`quote`: as a quote post instead of a comment)
+   */
+  | { type: "character.comment"; characterId: string; postId: string; reason?: "reply" | "mention" | "proactive"; quote?: boolean }
   | { type: "character.autopost"; characterId: string; kind: "post" | "story" }
+  /** A reply or a post with @mentions was published: the Characters it concerns answer (characters.responders) */
+  | { type: "character.engage"; postId: string }
+  /** One proactive round of a Character: likes, a follow, a comment or quote (characters.roundFor) */
+  | { type: "character.interact"; characterId: string }
+  /** Texts a Character starts with people who chatted with it (characters.initiateTargets) */
+  | { type: "character.initiate"; characterId: string }
+  /** A video for an initiated message, polled until the provider is done; attempt counts the polls, points were charged */
+  | { type: "character.video"; characterId: string; userId: string; conversationId: string; videoId: string; points: number; attempt: number }
   /** Check on someone who talked about harming themselves (packages/harness safety/checkin.ts) */
   | { type: "character.checkin"; characterId: string; userId: string; conversationId: string }
   /** Learn from one exchange: the person's messages and the Character's reply to them */

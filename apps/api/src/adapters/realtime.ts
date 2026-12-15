@@ -2,12 +2,7 @@ import type { RealtimePort } from "@app/domain/context";
 import type { RateLimiter } from "@app/domain/moderation";
 import type { RecommendStore } from "@app/domain/recommend";
 
-const SHARDS = 64;
-export function shardOf(postId: string): string {
-  let h = 0;
-  for (let i = 0; i < postId.length; i++) h = (h * 31 + postId.charCodeAt(i)) | 0;
-  return `shard-${Math.abs(h) % SHARDS}`;
-}
+import { counterShardOf } from "@app/core";
 
 /** RealtimePort backed by the realtime Worker's Durable Objects. */
 export function realtimePort(env: Env): RealtimePort {
@@ -18,7 +13,7 @@ export function realtimePort(env: Env): RealtimePort {
       else if (event.kind === "config_changed") await hub.configChanged(event.version);
     },
     async bumpCounter(postId, field, delta) {
-      await env.COUNTERS.getByName(shardOf(postId)).bump(postId, field, delta);
+      await env.COUNTERS.getByName(counterShardOf(postId)).bump(postId, field, delta);
     },
   };
 }

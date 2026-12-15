@@ -13,7 +13,7 @@ import type { RealtimeEnv } from "./env.ts";
 import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
 import { REALTIME_SUBPROTOCOL, decodeClient, ErrorCode, NotificationKind } from "@app/contracts/realtime";
-import { AppError, createLogger } from "@app/core";
+import { AppError, counterShardOf, createLogger } from "@app/core";
 import { RecommendState, type Feed, type ListItem, type ReadRequest, type ReadResult, type SignalInput } from "@app/domain/recommend/state";
 import { MESSAGES_OFF_BIT, notificationAllowed } from "@app/domain/accounts";
 import { assertCanChatAs } from "@app/domain/characters";
@@ -229,7 +229,7 @@ export class UserHub extends DurableObject<RealtimeEnv> {
             ws.serializeAttachment({ ...att, actingAs: { ...att.actingAs, [asId]: Date.now() + WATCH_MS } } satisfies Attachment);
           }
           if (t?.case === "postId") {
-            const counts = await own(this.ctx).CounterShard.getByName(shardOf(t.value)).get(t.value);
+            const counts = await own(this.ctx).CounterShard.getByName(counterShardOf(t.value)).get(t.value);
             ws.send(frame({ case: "counter", value: { postId: t.value, likes: BigInt(counts.likes), replies: BigInt(counts.replies), reposts: BigInt(counts.reposts), views: BigInt(counts.views) } }, ack));
           }
           return;
@@ -545,9 +545,3 @@ function entry(r: Record<string, unknown>): ConversationEntry {
   };
 }
 
-export const COUNTER_SHARDS = 64;
-export function shardOf(postId: string): string {
-  let h = 0;
-  for (let i = 0; i < postId.length; i++) h = (h * 31 + postId.charCodeAt(i)) | 0;
-  return `shard-${Math.abs(h) % COUNTER_SHARDS}`;
-}

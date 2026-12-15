@@ -1,4 +1,4 @@
-import type { AccountCard, AccountSearchKind, AccountSummary, MeView, NsfwDisplay, Page, RisingCharacterCard } from "@app/contracts";
+import type { AccountCard, AccountSearchKind, AccountSummary, MeView, NsfwDisplay, Page, RisingCharacterCard, TextFirstRate } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
@@ -33,6 +33,8 @@ export interface AccountRow {
   role: "admin" | "moderator" | null;
   time_zone: string | null;
   text_first: number;
+  text_first_rate: TextFirstRate;
+  only_me: number;
   created_at: number;
 }
 
@@ -84,7 +86,7 @@ async function toCards(ctx: Ctx, rows: CardRow[]): Promise<AccountCard[]> {
 }
 
 // Characters only become visible in Explore and search once approved.
-const LISTABLE = "a.status = 'active' AND (a.kind = 'human' OR EXISTS (SELECT 1 FROM characters c WHERE c.account_id = a.id AND c.review_status = 'approved'))";
+const LISTABLE = "a.status = 'active' AND a.only_me = 0 AND (a.kind = 'human' OR EXISTS (SELECT 1 FROM characters c WHERE c.account_id = a.id AND c.review_status = 'approved'))";
 
 /**
  * Drops ranking rows the viewer must not see: accounts that blocked them, and accounts they blocked or muted.
@@ -340,10 +342,11 @@ export interface ProfilePatch {
   /** Validated by the route (contracts `TimeZone`) */
   timeZone?: string;
   textFirst?: boolean;
+  textFirstRate?: TextFirstRate;
 }
 
 /** Fields that are Character-chat settings only: changing them leaves search and post privacy alone. */
-const CHAT_SETTINGS: ReadonlySet<keyof ProfilePatch> = new Set(["timeZone", "textFirst"]);
+const CHAT_SETTINGS: ReadonlySet<keyof ProfilePatch> = new Set(["timeZone", "textFirst", "textFirstRate"]);
 
 /**
  * How actor relates to target: itself, the Character's owner, or an accepted member of the owning agency.
@@ -397,6 +400,7 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
     ["locale", "locale", (v) => v],
     ["timeZone", "time_zone", (v) => v],
     ["textFirst", "text_first", (v) => (v ? 1 : 0)],
+    ["textFirstRate", "text_first_rate", (v) => v],
   ];
   for (const [k, col, f] of map) {
     if (patch[k] !== undefined) {

@@ -7,6 +7,7 @@ import type { AdminOrderView, AdminPlanView, Catalog, CheckoutView, OrderItem, O
 import { AppError, newId, type PaymentEvent } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import type { TierEntitlements } from "../config/index.ts";
+import * as characters from "../characters/index.ts";
 import type { Ctx } from "../context.ts";
 import { credit } from "./index.ts";
 import { settlePayout } from "./payouts.ts";
@@ -28,7 +29,7 @@ export async function catalog(ctx: Ctx): Promise<Catalog> {
 }
 
 /** What the provider's checkout page names the purchase; built by the caller in the buyer's language */
-export type Describe = (o: { kind: "points"; points: number } | { kind: "subscription"; tier: number; period: Plan["period"] }) => string;
+export type Describe = (o: { kind: "points"; points: number } | { kind: "subscription"; tier: number; period: Plan["period"] } | { kind: "character_slot" }) => string;
 
 /** Records a pending order, then asks the provider for a hosted checkout */
 export async function createOrder(ctx: Ctx, accountId: string, item: OrderItem, opts: { returnUrl: (orderId: string) => string; describe: Describe }): Promise<CheckoutView> {
@@ -39,6 +40,11 @@ export async function createOrder(ctx: Ctx, accountId: string, item: OrderItem, 
     if (!pack) throw new AppError("not_found");
     [sku, quantity, amountMinor, currency] = [pack.sku, pack.points, pack.priceMinor, pack.currency.toUpperCase()];
     description = opts.describe({ kind: "points", points: pack.points });
+  } else if (item.kind === "character_slot") {
+    // sku: the slot it renews, or "new"; quantity: days paid
+    const price = await characters.slotPrice(ctx);
+    [sku, quantity, amountMinor, currency] = [await characters.checkSlotOrder(ctx, accountId, item.slotId), 30, price.priceMinor, price.currency];
+    description = opts.describe({ kind: "character_slot" });
   } else {
     const plan = plans.find((p) => p.id === item.planId);
     if (!plan) throw new AppError("not_found");
@@ -130,6 +136,10 @@ async function fulfill(ctx: Ctx, order: OrderRow): Promise<void> {
     await credit(ctx, order.account_id, order.quantity, "topup", { type: "order", id: order.id }, `order:${order.id}`);
     return;
   }
+  if (order.kind === "character_slot") {
+    await characters.addPaidPeriod(ctx, order.account_id, order.id, order.sku);
+    return;
+  }
   const db = ctx.db.primary("commerce");
   // One statement, so two orders settling at once cannot both start at the same instant.
   // A period stacks after any active period of the same or a higher tier; an upgrade starts now.
@@ -155,6 +165,10 @@ async function fulfill(ctx: Ctx, order: OrderRow): Promise<void> {
  */
 async function revoke(ctx: Ctx, order: OrderRow): Promise<void> {
   const db = ctx.db.primary("commerce");
+  if (order.kind === "character_slot") {
+    await characters.revokePaidPeriod(ctx, order.account_id, order.id, order.sku);
+    return;
+  }
   if (order.kind === "subscription") {
     const sub = await one<{ current_start: number; current_end: number }>(db, "SELECT current_start, current_end FROM subscriptions WHERE id = ? AND status = 'active'", order.id);
     if (!sub) return;
@@ -201,12 +215,14 @@ export async function syncTier(ctx: Ctx, accountId: string): Promise<number> {
   const tiers = await ctx.config.get<Record<string, TierEntitlements>>("tiers", {});
   const blue = tiers[String(tier)]?.blueCheck ? "blue" : null;
   // The blue check follows the subscription; the gold check is set by admins and never touched here
-  await run(
+  const changed = await run(
     ctx.db.primary("core"),
     `UPDATE accounts SET tier = ?1, verified = CASE WHEN verified = 'gold' THEN 'gold' ELSE ?2 END, updated_at = ?3
      WHERE id = ?4 AND (tier <> ?1 OR (verified IS NOT 'gold' AND verified IS NOT ?2))`,
     tier, blue, ctx.now, accountId,
   );
+  // The tier's included Character slots changed with it
+  if (changed.meta.changes) await characters.syncSlots(ctx, accountId);
   return tier;
 }
 

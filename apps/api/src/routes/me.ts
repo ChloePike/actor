@@ -14,7 +14,7 @@ import * as posts from "@app/domain/posts";
 import { many, run } from "@app/db";
 import { createT, resolveLocale, type MessageKey } from "@app/i18n";
 import { router } from "../lib/app.ts";
-import { viewerOf } from "../lib/guards.ts";
+import { limit, viewerOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
 
 export const meRoutes = router()
@@ -98,14 +98,26 @@ export const meRoutes = router()
     const me = viewerOf(c);
     const input = await body(c, CreateOrder);
     const t = createT(resolveLocale(input.locale));
-    const back = input.item.kind === "points" ? "/points" : "/membership";
+    const back = input.item.kind === "points" ? "/points" : input.item.kind === "character_slot" ? "/studio/slots" : "/membership";
     return c.json(
       await commerce.createOrder(c.get("ctx"), me.id, input.item, {
         returnUrl: (id) => `${c.env.PUBLIC_ORIGIN}${back}?order=${id}`,
-        describe: (o) => (o.kind === "points" ? t("checkout.points", { n: o.points }) : t("checkout.plan", { tier: t(`membership.tier${o.tier}` as MessageKey), period: t(o.period === "month" ? "membership.monthly" : "membership.yearly") })),
+        describe: (o) => (o.kind === "points" ? t("checkout.points", { n: o.points }) : o.kind === "character_slot" ? t("checkout.characterSlot") : t("checkout.plan", { tier: t(`membership.tier${o.tier}` as MessageKey), period: t(o.period === "month" ? "membership.monthly" : "membership.yearly") })),
       }),
       201,
     );
+  })
+  // Extra Character slots: bought with points (renewed monthly from the balance) or as a paid order (POST /orders)
+  .get("/character-slots", async (c) => c.json(await characters.slotsOf(c.get("ctx"), viewerOf(c).id)))
+  .post("/character-slots", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    return c.json({ id: await characters.buyWithPoints(c.get("ctx"), me.id) }, 201);
+  })
+  .patch("/character-slots/:id", async (c) => {
+    const { renew } = await body(c, v.object({ renew: v.boolean() }));
+    await characters.setRenewal(c.get("ctx"), viewerOf(c).id, c.req.param("id"), renew);
+    return c.body(null, 204);
   })
   .get("/orders/:id", async (c) => c.json(await commerce.getOrder(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
   .get("/subscriptions", async (c) => c.json({ items: await commerce.subscriptionsOf(c.get("ctx"), viewerOf(c).id) }))

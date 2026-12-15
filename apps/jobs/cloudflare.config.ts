@@ -49,6 +49,8 @@ export const worker = defineWorker({
     RECOMMEND_EVENTS: bindings.analyticsEngineDataset({ name: ANALYTICS.recommend }),
     USER_HUB: bindings.durableObject({ worker: realtime, exportName: "UserHub" }),
     CONVERSATION: bindings.durableObject({ worker: realtime, exportName: "Conversation" }),
+    // Live post counters (likes Characters give in proactive rounds)
+    COUNTERS: bindings.durableObject({ worker: realtime, exportName: "CounterShard" }),
     AI: bindings.ai(),
     // Character memory recall by meaning (packages/harness); without it recall goes by shared words
     MEMORY_VECTORS: bindings.vectorize({ name: VECTORIZE.memory }),

@@ -60,3 +60,12 @@ export function fromBase64url(s: string): Uint8Array {
   for (let i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
   return out;
 }
+
+const COUNTER_SHARDS = 64;
+
+/** The CounterShard Durable Object that holds a post's live counters; every Worker that bumps or reads them uses this */
+export function counterShardOf(postId: string): string {
+  let h = 0;
+  for (let i = 0; i < postId.length; i++) h = (h * 31 + postId.charCodeAt(i)) | 0;
+  return `shard-${Math.abs(h) % COUNTER_SHARDS}`;
+}

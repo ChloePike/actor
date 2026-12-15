@@ -25,6 +25,12 @@ export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.
     env.DB_CORE.prepare("DELETE FROM relationships WHERE user_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("DELETE FROM episodes WHERE user_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("DELETE FROM ai_user_signals WHERE user_id = ?").bind(job.accountId),
+    // A deleted Character: what it kept about people, its feuds and counters; a deleted owner stops paying for slots.
+    env.DB_CORE.prepare("DELETE FROM memories WHERE scope = ?").bind(job.accountId),
+    env.DB_CORE.prepare("DELETE FROM relationships WHERE character_id = ?").bind(job.accountId),
+    env.DB_CORE.prepare("DELETE FROM character_feuds WHERE character_id = ?1 OR opponent_id = ?1").bind(job.accountId),
+    env.DB_CORE.prepare("DELETE FROM character_actions WHERE character_id = ?").bind(job.accountId),
+    env.DB_CORE.prepare("UPDATE character_slots SET renew = 0 WHERE owner_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("DELETE FROM account_interests WHERE account_id = ?").bind(job.accountId),
     env.DB_CORE.prepare(
       "UPDATE accounts SET status = 'deleted', username = NULL, display_name = '', bio = '', avatar_key = NULL, banner_key = NULL, link_url = NULL, location = NULL, birthday = NULL, muted_words = '[]', pinned_post_id = NULL, delete_after = NULL, updated_at = ? WHERE id = ?",

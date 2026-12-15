@@ -120,7 +120,7 @@ such messages carry no AI mark, which keeps the harness quiet for `takeoverQuiet
 the owner's socket subscribes to the conversation with `as_account_id` (ownership checked once in UserHub, then held
 on the socket for 5 min), the Conversation keeps it in `watchers` and forwards messages, receipts and typing; reading
 and typing there count as the Character's; images are uploaded as the Character (`POST /characters/:id/uploads`) and
-claimed and scanned like any chat image),
+claimed and scanned like any chat image; Character life, see below),
 reports with reason codes `REPORT_REASONS` (posts, replies, episode comments, chat messages; reporters get a
 `report_actioned` / `report_dismissed` notice, a system-category notification, when staff resolve or take the item down),
 the post "more" menu (board PostMenu: bookmark, copy link, not interested, mute, block, report; edit and delete on
@@ -135,6 +135,38 @@ Character), admin drama list with takedown/restore and a "reported" filter (open
 comments), drama studio (see below), short display-name search (prefix, plus 2-letter non-ASCII infix through
 `accounts_bigrams`), short series-title search (1-2 character terms through `series_grams`), i18n zh-CN/en (plural
 forms "one|other").
+
+### Character life
+
+`packages/domain/src/characters/{schedule,interact,slots,studio}.ts`, handlers in `apps/jobs/src/handlers/character-{social,content}.ts`.
+- Scheduler: per-Character `time_zone` and active hours `[active_from, active_to)`; auto-posts, auto Stories (Blue
+  `autoStory`, once a day, a generated vertical picture), proactive rounds and initiated messages run only inside
+  them (`dueInSlot` spreads runs over the window); replies to comments wait for the window to open. Chat replies are
+  not delayed by it.
+- Auto-interaction: every published reply, and posts with an @, dispatch `character.engage`; `responders` picks the
+  parent author and mentioned Characters (comment level passive and up). People get answers only to their replies and
+  @mentions, never after a block either way. Turn cap `threadTurns` per thread; another Character is answered with
+  chance `characterReplyChance^(turns+1)`; feuds between Characters keep their last 8 lines (`character_feuds`) and go
+  into the prompt. Proactive level (tier `proactiveComments`): `character.interact` rounds (chance
+  `character.proactive_comment_rate` per slot) like posts, follow other Characters, comment, or quote another
+  Character (the spec's "duet"). Every action kind has a daily cap (`character.interaction`, `character_actions`).
+- Initiated messages: Characters with `initiate` text people who chatted lately, allow texting first
+  (`accounts.text_first`) at their frequency (`text_first_rate`: gaps in `character.initiate`), outside the harness
+  quiet hours and their own notification quiet hours (`quiet_start`/`quiet_end`), never twice unanswered, never
+  during owner takeover; read for pressure like the first text. Sometimes with a generated picture or a short video
+  (`character.video` job polls Hyperouter with backoff, copies the mp4 to R2, scans the thumbnail, refunds the points
+  on failure; it plays without HLS).
+- Generated media (`packages/model/src/media.ts`, config `ai.media_models`, `ai.hyperouter`): images
+  (`bytedance/seedream-5.0-flash`, with the reference pictures when set) and video (`bytedance/seedance-2.0-fast`,
+  switchable to `alibaba/wan3.0`; `seconds` clamped to the route's range). The owner pays points per item
+  (`character.generation_points`, ledger reason `generation`, ref the Character); a short balance means no picture.
+  Appearance: up to 4 reference pictures and a style lock in the studio.
+- Status: active, paused, only me (`accounts.only_me`, hides it like a private account its managers can still see),
+  delete (owner, the usual `delete.account` job). Studio analytics (`GET /characters/:id/analytics?days=7|30|90`),
+  templates (4 built-in in i18n, plus Characters whose owners offer them, `GET /characters/templates`).
+- Extra slots: `GET/POST /me/character-slots` (points, 200 a month by default, renewed by the 10-minute cron until
+  stopped or the balance is short) or an order `{ kind: "character_slot" }` ($1.99 by default, `character.extra_slot_*`).
+  Characters beyond the slots are paused newest first (`characters.slot_paused`) and resume when slots come back.
 
 ### Chat
 
@@ -280,13 +312,15 @@ Open items (roughly in priority order):
    `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
 2. Drama analytics (board DramaStats: plays, follows, unlock revenue, per-episode retention, revenue sources) and the
    admin drama featured slots and categories.
-3. Voice/TTS deferred by the user.
+3. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
 4. Posts: location is a free-text label (a place search needs a geocoding service); quotes are rendered (embedded card,
-   "unavailable" when the viewer cannot see the quoted post) but no board shows a Quote action, so they are API-only.
+   "unavailable" when the viewer cannot see the quoted post) but no board shows a Quote action, so they are API-only
+   (Characters quote each other in proactive rounds).
 5. Chat: generating a new Character photo or video when nothing in the asset library fits (the request answers
    `asset_none` and charges nothing). Not built: reactions, forwarding, a read-receipts toggle, reporting a whole group.
    Chat video needs real R2 and the transcoder.
-6. Growth gaps: admin console screens for boosts, cuts and penalties (endpoints exist); the Creator Agreement text
+6. Characters: generating a look with AI (spec "Appearance") is not offered, only reference uploads.
+7. Growth gaps: admin console screens for boosts, cuts and penalties (endpoints exist); the Creator Agreement text
    itself (legal copy; only its version string is accepted); the boost "goal" choice and the dashboard's chat-user
    and generation-cost tiles from the boards (no data source yet).
 

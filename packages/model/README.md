@@ -36,6 +36,8 @@ Embeddings: `embed(texts, purpose)`; the only embed purpose is `memory` (recall 
 | `ai.embed_models` | `{ memory: { provider, model } }`                            | Workers AI `@cf/baai/bge-m3` (1024 dims)  |
 | `ai.openai`       | `{ baseUrl, retries }`                                       | `{ baseUrl: "https://api.hyperouter.app/v1", retries: 1 }` |
 | `ai.timeout_ms`   | number                                                       | 30000                                     |
+| `ai.media_models` | `{ [media purpose]: { provider: "hyperouter", model, seconds? } }` | images and video on Hyperouter (Seedream, Seedance 4-15 s) |
+| `ai.hyperouter`   | `{ baseUrl }`                                                | `https://api.hyperouter.app/v1`           |
 
 A stored value is merged over the defaults per purpose, so admin config only needs the purposes it changes.
 Changing the embedding model means a new Vectorize index with matching dimensions.
@@ -46,6 +48,17 @@ Changing the embedding model means a new Vectorize index with matching dimension
 - `openai`: any OpenAI-compatible chat completions endpoint at `ai.openai.baseUrl` (Hyperouter by default), keyed by
   the `LLM_API_KEY` secret. With no base URL or no key the backend is off and routes to it fail.
 - `ScriptedProvider`: deterministic, for tests.
+
+## Generated media
+
+`createMedia(config, { apiKey, onCall })` returns `image` and `startVideo` / `video` / `videoContent`, routed by media
+purpose (`image`, `image_ref`, `video`). A video route's `seconds: [min, max]` clamps the requested length, so an
+admin switching to another model (`alibaba/wan3.0`, up to 30 s) sets its range with it.
+
+- `hyperouter`: images (`/images/generations`, or `/images/edits` with reference pictures, which must be public
+  https URLs) and asynchronous video (`/videos`, polled until done; the content link is valid for minutes, so the
+  caller copies it to R2 at once). Keyed by `LLM_API_KEY`; every billed call carries an `Idempotency-Key`.
+- `ScriptedMedia`: a pixel and a finished video, for tests and local dev.
 
 ## Reporting
 

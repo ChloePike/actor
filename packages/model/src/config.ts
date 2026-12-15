@@ -1,3 +1,4 @@
+import type { MediaPurpose } from "./media.ts";
 import type { EmbedPurpose, Purpose } from "./provider.ts";
 import type { Route } from "./router.ts";
 
@@ -31,6 +32,17 @@ export const DEFAULT_EMBED_ROUTES: Record<EmbedPurpose, Route> = {
   recommend: { provider: "workers-ai", model: "@cf/baai/bge-m3" },
 };
 
+/** `ai.media_models`: generated images and video per purpose, on Hyperouter. */
+export const DEFAULT_MEDIA_ROUTES: Record<MediaPurpose, Route> = {
+  image: { provider: "hyperouter", model: "bytedance/seedream-5.0-flash" },
+  image_ref: { provider: "hyperouter", model: "bytedance/seedream-5.0-flash" },
+  // `seconds`: the model's allowed length; requests are clamped to it (alibaba/wan3.0 allows up to 30)
+  video: { provider: "hyperouter", model: "bytedance/seedance-2.0-fast", seconds: [4, 15] },
+};
+
+/** `ai.hyperouter`: the media endpoint, keyed by the `LLM_API_KEY` secret; with no key images and video are off. */
+export const DEFAULT_HYPEROUTER = { baseUrl: "https://api.hyperouter.app/v1" };
+
 /** `ai.openai`: the OpenAI-compatible endpoint (Hyperouter). Its key is the `LLM_API_KEY` secret; with no key the backend is off. */
 export const DEFAULT_OPENAI = { baseUrl: "https://api.hyperouter.app/v1", retries: 1 };
 
@@ -42,6 +54,8 @@ export const MODEL_CONFIG_DEFAULTS = {
   "ai.embed_models": DEFAULT_EMBED_ROUTES,
   "ai.openai": DEFAULT_OPENAI,
   "ai.timeout_ms": DEFAULT_TIMEOUT_MS,
+  "ai.media_models": DEFAULT_MEDIA_ROUTES,
+  "ai.hyperouter": DEFAULT_HYPEROUTER,
 };
 
 export interface ModelConfig {
@@ -49,20 +63,26 @@ export interface ModelConfig {
   embedRoutes: Record<EmbedPurpose, Route>;
   openai: typeof DEFAULT_OPENAI;
   timeoutMs: number;
+  mediaRoutes: Record<MediaPurpose, Route>;
+  hyperouter: typeof DEFAULT_HYPEROUTER;
 }
 
 /** The model config from admin config, each purpose falling back to its default when the stored value leaves it out. */
 export async function readModelConfig(get: <T>(key: string, fallback: T) => Promise<T>): Promise<ModelConfig> {
-  const [routes, embedRoutes, openai, timeoutMs] = await Promise.all([
+  const [routes, embedRoutes, openai, timeoutMs, mediaRoutes, hyperouter] = await Promise.all([
     get<Partial<Record<Purpose, Route>>>("ai.models", DEFAULT_ROUTES),
     get<Partial<Record<EmbedPurpose, Route>>>("ai.embed_models", DEFAULT_EMBED_ROUTES),
     get<Partial<typeof DEFAULT_OPENAI>>("ai.openai", DEFAULT_OPENAI),
     get<number>("ai.timeout_ms", DEFAULT_TIMEOUT_MS),
+    get<Partial<Record<MediaPurpose, Route>>>("ai.media_models", DEFAULT_MEDIA_ROUTES),
+    get<Partial<typeof DEFAULT_HYPEROUTER>>("ai.hyperouter", DEFAULT_HYPEROUTER),
   ]);
   return {
     routes: { ...DEFAULT_ROUTES, ...routes },
     embedRoutes: { ...DEFAULT_EMBED_ROUTES, ...embedRoutes },
     openai: { ...DEFAULT_OPENAI, ...openai },
     timeoutMs,
+    mediaRoutes: { ...DEFAULT_MEDIA_ROUTES, ...mediaRoutes },
+    hyperouter: { ...DEFAULT_HYPEROUTER, ...hyperouter },
   };
 }

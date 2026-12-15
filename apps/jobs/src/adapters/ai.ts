@@ -1,6 +1,6 @@
 import { MODERATION_LABELS, type ConfigCache, type Moderator } from "@app/core";
 import { applyConfig, CONFIG_KEYS, type VectorStore } from "@app/harness";
-import { createModel, readModelConfig, ScriptedProvider, type ModelCall, type ModelProvider } from "@app/model";
+import { createMedia, createModel, readModelConfig, ScriptedMedia, ScriptedProvider, type MediaModels, type ModelCall, type ModelProvider } from "@app/model";
 
 /**
  * Every model call of the jobs Worker goes through this one provider (packages/model): routes per purpose come from
@@ -14,6 +14,19 @@ export async function modelFor(env: Env, config: ConfigCache): Promise<ModelProv
     ai: env.AI as unknown as { run(model: string, input: Record<string, unknown>): Promise<unknown> },
     apiKey: env.LLM_API_KEY || undefined,
     onCall: (call) => report(env, call),
+  });
+}
+
+/** Images and video (packages/model media routes); each billed call is written to `MODEL_CALLS` too. */
+export async function mediaFor(env: Env, config: ConfigCache): Promise<MediaModels> {
+  if (env.MODEL_PROVIDER === "scripted") return new ScriptedMedia();
+  return createMedia(await readModelConfig((key, fallback) => config.get(key, fallback)), {
+    apiKey: env.LLM_API_KEY || undefined,
+    onCall: (call) => (env.MODEL_CALLS as AnalyticsEngineDataset | undefined)?.writeDataPoint({
+      indexes: [call.purpose],
+      blobs: [call.purpose, call.model, call.ok ? "ok" : "failed", ""],
+      doubles: [0, 0, 0, call.costUsd ?? 0, call.latencyMs],
+    }),
   });
 }
 

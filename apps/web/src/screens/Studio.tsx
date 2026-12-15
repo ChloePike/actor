@@ -1,4 +1,4 @@
-import type { AgencyInvite, StudioCharacter } from "@app/contracts";
+import type { AgencyInvite, CharacterSlots, StudioCharacter } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -41,6 +41,7 @@ export default function Studio() {
   const t = useT();
   const navigate = useNavigate();
   const q = useApi<{ items: StudioCharacter[] }>(["me", "characters"], "/me/characters");
+  const slots = useApi<CharacterSlots>(["me", "character-slots"], "/me/character-slots");
   const pending = q.data?.items.reduce((n, c) => n + c.pending, 0) ?? 0;
   return (
     <>
@@ -62,6 +63,12 @@ export default function Studio() {
           </>
         )}
       </QueryView>
+      <SettingRow
+        icon="character"
+        label={t("slots.title")}
+        value={slots.data ? t("slots.used", { used: slots.data.used, total: slots.data.included + slots.data.extra.length }) : undefined}
+        onClick={() => navigate("/studio/slots")}
+      />
       <SettingRow icon="shorts" label={t("studio.drama.title")} onClick={() => navigate("/studio/drama")} />
       <SettingRow icon="people" label={t("studio.members.title")} onClick={() => navigate("/studio/members")} />
     </>

@@ -1,0 +1,206 @@
+import { MediaKind } from "@app/contracts/realtime";
+import { AppError, type Job } from "@app/core";
+import { one } from "@app/db";
+import * as characters from "@app/domain/characters";
+import * as commerce from "@app/domain/commerce";
+import * as stories from "@app/domain/stories";
+import { config, fillLines, localDay, localHour, parseReply, readOwnTexts, splitBubbles } from "@app/harness";
+import { harnessConfig, mediaFor, modelFor } from "../adapters/ai.ts";
+import { charge, fileBytes, generateImage, generationPoints, hasLook, imageAllowed, lookPrompt, storeMedia, type Look } from "../adapters/generate.ts";
+import { jobCtx } from "../ctx.ts";
+import { inHours, person, persona, profile, takenOver, toChatLine, zoneOf, type Persona } from "./character.ts";
+import { notesAbout, opening, plainPost } from "./character-social.ts";
+
+const lookOf = (characterId: string, p: Persona): Look => ({
+  characterId,
+  ownerId: p.owner_id,
+  timeZone: p.time_zone,
+  refImages: JSON.parse(p.ref_images) as string[],
+  styleLock: p.style_lock,
+  appearance: p.appearance,
+});
+
+/** The 10-minute slot a scheduled run belongs to, so a redelivered job reuses the same generation request */
+const slotOf = (now: number) => Math.floor(now / 600_000);
+
+/**
+ * Scheduled auto-post or auto Story. A post may come with a picture of the Character (by chance, if it has a look and
+ * the owner has the points); a Story is always a picture, so without one there is no Story.
+ */
+export async function autopost(env: Env, job: Extract<Job, { type: "character.autopost" }>): Promise<void> {
+  const p = await persona(env, job.characterId);
+  if (!p || p.review_status !== "approved" || p.paused) return;
+  const ctx = jobCtx(env);
+  const model = await modelFor(env, ctx.config);
+  const look = lookOf(job.characterId, p);
+  const now = new Date();
+  const localTime = `${localDay(now, p.time_zone)} ${String(localHour(now, p.time_zone)).padStart(2, "0")}h`;
+  const idem = `${job.kind}:${job.characterId}:${slotOf(ctx.now)}`;
+
+  if (job.kind === "story") {
+    if (!hasLook(look)) return;
+    const out = await model.complete({
+      purpose: "post",
+      maxTokens: 100,
+      temperature: config.harness.replyTemperature,
+      messages: [
+        { role: "system", content: `${opening(profile(job.characterId, p))}\n\nDescribe in one sentence the photo of yourself you would put in your Story right now: where you are and what you are doing. No text in the picture.` },
+        { role: "user", content: `Your local time: ${localTime}` },
+      ],
+    });
+    const scene = plainPost(out.text);
+    if (!scene) return;
+    const media = await generateImage(env, ctx, look, `Vertical phone photo. ${scene}`, { idemKey: idem, size: "1080x1920" });
+    if (!media) return;
+    await stories.create(ctx, job.characterId, { authorId: job.characterId, media, nsfw: !!p.nsfw }).catch((e) => {
+      if (!(e instanceof AppError)) throw e;
+    });
+    return;
+  }
+
+  const out = await model.complete({
+    purpose: "post",
+    maxTokens: 160,
+    temperature: config.harness.replyTemperature,
+    messages: [
+      { role: "system", content: `${opening(profile(job.characterId, p))}\n\nWrite one new post for your followers about what you're up to. Plain text only.` },
+      { role: "user", content: `Your local time: ${localTime}` },
+    ],
+  });
+  const text = plainPost(out.text).slice(0, 1000);
+  if (!text) return;
+  const chance = await ctx.config.get<number>("character.post_image_chance", 0.25);
+  const picture = hasLook(look) && Math.random() < chance ? await generateImage(env, ctx, look, `A photo that goes with this post of yours: "${text}"`, { idemKey: idem }) : null;
+  // Publishes directly or lands in the content queue, depending on the Character's publish settings.
+  await characters.publishGenerated(ctx, job.characterId, text, picture ? { media: [picture] } : {});
+}
+
+/**
+ * Messages the Character starts (spec: Character-initiated messages): to people who chatted with it lately and let
+ * Characters text first, at their chosen frequency, never in their quiet hours, never twice in a row unanswered, and
+ * never while the owner writes as the Character. Sometimes with a picture or a short video of it.
+ */
+export async function initiate(env: Env, job: Extract<Job, { type: "character.initiate" }>): Promise<void> {
+  const p = await persona(env, job.characterId);
+  if (!p || p.review_status !== "approved" || p.paused || !p.initiate) return;
+  const ctx = jobCtx(env);
+  await harnessConfig(ctx.config);
+  const [targets, settings, limits] = await Promise.all([characters.initiateTargets(ctx, job.characterId), characters.initiateSettings(ctx), characters.interactionLimits(ctx)]);
+  if (!targets.length) return;
+  const model = await modelFor(env, ctx.config);
+  const look = lookOf(job.characterId, p);
+  const character = profile(job.characterId, p);
+  const now = new Date();
+  for (const t of targets) {
+    const tz = await zoneOf(ctx, { time_zone: t.timeZone });
+    if (inHours(localHour(now, tz), config.quietHours)) continue;
+    const convo = env.CONVERSATION.getByName(t.conversationId);
+    const all = await convo.chatLines(config.harness.recentMessages);
+    if (!all.length || all.at(-1)!.senderId === job.characterId || takenOver(all, job.characterId, now)) continue;
+    const viewer = await person(env, t.userId);
+    if (!viewer?.text_first) continue;
+    if (!(await characters.mayAct(ctx, job.characterId, "dm", limits.dmsPerDay, p.time_zone))) return;
+    if (!(await characters.claimInitiate(ctx, job.characterId, t))) continue;
+
+    const recent = all.map((l) => toChatLine(l, job.characterId, p.display_name));
+    const memory = await notesAbout(env, t.userId, job.characterId, localDay(now, tz));
+    const out = await model.complete({
+      purpose: "reply",
+      temperature: config.harness.replyTemperature,
+      maxTokens: config.harness.maxReplyTokens,
+      messages: [
+        {
+          role: "system",
+          content: [
+            opening(character),
+            memory,
+            "You are texting them first; they have not written since the chat below. Send one or two short texts: something from your day, or something you remember about them. Do not ask why they went quiet and do not guilt them.",
+          ].filter(Boolean).join("\n\n"),
+        },
+        { role: "user", content: `Your chat so far:\n${recent.map((l) => `${l.isUser ? "Them" : "You"}: ${l.body}`).join("\n")}\n\nTheir local time: ${String(localHour(now, tz)).padStart(2, "0")}h` },
+      ],
+    });
+    const user = { callMe: viewer.display_name || viewer.username || "", timezone: tz, birthdate: viewer.birthday };
+    const texts = fillLines({ user }, splitBubbles(parseReply(out.text).text).slice(0, 2));
+    // Unasked texts never pressure them; an unread one never goes.
+    const read = await readOwnTexts(model, texts, { chat: recent });
+    const sendable = read ? texts.filter((x) => !read.pressure.has(x)) : [];
+    if (!sendable.length) continue;
+
+    const roll = hasLook(look) ? Math.random() : 1;
+    const scene = `A casual selfie sent in a chat, matching this text: "${sendable.join(" ")}"`;
+    const idem = `dm:${job.characterId}:${t.userId}:${slotOf(ctx.now)}`;
+    const picture = roll >= settings.videoChance && roll < settings.videoChance + settings.imageChance ? await generateImage(env, ctx, look, scene, { idemKey: idem }) : null;
+    for (const [i, text] of sendable.entries()) {
+      const media = picture && i === sendable.length - 1 ? [{ key: picture.key, kind: MediaKind.IMAGE, width: picture.width, height: picture.height, durationMs: 0, nsfw: !!p.nsfw, placeholder: "" }] : [];
+      await convo.postAsCharacter(job.characterId, text, media);
+    }
+    if (roll < settings.videoChance) await startVideo(env, ctx, look, t, scene, idem, limits.videosPerDay);
+  }
+}
+
+type Ctx = ReturnType<typeof jobCtx>;
+
+/** Pays for and starts a short video of the Character; the character.video job delivers it when it is ready. */
+async function startVideo(env: Env, ctx: Ctx, look: Look, t: { userId: string; conversationId: string }, scene: string, idem: string, cap: number): Promise<void> {
+  const points = (await generationPoints(ctx)).video;
+  if ((await commerce.balance(ctx, look.ownerId)).balance < points) return;
+  if (!(await characters.mayAct(ctx, look.characterId, "video", cap, look.timeZone))) return;
+  const key = `video:${idem}`;
+  if (!(await charge(ctx, look, points, key))) return;
+  const opts = { seconds: 5, resolution: "720p", ...(await ctx.config.get<Partial<{ seconds: number; resolution: string }>>("character.video", {})) };
+  try {
+    const media = await mediaFor(env, ctx.config);
+    const v = await media.startVideo({
+      prompt: lookPrompt(look, scene.replace("selfie", "selfie video")),
+      seconds: opts.seconds,
+      resolution: opts.resolution,
+      firstFrame: look.refImages[0] ? ctx.media.publicUrl(look.refImages[0]) : undefined,
+      idempotencyKey: key,
+    });
+    await ctx.jobs.dispatch(
+      { type: "character.video", characterId: look.characterId, userId: t.userId, conversationId: t.conversationId, videoId: v.id, points, attempt: 0 },
+      { delaySeconds: 30 },
+    );
+  } catch (e) {
+    await refund(ctx, look.ownerId, look.characterId, points, key);
+    throw e;
+  }
+}
+
+const refund = (ctx: Ctx, ownerId: string, characterId: string, points: number, key: string) =>
+  points > 0 ? commerce.credit(ctx, ownerId, points, "refund", { type: "character", id: characterId }, `refund:${key}`) : Promise.resolve();
+
+/** Polls after 20 s, 40 s, 80 s ... capped at 5 minutes; about 40 minutes in all before giving up */
+const MAX_POLLS = 12;
+const pollDelay = (attempt: number) => Math.min(300, 20 * 2 ** attempt);
+
+/**
+ * A video for an initiated message: polled until the provider is done, copied to R2 at once (its link lasts minutes),
+ * its thumbnail scanned like any image, then sent in the chat. Failure, timeout or a blocked result refund the points.
+ */
+export async function video(env: Env, job: Extract<Job, { type: "character.video" }>): Promise<void> {
+  const ctx = jobCtx(env);
+  const p = await persona(env, job.characterId);
+  const owner = p?.owner_id ?? (await one<{ owner_id: string }>(env.DB_CORE, "SELECT owner_id FROM accounts WHERE id = ?", job.characterId))?.owner_id;
+  const giveUp = () => (owner ? refund(ctx, owner, job.characterId, job.points, `video:${job.videoId}`) : Promise.resolve());
+  const media = await mediaFor(env, ctx.config);
+  const v = await media.video(job.videoId);
+  if (v.status === "queued" || v.status === "in_progress") {
+    if (job.attempt + 1 >= MAX_POLLS) return giveUp();
+    await ctx.jobs.dispatch({ ...job, attempt: job.attempt + 1 }, { delaySeconds: pollDelay(job.attempt) });
+    return;
+  }
+  if (v.status === "failed" || !p || p.review_status !== "approved" || p.paused) return giveUp();
+  if (await one(env.DB_CORE, "SELECT 1 AS x FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'", job.userId, job.characterId)) return giveUp();
+  const [file, thumb] = await Promise.all([media.videoContent(job.videoId, "video"), media.videoContent(job.videoId, "thumbnail")]);
+  const [bytes, thumbBytes] = await Promise.all([fileBytes(file), fileBytes(thumb)]);
+  if (!(await imageAllowed(env, ctx, thumbBytes, `video:${job.videoId}`, p.owner_id))) return giveUp();
+  const info = await env.IMAGES.info(new Response(thumbBytes).body!).catch(() => null);
+  const size = info && "width" in info ? { width: info.width, height: info.height } : { width: 0, height: 0 };
+  const seconds = (await ctx.config.get<Partial<{ seconds: number }>>("character.video", {})).seconds ?? 5;
+  const key = await storeMedia(env, ctx, job.characterId, bytes, "video", file.contentType || "video/mp4", { ...size, durationMs: seconds * 1000 });
+  await env.CONVERSATION.getByName(job.conversationId).postAsCharacter(job.characterId, "", [
+    { key, kind: MediaKind.VIDEO, ...size, durationMs: seconds * 1000, nsfw: !!p.nsfw, placeholder: "" },
+  ]);
+}

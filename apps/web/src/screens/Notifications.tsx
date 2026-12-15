@@ -36,6 +36,7 @@ function tipPath(r: TipTarget): string {
 function target(i: NotificationView, username: string | null | undefined): string {
   if (i.kind === "follow_request") return "/settings/follow-requests";
   if (i.kind === "agency_invite") return "/studio";
+  if (i.kind === "character_slot_lapsed") return "/studio/slots";
   if (i.kind === "creator_approved" || i.kind === "creator_rejected") return "/creator";
   if (i.kind === "invite_reward") return "/invite";
   if (i.kind === "boost_ended") return `/boosts/${i.subjectId}`;
