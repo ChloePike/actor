@@ -578,7 +578,7 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
   and returns their points (audited per payout); approved or processing ones are only listed for staff.
 - Tests: `packages/domain/src/commerce/payments.test.ts` runs the real migrations on `node:sqlite` via a D1 shim.
 
-### Board audit additions (migrations core/0033-0037, content/0033-0039, commerce/0012-0015)
+### Board audit additions (migrations core/0033-0037, content/0034-0039, commerce/0012-0015)
 
 - Web: who can reply (`posts.reply_policy` everyone / following / mentioned, replies follow the root, refused with
   `reply_restricted`) and one sound per post (`posts.sound_id`); share sheet repost and post to Story (`post` overlay);
