@@ -63,10 +63,13 @@ export async function create(ctx: Ctx, actorId: string, input: { authorId: strin
   return id;
 }
 
-/** Story bar: followed accounts with live stories, unseen first */
+/** Story bar: followed accounts with live stories, unseen first. Accounts the viewer may not see, blocked or muted are left out. */
 export async function rings(ctx: Ctx, followeeIds: string[]): Promise<StoryRingView[]> {
   if (!followeeIds.length) return [];
-  const ids = followeeIds.slice(0, 100);
+  const candidates = followeeIds.slice(0, 100);
+  const vis = await graph.visibility(ctx, candidates);
+  const ids = candidates.filter((id) => !vis.hidden.has(id) && !vis.filtered.has(id));
+  if (!ids.length) return [];
   const db = ctx.db.get("content");
   const viewer = ctx.viewer?.id ?? "";
   const rows = await many<{ author_id: string; total: number; seen: number }>(

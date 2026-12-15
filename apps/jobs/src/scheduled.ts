@@ -1,5 +1,6 @@
 import { dueAutoposts } from "@app/domain/characters";
 import { subscriptionTick } from "@app/domain/commerce";
+import { refreshGrowth } from "@app/domain/graph";
 import { publishDue } from "@app/domain/posts";
 import { sweepExpired } from "@app/domain/stories";
 import { refreshScores as refreshTopicScores } from "@app/domain/topics";
@@ -17,7 +18,10 @@ export async function everyMinute(env: Env): Promise<void> {
   }
 }
 
-/** Every 10 minutes: trending scores (posts, series, topics), story and subscription expiry, Character auto-post scheduling. */
+/**
+ * Every 10 minutes: trending scores (posts, series, topics), story and subscription expiry, Character auto-post
+ * scheduling; once an hour (the run in the first 10 minutes) the Characters growth ranking.
+ */
 export async function everyTenMinutes(env: Env): Promise<void> {
   const now = Date.now();
   const since = now - 48 * 3600_000;
@@ -37,6 +41,7 @@ export async function everyTenMinutes(env: Env): Promise<void> {
     .bind(now)
     .run();
   await refreshTopicScores(jobCtx(env));
+  if (new Date(now).getUTCMinutes() < 10) await refreshGrowth(jobCtx(env));
   await sweepStories(env);
   await subscriptionTick(jobCtx(env));
 

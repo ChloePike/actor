@@ -1,11 +1,41 @@
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
-import { batch, many, one, run, stmt } from "@app/db";
+import { batch, many, one, run, stmt, type Db } from "@app/db";
 import type { BlockedAccountView, FollowRequestView, FollowState, Page } from "@app/contracts";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import { assertCanView } from "./visibility.ts";
 
 export { assertCanView, relationship, visibility, type Relationship, type Visibility } from "./visibility.ts";
+
+const DAY = 86_400_000;
+/** Window of the Characters "Rising" ranking, in UTC days including today */
+export const GROWTH_DAYS = 7;
+
+/**
+ * Adds delta to today's follower change of ?3 when it is a Character (humans are not ranked). ?1 = day, ?2 = delta;
+ * `cond` may add more conditions on the same parameters.
+ */
+function followDay(db: Db, ctx: Ctx, accountId: string, delta: number, cond = "", ...more: unknown[]) {
+  return stmt(
+    db,
+    `INSERT INTO follow_days (day, account_id, delta) SELECT ?1, id, ?2 FROM accounts WHERE id = ?3 AND kind = 'character' ${cond}
+     ON CONFLICT(day, account_id) DO UPDATE SET delta = delta + excluded.delta`,
+    Math.floor(ctx.now / DAY),
+    delta,
+    accountId,
+    ...more,
+  );
+}
+
+/** Hourly: rebuilds character_growth (net new followers in the window) and prunes older day rows. */
+export async function refreshGrowth(ctx: Ctx): Promise<void> {
+  const db = ctx.db.get("core");
+  await batch(db, [
+    stmt(db, "DELETE FROM follow_days WHERE day <= ?", Math.floor(ctx.now / DAY) - GROWTH_DAYS),
+    stmt(db, "DELETE FROM character_growth"),
+    stmt(db, "INSERT INTO character_growth (account_id, growth) SELECT account_id, SUM(delta) FROM follow_days GROUP BY account_id HAVING SUM(delta) > 0"),
+  ]);
+}
 
 /** Inserts the edge and bumps both counters; false when it already existed. */
 async function addFollow(ctx: Ctx, followerId: string, followeeId: string): Promise<boolean> {
@@ -16,6 +46,7 @@ async function addFollow(ctx: Ctx, followerId: string, followeeId: string): Prom
   await batch(db, [
     stmt(db, "UPDATE accounts SET following = following + 1 WHERE id = ?", followerId),
     stmt(db, "UPDATE accounts SET followers = followers + 1 WHERE id = ?", followeeId),
+    followDay(db, ctx, followeeId, 1),
   ]);
   return true;
 }
@@ -62,6 +93,7 @@ export async function unfollow(ctx: Ctx, followerId: string, followeeId: string)
   await batch(db, [
     stmt(db, "UPDATE accounts SET following = MAX(following - 1, 0) WHERE id = ?", followerId),
     stmt(db, "UPDATE accounts SET followers = MAX(followers - 1, 0) WHERE id = ?", followeeId),
+    followDay(db, ctx, followeeId, -1),
   ]);
 }
 
@@ -110,6 +142,15 @@ export async function acceptAllFollowRequests(ctx: Ctx, accountId: string): Prom
   await batch(db, [
     stmt(db, `UPDATE accounts SET following = following + 1 WHERE id IN (SELECT r.requester_id ${fresh})`, accountId),
     stmt(db, `UPDATE accounts SET followers = followers + (SELECT COUNT(*) ${fresh}) WHERE id = ?`, accountId, accountId),
+    stmt(
+      db,
+      `INSERT INTO follow_days (day, account_id, delta)
+       SELECT ?, a.id, n.c FROM accounts a, (SELECT COUNT(*) AS c ${fresh}) n WHERE a.id = ? AND a.kind = 'character' AND n.c > 0
+       ON CONFLICT(day, account_id) DO UPDATE SET delta = delta + excluded.delta`,
+      Math.floor(ctx.now / DAY),
+      accountId,
+      accountId,
+    ),
     stmt(db, "INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) SELECT requester_id, target_id, ? FROM follow_requests WHERE target_id = ?", ctx.now, accountId),
     stmt(db, "DELETE FROM follow_requests WHERE target_id = ?", accountId),
   ]);
@@ -143,6 +184,7 @@ export async function block(ctx: Ctx, accountId: string, targetId: string, kind:
     ].flatMap(([a, b]) => [
       stmt(db, "UPDATE accounts SET following = MAX(following - 1, 0) WHERE id = ?1 AND EXISTS (SELECT 1 FROM follows WHERE follower_id = ?1 AND followee_id = ?2)", a, b),
       stmt(db, "UPDATE accounts SET followers = MAX(followers - 1, 0) WHERE id = ?2 AND EXISTS (SELECT 1 FROM follows WHERE follower_id = ?1 AND followee_id = ?2)", a, b),
+      followDay(db, ctx, b!, -1, "AND EXISTS (SELECT 1 FROM follows WHERE follower_id = ?4 AND followee_id = ?3)", a),
     ]),
     stmt(db, "DELETE FROM follows WHERE (follower_id = ?1 AND followee_id = ?2) OR (follower_id = ?2 AND followee_id = ?1)", accountId, targetId),
   ]);

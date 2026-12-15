@@ -91,6 +91,27 @@ export interface ReportView {
 export const ResolveReport = v.object({ action: v.picklist(["actioned", "dismissed"]) });
 export const ContentAction = v.object({ action: v.picklist(["remove", "restore"]) });
 
+// ---------- Topics ----------
+
+export const AdminTopicQuery = v.object({
+  filter: v.optional(v.picklist(["trending", "blocked"]), "trending"),
+  /** Tag prefix, with or without the leading # */
+  q: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(50)), ""),
+  cursor: v.optional(v.string()),
+});
+export type AdminTopicFilter = v.InferOutput<typeof AdminTopicQuery>["filter"];
+
+export interface AdminTopicView {
+  tag: string;
+  posts: number;
+  /** Trending score (recent posts, decayed); 0 when idle or blocked */
+  score: number;
+  /** null when not blocked */
+  blockedAt: number | null;
+}
+
+export const SetTopicBlocked = v.object({ blocked: v.boolean() });
+
 // ---------- Orders, plans, payouts ----------
 
 export interface AdminOrderView extends OrderView {

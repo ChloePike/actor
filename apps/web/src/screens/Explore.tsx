@@ -1,6 +1,6 @@
-import type { AccountCard, PostView, SeriesCard, TopicView } from "@app/contracts";
+import type { AccountCard, PostView, RisingCharacterCard, SeriesCard, TopicView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { EmptyState, SearchField, Tabs } from "@app/ui";
+import { Chip, EmptyState, SearchField, Tabs } from "@app/ui";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { AccountCardRow, SeriesRankRow, TopicRow } from "../components/Explore.tsx";
@@ -44,13 +44,7 @@ export default function Explore() {
 }
 
 function Browse({ tab }: { tab: number }) {
-  if (tab === 1) {
-    return (
-      <PagedList<AccountCard> queryKey={["explore", "characters"]} path="/explore/characters" skeleton={<ListSkeleton lines={3} />} empty={<Empty icon="people" title="explore.empty.characters" />}>
-        {(a, i) => <AccountCardRow key={a.id} account={a} rank={i + 1} />}
-      </PagedList>
-    );
-  }
+  if (tab === 1) return <CharacterRankings />;
   if (tab === 2) {
     return (
       <PagedList<TopicView> queryKey={["explore", "topics"]} path="/explore/topics" skeleton={<ListSkeleton avatar={0} />} empty={<Empty icon="search" title="explore.empty.topics" />}>
@@ -66,6 +60,31 @@ function Browse({ tab }: { tab: number }) {
     );
   }
   return <PostList queryKey={["feed", "for-you"]} path="/feed/for-you" emptyTitle="home.empty.title" />;
+}
+
+/** Characters tab: rising (follower growth over the last 7 days) or most followed. */
+function CharacterRankings() {
+  const t = useT();
+  const [rising, setRising] = useState(true);
+  const skeleton = <ListSkeleton lines={3} />;
+  const empty = <Empty icon="people" title="explore.empty.characters" />;
+  return (
+    <>
+      <div className="page-section row" style={{ gap: 8 }}>
+        <Chip selected={rising} onClick={() => setRising(true)}>{t("explore.characters.rising")}</Chip>
+        <Chip selected={!rising} onClick={() => setRising(false)}>{t("explore.characters.mostFollowed")}</Chip>
+      </div>
+      {rising ? (
+        <PagedList<RisingCharacterCard> key="rising" queryKey={["explore", "characters", "rising"]} path="/explore/characters/rising" skeleton={skeleton} empty={empty}>
+          {(a, i) => <AccountCardRow key={a.id} account={a} rank={i + 1} growth={a.growth} />}
+        </PagedList>
+      ) : (
+        <PagedList<AccountCard> key="followers" queryKey={["explore", "characters"]} path="/explore/characters" skeleton={skeleton} empty={empty}>
+          {(a, i) => <AccountCardRow key={a.id} account={a} rank={i + 1} />}
+        </PagedList>
+      )}
+    </>
+  );
 }
 
 const TOP_ACCOUNTS = 3;
