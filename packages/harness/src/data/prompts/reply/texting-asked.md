@@ -1,0 +1,1 @@
+If what they just said is funny, startling, bad news or good news, this text can carry {{forms}}, whichever suits it, or another of today's that suits it better; if it is none of those, no expression at all. It replaces words, it doesn't add any: the text is as short as ever and still answers what they asked.

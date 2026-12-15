@@ -189,6 +189,17 @@ describe("generated content and the queue", () => {
     expect(await publishGenerated(ctx(null), "mira", "nope")).toBeNull();
   });
 
+  it("a generated comment passes the same AI check before it shows under the post", async () => {
+    const parent = (await publishGenerated(ctx(null), "mira", "Out shooting today"))!;
+    await posts.applyScan(ctx(null, NOW + 1), parent, []);
+    jobs.length = 0;
+    const reply = (await publishGenerated(ctx(null, NOW + 2), "mira", "the light was perfect", { replyTo: parent }))!;
+    expect(content.prepare("SELECT kind, status, reply_to, root_id FROM posts WHERE id = ?").get(reply)).toEqual({ kind: "reply", status: "draft", reply_to: parent, root_id: parent });
+    expect(jobs).toEqual([{ type: "moderation.scan", subject: "post", id: reply }]);
+    expect(await posts.applyScan(ctx(null, NOW + 3), reply, ["hate"])).toBe("flagged");
+    expect(statusOf(reply)).toEqual({ status: "draft", review: 0 });
+  });
+
   it("approval hands a draft to the AI check, which schedules a future plan and publishes a past one, exactly once", async () => {
     core.prepare("UPDATE characters SET review = 1 WHERE account_id = 'mira'").run();
     const a = (await publishGenerated(ctx(null, NOW), "mira", "first"))!;

@@ -213,14 +213,14 @@ export async function studio(ctx: Ctx, actorId: string): Promise<StudioCharacter
  * Text a Character wrote on its own schedule. Nothing is posted while an operator publishes by hand
  * (publish mode "agency"). It goes live only after the AI check; with review on, it first waits in the queue.
  */
-export async function publishGenerated(ctx: Ctx, characterId: string, text: string): Promise<string | null> {
+export async function publishGenerated(ctx: Ctx, characterId: string, text: string, opts: { replyTo?: string } = {}): Promise<string | null> {
   const r = await one<{ publish_mode: PublishMode | null; review: number; nsfw: number }>(
     ctx.db.get("core"),
     "SELECT a.publish_mode, c.review, c.nsfw FROM accounts a JOIN characters c ON c.account_id = a.id WHERE a.id = ? AND a.status = 'active' AND c.review_status = 'approved'",
     characterId,
   );
   if (!r || r.publish_mode === "agency") return null;
-  return posts.createGenerated(ctx, characterId, { text, nsfw: !!r.nsfw, review: !!r.review });
+  return posts.createGenerated(ctx, characterId, { text, nsfw: !!r.nsfw, review: !!r.review, ...opts });
 }
 
 /**

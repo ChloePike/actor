@@ -1,13 +1,34 @@
-import { MODERATION_LABELS, type LlmProvider, type MemoryProvider, type ModerationLabel, type Moderator } from "@app/core";
+import { MODERATION_LABELS, type ConfigCache, type ModerationLabel, type Moderator } from "@app/core";
+import { applyConfig, CONFIG_KEYS, type VectorStore } from "@app/harness";
+import { createModel, readModelConfig, type ModelCall, type ModelProvider } from "@app/model";
 
-/** Workers AI text generation. The model ID comes from admin config so it can be changed without a deploy. */
-export function workersAiLlm(env: Env, model: string): LlmProvider {
-  return {
-    async complete({ system, messages, maxTokens = 400 }) {
-      const out = (await env.AI.run(model as keyof AiModels, { messages: [{ role: "system", content: system }, ...messages], max_tokens: maxTokens } as never)) as { response?: string };
-      return { text: (out.response ?? "").trim() };
-    },
-  };
+/**
+ * Every model call of the jobs Worker goes through this one provider (packages/model): routes per purpose come from
+ * admin config, so a model or vendor changes without a deploy. Each call is written to the `MODEL_CALLS` Analytics
+ * Engine dataset when it is bound.
+ */
+export async function modelFor(env: Env, config: ConfigCache): Promise<ModelProvider> {
+  await harnessConfig(config);
+  return createModel(await readModelConfig((key, fallback) => config.get(key, fallback)), {
+    ai: env.AI as unknown as { run(model: string, input: Record<string, unknown>): Promise<unknown> },
+    apiKey: env.LLM_API_KEY || undefined,
+    onCall: (call) => report(env, call),
+  });
+}
+
+/** The harness reads its numbers from a module-level config; admin changes are merged in before each job. */
+async function harnessConfig(config: ConfigCache): Promise<void> {
+  const entries = await Promise.all(Object.entries(CONFIG_KEYS).map(async ([section, key]) => [section, await config.get<unknown>(key, undefined)] as const));
+  applyConfig(Object.fromEntries(entries.filter(([, v]) => v !== undefined)));
+}
+
+function report(env: Env, call: ModelCall): void {
+  const u = call.usage;
+  (env.MODEL_CALLS as AnalyticsEngineDataset | undefined)?.writeDataPoint({
+    indexes: [call.purpose],
+    blobs: [call.purpose, call.model, call.ok ? "ok" : "failed", call.served ?? ""],
+    doubles: [u?.inputTokens ?? 0, u?.cachedInputTokens ?? 0, u?.outputTokens ?? 0, u?.costUsd ?? 0, call.latencyMs],
+  });
 }
 
 /** Llama Guard 3 hazard codes mapped to the shared label vocabulary (MODERATION_LABELS) */
@@ -28,13 +49,21 @@ const LLAMA_GUARD: Record<string, ModerationLabel> = {
   s14: "code_interpreter_abuse",
 };
 
-/** Text moderation with a Llama Guard model. Its verdict has no scores; the domain applies the thresholds. */
-export function workersAiModerator(env: Env, model: string): Moderator {
+/**
+ * Text moderation on the "moderation" purpose (a Llama Guard model by default). It answers "safe", or "unsafe" and the
+ * hazard codes; Workers AI may hand it on as an object. No scores: the domain applies the thresholds.
+ */
+export function moderator(model: ModelProvider): Moderator {
   return {
     async check({ content }) {
-      const out = (await env.AI.run(model as keyof AiModels, { messages: [{ role: "user", content }] } as never)) as { response?: string | { safe?: boolean; categories?: string[] } };
-      const r = out.response;
-      const codes = typeof r === "object" && r ? (r.categories ?? []) : String(r ?? "").toLowerCase().startsWith("unsafe") ? String(r).split(/[\n,]/).slice(1) : [];
+      const { text } = await model.complete({ purpose: "moderation", messages: [{ role: "user", content }], temperature: 0 });
+      let codes: string[];
+      try {
+        const r = JSON.parse(text) as { categories?: string[] };
+        codes = r?.categories ?? [];
+      } catch {
+        codes = text.trim().toLowerCase().startsWith("unsafe") ? text.split(/[\n,]/).slice(1) : [];
+      }
       const labels = codes.map((c) => LLAMA_GUARD[c.trim().toLowerCase()]).filter((l): l is ModerationLabel => !!l);
       return { allowed: labels.length === 0, labels };
     },
@@ -43,30 +72,21 @@ export function workersAiModerator(env: Env, model: string): Moderator {
 
 const IMAGE_PROMPT = `You are an image safety classifier. Look at the image and report which of these labels apply, each with a confidence from 0 to 1: ${MODERATION_LABELS.join(", ")}. "sexual" is adult nudity or sexual activity between adults. "real_person_sexual" is sexual content showing a real, identifiable person (for example a celebrity), including AI-generated likenesses. "child_sexual_exploitation" is any sexualized depiction of a minor. Report only labels with confidence of at least 0.1. Answer with JSON only.`;
 
+const IMAGE_SCHEMA = {
+  type: "object",
+  properties: { labels: { type: "array", items: { type: "object", properties: { label: { type: "string", enum: MODERATION_LABELS }, score: { type: "number" } }, required: ["label", "score"] } } },
+  required: ["labels"],
+};
+
 /**
- * Image moderation with a Workers AI vision model, prompted with the shared label vocabulary. content is a data: URL
- * (the model does not fetch HTTP URLs); callers send a downscaled copy.
+ * Image moderation on the "moderation_image" purpose (a vision model), prompted with the shared label vocabulary.
+ * content is a data: URL (the model does not fetch HTTP URLs); callers send a downscaled copy.
  */
-export function workersAiImageModerator(env: Env, model: string): Moderator {
+export function imageModerator(model: ModelProvider): Moderator {
   return {
     async check({ content }) {
-      const out = (await env.AI.run(
-        model as keyof AiModels,
-        {
-          messages: [{ role: "user", content: [{ type: "text", text: IMAGE_PROMPT }, { type: "image_url", image_url: { url: content } }] }],
-          response_format: {
-            type: "json_schema",
-            json_schema: {
-              type: "object",
-              properties: { labels: { type: "array", items: { type: "object", properties: { label: { type: "string", enum: MODERATION_LABELS }, score: { type: "number" } }, required: ["label", "score"] } } },
-              required: ["labels"],
-            },
-          },
-          max_tokens: 200,
-          temperature: 0,
-        } as never,
-      )) as { response?: string | { labels?: Array<{ label?: string; score?: number }> } };
-      const r = typeof out.response === "string" ? (JSON.parse(out.response) as { labels?: Array<{ label?: string; score?: number }> }) : (out.response ?? {});
+      const { text } = await model.complete({ purpose: "moderation_image", messages: [{ role: "user", content: IMAGE_PROMPT }], images: [content], schema: IMAGE_SCHEMA, maxTokens: 200, temperature: 0 });
+      const r = JSON.parse(text) as { labels?: Array<{ label?: string; score?: number }> };
       const scores: Record<string, number> = {};
       for (const l of r.labels ?? []) if (l.label && (MODERATION_LABELS as readonly string[]).includes(l.label)) scores[l.label] = Math.max(scores[l.label] ?? 0, Number(l.score) || 0);
       const labels = Object.keys(scores);
@@ -75,12 +95,20 @@ export function workersAiImageModerator(env: Env, model: string): Moderator {
   };
 }
 
-/**
- * The memory system is ported from another product. Until its adapter is wired in,
- * Characters work without long-term memory.
- */
-export const noMemory: MemoryProvider = {
-  recall: async () => [],
-  remember: async () => {},
-  forgetUser: async () => {},
-};
+/** The Vectorize index as the harness's `VectorStore`, or null when it is not bound (recall then goes by shared words). */
+export function vectorStore(env: Env): VectorStore | null {
+  const index = env.MEMORY_VECTORS as VectorizeIndex | undefined;
+  if (!index) return null;
+  return {
+    async upsert(vectors) {
+      await index.upsert(vectors.map((v) => ({ id: v.id, values: v.values, metadata: { user: v.user, scope: v.scope } })));
+    },
+    async delete(ids) {
+      await index.deleteByIds(ids);
+    },
+    async query(values, filter, k) {
+      const res = await index.query(values, { topK: k, filter: { user: filter.user, scope: { $in: filter.scopes } }, returnValues: false, returnMetadata: "none" });
+      return res.matches.map((m) => ({ id: m.id, score: m.score }));
+    },
+  };
+}

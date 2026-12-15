@@ -1,5 +1,5 @@
 import { bindings, defineConfig, defineContainer, defineWorker, exports, triggers } from "cf/config";
-import { COMPAT_DATE, COMPAT_FLAGS, D1, QUEUES, R2, SAMPLING, WORKERS } from "../../infra/resources.ts";
+import { ANALYTICS, COMPAT_DATE, COMPAT_FLAGS, D1, QUEUES, R2, SAMPLING, VECTORIZE, WORKERS } from "../../infra/resources.ts";
 import { worker as realtime } from "../realtime/cloudflare.config.ts";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
@@ -47,6 +47,10 @@ export const worker = defineWorker({
     USER_HUB: bindings.durableObject({ worker: realtime, exportName: "UserHub" }),
     CONVERSATION: bindings.durableObject({ worker: realtime, exportName: "Conversation" }),
     AI: bindings.ai(),
+    // Character memory recall by meaning (packages/harness); without it recall goes by shared words
+    MEMORY_VECTORS: bindings.vectorize({ name: VECTORIZE.memory }),
+    // One row per model call (packages/model onCall)
+    MODEL_CALLS: bindings.analyticsEngineDataset({ name: ANALYTICS.modelCalls }),
     // Image metadata and the downscaled copy sent to the image classifier
     IMAGES: bindings.images(),
     EMAIL: bindings.sendEmail(),
@@ -58,6 +62,8 @@ export const worker = defineWorker({
     R2_ACCOUNT_ID: bindings.secret(),
     PAYMENT_API_KEY: bindings.secret(),
     PAYMENT_WEBHOOK_SECRET: bindings.secret(),
+    // Key of the OpenAI-compatible model endpoint (admin config ai.openai); unset leaves only Workers AI
+    LLM_API_KEY: bindings.secret(),
   },
 });
 

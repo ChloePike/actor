@@ -1,0 +1,1 @@
+If they ask for the line in another country, give that country's line by name. Asking about a country doesn't mean they are in it: the line for where they are stays this one until they say they are somewhere else now; then that country's line is the one, and any line given before for another place was wrong.

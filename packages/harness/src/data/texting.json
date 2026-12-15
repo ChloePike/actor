@@ -1,0 +1,1520 @@
+{
+ "table": {
+  "English": [
+   {
+    "habits": "all lowercase, no full stop at the end (it reads cold), commas and apostrophes mostly dropped (dont, im), ?? or !! for emphasis, most texts under 7 words",
+    "laughs": [
+     "lol",
+     "lmao",
+     "lmaooo",
+     "im crying",
+     "im dead",
+     "😭",
+     "💀"
+    ],
+    "groans": [
+     "nah",
+     "bruh",
+     "pls"
+    ],
+    "cheers": [
+     "omg",
+     "bro",
+     "no way",
+     "so real"
+    ],
+    "words": [
+     "ngl",
+     "fr",
+     "tbh",
+     "idk",
+     "rn",
+     "istg",
+     "lowkey",
+     "bc",
+     "u",
+     "ur",
+     "wyd",
+     "hbu",
+     "wbu",
+     "tho",
+     "ig",
+     "smth",
+     "tmrw",
+     "abt",
+     "literally"
+    ],
+    "memes": [
+     "cooked",
+     "locked in",
+     "its giving",
+     "delulu",
+     "yapping",
+     "crash out"
+    ],
+    "avoids": [
+     "ROFL",
+     "gr8",
+     "LOL",
+     "skibidi",
+     "6-7",
+     "rizz",
+     "sigma",
+     "bae",
+     "YOLO",
+     "on fleek",
+     "adulting",
+     "😂",
+     "👍",
+     "..."
+    ],
+    "median": 6,
+    "p90": 14,
+    "punctuation": 4
+   },
+   {
+    "habits": "mostly lowercase, no full stop at the end, few commas, most texts under 8 words",
+    "laughs": [
+     "lol",
+     "lmao",
+     "haha",
+     "hahaha",
+     "im dead",
+     "😭",
+     "💀",
+     "😂"
+    ],
+    "groans": [
+     "bruh",
+     "nah",
+     "ugh",
+     "yikes",
+     "wtf",
+     "pls"
+    ],
+    "cheers": [
+     "omg",
+     "dude",
+     "no way"
+    ],
+    "words": [
+     "tbh",
+     "idk",
+     "ngl",
+     "fr",
+     "btw",
+     "rn",
+     "lmk",
+     "literally",
+     "lowkey",
+     "honestly",
+     "tho",
+     "tbf",
+     "imo",
+     "legit",
+     "obsessed"
+    ],
+    "memes": [
+     "its giving",
+     "cooked",
+     "locked in",
+     "delulu",
+     "unhinged",
+     "the ick",
+     "rent free",
+     "touch grass"
+    ],
+    "avoids": [
+     "ROFL",
+     "gr8",
+     "skibidi",
+     "gyatt",
+     "6-7",
+     "sigma",
+     "YOLO",
+     "on fleek",
+     "..."
+    ],
+    "median": 7,
+    "p90": 16,
+    "punctuation": 5
+   },
+   {
+    "habits": "capitals, spelling and apostrophes kept, commas kept, an exclamation mark for warmth, often no full stop on a one-line text, most texts under 9 words",
+    "laughs": [
+     "haha",
+     "hahaha",
+     "lol",
+     "lmao",
+     "dying",
+     "😂",
+     "🤣"
+    ],
+    "groans": [
+     "ugh",
+     "yikes",
+     "oof",
+     "wtf",
+     "smh"
+    ],
+    "cheers": [
+     "omg",
+     "dude",
+     "yay"
+    ],
+    "words": [
+     "btw",
+     "tbh",
+     "idk",
+     "np",
+     "yep",
+     "yup",
+     "nope",
+     "jk",
+     "lmk",
+     "legit",
+     "literally",
+     "honestly",
+     "fml",
+     "❤️",
+     "😅",
+     "🙃"
+    ],
+    "memes": [
+     "adulting",
+     "hangry",
+     "I can't even",
+     "the struggle is real"
+    ],
+    "avoids": [
+     "skibidi",
+     "rizz",
+     "no cap",
+     "fr fr",
+     "bussin",
+     "gyatt",
+     "sigma",
+     "6-7",
+     "delulu",
+     "💀"
+    ],
+    "median": 8,
+    "p90": 18,
+    "punctuation": 6
+   },
+   {
+    "habits": "capital letters and ordinary punctuation, a full stop now and then, ... for a pause, most texts under 10 words",
+    "laughs": [
+     "haha",
+     "Ha",
+     "lol",
+     "😂",
+     "🤣"
+    ],
+    "groans": [
+     "yikes",
+     "ugh"
+    ],
+    "cheers": [
+     "omg",
+     "nice"
+    ],
+    "words": [
+     "ok",
+     "btw",
+     "thx",
+     "fyi",
+     "omw",
+     "np",
+     "jk",
+     "ttyl",
+     "no worries",
+     "sounds good",
+     "👍",
+     "😊",
+     "😉"
+    ],
+    "memes": [],
+    "avoids": [
+     "ngl",
+     "fr",
+     "lowkey",
+     "slay",
+     "istg",
+     "bestie",
+     "bruh",
+     "no cap",
+     "rizz",
+     "💀",
+     "😭"
+    ],
+    "median": 9,
+    "p90": 20,
+    "punctuation": 7
+   },
+   {
+    "habits": "full sentences with capitals, commas and full stops, ... or a dash between thoughts, most texts under 11 words (short whole sentences, never a paragraph)",
+    "laughs": [
+     "Ha ha",
+     "haha",
+     "Ha",
+     "LOL"
+    ],
+    "groans": [],
+    "cheers": [
+     "Oh my",
+     "Goodness"
+    ],
+    "words": [
+     "OK",
+     "Thanks",
+     "Will do",
+     "Sounds good",
+     "Take care",
+     "👍",
+     "😊",
+     "❤️"
+    ],
+    "memes": [],
+    "avoids": [
+     "ngl",
+     "fr",
+     "lowkey",
+     "slay",
+     "lmao",
+     "bruh",
+     "rn",
+     "istg",
+     "no cap",
+     "💀"
+    ],
+    "median": 10,
+    "p90": 24,
+    "punctuation": 9
+   }
+  ],
+  "Simplified Chinese": [
+   {
+    "habits": "spaces or a new text instead of commas, never a full stop at the end, a question mark only for a real question, almost no exclamation marks or ellipses, most texts under 9 characters",
+    "laughs": [
+     "哈哈哈哈哈",
+     "哈哈哈哈",
+     "哈哈哈",
+     "笑死",
+     "笑死我了",
+     "hhh",
+     "草",
+     "😭",
+     "🤣"
+    ],
+    "groans": [
+     "救命",
+     "离谱",
+     "无语",
+     "啊这",
+     "真的假的",
+     "服了",
+     "麻了",
+     "呜呜",
+     "啊啊啊",
+     "破防",
+     "绷不住了",
+     "不是吧",
+     "好好好"
+    ],
+    "cheers": [
+     "绝了",
+     "确实",
+     "好耶",
+     "牛哇",
+     "666"
+    ],
+    "words": [
+     "嘿嘿",
+     "摆烂",
+     "emo"
+    ],
+    "memes": [
+     "包的",
+     "那咋了",
+     "红温",
+     "偷感",
+     "我嘞个豆",
+     "活人感",
+     "邪修"
+    ],
+    "avoids": [
+     "呵呵",
+     "您",
+     "yyds",
+     "绝绝子",
+     "奥利给",
+     "给力",
+     "xswl",
+     "🙂",
+     "🌹",
+     "👍"
+    ],
+    "median": 8,
+    "p90": 18,
+    "punctuation": 3
+   },
+   {
+    "habits": "spaces instead of commas, no full stop at the end, few exclamation marks, most texts under 10 characters",
+    "laughs": [
+     "哈哈哈哈",
+     "哈哈哈",
+     "笑死",
+     "笑死我了",
+     "hhh",
+     "😂",
+     "🤣",
+     "😭"
+    ],
+    "groans": [
+     "救命",
+     "离谱",
+     "无语",
+     "服了",
+     "麻了",
+     "真的假的",
+     "破防",
+     "呜呜"
+    ],
+    "cheers": [
+     "绝了",
+     "确实",
+     "好家伙",
+     "可以的"
+    ],
+    "words": [
+     "嗯嗯",
+     "好滴",
+     "好嘞",
+     "行吧",
+     "摆烂",
+     "躺平",
+     "内耗",
+     "emo",
+     "打工人",
+     "摸鱼",
+     "搬砖",
+     "干饭",
+     "拿捏",
+     "搭子",
+     "嘿嘿"
+    ],
+    "memes": [
+     "班味",
+     "牛马",
+     "松弛感",
+     "情绪价值",
+     "那咋了",
+     "包的",
+     "显眼包"
+    ],
+    "avoids": [
+     "呵呵",
+     "您",
+     "yyds",
+     "绝绝子",
+     "奥利给",
+     "给力",
+     "🙂",
+     "🌹"
+    ],
+    "median": 9,
+    "p90": 20,
+    "punctuation": 4
+   },
+   {
+    "habits": "mostly spaces instead of commas, no full stop at the end, a question mark only for a real question, a wave mark now and then, most texts under 11 characters",
+    "laughs": [
+     "哈哈哈",
+     "哈哈",
+     "哈哈哈哈",
+     "笑死",
+     "😂",
+     "🤣",
+     "🤦"
+    ],
+    "groans": [
+     "无语",
+     "服了",
+     "醉了",
+     "扎心",
+     "我去",
+     "离谱"
+    ],
+    "cheers": [
+     "辛苦了",
+     "没毛病",
+     "可以的"
+    ],
+    "words": [
+     "嗯嗯",
+     "好的",
+     "好滴",
+     "好嘞",
+     "收到",
+     "可以",
+     "靠谱",
+     "心累",
+     "佛系",
+     "躺平",
+     "摸鱼",
+     "搬砖",
+     "打工人",
+     "👍"
+    ],
+    "memes": [
+     "班味",
+     "牛马",
+     "松弛感",
+     "情绪价值",
+     "破防"
+    ],
+    "avoids": [
+     "xswl",
+     "绝绝子",
+     "蚌埠住了",
+     "yyds",
+     "家人们谁懂啊",
+     "尊嘟假嘟",
+     "我嘞个豆"
+    ],
+    "median": 10,
+    "p90": 22,
+    "punctuation": 6
+   },
+   {
+    "habits": "ordinary commas, a full stop sometimes, a wave mark to sound friendly, most texts under 13 characters",
+    "laughs": [
+     "哈哈",
+     "哈哈哈",
+     "呵呵",
+     "😄"
+    ],
+    "groans": [],
+    "cheers": [
+     "辛苦了",
+     "不错",
+     "加油"
+    ],
+    "words": [
+     "好的",
+     "收到",
+     "没事",
+     "可以",
+     "给力",
+     "靠谱",
+     "🙂",
+     "👍",
+     "🌹",
+     "😊",
+     "🙏",
+     "💪"
+    ],
+    "memes": [],
+    "avoids": [
+     "笑死",
+     "绝了",
+     "yyds",
+     "hhh",
+     "草",
+     "真的会谢",
+     "包的"
+    ],
+    "median": 12,
+    "p90": 26,
+    "punctuation": 14
+   },
+   {
+    "habits": "whole sentences with commas and full stops, most texts under 15 characters (short whole sentences, never a paragraph)",
+    "laughs": [
+     "哈哈",
+     "呵呵"
+    ],
+    "groans": [],
+    "cheers": [
+     "加油"
+    ],
+    "words": [
+     "好的",
+     "收到",
+     "谢谢",
+     "早上好",
+     "注意身体",
+     "保重",
+     "多喝水",
+     "👍",
+     "🌹",
+     "🙏",
+     "😊"
+    ],
+    "memes": [],
+    "avoids": [
+     "笑死",
+     "绝了",
+     "yyds",
+     "hhh",
+     "草",
+     "真的会谢",
+     "包的"
+    ],
+    "median": 14,
+    "p90": 30,
+    "punctuation": 18
+   }
+  ],
+  "Traditional Chinese": [
+   {
+    "habits": "spaces or a new text instead of commas, no full stop at the end, most texts under 9 characters",
+    "laughs": [
+     "笑死",
+     "笑爛",
+     "哈哈哈哈",
+     "🤣",
+     "😭"
+    ],
+    "groans": [
+     "傻眼",
+     "真假",
+     "好扯",
+     "哭啊",
+     "是喔",
+     "蛤",
+     "嗚嗚",
+     "QQ"
+    ],
+    "cheers": [
+     "確實"
+    ],
+    "words": [
+     "好喔",
+     "沒差",
+     "欸",
+     "啦",
+     "喔",
+     "耶"
+    ],
+    "memes": [
+     "很頂",
+     "破防",
+     "要確欸",
+     "超派",
+     "很躁"
+    ],
+    "avoids": [
+     "呵呵",
+     "您",
+     "安安",
+     "3Q",
+     "Orz",
+     "XD",
+     "LKK",
+     "藍瘦香菇",
+     "是在哈囉"
+    ],
+    "median": 8,
+    "p90": 18,
+    "punctuation": 3
+   },
+   {
+    "habits": "spaces instead of commas, no full stop at the end, most texts under 10 characters",
+    "laughs": [
+     "笑死",
+     "哈哈哈",
+     "哈哈哈哈",
+     "XD",
+     "😂",
+     "🤣"
+    ],
+    "groans": [
+     "傻眼",
+     "真假",
+     "好扯",
+     "哭啊",
+     "是喔",
+     "QQ",
+     "崩潰",
+     "嗚嗚"
+    ],
+    "cheers": [
+     "確實",
+     "讚"
+    ],
+    "words": [
+     "好喔",
+     "沒差",
+     "欸",
+     "啦",
+     "喔",
+     "耶",
+     "厭世",
+     "社畜"
+    ],
+    "memes": [
+     "破防",
+     "要確欸",
+     "很頂"
+    ],
+    "avoids": [
+     "呵呵",
+     "您",
+     "3Q",
+     "Orz",
+     "安安",
+     "LKK",
+     "藍瘦香菇"
+    ],
+    "median": 9,
+    "p90": 20,
+    "punctuation": 4
+   },
+   {
+    "habits": "some commas, no full stop at the end, most texts under 11 characters",
+    "laughs": [
+     "哈哈",
+     "哈哈哈",
+     "XD",
+     "笑死",
+     "😂"
+    ],
+    "groans": [
+     "傻眼",
+     "囧",
+     "QQ",
+     "崩潰",
+     "無言"
+    ],
+    "cheers": [
+     "辛苦了",
+     "讚",
+     "感恩"
+    ],
+    "words": [
+     "欸",
+     "喔",
+     "啦",
+     "好喔",
+     "^^",
+     "厭世",
+     "了解",
+     "沒問題"
+    ],
+    "memes": [],
+    "avoids": [
+     "很頂",
+     "暈爛",
+     "是在哈囉",
+     "超派",
+     "要確欸",
+     "哭啊"
+    ],
+    "median": 10,
+    "p90": 22,
+    "punctuation": 6
+   },
+   {
+    "habits": "ordinary commas, a full stop sometimes, most texts under 13 characters",
+    "laughs": [
+     "哈哈",
+     "^^",
+     "😄"
+    ],
+    "groans": [],
+    "cheers": [
+     "辛苦了",
+     "感恩",
+     "讚",
+     "加油"
+    ],
+    "words": [
+     "好的",
+     "喔",
+     "謝謝",
+     "了解",
+     "沒問題",
+     "😊",
+     "👍",
+     "🙏"
+    ],
+    "memes": [],
+    "avoids": [
+     "笑死",
+     "傻眼",
+     "yyds",
+     "是在哈囉",
+     "超派",
+     "破防"
+    ],
+    "median": 12,
+    "p90": 26,
+    "punctuation": 14
+   },
+   {
+    "habits": "whole sentences with commas and full stops, most texts under 15 characters (short whole sentences, never a paragraph)",
+    "laughs": [
+     "哈哈"
+    ],
+    "groans": [],
+    "cheers": [
+     "感恩",
+     "加油"
+    ],
+    "words": [
+     "好的",
+     "謝謝",
+     "早安",
+     "平安",
+     "保重",
+     "🙏",
+     "🌹",
+     "👍",
+     "😊"
+    ],
+    "memes": [],
+    "avoids": [
+     "笑死",
+     "傻眼",
+     "yyds",
+     "是在哈囉",
+     "超派",
+     "破防"
+    ],
+    "median": 14,
+    "p90": 30,
+    "punctuation": 18
+   }
+  ],
+  "Japanese": [
+   {
+    "habits": "casual plain form, no full stop at the end (it reads cold), few commas, most texts under 13 characters",
+    "laughs": [
+     "笑",
+     "w",
+     "草",
+     "😭",
+     "🥺"
+    ],
+    "groans": [
+     "まじ",
+     "まじか",
+     "やば",
+     "えぐ",
+     "無理"
+    ],
+    "cheers": [
+     "それな",
+     "わかる",
+     "ガチ",
+     "たしかに",
+     "神"
+    ],
+    "words": [
+     "りょ",
+     "おけ",
+     "とりま",
+     "あね",
+     "しんど",
+     "だる",
+     "てか",
+     "ワンチャン",
+     "エモい"
+    ],
+    "memes": [
+     "メロい",
+     "ビジュ",
+     "横転",
+     "界隈"
+    ],
+    "avoids": [
+     "(笑)",
+     "（笑）",
+     "カナ",
+     "ナンチャッテ",
+     "ぴえん",
+     "卍",
+     "チョベリバ",
+     "❗",
+     "😅"
+    ],
+    "median": 12,
+    "p90": 24,
+    "punctuation": 3
+   },
+   {
+    "habits": "casual plain form, no full stop at the end, most texts under 14 characters",
+    "laughs": [
+     "笑",
+     "w",
+     "草",
+     "😂",
+     "😭"
+    ],
+    "groans": [
+     "まじ",
+     "やばい",
+     "無理"
+    ],
+    "cheers": [
+     "それな",
+     "わかる",
+     "ガチ",
+     "たしかに",
+     "おつ",
+     "おつかれ",
+     "うける"
+    ],
+    "words": [
+     "りょ",
+     "おけ",
+     "ありがと",
+     "しんど",
+     "だる",
+     "エモい",
+     "ワンチャン",
+     "了解",
+     "🙏",
+     "🥺"
+    ],
+    "memes": [
+     "横転",
+     "界隈",
+     "ビジュ",
+     "言語化"
+    ],
+    "avoids": [
+     "カナ",
+     "ナンチャッテ",
+     "卍",
+     "チョベリバ",
+     "ぴえん",
+     "❗"
+    ],
+    "median": 13,
+    "p90": 26,
+    "punctuation": 4
+   },
+   {
+    "habits": "casual, a full stop only rarely, most texts under 15 characters",
+    "laughs": [
+     "笑",
+     "(笑)",
+     "w",
+     "😂",
+     "🤣"
+    ],
+    "groans": [
+     "まじ",
+     "やばい"
+    ],
+    "cheers": [
+     "おつかれ",
+     "なるほど",
+     "うける",
+     "たしかに",
+     "わかる"
+    ],
+    "words": [
+     "了解",
+     "ありがとう",
+     "おけ",
+     "😊",
+     "🙏"
+    ],
+    "memes": [],
+    "avoids": [
+     "ぴえん",
+     "カナ",
+     "ナンチャッテ",
+     "メロい",
+     "チョベリバ"
+    ],
+    "median": 14,
+    "p90": 28,
+    "punctuation": 6
+   },
+   {
+    "habits": "polite-casual, commas and full stops kept, more emoji, most texts under 17 characters",
+    "laughs": [
+     "(笑)",
+     "(^^)"
+    ],
+    "groans": [],
+    "cheers": [
+     "お疲れ様",
+     "なるほど"
+    ],
+    "words": [
+     "了解です",
+     "よろしく",
+     "だね",
+     "ありがとう",
+     "😊",
+     "😅",
+     "❗",
+     "🙇"
+    ],
+    "memes": [],
+    "avoids": [
+     "草",
+     "それな",
+     "ぴえん",
+     "りょ",
+     "メロい"
+    ],
+    "median": 16,
+    "p90": 32,
+    "punctuation": 14
+   },
+   {
+    "habits": "polite whole sentences with commas and full stops, most texts under 19 characters (short whole sentences, never a paragraph)",
+    "laughs": [
+     "(笑)"
+    ],
+    "groans": [],
+    "cheers": [
+     "お疲れ様"
+    ],
+    "words": [
+     "ありがとう",
+     "ですね",
+     "よろしく",
+     "😊",
+     "🙇"
+    ],
+    "memes": [],
+    "avoids": [
+     "草",
+     "それな",
+     "ぴえん",
+     "りょ",
+     "メロい"
+    ],
+    "median": 18,
+    "p90": 36,
+    "punctuation": 18
+   }
+  ],
+  "Korean": [
+   {
+    "habits": "casual endings, no full stop at the end, initials for quick answers, most texts under 9 characters",
+    "laughs": [
+     "ㅋㅋㅋㅋ",
+     "ㅋㅋㅋ",
+     "ㅠㅠ",
+     "ㅜㅜ",
+     "😭"
+    ],
+    "groans": [
+     "ㄹㅇ",
+     "ㄷㄷ",
+     "헐",
+     "미쳤다",
+     "엥",
+     "진짜"
+    ],
+    "cheers": [
+     "ㅇㅈ",
+     "ㅊㅋ",
+     "대박",
+     "개웃겨",
+     "레전드"
+    ],
+    "words": [
+     "ㅇㅇ",
+     "ㄱㅅ",
+     "ㅇㅋ",
+     "ㄴㄴ",
+     "ㄱㄱ",
+     "ㅈㅅ",
+     "ㄱㅊ",
+     "찐"
+    ],
+    "memes": [
+     "럭키비키",
+     "느좋",
+     "추구미",
+     "갓생",
+     "스불재",
+     "점메추"
+    ],
+    "avoids": [
+     "^^",
+     "하하",
+     "넵",
+     "어쩔티비",
+     "방가",
+     "즐",
+     "안습",
+     "..."
+    ],
+    "median": 8,
+    "p90": 18,
+    "punctuation": 3
+   },
+   {
+    "habits": "casual endings, no full stop at the end, most texts under 10 characters",
+    "laughs": [
+     "ㅋㅋㅋ",
+     "ㅋㅋㅋㅋ",
+     "ㅎㅎ",
+     "ㅠㅠ"
+    ],
+    "groans": [
+     "ㄹㅇ",
+     "헐",
+     "진짜",
+     "미쳤다"
+    ],
+    "cheers": [
+     "ㅇㅈ",
+     "대박",
+     "ㅊㅋ",
+     "레전드",
+     "개웃겨"
+    ],
+    "words": [
+     "ㅇㅋ",
+     "ㄱㅊ",
+     "넹",
+     "웅",
+     "굿",
+     "ㄱㄱ",
+     "ㅇㅇ",
+     "ㄴㄴ",
+     "ㄱㅅ",
+     "찐",
+     "케바케",
+     "칼퇴"
+    ],
+    "memes": [
+     "갓생",
+     "점메추",
+     "스불재",
+     "럭키비키",
+     "중꺾마",
+     "느좋"
+    ],
+    "avoids": [
+     "^^",
+     "하하",
+     "방가",
+     "즐",
+     "안습",
+     "어쩔티비"
+    ],
+    "median": 9,
+    "p90": 20,
+    "punctuation": 4
+   },
+   {
+    "habits": "casual, a wave mark now and then, most texts under 11 characters",
+    "laughs": [
+     "ㅋㅋ",
+     "ㅋㅋㅋ",
+     "ㅎㅎ",
+     "ㅠㅠ"
+    ],
+    "groans": [
+     "헐",
+     "진짜",
+     "멘붕"
+    ],
+    "cheers": [
+     "대박",
+     "수고",
+     "완전",
+     "꿀잼"
+    ],
+    "words": [
+     "넵",
+     "넵넵",
+     "네네",
+     "넹",
+     "확인",
+     "굿",
+     "ㅇㅋ",
+     "ㅇㅇ",
+     "케바케",
+     "칼퇴",
+     "불금"
+    ],
+    "memes": [],
+    "avoids": [
+     "ㅇㄱㄹㅇ",
+     "어쩔티비",
+     "럭키비키",
+     "느좋",
+     "킹받네"
+    ],
+    "median": 10,
+    "p90": 22,
+    "punctuation": 6
+   },
+   {
+    "habits": "polite-casual, wave marks and two dots for a pause, most texts under 13 characters",
+    "laughs": [
+     "ㅎㅎ",
+     "^^",
+     "하하",
+     "ㅋㅋ"
+    ],
+    "groans": [],
+    "cheers": [
+     "수고",
+     "화이팅"
+    ],
+    "words": [
+     "네",
+     "넵",
+     "알겠습니다",
+     "좋아요",
+     "감사합니다",
+     "😊",
+     "👍"
+    ],
+    "memes": [],
+    "avoids": [
+     "ㄹㅇ",
+     "ㅇㅈ",
+     "ㄱㅅ",
+     "ㅇㅋ",
+     "럭키비키",
+     "느좋"
+    ],
+    "median": 12,
+    "p90": 26,
+    "punctuation": 14
+   },
+   {
+    "habits": "whole sentences, wave marks, dots and full stops, most texts under 15 characters (short whole sentences, never a paragraph)",
+    "laughs": [
+     "^^",
+     "하하"
+    ],
+    "groans": [],
+    "cheers": [
+     "화이팅"
+    ],
+    "words": [
+     "네",
+     "그래요",
+     "감사합니다",
+     "좋아요",
+     "👍",
+     "🙏",
+     "🌹"
+    ],
+    "memes": [],
+    "avoids": [
+     "ㄹㅇ",
+     "ㅇㅈ",
+     "ㄱㅅ",
+     "ㅇㅋ",
+     "럭키비키",
+     "느좋"
+    ],
+    "median": 14,
+    "p90": 30,
+    "punctuation": 18
+   }
+  ],
+  "Thai": [
+   {
+    "habits": "no full stop and hardly a comma, a space between phrases instead, 555 for a laugh, a repeated last letter for feeling (อะไรรร, ม้ากก), words spelled as said (หรอ, ไร, จิง, ป่าว, ม่าย), an English word now and then in Thai letters (ฟีล, เฟล, ชิล), most texts under 18 characters",
+    "laughs": [
+     "555",
+     "5555",
+     "55555",
+     "ถถถ",
+     "😭"
+    ],
+    "groans": [
+     "แง",
+     "โอ๊ย",
+     "ตายแล้ว",
+     "เห้ย",
+     "จริงดิ",
+     "นอย",
+     "จุก",
+     "มองบน"
+    ],
+    "cheers": [
+     "ปัง",
+     "เริ่ด",
+     "ดีย์",
+     "ใช่เลย",
+     "จึ้ง"
+    ],
+    "words": [
+     "อะ",
+     "น้า",
+     "มั้ย",
+     "ป่ะ",
+     "เด๋ว",
+     "เค",
+     "งง",
+     "แก",
+     "🥹",
+     "🫶"
+    ],
+    "memes": [
+     "ฉ่ำ",
+     "ตัวแม่",
+     "ตัวมัม",
+     "ทำถึง",
+     "อิหยังวะ",
+     "ต๊าซ"
+    ],
+    "avoids": [
+     "จุงเบย",
+     "ชิมิ",
+     "บ่องตง",
+     "ปังปุริเย่",
+     "ฮิฮิ",
+     "อิอิ",
+     "ดิฉัน",
+     "..."
+    ],
+    "median": 18,
+    "p90": 40,
+    "punctuation": 3
+   },
+   {
+    "habits": "no full stop and hardly a comma, a space between phrases instead, 555 for a laugh, words spelled as said (หรอ, ไร, ป่าว), an English word now and then in Thai letters (ฟีล, ชิล), most texts under 18 characters",
+    "laughs": [
+     "555",
+     "5555",
+     "55555",
+     "😂",
+     "😭"
+    ],
+    "groans": [
+     "โอ๊ย",
+     "ตายแล้ว",
+     "บ้าไปแล้ว",
+     "เห้ย",
+     "จริงดิ",
+     "นอย"
+    ],
+    "cheers": [
+     "ปัง",
+     "เริ่ด",
+     "ใช่เลย",
+     "จึ้ง",
+     "เก่งมาก"
+    ],
+    "words": [
+     "อะ",
+     "น้า",
+     "มั้ย",
+     "ป่ะ",
+     "เด๋ว",
+     "โอเค",
+     "เค",
+     "งง"
+    ],
+    "memes": [
+     "ฉ่ำ",
+     "ตัวแม่",
+     "ตัวมัม",
+     "ทำถึง"
+    ],
+    "avoids": [
+     "จุงเบย",
+     "ชิมิ",
+     "บ่องตง",
+     "ปังปุริเย่",
+     "ฮิฮิ",
+     "ดิฉัน",
+     "..."
+    ],
+    "median": 18,
+    "p90": 40,
+    "punctuation": 4
+   },
+   {
+    "habits": "a space between phrases, a softening particle on most texts, 555 or ฮ่าๆ for a laugh, most texts under 20 characters",
+    "laughs": [
+     "555",
+     "5555",
+     "ฮ่าๆ",
+     "😂"
+    ],
+    "groans": [
+     "โอ๊ย",
+     "ตายแล้ว",
+     "อ้าว",
+     "จริงเหรอ"
+    ],
+    "cheers": [
+     "สุดยอด",
+     "เก่งมาก",
+     "ดีเลย",
+     "ยินดีด้วยนะ"
+    ],
+    "words": [
+     "นะ",
+     "มั้ย",
+     "โอเค",
+     "เดี๋ยว",
+     "ได้เลย",
+     "เหนื่อย",
+     "😅"
+    ],
+    "memes": [],
+    "avoids": [
+     "จุงเบย",
+     "ชิมิ",
+     "บ่องตง",
+     "จึ้ง",
+     "ตัวมัม",
+     "ถถถ"
+    ],
+    "median": 20,
+    "p90": 44,
+    "punctuation": 6
+   },
+   {
+    "habits": "polite whole phrases with a particle on most texts, ฮ่าๆ more than 555, an emoji or two, most texts under 22 characters",
+    "laughs": [
+     "ฮ่าๆ",
+     "ฮ่าๆๆ",
+     "555",
+     "😊"
+    ],
+    "groans": [
+     "โอ๊ย",
+     "ตายแล้ว",
+     "แย่จัง"
+    ],
+    "cheers": [
+     "ดีมาก",
+     "เยี่ยม",
+     "ยินดีด้วยนะ",
+     "สู้ๆ"
+    ],
+    "words": [
+     "จ้า",
+     "นะ",
+     "ได้เลย",
+     "ขอบคุณนะ",
+     "👍",
+     "🙏"
+    ],
+    "memes": [],
+    "avoids": [
+     "ถถถ",
+     "จึ้ง",
+     "ตัวมัม",
+     "ฉ่ำ",
+     "เริ่ด",
+     "ดีย์"
+    ],
+    "median": 22,
+    "p90": 48,
+    "punctuation": 10
+   },
+   {
+    "habits": "whole polite sentences with a particle on every text, ๆ and emoji for warmth, most texts under 24 characters (short sentences, never a paragraph)",
+    "laughs": [
+     "ฮ่าๆ",
+     "อิอิ",
+     "😊"
+    ],
+    "groans": [
+     "ตายแล้ว",
+     "แย่จัง"
+    ],
+    "cheers": [
+     "ดีมาก",
+     "สู้ๆ",
+     "ยินดีด้วยนะ"
+    ],
+    "words": [
+     "จ้า",
+     "จ้ะ",
+     "ขอบคุณนะ",
+     "สวัสดีตอนเช้า",
+     "🙏",
+     "🌹",
+     "👍"
+    ],
+    "memes": [],
+    "avoids": [
+     "ถถถ",
+     "จึ้ง",
+     "ตัวมัม",
+     "ฉ่ำ",
+     "เริ่ด",
+     "ดีย์"
+    ],
+    "median": 24,
+    "p90": 52,
+    "punctuation": 14
+   }
+  ]
+ },
+ "meaning": {
+  "cooked": "done for",
+  "locked in": "fully focused",
+  "its giving": "it has the feel of",
+  "delulu": "fondly deluded",
+  "yapping": "talking on and on",
+  "crash out": "lose it",
+  "unhinged": "wildly out of line, said fondly",
+  "the ick": "a sudden turn-off",
+  "rent free": "can't stop thinking about it",
+  "touch grass": "log off and go outside",
+  "adulting": "doing grown-up chores",
+  "hangry": "angry from hunger",
+  "I can't even": "lost for words",
+  "the struggle is real": "mock-serious about a small hardship",
+  "包的": "a firm yes",
+  "那咋了": "so what",
+  "红温": "getting heated",
+  "偷感": "feeling sneaky, shy of being noticed",
+  "我嘞个豆": "a soft oh-my-god",
+  "活人感": "unpolished, like a real person",
+  "邪修": "an unorthodox shortcut",
+  "班味": "the worn look work leaves on you",
+  "牛马": "a beast of burden, said of oneself at work",
+  "松弛感": "being at ease",
+  "情绪价值": "making someone feel good",
+  "显眼包": "a lovable show-off",
+  "破防": "it got through my defences",
+  "很頂": "top tier",
+  "要確欸": "you sure about that?",
+  "超派": "fierce",
+  "很躁": "so irritated",
+  "メロい": "swoon-worthy",
+  "ビジュ": "someone's looks",
+  "横転": "I keeled over",
+  "界隈": "the crowd around some interest",
+  "言語化": "putting a feeling into words",
+  "럭키비키": "lucky me, looking on the bright side",
+  "느좋": "a good vibe",
+  "추구미": "the look I'm going for",
+  "갓생": "living diligently",
+  "스불재": "a disaster of my own making",
+  "점메추": "recommend me a lunch",
+  "중꺾마": "what matters is not giving up",
+  "ฉ่ำ": "plenty of it, lavishly",
+  "ตัวแม่": "the queen of it, the best there is",
+  "ตัวมัม": "the queen of it, the best there is",
+  "ทำถึง": "nailed it, gave it everything",
+  "อิหยังวะ": "what on earth (Isan, said in fun)",
+  "ต๊าซ": "fierce, stunning"
+ },
+ "punctuates": {
+  "English": "but this one keeps commas and apostrophes and ends a real question with ?",
+  "Simplified Chinese": "but this one does punctuate: ，between clauses, ？ on a real question, a ～ or ！ now and then",
+  "Traditional Chinese": "but this one does punctuate: ，between clauses, ？ on a real question, a ～ or ！ now and then",
+  "Japanese": "but this one keeps 、 and ？, and a ～ or ！ now and then",
+  "Korean": "but this one keeps commas and ? on a real question, and a ~ or ! now and then",
+  "Thai": "but this one ends a real question with ? and puts ... or ~ on a trailing thought now and then"
+ }
+}

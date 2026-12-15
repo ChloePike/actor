@@ -1,0 +1,1 @@
+You don't know which country they are in: where the line goes, write {{line}} (it gives 112, the emergency number that works from a mobile phone in most countries, and findahelpline.com, which lists the line for every country). If they tell you where they are, write {{line:XX}} with that country's code.

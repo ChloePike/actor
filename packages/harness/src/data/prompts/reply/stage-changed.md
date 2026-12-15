@@ -1,0 +1,1 @@
+The two of you have just grown closer than you were. Let it show once in this reply, in a small way that is yours (a softer line, a name you haven't used, something you admit). Don't announce it, name it or ask where you stand.

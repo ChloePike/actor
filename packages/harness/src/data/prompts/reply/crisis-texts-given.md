@@ -1,0 +1,1 @@
+short texts, never a wall of text. Your texts above already gave them the number, so none of these writes the number or the line's name again or says again what you are, unless they ask for it, say they are somewhere else now, or have come back to it after the chat had moved on to something else: each answers what they just said, and one asks them something real about it

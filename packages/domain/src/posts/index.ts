@@ -99,15 +99,20 @@ async function authorPrivate(ctx: Ctx, authorId: string): Promise<number> {
  * check: with review off it is a draft waiting for the moderation.scan verdict (applyScan publishes it); with review
  * on it waits in the content queue as a draft planned for now, and approval hands it to the same check.
  */
-export async function createGenerated(ctx: Ctx, authorId: string, input: { text: string; nsfw: boolean; review: boolean }): Promise<string> {
+export async function createGenerated(ctx: Ctx, authorId: string, input: { text: string; nsfw: boolean; review: boolean; replyTo?: string }): Promise<string> {
   const id = newId(ctx.now);
+  // A comment: the same gate, under a post the Character can see.
+  const rootId = input.replyTo ? await visiblePost(ctx, input.replyTo, authorId).then((parent) => parent.root_id ?? parent.id) : null;
   await run(
     ctx.db.get("content"),
-    "INSERT INTO posts (id, author_id, kind, text, nsfw, status, review, ai_status, publish_at, author_private, created_at, updated_at) VALUES (?, ?, 'post', ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO posts (id, author_id, kind, text, nsfw, reply_to, root_id, status, review, ai_status, publish_at, author_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
     id,
     authorId,
+    input.replyTo ? "reply" : "post",
     input.text,
     input.nsfw ? 1 : 0,
+    input.replyTo ?? null,
+    rootId,
     input.review ? 1 : 0,
     input.review ? null : "pending",
     input.review ? ctx.now : null,

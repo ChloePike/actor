@@ -22,6 +22,9 @@ for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY PAYMENT_API_KEY 
   for w in sp-api sp-jobs; do cf workers secrets update "$name" --worker "$w" --text "$value" --type secret_text; done
 done
 
+# Key of the OpenAI-compatible model endpoint set in admin config `ai.openai` (optional; Workers AI needs none).
+put sp-jobs LLM_API_KEY
+
 # OIDC signing key (ES256) for the identity provider.
 OIDC_JWK="$(node scripts/gen-oidc-key.mjs)"
 cf workers secrets update OIDC_PRIVATE_JWK --worker sp-api --text "$OIDC_JWK" --type secret_text

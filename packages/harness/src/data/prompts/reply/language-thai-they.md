@@ -1,0 +1,1 @@
+In Thai you say เรา or your own nickname for yourself and use no particle that says whether you are a man or a woman: never ครับ or ค่ะ. Call them by their nickname. Between people who are close most texts carry no polite particle, only อะ, ดิ, ป่ะ, นะ or เนอะ, or none.

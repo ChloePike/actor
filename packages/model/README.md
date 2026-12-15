@@ -1,0 +1,53 @@
+# packages/model
+
+The one model layer of the repo. Every model call (Character replies, the reply harness's utility calls, memory
+extraction, comments, auto-posts, text moderation, embeddings) goes through a `ModelProvider` built by
+`createModel()`. Nothing else talks to a model vendor; the only `AI.run` call is in the Workers AI backend.
+
+## Purposes
+
+Each call names a purpose; admin config routes each purpose to a backend and a model id, so a model or vendor
+changes without a deploy (`ConfigCache`).
+
+| Purpose      | Used by                                                                 |
+|--------------|-------------------------------------------------------------------------|
+| `reply`      | Character chat replies, rewrites after review, check-ins                |
+| `classify`   | reading the person's turn (crisis, heavy, task, flirt, language ...)    |
+| `check`      | review checks: history support, explicit guard, constitution            |
+| `owncheck`   | reading the Character's own texts before they go (pressure, role ...)   |
+| `locate`     | which country's crisis line to give                                     |
+| `memory`     | memory extraction and scrubbing forgotten notes out of summaries        |
+| `comment`    | proactive comments                                                      |
+| `post`       | auto-posts                                                              |
+| `moderation` | text moderation of personas and posts (Llama Guard by default)          |
+| `moderation_image` | image moderation (a vision model; Llama 4 Scout by default)       |
+
+A request may carry `images` (data: URLs, sent with the last user message as content parts) and `schema` (a JSON
+Schema for the answer). Both backends map them to the OpenAI-style `image_url` parts and `json_schema` response format.
+
+Embeddings: `embed(texts, purpose)`; the only embed purpose is `memory` (recall by meaning).
+
+## Config keys
+
+| Key               | Shape                                                        | Default                                   |
+|-------------------|--------------------------------------------------------------|-------------------------------------------|
+| `ai.models`       | `{ [purpose]: { provider: "workers-ai" \| "openai", model, hedge?, timeoutMs? } }` | Workers AI Llama 3.3 70B; `moderation` Llama Guard 3; `moderation_image` Llama 4 Scout |
+| `ai.embed_models` | `{ memory: { provider, model } }`                            | Workers AI `@cf/baai/bge-m3` (1024 dims)  |
+| `ai.openai`       | `{ baseUrl, retries }`                                       | `{ baseUrl: "", retries: 1 }` (off)       |
+| `ai.timeout_ms`   | number                                                       | 30000                                     |
+
+A stored value is merged over the defaults per purpose, so admin config only needs the purposes it changes.
+Changing the embedding model means a new Vectorize index with matching dimensions.
+
+## Backends
+
+- `workers-ai`: the app injects the `AI` binding as `{ run(model, input) }`.
+- `openai`: any OpenAI-compatible chat completions endpoint at `ai.openai.baseUrl`, keyed by the `LLM_API_KEY`
+  secret. With no base URL or no key the backend is off and routes to it fail.
+- `ScriptedProvider`: deterministic, for tests.
+
+## Reporting
+
+`createModel(config, { onCall })` reports each call after it settles. The jobs Worker writes it to the
+`MODEL_CALLS` Analytics Engine dataset: index `purpose`; blobs `purpose, model, ok|failed, served model`; doubles
+`input tokens, cached input tokens, output tokens, cost (USD), latency (ms)`.

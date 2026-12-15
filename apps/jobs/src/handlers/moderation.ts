@@ -2,7 +2,7 @@ import type { Job } from "@app/core";
 import { applyScan } from "@app/domain/posts";
 import { one } from "@app/db";
 import { blockingLabels, episodeScanSource, logBlock, markEpisodeClean, markMediaClean, scanSource, takeDownEpisode, takeDownMedia } from "@app/domain/moderation";
-import { workersAiImageModerator, workersAiModerator } from "../adapters/ai.ts";
+import { imageModerator, modelFor, moderator } from "../adapters/ai.ts";
 import { jobCtx } from "../ctx.ts";
 
 /** Longest side of the copy sent to the image classifier; keeps the base64 payload small */
@@ -14,6 +14,7 @@ const SCAN_SIZE = 768;
  */
 export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan" }>): Promise<void> {
   const ctx = jobCtx(env);
+  const model = await modelFor(env, ctx.config);
   if (job.subject === "media" || job.subject === "episode") {
     // Episode posters sit in the private episodes bucket next to the HLS output.
     const episode = job.subject === "episode";
@@ -26,13 +27,13 @@ export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan"
       .transform({ width: SCAN_SIZE, height: SCAN_SIZE, fit: "scale-down" })
       .output({ format: "image/jpeg", quality: 80, anim: false });
     const dataUrl = `data:image/jpeg;base64,${await new Response(small.image({ encoding: "base64" })).text()}`;
-    const mod = workersAiImageModerator(env, await ctx.config.get("ai.image_moderation_model", "@cf/meta/llama-4-scout-17b-16e-instruct"));
+    const mod = imageModerator(model);
     const blocked = await blockingLabels(ctx, await mod.check({ kind: "image", content: dataUrl }));
     if (episode) await (blocked.length ? takeDownEpisode(ctx, job.id, blocked) : markEpisodeClean(ctx, job.id));
     else await (blocked.length ? takeDownMedia(ctx, job.id, blocked) : markMediaClean(ctx, job.id));
     return;
   }
-  const mod = workersAiModerator(env, await ctx.config.get("ai.moderation_model", "@cf/meta/llama-guard-3-8b"));
+  const mod = moderator(model);
   if (job.subject === "character") {
     const c = await one<{ persona: string; greeting: string; owner_id: string | null }>(
       env.DB_CORE,

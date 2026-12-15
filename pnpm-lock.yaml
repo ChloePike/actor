@@ -118,9 +118,15 @@ importers:
       '@app/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@app/harness':
+        specifier: workspace:*
+        version: link:../../packages/harness
       '@app/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@app/model':
+        specifier: workspace:*
+        version: link:../../packages/model
       '@app/realtime':
         specifier: workspace:*
         version: link:../realtime
@@ -168,6 +174,9 @@ importers:
       vite:
         specifier: ^8.4.3
         version: 8.4.3(@types/node@22.20.8)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.8)(vite@8.4.3(@types/node@22.20.8))
 
   apps/web:
     dependencies:
@@ -286,6 +295,12 @@ importers:
       '@app/db':
         specifier: workspace:*
         version: link:../db
+      '@app/harness':
+        specifier: workspace:*
+        version: link:../harness
+      '@app/model':
+        specifier: workspace:*
+        version: link:../model
       valibot:
         specifier: ^1.6.0
         version: 1.6.0(typescript@5.9.3)
@@ -293,6 +308,22 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^5.20261211.1
         version: 5.20261211.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.8)(vite@8.4.3(@types/node@22.20.8))
+
+  packages/harness:
+    dependencies:
+      '@app/model':
+        specifier: workspace:*
+        version: link:../model
+      valibot:
+        specifier: ^1.6.0
+        version: 1.6.0(typescript@5.9.3)
+    devDependencies:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -308,6 +339,15 @@ importers:
       react:
         specifier: ^19.2.0
         version: 19.3.1
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.8)(vite@8.4.3(@types/node@22.20.8))
+
+  packages/model:
+    devDependencies:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
