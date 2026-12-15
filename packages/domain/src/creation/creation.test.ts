@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { RateLimiter } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import * as posts from "../posts/index.ts";
-import { cancel, claim, cleanHashtag, copyAssist, finish, generation, library, looks, polling, sources, startImages, startLook, startVideo, videoStarted } from "./index.ts";
+import { cancel, claim, cleanHashtag, copyAssist, finish, generation, library, looks, polling, sources, startImages, startLook, startVideo, videoLost, videoStarted } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 let env: TestEnv;
@@ -168,6 +168,19 @@ describe("composer video generation", () => {
     await startVideo(ctx(), "alice", video);
     await expect(startVideo(ctx(), "alice", video)).rejects.toMatchObject({ code: "payment_required" });
     await expect(startVideo(testCtx(env, { id: "bob", tier: 0 }, NOW), "bob", { ...video, characterId: "mira" })).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("refunds a finished video once its transcode failed for good, once", async () => {
+    const g = await startVideo(ctx(), "alice", video);
+    await claim(ctx(), g.id);
+    await finish(ctx(), g.id, [storedVideo("u/alice/gen-lost.mp4")]);
+    await videoLost(ctx(), "bob", "u/alice/gen-lost.mp4");
+    expect(await generation(ctx(), "alice", g.id)).toMatchObject({ status: "done", refunded: 0 });
+    await videoLost(ctx(), "alice", "u/alice/gen-lost.mp4");
+    await videoLost(ctx(), "alice", "u/alice/gen-lost.mp4");
+    expect(await generation(ctx(), "alice", g.id)).toMatchObject({ status: "failed", refunded: 15 });
+    expect(balanceOf("alice")).toBe(20);
+    expect(env.jobs.filter((j) => j.type === "notify" && j.kind === "ai_video_failed")).toHaveLength(1);
   });
 
   it("goes into a post alone, once transcoded", async () => {

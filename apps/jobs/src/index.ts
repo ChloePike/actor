@@ -1,4 +1,5 @@
 import { createLogger, type Job } from "@app/core";
+import { JOB_MAX_RETRIES } from "../../../infra/resources.ts";
 import { deleteAccount, exportAccount, postPrivacy, postPrivacyBackfill } from "./handlers/account.ts";
 import * as character from "./handlers/character.ts";
 import * as content from "./handlers/character-content.ts";
@@ -18,6 +19,7 @@ import { refundTakedown, searchBackfill } from "@app/domain/drama";
 import { flushModelUsage } from "./adapters/ai.ts";
 import { subscribed as referralSubscribed } from "@app/domain/referrals";
 import { jobCtx } from "./ctx.ts";
+import { videoLost } from "@app/domain/creation";
 import { everyMinute, everyTenMinutes } from "./scheduled.ts";
 
 export { Transcoder } from "./transcoder.ts";
@@ -80,6 +82,10 @@ export default {
           msg.ack();
         } catch (e) {
           log.error("job.failed", { type: job.type, attempts: msg.attempts, err: String(e) });
+          // The last delivery failed: a generated video that will never transcode is refunded.
+          if (msg.attempts > JOB_MAX_RETRIES && job.type === "media.transcode" && job.key.includes("/gen-")) {
+            await videoLost(jobCtx(env), job.ownerId, job.key).catch((err) => log.error("ai.video_lost_failed", { key: job.key, err: String(err) }));
+          }
           msg.retry({ delaySeconds: Math.min(300, 5 * 2 ** msg.attempts) });
         }
       }),

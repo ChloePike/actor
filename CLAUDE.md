@@ -164,7 +164,7 @@ Voiceover is deferred.
   (`provider_job`, `frame_key`); later attempts poll with backoff (12 polls, about 40 minutes), copy the mp4 to R2 at
   once, scan the provider thumbnail only when there is one, store it as `u/<id>/gen-*.mp4` and queue
   `media.transcode` (target `chat`). Failure, timeout or a block refund everything (`ai_video_ready` /
-  `ai_video_failed`). The item is `ready` once transcoded (the view polls); length and resolution from
+  `ai_video_failed`), and so does a transcode the queue gave up on (`creation.videoLost`, after `JOB_MAX_RETRIES`). The item is `ready` once transcoded (the view polls); length and resolution from
   `creation.video`. A post takes images or one such generated video alone (`posts.assertMedia`, HLS and poster kept
   on the post); a Story takes it as a library pick. Needs real R2 and the transcoder, like chat video.
 - Character look (spec "Appearance"): on `/studio/:id/appearance` the owner (not managers) describes a look,
@@ -434,7 +434,7 @@ Open items (roughly in priority order):
 2. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
 3. Chat: video needs real R2 and the transcoder (generated asset videos need R2 for their public first frame).
 4. Growth gaps: the Creator Agreement text itself (legal copy; only its version string is accepted).
-5. AI creation tools: voiceover is deferred. A generated video whose transcode fails for good is not refunded.
+5. AI creation tools: voiceover is deferred.
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see

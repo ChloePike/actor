@@ -293,6 +293,25 @@ export async function finish(ctx: Ctx, id: string, stored: StoredItem[]): Promis
 }
 
 /**
+ * A generated video whose transcode failed for good (the queue gave up): it can never be used, so the generation
+ * becomes `failed`, its points come back and the requester is told.
+ */
+export async function videoLost(ctx: Ctx, accountId: string, key: string): Promise<void> {
+  const r = await one<GenerationRow>(
+    ctx.db.primary("core"),
+    "SELECT * FROM ai_generations WHERE account_id = ? AND kind = 'video' AND status = 'done' AND instr(items, ?) > 0",
+    accountId,
+    JSON.stringify(key),
+  );
+  if (!r) return;
+  const changed = await run(ctx.db.primary("core"), "UPDATE ai_generations SET status = 'failed', refunded = points WHERE id = ? AND status = 'done'", r.id);
+  if (changed.meta.changes !== 1) return;
+  const back = r.points - r.refunded;
+  if (back > 0) await commerce.credit(ctx, r.account_id, back, "refund", refOf(r), `refund:ai-transcode:${r.id}`);
+  await ctx.jobs.dispatch({ type: "notify", accountId: r.account_id, kind: NOTICE.video![1], actorId: "", subjectId: r.id });
+}
+
+/**
  * Finished picture and video generations, newest first. `character`: a Character's id, or "none" for those without
  * one. `q` matches the prompt.
  */

@@ -1,5 +1,5 @@
 import { bindings, defineConfig, defineContainer, defineWorker, exports, triggers } from "cf/config";
-import { ANALYTICS, COMPAT_DATE, COMPAT_FLAGS, D1, QUEUES, R2, SAMPLING, VECTORIZE, WORKERS } from "../../infra/resources.ts";
+import { ANALYTICS, COMPAT_DATE, COMPAT_FLAGS, D1, JOB_MAX_RETRIES, QUEUES, R2, SAMPLING, VECTORIZE, WORKERS } from "../../infra/resources.ts";
 import { worker as realtime } from "../realtime/cloudflare.config.ts";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
@@ -20,7 +20,7 @@ export const worker = defineWorker({
   compatibilityFlags: COMPAT_FLAGS,
   entrypoint,
   triggers: [
-    triggers.queue({ name: QUEUES.jobs, maxBatchSize: 100, maxBatchTimeout: 2, maxRetries: 5, deadLetterQueue: QUEUES.jobsDlq }),
+    triggers.queue({ name: QUEUES.jobs, maxBatchSize: 100, maxBatchTimeout: 2, maxRetries: JOB_MAX_RETRIES, deadLetterQueue: QUEUES.jobsDlq }),
     // Every minute: scheduled posts, episode releases. Every 10 minutes: trending scores, expiry sweeps.
     triggers.scheduled({ schedule: "* * * * *" }),
     triggers.scheduled({ schedule: "*/10 * * * *" }),
