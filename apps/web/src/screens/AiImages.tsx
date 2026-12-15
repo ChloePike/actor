@@ -2,7 +2,7 @@ import { POST_MEDIA_MAX } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { useNavigate, useParams } from "react-router";
 import { type AiComposeState, type AiPick, AiImageTool } from "../components/AiImage.tsx";
-import { PageHeader } from "../layout/AppShell.tsx";
+import "../components/studio.css";
 
 /** /ai/images, and /ai/images/:id (a finished generation, from its notification) */
 export default function AiImages() {
@@ -11,9 +11,12 @@ export default function AiImages() {
   const { id } = useParams();
   const use = (pick: AiPick) => navigate(pick.target === "story" ? "/compose/story" : "/compose", { state: { ai: pick } satisfies AiComposeState });
   return (
-    <>
-      <PageHeader back title={t("ai.title")} />
+    <div className="ai-screen">
+      <header className="wizard-top">
+        <button type="button" className="wizard-top__side" onClick={() => navigate(-1)}>{t("common.close")}</button>
+        <h1>{t("ai.title")}</h1>
+      </header>
       <AiImageTool key={id ?? "new"} targets={["post", "story"]} maxPost={POST_MEDIA_MAX} openId={id} onUse={use} />
-    </>
+    </div>
   );
 }

@@ -127,36 +127,6 @@ export function CharacterChatSettings() {
   );
 }
 
-export function MessagingSettings() {
-  const t = useT();
-  const { me } = useSession();
-  const [start, setStart] = useState("0");
-  const [per, setPer] = useState("0");
-  const [exempt, setExempt] = useState(true);
-  const save = useMutation({ mutationFn: () => api("/me/message-pricing", { method: "PUT", body: { accountId: me?.id, startPrice: Number(start) || 0, perMessage: Number(per) || 0, exemptFollowed: exempt } }) });
-  const cfg = useApi<PublicConfig>(["config"], "/config");
-  if (cfg.data?.features.paidMessages === false) {
-    return (
-      <>
-        <PageHeader back title={t("settings.messaging")} />
-        <Empty icon="message" title="messaging.paused" />
-      </>
-    );
-  }
-  return (
-    <>
-      <PageHeader back title={t("settings.messaging")} />
-      <div className="page-section stack">
-        <TextField label={t("messaging.startPrice")} inputMode="numeric" value={start} onChange={setStart} />
-        <TextField label={t("messaging.perMessage")} inputMode="numeric" value={per} onChange={setPer} />
-        <label className="row"><Switch checked={exempt} onChange={setExempt} label={t("messaging.exemptFollowed")} />{t("messaging.exemptFollowed")}</label>
-        {save.error ? <div role="alert" style={{ color: "var(--unread)" }}>{t("error.creator_program_required")}</div> : null}
-        <Button onClick={() => save.mutate()} disabled={save.isPending}>{t("common.save")}</Button>
-      </div>
-    </>
-  );
-}
-
 const LINK_ERRORS = new Set(["identity_in_use", "unauthorized"]);
 
 /** Board SetAccount: sign-in methods (link / unlink Google, keep at least one), devices, export, deletion. */

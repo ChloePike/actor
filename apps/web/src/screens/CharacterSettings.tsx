@@ -1,12 +1,12 @@
-import { CHARACTER_STATUSES, CHARACTER_STYLES, COMMENT_LEVELS, MAX_REF_IMAGES, type CharacterSettings, type CharacterStatus, type CharacterStyle, type StudioCharacter, type UpdateCharacterInput } from "@app/contracts";
+import { CHARACTER_STYLES, COMMENT_LEVELS, MAX_REF_IMAGES, type CharacterSettings, type CharacterStatus, type CharacterStyle, type StudioCharacter, type MessagePricing, type UpdateCharacterInput } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, Icon, MenuRow, Skeleton, Switch, TextField } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, Skeleton, Switch, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { AiLook } from "../components/AiLook.tsx";
 import { ListSkeleton, QueryView } from "../components/States.tsx";
-import { CharacterHeader, ChoiceRow, DisclosureNote, ImagePicker, RefThumb, SaveError, SettingRow } from "../components/Studio.tsx";
+import { CharacterHeader, DisclosureNote, ImagePicker, MenuLink, RadioRow, RefThumb, SaveError, ToggleRow } from "../components/Studio.tsx";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
@@ -37,95 +37,130 @@ function useSave(id: string, onDone?: () => void) {
 
 function SettingsSkeleton() {
   return (
-    <div className="page-section stack" aria-hidden>
-      <Skeleton circle height={52} />
-      <Skeleton width="40%" />
-      <ListSkeleton rows={5} lines={1} avatar={18} />
+    <div aria-hidden>
+      <div className="set-head">
+        <Skeleton circle height={52} />
+        <div className="grow stack" style={{ gap: 6 }}><Skeleton width="45%" height={12} /><Skeleton width="60%" height={10} /></div>
+        <Skeleton width={72} height={32} />
+      </div>
+      <div className="set-sep" />
+      {[50, 40, 30, 45, 35, 40, 30].map((w, i) => (
+        <div key={i} className="set-row" style={{ cursor: "default" }}>
+          <Skeleton circle height={36} />
+          <span className="grow"><Skeleton width={`${w}%`} height={12} /></span>
+          <Skeleton width={40} height={10} />
+        </div>
+      ))}
     </div>
   );
 }
 
-/** /studio/:id: the settings menu (board CharSettings). Editors only see the queue. */
+/** /studio/:id: the settings menu (boards CharSettings, CharPaused, CharDelete, CharLocked). Editors only see the queue. */
 export function CharacterSettingsIndex() {
   const t = useT();
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const { id, query } = useCharacter();
   const save = useSave(id);
-  const [storyLocked, setStoryLocked] = useState(false);
+  const pricing = useApi<MessagePricing>(["pricing", id], `/chat/pricing/${id}`, !!query.data?.canConfigure);
+  const [dialog, setDialog] = useState<"story" | "delete" | null>(null);
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: ["character", id] });
+    void qc.invalidateQueries({ queryKey: ["me", "characters"] });
+  };
+  const status = useMutation({ mutationFn: (x: CharacterStatus) => api(`/characters/${id}/status`, { method: "POST", body: { status: x } }), onSuccess: done });
+  const remove = useMutation({
+    mutationFn: () => api(`/characters/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      done();
+      navigate("/studio", { replace: true });
+    },
+  });
+  const price = pricing.data;
   return (
     <>
       <PageHeader back title={query.data?.account.displayName ?? t("studio.title")} />
       <QueryView query={query} skeleton={<SettingsSkeleton />}>
-        {(s) => (
-          <>
-            <CharacterHeader settings={s} />
-            {s.slotPaused ? (
-              <div className="page-section stack" role="status" style={{ gap: 8 }}>
-                <span>{t("character.slotPaused")}</span>
-                {s.canConfigure ? <Button size="sm" onClick={() => navigate("/studio/slots")}>{t("character.slotPaused.buy")}</Button> : null}
-              </div>
-            ) : null}
-            <div className="page-section"><DisclosureNote account={s.account} /></div>
-            {s.canConfigure ? <SettingRow icon="profile" label={t("character.settings.profile")} onClick={() => navigate(`/studio/${id}/profile`)} /> : null}
-            <SettingRow icon="calendar" label={t("studio.queue")} value={t("studio.pendingCount", { n: s.pending })} onClick={() => navigate(`/studio/queue?c=${id}`)} />
-            {s.canConfigure ? (
-              <>
-                <SettingRow icon="people" label={t("character.publishing")} value={t(`studio.mode.${s.publishMode}`)} onClick={() => navigate(`/studio/${id}/publishing`)} />
-                <SettingRow
-                  icon="edit"
-                  label={t("character.autopost")}
-                  value={s.autopost.postsPerDay ? t("character.autopost.value", { n: Math.min(s.autopost.postsPerDay, s.limits.autoPostsPerDay) }) : t("character.autopost.off")}
-                  onClick={() => navigate(`/studio/${id}/autopost`)}
-                />
-                <div className="list-row">
-                  <Icon name="play" size={18} />
-                  <span className="grow" style={{ display: "flex", flexDirection: "column" }}>
-                    {t("character.autoStory")}
-                    <span className="muted" style={{ fontSize: 13 }}>{t("character.autoStory.hint")}</span>
-                  </span>
-                  <Switch
+        {(s) => {
+          const paused = s.status === "paused";
+          const queue = <MenuLink icon="calendar" label={t("studio.queue")} value={s.pending ? t("studio.pendingCount", { n: s.pending }) : undefined} onClick={() => navigate(`/studio/queue?c=${id}`)} />;
+          const pause = <ToggleRow icon="lock" label={t("character.pause")} hint={t("character.pause.hint")} checked={paused} disabled={status.isPending} onChange={(on) => status.mutate(on ? "paused" : "active")} />;
+          return (
+            <>
+              {paused ? <div className="set-note" role="status" style={{ marginBottom: 4 }}>{t("character.paused.note", { name: s.account.displayName })}</div> : null}
+              <CharacterHeader settings={s} />
+              <div className="set-sep" />
+              {s.slotPaused ? (
+                <div className="page-section stack" role="status" style={{ gap: 8 }}>
+                  <span>{t("character.slotPaused")}</span>
+                  {s.canConfigure ? <Button size="sm" onClick={() => navigate("/studio/slots")}>{t("character.slotPaused.buy")}</Button> : null}
+                </div>
+              ) : null}
+              {!s.canConfigure ? (
+                <>
+                  {queue}
+                  <p className="page-section muted" style={{ margin: 0, fontSize: 13 }}>{t("character.editorNote")}</p>
+                </>
+              ) : paused ? (
+                <>
+                  {pause}
+                  {queue}
+                </>
+              ) : (
+                <>
+                  <MenuLink icon="profile" label={t("character.settings.profile")} onClick={() => navigate(`/studio/${id}/profile`)} />
+                  <MenuLink icon="images" label={t("character.appearanceLock")} value={s.refImages.length || s.styleLock ? t("character.appearanceLock.on") : undefined} onClick={() => navigate(`/studio/${id}/appearance`)} />
+                  <MenuLink icon="bookmark" label={t("assets.title")} onClick={() => navigate(`/studio/${id}/assets`)} />
+                  {queue}
+                  <MenuLink icon="trend" label={t("character.analytics")} onClick={() => navigate(`/studio/${id}/analytics`)} />
+                  <div className="set-sep" />
+                  <MenuLink icon="people" label={t("character.publishing")} value={t(`character.mode.${s.publishMode}`)} onClick={() => navigate(`/studio/${id}/publishing`)} />
+                  <MenuLink
+                    icon="edit"
+                    label={t("character.autopost")}
+                    value={s.autopost.postsPerDay ? t("character.autopost.value", { n: Math.min(s.autopost.postsPerDay, s.limits.autoPostsPerDay) }) : t("character.autopost.off")}
+                    onClick={() => navigate(`/studio/${id}/autopost`)}
+                  />
+                  <ToggleRow
+                    icon="play"
                     label={t("character.autoStory")}
+                    hint={t("character.autoStory.hint")}
                     checked={s.autopost.story && s.limits.autoStory}
                     disabled={save.isPending}
-                    onChange={(on) => (on && !s.limits.autoStory ? setStoryLocked(true) : save.mutate({ autopost: { ...s.autopost, story: on } }))}
+                    onChange={(on) => (on && !s.limits.autoStory ? setDialog("story") : save.mutate({ autopost: { ...s.autopost, story: on } }))}
                   />
-                </div>
-                <SettingRow icon="comment" label={t("character.comments")} value={t(`character.comments.${s.comments}`)} onClick={() => navigate(`/studio/${id}/comments`)} />
-                <div className="list-row">
-                  <Icon name="send" size={18} />
-                  <span className="grow" style={{ display: "flex", flexDirection: "column" }}>
-                    {t("character.initiate")}
-                    <span className="muted" style={{ fontSize: 13 }}>{t("character.initiate.hint")}</span>
-                  </span>
-                  <Switch label={t("character.initiate")} checked={s.initiate} disabled={save.isPending} onChange={(on) => save.mutate({ initiate: on })} />
-                </div>
-                <SettingRow icon="images" label={t("character.appearanceLock")} value={s.refImages.length || s.styleLock ? t("character.appearanceLock.on") : undefined} onClick={() => navigate(`/studio/${id}/appearance`)} />
-                <SettingRow icon="calendar" label={t("character.schedule")} value={t("character.schedule.value", { from: hourLabel(s.activeFrom), to: hourLabel(s.activeTo) })} onClick={() => navigate(`/studio/${id}/schedule`)} />
-                <SettingRow icon="message" label={t("studio.chats.title")} onClick={() => navigate(`/studio/${id}/chats`)} />
-                <SettingRow icon="images" label={t("assets.title")} onClick={() => navigate(`/studio/${id}/assets`)} />
-                <SettingRow icon="trend" label={t("character.analytics")} onClick={() => navigate(`/studio/${id}/analytics`)} />
-                <div className="list-row">
-                  <Icon name="sparkle" size={18} />
-                  <span className="grow" style={{ display: "flex", flexDirection: "column" }}>
-                    {t("character.templateOffer")}
-                    <span className="muted" style={{ fontSize: 13 }}>{t("character.templateOffer.hint")}</span>
-                  </span>
-                  <Switch label={t("character.templateOffer")} checked={s.template} disabled={save.isPending} onChange={(on) => save.mutate({ template: on })} />
-                </div>
-                <SettingRow icon="eye-off" label={t("character.statusSetting")} value={t(`character.state.${s.status}`)} onClick={() => navigate(`/studio/${id}/status`)} />
-              </>
-            ) : (
-              <p className="page-section muted" style={{ margin: 0, fontSize: 13 }}>{t("character.editorNote")}</p>
-            )}
-            <div className="page-section"><SaveError error={save.error} /></div>
-            {storyLocked ? (
-              <Dialog title={t("character.autoStory.lockedTitle")} text={t("character.autoStory.lockedText")} onClose={() => setStoryLocked(false)}>
-                <Button onClick={() => navigate("/membership")}>{t("character.upgrade")}</Button>
-                <Button variant="secondary" onClick={() => setStoryLocked(false)}>{t("character.later")}</Button>
-              </Dialog>
-            ) : null}
-          </>
-        )}
+                  <MenuLink icon="comment" label={t("character.comments")} value={t(`character.comments.${s.comments}`)} onClick={() => navigate(`/studio/${id}/comments`)} />
+                  <ToggleRow icon="message" label={t("character.initiate")} hint={t("character.initiate.hint")} checked={s.initiate} disabled={save.isPending} onChange={(on) => save.mutate({ initiate: on })} />
+                  <MenuLink
+                    icon="points"
+                    label={t("settings.messaging")}
+                    value={price ? (price.startPrice || price.perMessage ? t("character.pricing.value", { start: price.startPrice, per: price.perMessage }) : t("character.autopost.off")) : undefined}
+                    onClick={() => navigate(`/settings/messaging?account=${id}`)}
+                  />
+                  <MenuLink icon="calendar" label={t("character.schedule")} value={t("character.schedule.value", { from: hourLabel(s.activeFrom), to: hourLabel(s.activeTo) })} onClick={() => navigate(`/studio/${id}/schedule`)} />
+                  <MenuLink icon="message" label={t("studio.chats.title")} onClick={() => navigate(`/studio/${id}/chats`)} />
+                  <ToggleRow icon="sparkle" label={t("character.templateOffer")} hint={t("character.templateOffer.hint")} checked={s.template} disabled={save.isPending} onChange={(on) => save.mutate({ template: on })} />
+                  <div className="set-sep" />
+                  {pause}
+                  <ToggleRow icon="eye-off" label={t("character.state.only_me")} hint={t("character.state.only_me.hint")} checked={s.status === "only_me"} disabled={status.isPending} onChange={(on) => status.mutate(on ? "only_me" : "active")} />
+                  <MenuLink icon="delete" label={t("character.delete")} onClick={() => setDialog("delete")} />
+                </>
+              )}
+              <div className="page-section"><SaveError error={save.error ?? status.error ?? remove.error} /></div>
+              {dialog === "story" ? (
+                <Dialog title={t("character.autoStory.lockedTitle")} text={t("character.autoStory.lockedText")} onClose={() => setDialog(null)}>
+                  <Button onClick={() => navigate("/membership")}>{t("character.upgrade")}</Button>
+                  <Button variant="secondary" onClick={() => setDialog(null)}>{t("character.later")}</Button>
+                </Dialog>
+              ) : dialog === "delete" ? (
+                <Dialog title={t("character.delete.title", { name: s.account.displayName })} text={t("character.delete.confirm")} onClose={() => setDialog(null)}>
+                  <Button disabled={remove.isPending} onClick={() => remove.mutate()}>{t("character.delete.ok")}</Button>
+                  <Button variant="secondary" onClick={() => setDialog(null)}>{t("common.cancel")}</Button>
+                </Dialog>
+              ) : null}
+            </>
+          );
+        }}
       </QueryView>
     </>
   );
@@ -221,14 +256,14 @@ export function CharacterPublishing() {
         {(s) => (
           <>
             {(["self", "agency"] as const).map((m) => (
-              <ChoiceRow key={m} label={t(`character.mode.${m}`)} hint={t(`character.mode.${m}.hint`)} selected={s.publishMode === m} onSelect={() => save.mutate({ publishMode: m })} />
+              <RadioRow key={m} label={t(`character.mode.${m}`)} hint={t(`character.mode.${m}.hint`)} on={s.publishMode === m} onSelect={() => save.mutate({ publishMode: m })} />
             ))}
             {s.publishMode === "self" ? (
               <>
-                <div className="section-head"><h2>{t("character.review")}</h2></div>
+                <div className="wizard-label">{t("character.review")}</div>
                 <p className="page-section muted" style={{ margin: 0, fontSize: 13 }}>{t("character.review.hint")}</p>
-                <ChoiceRow label={t("character.review.on")} selected={s.review} onSelect={() => save.mutate({ review: true })} />
-                <ChoiceRow label={t("character.review.off")} selected={!s.review} onSelect={() => save.mutate({ review: false })} />
+                <RadioRow label={t("character.review.on")} on={s.review} onSelect={() => save.mutate({ review: true })} />
+                <RadioRow label={t("character.review.off")} on={!s.review} onSelect={() => save.mutate({ review: false })} />
               </>
             ) : null}
             <div className="page-section"><SaveError error={save.error} /></div>
@@ -278,18 +313,19 @@ export function CharacterComments() {
       <QueryView query={query} skeleton={<ListSkeleton rows={3} lines={2} avatar={0} />}>
         {(s) => (
           <>
-            <div className="section-head"><h2>{t("character.comments.title")}</h2></div>
+            <div className="wizard-label">{t("character.comments.title")}</div>
             {COMMENT_LEVELS.map((l) => (
-              <ChoiceRow
+              <RadioRow
                 key={l}
                 label={t(`character.comments.${l}`)}
                 hint={t(`character.comments.${l}.hint`)}
                 badge={l === "proactive" ? t("character.blueOnly") : undefined}
-                selected={s.comments === l}
+                on={s.comments === l}
                 disabled={l === "proactive" && !s.limits.proactiveComments && s.comments !== "proactive"}
                 onSelect={() => save.mutate({ comments: l })}
               />
             ))}
+            <div className="set-note">{t("character.comments.note")}</div>
             <div className="page-section"><SaveError error={save.error} /></div>
           </>
         )}
@@ -364,51 +400,6 @@ export function CharacterSchedule() {
               <SaveError error={save.error} />
             </div>
             <TimeZonePicker value={s.timeZone} hint={t("character.schedule.zoneHint")} onPick={(z) => save.mutate({ timeZone: z })} />
-          </>
-        )}
-      </QueryView>
-    </>
-  );
-}
-
-/** /studio/:id/status: running, paused or only me, and deleting it (owner only). */
-export function CharacterStatusSettings() {
-  const t = useT();
-  const navigate = useNavigate();
-  const qc = useQueryClient();
-  const { id, query } = useCharacter();
-  const [confirm, setConfirm] = useState(false);
-  const done = () => {
-    void qc.invalidateQueries({ queryKey: ["character", id] });
-    void qc.invalidateQueries({ queryKey: ["me", "characters"] });
-  };
-  const status = useMutation({ mutationFn: (s: CharacterStatus) => api(`/characters/${id}/status`, { method: "POST", body: { status: s } }), onSuccess: done });
-  const remove = useMutation({
-    mutationFn: () => api(`/characters/${id}`, { method: "DELETE" }),
-    onSuccess: () => {
-      done();
-      navigate("/studio", { replace: true });
-    },
-  });
-  return (
-    <>
-      <PageHeader back title={t("character.statusSetting")} />
-      <QueryView query={query} skeleton={<ListSkeleton rows={4} lines={2} avatar={0} />}>
-        {(s) => (
-          <>
-            {CHARACTER_STATUSES.map((x) => (
-              <ChoiceRow key={x} label={t(`character.state.${x}`)} hint={t(`character.state.${x}.hint`)} selected={s.status === x} disabled={status.isPending} onSelect={() => status.mutate(x)} />
-            ))}
-            <MenuRow onClick={() => setConfirm(true)} description={t("character.delete.hint")}>
-              <span className="row" style={{ color: "var(--unread)" }}><Icon name="delete" size={18} />{t("character.delete")}</span>
-            </MenuRow>
-            <div className="page-section"><SaveError error={status.error ?? remove.error} /></div>
-            {confirm ? (
-              <Dialog title={t("character.delete")} text={t("character.delete.confirm", { name: s.account.displayName })} onClose={() => setConfirm(false)}>
-                <Button disabled={remove.isPending} onClick={() => remove.mutate()}>{t("character.delete")}</Button>
-                <Button variant="secondary" onClick={() => setConfirm(false)}>{t("common.cancel")}</Button>
-              </Dialog>
-            ) : null}
           </>
         )}
       </QueryView>
