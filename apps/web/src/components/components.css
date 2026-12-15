@@ -248,3 +248,10 @@ span.story-ov__option { cursor: default; }
 .ai-progress__bar span { position: absolute; inset-block: 0; width: 45%; border-radius: 2px; background: var(--text); animation: ai-progress 1.6s ease-in-out infinite; }
 @keyframes ai-progress { from { left: -45%; } to { left: 100%; } }
 @media (prefers-reduced-motion: reduce) { .ai-progress__bar span { animation: none; left: 0; } }
+.legal { display: flex; flex-direction: column; gap: 16px; padding-bottom: 48px; }
+.legal__title { margin: 0; font: 700 22px/28px var(--font-sans); }
+.legal__version { margin-top: -12px; font-size: 14px; }
+.legal-links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.legal-links a { color: var(--text-muted); text-decoration: none; }
+.legal-links a:hover { text-decoration: underline; }
+.rail-footer { padding: 16px 16px 24px; }

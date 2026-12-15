@@ -1,9 +1,9 @@
 import { CHARTS, FEATURED_PLACEMENTS, FEATURED_SUBJECT, type AdminContentKind, type AdminContentRow, type Chart, type ChartHiddenView, type FeaturedPlacement, type FeaturedSlotView, type FeaturedSubject, type Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Switch, Tabs, Tag, TextField } from "@app/ui";
+import { Button, Chip, DataTable, SearchField, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { DramaCategories } from "../components/DramaCategories.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
@@ -11,28 +11,18 @@ import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { dateTime } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
-import { useCan } from "../lib/session.tsx";
 
-const TABS = ["search", "featured", "charts", "categories"] as const;
 const KINDS: AdminContentKind[] = ["post", "story", "series"];
 const FILTERS = ["all", "nsfw", "removed"] as const;
 const DAY = 86_400_000;
 
 /** Content search with NSFW and removal fixes (moderators too); featured slots, charts and drama categories (admins). */
 export default function Content() {
-  const t = useT();
-  const curation = useCan("curation");
-  const tabs = curation ? TABS : TABS.slice(0, 1);
-  const [tab, setTab] = useState(0);
+  const { tab } = useParams();
   return (
     <>
-      <PageHeader title="admin.nav.content" />
-      {tabs.length > 1 ? (
-        <div className="adm-tabs">
-          <Tabs items={tabs.map((k) => t(`admin.content.tab.${k}`))} active={tab} onChange={setTab} />
-        </div>
-      ) : null}
-      {tabs[tab] === "featured" ? <Featured /> : tabs[tab] === "charts" ? <Charts /> : tabs[tab] === "categories" ? <DramaCategories /> : <Search />}
+      <PageHeader />
+      {tab === "featured" ? <Featured /> : tab === "charts" ? <Charts /> : tab === "categories" ? <DramaCategories /> : <Search />}
     </>
   );
 }
@@ -66,21 +56,37 @@ function Search() {
               rows={rows}
               rowKey={(r) => r.id}
               columns={[
-                { key: "id", header: t("admin.col.id"), render: (r) => <span className="adm-mono">{r.id}</span> },
-                { key: "author", header: t("admin.col.author"), render: (r) => (r.author ? <Link to={`/accounts?id=${r.author.id}`}>{r.author.username ? `@${r.author.username}` : r.author.id}</Link> : "-") },
-                { key: "text", header: t("admin.content.text"), render: (r) => (r.mediaUrl ? <a href={r.mediaUrl} target="_blank" rel="noreferrer">{r.text || t("admin.content.media")}</a> : r.text.slice(0, 140) || "-") },
-                { key: "views", header: t("admin.content.views"), align: "end", render: (r) => r.views.toLocaleString(locale) },
+                {
+                  key: "text",
+                  header: t("admin.content.text"),
+                  render: (r) => (
+                    <span className="adm-thumbline" title={r.id}>
+                      {r.mediaUrl ? <a href={r.mediaUrl} target="_blank" rel="noreferrer" className="adm-thumb" style={{ backgroundImage: `url("${r.mediaUrl}")` }} aria-label={t("admin.content.media")} /> : null}
+                      <span className="adm-ellipsis">{r.text || (r.mediaUrl ? t("admin.content.media") : "—")}</span>
+                    </span>
+                  ),
+                },
+                { key: "author", header: t("admin.col.author"), render: (r) => (r.author ? <Link to={`/accounts?id=${r.author.id}`}>{r.author.username ? `@${r.author.username}` : r.author.id}</Link> : "—") },
+                { key: "kind", header: t("admin.col.kind"), render: (r) => t(`admin.content.kind.${r.kind}`) },
+                {
+                  key: "marks",
+                  header: t("admin.content.marks"),
+                  render: (r) => (
+                    <span className="row" style={{ gap: 6 }}>
+                      <Tag>{r.nsfw ? "NSFW" : t("admin.content.noMark")}</Tag>
+                      {r.removed ? <Tag strong>{t("admin.content.removed")}</Tag> : null}
+                    </span>
+                  ),
+                },
+                { key: "views", header: t("admin.content.views"), render: (r) => r.views.toLocaleString(locale) },
                 { key: "created", header: t("admin.col.created"), render: (r) => dateTime(r.createdAt, locale) },
-                { key: "state", header: t("admin.col.status"), render: (r) => (r.removed ? <Tag strong>{t("admin.content.removed")}</Tag> : null) },
                 {
                   key: "actions",
-                  header: "",
-                  align: "end",
+                  header: t("admin.col.actions"),
                   render: (r) => (
-                    <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
-                      <span className="muted">NSFW</span>
-                      <Switch label="NSFW" checked={r.nsfw} disabled={nsfw.isPending} onChange={() => nsfw.mutate(r)} />
+                    <div className="row">
                       <Button size="sm" variant="secondary" disabled={removal.isPending} onClick={() => removal.mutate(r)}>{t(r.removed ? "admin.content.restore" : "admin.content.remove")}</Button>
+                      <Button size="sm" variant="secondary" disabled={nsfw.isPending} onClick={() => nsfw.mutate(r)}>{t(r.nsfw ? "admin.content.unmarkNsfw" : "admin.content.markNsfw")}</Button>
                     </div>
                   ),
                 },
@@ -116,7 +122,7 @@ function Featured() {
       <div className="adm-toolbar">
         {FEATURED_PLACEMENTS.map((p) => <Chip key={p} selected={placement === p} onClick={() => { setPlacement(p); setSubject(FEATURED_SUBJECT[p][0]!); }}>{t(`admin.featured.placement.${p}`)}</Chip>)}
       </div>
-      <p className="muted adm-section" style={{ paddingBottom: 0 }}>{t(`admin.featured.hint.${placement}`)}</p>
+      <p className="adm-note">{t(`admin.featured.hint.${placement}`)}</p>
       <div className="adm-section adm-inline">
         {subjects.length > 1 ? (
           <div className="row" style={{ gap: 6, flex: "none" }}>
@@ -138,10 +144,10 @@ function Featured() {
               columns={[
                 { key: "subject", header: t("admin.featured.subject"), render: (s) => t(`admin.featured.subject.${s.subject}`) },
                 { key: "label", header: t("admin.featured.item"), render: (s) => s.label ?? <Tag strong>{t("admin.featured.gone")}</Tag> },
-                { key: "weight", header: t("admin.featured.weight"), align: "end", render: (s) => s.weight },
+                { key: "weight", header: t("admin.featured.weight"), render: (s) => s.weight },
                 { key: "starts", header: t("admin.featured.starts"), render: (s) => dateTime(s.startsAt, locale) },
-                { key: "ends", header: t("admin.featured.ends"), render: (s) => (s.endsAt ? dateTime(s.endsAt, locale) : "-") },
-                { key: "actions", header: "", align: "end", render: (s) => <Button size="sm" variant="secondary" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}>{t("admin.featured.remove")}</Button> },
+                { key: "ends", header: t("admin.featured.ends"), render: (s) => (s.endsAt ? dateTime(s.endsAt, locale) : "—") },
+                { key: "actions", header: t("admin.col.actions"), render: (s) => <Button size="sm" variant="secondary" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}>{t("admin.featured.remove")}</Button> },
               ]}
             />
           </div>
@@ -167,7 +173,7 @@ function Charts() {
       <div className="adm-toolbar">
         {CHARTS.map((c) => <Chip key={c} selected={chart === c} onClick={() => setChart(c)}>{t(`admin.charts.${c}`)}</Chip>)}
       </div>
-      <p className="muted adm-section" style={{ paddingBottom: 0 }}>{t("admin.charts.hint")}</p>
+      <p className="adm-note">{t("admin.charts.hint")}</p>
       <div className="adm-section adm-inline">
         <TextField label={t(chart === "drama" ? "admin.charts.seriesId" : "admin.charts.accountId")} value={id} onChange={setId} />
         <Button disabled={!id.trim() || set.isPending} onClick={() => set.mutate({ subject: id.trim(), hidden: true })}>{t("admin.charts.hide")}</Button>
@@ -182,7 +188,7 @@ function Charts() {
               columns={[
                 { key: "item", header: t("admin.featured.item"), render: (h) => h.label ?? <span className="adm-mono">{h.subjectId}</span> },
                 { key: "created", header: t("admin.col.created"), render: (h) => dateTime(h.createdAt, locale) },
-                { key: "actions", header: "", align: "end", render: (h) => <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ subject: h.subjectId, hidden: false })}>{t("admin.charts.show")}</Button> },
+                { key: "actions", header: t("admin.col.actions"), render: (h) => <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ subject: h.subjectId, hidden: false })}>{t("admin.charts.show")}</Button> },
               ]}
             />
           </div>

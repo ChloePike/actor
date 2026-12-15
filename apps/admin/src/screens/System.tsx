@@ -1,10 +1,10 @@
-import { ANNOUNCEMENT_AUDIENCES, STAFF_ROLES, type AnnouncementView, type CopyOverrideView, type FeatureFlags, type Page, type ReservedUsernameView, type StaffArea, type StaffRole, type StaffView } from "@app/contracts";
+import { ANNOUNCEMENT_AUDIENCES, STAFF_ROLES, type AnnouncementView, type AuditEntryView, type CopyOverrideView, type FeatureFlags, type Page, type ReservedUsernameView, type StaffRole, type StaffView } from "@app/contracts";
 import { LOCALES, type Locale } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Sheet, Switch, Tabs, Tag, TextField } from "@app/ui";
+import { Button, Chip, DataTable, SearchField, Sheet, Switch, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useParams } from "react-router";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
@@ -14,62 +14,127 @@ import { dateTime } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan, useSession } from "../lib/session.tsx";
 
-const TABS = [
-  { key: "flags", area: "config" },
-  { key: "staff", area: "system" },
-  { key: "announcements", area: "announcements" },
-  { key: "copy", area: "copy" },
-  { key: "reserved", area: "system" },
-] as const satisfies ReadonlyArray<{ key: string; area: StaffArea }>;
 const FLAGS: Array<keyof FeatureFlags> = ["signupOpen", "paidMessages", "characterComments", "autopost"];
 const LOCALE_KEYS = Object.keys(LOCALES) as Locale[];
 
 export default function System() {
-  const t = useT();
-  const can = { config: useCan("config"), system: useCan("system"), announcements: useCan("announcements"), copy: useCan("copy") };
-  const tabs = TABS.filter((x) => can[x.area]).map((x) => x.key);
-  const [tab, setTab] = useState(0);
-  const key = tabs[tab] ?? tabs[0];
+  const { tab } = useParams();
   return (
     <>
-      <PageHeader title="admin.nav.system" />
-      <div className="adm-tabs">
-        <Tabs items={tabs.map((k) => t(`admin.sys.tab.${k}`))} active={tab} onChange={setTab} />
-      </div>
-      {key === "flags" ? <Flags /> : key === "staff" ? <Staff /> : key === "announcements" ? <Announcements /> : key === "copy" ? <Copy /> : <Reserved />}
+      {tab === "staff" ? null : tab === "announcements" ? null : <PageHeader />}
+      {tab === "staff" ? <Staff /> : tab === "invite" ? <Invite /> : tab === "announcements" ? <Announcements /> : tab === "copy" ? <Copy /> : tab === "reserved" ? <Reserved /> : tab === "legal" ? <Legal /> : <Flags />}
     </>
+  );
+}
+
+/** Switches in config `features`; with the audit area, the latest staff changes beside them. */
+function Flags() {
+  const t = useT();
+  const locale = useLocale();
+  const q = useConfigValues<{ features: FeatureFlags }>(["features"]);
+  const save = useSaveConfig();
+  const audit = useCan("audit");
+  const recent = useQuery({ queryKey: ["audit", "recent"], queryFn: () => adminApi<Page<AuditEntryView>>("/audit", { query: { limit: 8 } }), enabled: audit });
+  return (
+    <div className="adm-grid2" style={{ marginTop: 16 }}>
+      <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={2} />}>
+        {(v) => (
+          <div className="adm-switches">
+            {FLAGS.map((f) => (
+              <div key={f} className="adm-switch-row">
+                <div>
+                  <div>{t(`admin.flag.${f}`)}</div>
+                  <div className="adm-switch-row__hint">{t(`admin.flag.${f}.hint`)}</div>
+                </div>
+                <Switch label={t(`admin.flag.${f}`)} checked={v.features[f] !== false} disabled={save.isPending} onChange={(on) => save.mutate({ key: "features", value: { ...v.features, [f]: on } })} />
+              </div>
+            ))}
+            <ErrorLine error={save.error} />
+          </div>
+        )}
+      </QueryView>
+      {audit ? (
+        <section className="adm-section" style={{ paddingTop: 16 }}>
+          <h2>{t("admin.sys.recent")}</h2>
+          <QueryView query={recent} skeleton={<TableSkeleton rows={4} cols={3} />} isEmpty={(d) => !d.items.length} empty={<p className="muted">{t("admin.audit.empty")}</p>}>
+            {(d) => (
+              <DataTable
+                rows={d.items}
+                rowKey={(e) => e.id}
+                columns={[
+                  { key: "created", header: t("admin.col.time"), render: (e) => dateTime(e.createdAt, locale) },
+                  { key: "actor", header: t("admin.col.actor"), render: (e) => e.actorUsername ?? e.actorId },
+                  { key: "action", header: t("admin.col.action"), render: (e) => <span className="adm-mono">{e.action}{e.target ? ` ${e.target}` : ""}</span> },
+                ]}
+              />
+            )}
+          </QueryView>
+        </section>
+      ) : null}
+    </div>
   );
 }
 
 const REFERRAL_KEYS = ["invite.signup_points", "invite.subscribe_points", "invite.monthly_cap", "invite.per_ip_daily"] as const;
 type ReferralKey = (typeof REFERRAL_KEYS)[number];
 
-/** Switches in config `features`, plus the referral rewards and guards (domain/referrals). */
-function Flags() {
+/** Referral rewards and guards (domain/referrals) */
+function Invite() {
   const t = useT();
-  const q = useConfigValues<{ features: FeatureFlags } & Record<ReferralKey, number>>(["features", ...REFERRAL_KEYS]);
+  const q = useConfigValues<Record<ReferralKey, number>>([...REFERRAL_KEYS]);
   const save = useSaveConfig();
   const [draft, setDraft] = useState<Partial<Record<ReferralKey, string>>>({});
   return (
-    <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={2} />}>
+    <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={3} />}>
+      {(v) => (
+        <section className="adm-section">
+          <h2>{t("admin.sys.referrals")}</h2>
+          <DataTable
+            rows={[...REFERRAL_KEYS]}
+            rowKey={(k) => k}
+            columns={[
+              { key: "rule", header: t("admin.sys.rule"), render: (k) => t(`admin.sys.${k}`) },
+              {
+                key: "value",
+                header: t("admin.sys.value"),
+                render: (k) => (
+                  <div className="row" style={{ flexWrap: "nowrap" }}>
+                    <span className="adm-num"><TextField label={t(`admin.sys.${k}`)} inputMode="numeric" value={draft[k] ?? String(v[k])} onChange={(x) => setDraft({ ...draft, [k]: x })} /></span>
+                    {draft[k] !== undefined ? (
+                      <Button size="sm" className="adm-btn" disabled={!/^\d+$/.test(draft[k]!) || save.isPending} onClick={() => save.mutate({ key: k, value: Number(draft[k]) }, { onSuccess: () => setDraft((d) => ({ ...d, [k]: undefined })) })}>{t("common.save")}</Button>
+                    ) : null}
+                  </div>
+                ),
+              },
+            ]}
+          />
+          <ErrorLine error={save.error} />
+        </section>
+      )}
+    </QueryView>
+  );
+}
+
+const LEGAL_KEYS = ["legal.service_name", "legal.company", "legal.address", "legal.jurisdiction", "legal.contact_email", "legal.effective_date"] as const;
+type LegalKey = (typeof LEGAL_KEYS)[number];
+
+/** Operator details filled into the legal documents' placeholders; an empty one shows as [name] in the documents. */
+function Legal() {
+  const t = useT();
+  const q = useConfigValues<Record<LegalKey, string>>([...LEGAL_KEYS]);
+  const save = useSaveConfig();
+  const [draft, setDraft] = useState<Partial<Record<LegalKey, string>>>({});
+  return (
+    <QueryView query={q} skeleton={<TableSkeleton rows={6} cols={2} />}>
       {(v) => (
         <div className="adm-section stack" style={{ gap: 12, maxWidth: 640 }}>
-          {FLAGS.map((f) => (
-            <div key={f} className="adm-check">
-              <div>
-                <div className="adm-strong">{t(`admin.flag.${f}`)}</div>
-                <div className="muted">{t(`admin.flag.${f}.hint`)}</div>
-              </div>
-              <Switch label={t(`admin.flag.${f}`)} checked={v.features[f] !== false} disabled={save.isPending} onChange={(on) => save.mutate({ key: "features", value: { ...v.features, [f]: on } })} />
-            </div>
-          ))}
-          <h2 style={{ margin: "12px 0 0", fontSize: 16 }}>{t("admin.sys.referrals")}</h2>
-          {REFERRAL_KEYS.map((k) => {
-            const value = draft[k] ?? String(v[k]);
+          <p className="muted" style={{ margin: 0 }}>{t("admin.legal.hint")}</p>
+          {LEGAL_KEYS.map((k) => {
+            const value = draft[k] ?? v[k] ?? "";
             return (
               <div key={k} className="adm-inline">
-                <TextField label={t(`admin.sys.${k}`)} inputMode="numeric" value={value} onChange={(x) => setDraft({ ...draft, [k]: x })} />
-                <Button style={{ flex: "none" }} disabled={draft[k] === undefined || !/^\d+$/.test(value) || save.isPending} onClick={() => save.mutate({ key: k, value: Number(value) }, { onSuccess: () => setDraft((d) => ({ ...d, [k]: undefined })) })}>{t("common.save")}</Button>
+                <TextField label={t(`admin.${k}`)} hint={t(`admin.${k}.hint`)} value={value} onChange={(x) => setDraft({ ...draft, [k]: x })} multiline={k === "legal.address"} />
+                <Button style={{ flex: "none" }} disabled={draft[k] === undefined || save.isPending} onClick={() => save.mutate({ key: k, value: value.trim() }, { onSuccess: () => setDraft((d) => ({ ...d, [k]: undefined })) })}>{t("common.save")}</Button>
               </div>
             );
           })}
@@ -86,43 +151,38 @@ function Staff() {
   const me = useSession().account;
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["staff"], queryFn: () => adminApi<{ items: StaffView[] }>("/staff") });
+  const [adding, setAdding] = useState(false);
   const [account, setAccount] = useState("");
   const [role, setRole] = useState<StaffRole>("moderator");
   const [editing, setEditing] = useState<StaffView | null>(null);
   const set = useMutation({
     mutationFn: (b: { account: string; role: StaffRole | null }) => adminApi("/staff", { method: "PUT", body: b }),
-    onSuccess: () => { setAccount(""); setEditing(null); void qc.invalidateQueries({ queryKey: ["staff"] }); },
+    onSuccess: () => { setAccount(""); setAdding(false); setEditing(null); void qc.invalidateQueries({ queryKey: ["staff"] }); },
   });
   return (
     <>
-      <p className="muted adm-section" style={{ paddingBottom: 0 }}>{t("admin.staff.hint")}</p>
-      <div className="adm-section adm-inline">
-        <TextField label={t("admin.staff.account")} value={account} onChange={setAccount} />
-        <Button disabled={!account.trim() || set.isPending} onClick={() => set.mutate({ account: account.trim(), role })}>{t("admin.staff.add")}</Button>
-      </div>
-      <div className="adm-section row" style={{ gap: 8, paddingTop: 0 }}>
-        {STAFF_ROLES.map((r) => <Chip key={r} selected={role === r} onClick={() => setRole(r)}>{t(`admin.role.${r}`)}</Chip>)}
-      </div>
-      <ErrorLine error={set.error} />
+      <PageHeader>
+        <Button size="sm" variant="secondary" onClick={() => { set.reset(); setAdding(true); }}>{t("admin.staff.addTitle")}</Button>
+      </PageHeader>
+      <ErrorLine error={adding || editing ? null : set.error} />
       <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="people" title="admin.staff.empty" />}>
         {(d) => (
-          <div className="adm-table-pad">
+          <div className="adm-table-pad" style={{ marginTop: 16 }}>
             <DataTable
               rows={d.items}
               rowKey={(s) => s.id}
               columns={[
-                { key: "name", header: t("admin.col.name"), render: (s) => <Link to={`/accounts?id=${s.id}`}>{s.displayName || (s.username ? `@${s.username}` : s.id)}</Link> },
-                { key: "username", header: t("admin.col.username"), render: (s) => (s.username ? `@${s.username}` : "-") },
+                { key: "name", header: t("admin.staff.member"), render: (s) => <Link to={`/accounts?id=${s.id}`}>{s.username ?? (s.displayName || s.id)}</Link> },
                 { key: "role", header: t("admin.staff.role"), render: (s) => <Tag>{t(`admin.role.${s.role}`)}</Tag> },
-                { key: "active", header: t("admin.staff.lastActive"), render: (s) => (s.lastActiveAt ? dateTime(s.lastActiveAt, locale) : "-") },
+                { key: "areas", header: t("admin.staff.areas"), render: (s) => <span className="adm-wrap">{t(`admin.staff.areas.${s.role}`)}</span> },
+                { key: "active", header: t("admin.staff.lastActive"), render: (s) => (s.lastActiveAt ? dateTime(s.lastActiveAt, locale) : "—") },
                 {
                   key: "actions",
-                  header: "",
-                  align: "end",
+                  header: t("admin.col.actions"),
                   render: (s) =>
-                    s.id === me?.id ? null : (
-                      <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
-                        <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => setEditing(s)}>{t("admin.staff.changeRole")}</Button>
+                    s.id === me?.id ? "—" : (
+                      <div className="row">
+                        <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => { set.reset(); setEditing(s); }}>{t("admin.staff.changeRole")}</Button>
                         <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ account: s.id, role: null })}>{t("admin.staff.remove")}</Button>
                       </div>
                     ),
@@ -132,12 +192,27 @@ function Staff() {
           </div>
         )}
       </QueryView>
+      <p className="adm-note">{t("admin.staff.hint")}</p>
+      {adding ? (
+        <Sheet title={t("admin.staff.addTitle")} onClose={() => setAdding(false)}>
+          <div className="adm-form">
+            <TextField label={t("admin.staff.account")} value={account} onChange={setAccount} />
+            <div className="row" style={{ gap: 8 }}>
+              {STAFF_ROLES.map((r) => <Chip key={r} selected={role === r} onClick={() => setRole(r)}>{t(`admin.role.${r}`)}</Chip>)}
+            </div>
+            <div className="muted">{t(`admin.staff.areas.${role}`)}</div>
+            <ErrorLine error={set.error} />
+            <Button block disabled={!account.trim() || set.isPending} onClick={() => set.mutate({ account: account.trim(), role })}>{t("admin.staff.add")}</Button>
+          </div>
+        </Sheet>
+      ) : null}
       {editing ? (
         <Sheet title={t("admin.staff.changeRole")} onClose={() => setEditing(null)}>
           <div className="adm-form">
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <div className="row" style={{ gap: 8 }}>
               {STAFF_ROLES.map((r) => <Chip key={r} selected={editing.role === r} disabled={set.isPending} onClick={() => set.mutate({ account: editing.id, role: r })}>{t(`admin.role.${r}`)}</Chip>)}
             </div>
+            <div className="muted">{t(`admin.staff.areas.${editing.role}`)}</div>
             <ErrorLine error={set.error} />
           </div>
         </Sheet>
@@ -157,10 +232,10 @@ function Announcements() {
   const state = (a: AnnouncementView) => (a.cancelledAt ? "cancelled" : a.endsAt !== null && a.endsAt <= now ? "ended" : a.startsAt > now ? "scheduled" : "live");
   return (
     <>
-      <div className="adm-section row" style={{ justifyContent: "space-between", paddingBottom: 0 }}>
-        <p className="muted" style={{ margin: 0 }}>{t("admin.ann.hint")}</p>
-        <Button size="sm" onClick={() => setEditing("new")}>{t("admin.ann.new")}</Button>
-      </div>
+      <PageHeader>
+        <Button size="sm" variant="secondary" onClick={() => setEditing("new")}>{t("admin.ann.new")}</Button>
+      </PageHeader>
+      <p className="adm-note">{t("admin.ann.hint")}</p>
       <ErrorLine error={cancel.error} />
       <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="bell" title="admin.ann.empty" />}>
         {(d) => (
@@ -175,7 +250,7 @@ function Announcements() {
                 { key: "locale", header: t("admin.ann.locale"), render: (a) => (a.locale ? LOCALES[a.locale as Locale]?.name ?? a.locale : t("admin.ann.allLocales")) },
                 { key: "window", header: t("admin.ann.window"), render: (a) => `${dateTime(a.startsAt, locale)} - ${a.endsAt ? dateTime(a.endsAt, locale) : t("admin.ann.noEnd")}` },
                 { key: "state", header: t("admin.col.status"), render: (a) => <Tag strong={state(a) === "live"}>{t(`admin.ann.state.${state(a)}`)}</Tag> },
-                { key: "actions", header: "", align: "end", render: (a) => (a.cancelledAt ? null : <Button size="sm" variant="secondary" disabled={cancel.isPending} onClick={(e) => { e.stopPropagation(); cancel.mutate(a.id); }}>{t("admin.ann.cancel")}</Button>) },
+                { key: "actions", header: t("admin.col.actions"), render: (a) => (a.cancelledAt ? null : <Button size="sm" variant="secondary" disabled={cancel.isPending} onClick={(e) => { e.stopPropagation(); cancel.mutate(a.id); }}>{t("admin.ann.cancel")}</Button>) },
               ]}
             />
           </div>
@@ -244,7 +319,7 @@ function Copy() {
   const matches = needle.length >= 2 ? Object.entries(catalog).filter(([k, v]) => k.toLowerCase().includes(needle) || v.toLowerCase().includes(needle)).slice(0, 30) : [];
   return (
     <>
-      <p className="muted adm-section" style={{ paddingBottom: 0 }}>{t("admin.copy.hint")}</p>
+      <p className="adm-note">{t("admin.copy.hint")}</p>
       <div className="adm-toolbar">
         {LOCALE_KEYS.map((l) => <Chip key={l} selected={lang === l} onClick={() => setLang(l)}>{LOCALES[l].name}</Chip>)}
         <SearchField placeholder={t("admin.copy.search")} value={search} onChange={setSearch} />
@@ -273,10 +348,10 @@ function Copy() {
               onRowClick={(o) => setEditing({ key: o.key, value: o.value })}
               columns={[
                 { key: "key", header: t("admin.copy.key"), render: (o) => <span className="adm-mono">{o.key}</span> },
-                { key: "bundled", header: t("admin.copy.bundled"), render: (o) => catalog[o.key] ?? "-" },
+                { key: "bundled", header: t("admin.copy.bundled"), render: (o) => catalog[o.key] ?? "—" },
                 { key: "value", header: t("admin.copy.override"), render: (o) => o.value },
                 { key: "updated", header: t("admin.config.updated"), render: (o) => dateTime(o.updatedAt, locale) },
-                { key: "x", header: "", align: "end", render: (o) => <Button size="sm" variant="secondary" disabled={set.isPending} onClick={(e) => { e.stopPropagation(); set.mutate({ key: o.key, value: null }); }}>{t("admin.copy.reset")}</Button> },
+                { key: "x", header: t("admin.col.actions"), render: (o) => <Button size="sm" variant="secondary" disabled={set.isPending} onClick={(e) => { e.stopPropagation(); set.mutate({ key: o.key, value: null }); }}>{t("admin.copy.reset")}</Button> },
               ]}
             />
           )}
@@ -310,7 +385,7 @@ function Reserved() {
   const release = useMutation({ mutationFn: (n: string) => adminApi(`/reserved-usernames/${encodeURIComponent(n)}`, { method: "DELETE" }), onSuccess: refresh });
   return (
     <>
-      <p className="muted adm-section" style={{ paddingBottom: 0 }}>{t("admin.reserved.hint")}</p>
+      <p className="adm-note">{t("admin.reserved.hint")}</p>
       <div className="adm-section adm-inline">
         <TextField label={t("admin.col.username")} value={name} onChange={setName} />
         <TextField label={t("admin.note")} value={note} onChange={setNote} />
@@ -328,9 +403,9 @@ function Reserved() {
               rowKey={(r) => r.name}
               columns={[
                 { key: "name", header: t("admin.col.username"), render: (r) => `@${r.name}` },
-                { key: "note", header: t("admin.note"), render: (r) => r.note ?? "-" },
+                { key: "note", header: t("admin.note"), render: (r) => r.note ?? "—" },
                 { key: "created", header: t("admin.col.created"), render: (r) => dateTime(r.createdAt, locale) },
-                { key: "x", header: "", align: "end", render: (r) => <Button size="sm" variant="secondary" disabled={release.isPending} onClick={() => release.mutate(r.name)}>{t("admin.reserved.release")}</Button> },
+                { key: "x", header: t("admin.col.actions"), render: (r) => <Button size="sm" variant="secondary" disabled={release.isPending} onClick={() => release.mutate(r.name)}>{t("admin.reserved.release")}</Button> },
               ]}
             />
           </div>

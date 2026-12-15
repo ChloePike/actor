@@ -9,6 +9,7 @@ import { api, ApiError, setAccessToken } from "../lib/api.ts";
 import { startGoogle } from "../lib/google.ts";
 import { useApi } from "../lib/hooks.ts";
 import { queryClient } from "../lib/query.ts";
+import { LegalLinks } from "../components/Legal.tsx";
 
 
 declare global {
@@ -81,6 +82,9 @@ export default function Login() {
           </>
         )}
         {err ? <div role="alert" style={{ color: "var(--unread)" }}>{t(err.messageKey)}</div> : null}
+        <footer style={{ marginTop: 24 }}>
+          <LegalLinks />
+        </footer>
       </div>
     </div>
   );

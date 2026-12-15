@@ -18,7 +18,7 @@ export default function Boosts() {
   const n = (v: number) => v.toLocaleString(locale);
   return (
     <>
-      <PageHeader title="admin.nav.boosts" />
+      <PageHeader />
       <div className="adm-toolbar">
         <Chip selected={!active} onClick={() => setActive(false)}>{t("admin.boost.all")}</Chip>
         <Chip selected={active} onClick={() => setActive(true)}>{t("admin.boost.active")}</Chip>
@@ -30,12 +30,12 @@ export default function Boosts() {
               rows={rows}
               rowKey={(b) => b.id}
               columns={[
-                { key: "account", header: t("admin.col.account"), render: (b) => (b.account ? <Link to={`/accounts?id=${b.account.id}`}>@{b.account.username}</Link> : "-") },
+                { key: "account", header: t("admin.col.account"), render: (b) => (b.account ? <Link to={`/accounts?id=${b.account.id}`}>@{b.account.username}</Link> : "—") },
                 { key: "post", header: t("admin.boost.post"), render: (b) => <span className="adm-mono">{b.postId}</span> },
                 { key: "goal", header: t("admin.boost.goal"), render: (b) => t(`boost.goal.${b.goal}`) },
-                { key: "budget", header: t("admin.boost.budget"), align: "end", render: (b) => n(b.budget) },
-                { key: "served", header: t("admin.boost.served"), align: "end", render: (b) => t("admin.boost.servedOf", { served: n(b.served), total: n(b.impressions) }) },
-                { key: "spent", header: t("admin.boost.spent"), align: "end", render: (b) => n(b.spent) },
+                { key: "budget", header: t("admin.boost.budget"), render: (b) => n(b.budget) },
+                { key: "served", header: t("admin.boost.served"), render: (b) => t("admin.boost.servedOf", { served: n(b.served), total: n(b.impressions) }) },
+                { key: "spent", header: t("admin.boost.spent"), render: (b) => n(b.spent) },
                 { key: "status", header: t("admin.col.status"), render: (b) => <Tag strong={b.status === "active"}>{t(`admin.boost.status.${b.status}`)}</Tag> },
                 { key: "ends", header: t("admin.boost.ends"), render: (b) => dateTime(b.endedAt ?? b.endsAt, locale) },
                 { key: "created", header: t("admin.col.created"), render: (b) => dateTime(b.createdAt, locale) },

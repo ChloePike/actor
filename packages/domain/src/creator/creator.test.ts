@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
+import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import { analytics, apply, approvedAmong, decide, status, view } from "./index.ts";
@@ -117,5 +119,14 @@ describe("creator program", () => {
     expect(a.spent).toBe(12);
     const own = await analytics(as(), "op", 7);
     expect([own.paidChats, own.generation]).toEqual([null, null]);
+  });
+});
+
+describe("creator agreement version", () => {
+  it("is the version of the published agreement", () => {
+    for (const locale of ["zh-CN", "en"]) {
+      const md = readFileSync(new URL(`../../../i18n/src/legal/${locale}/creator-agreement.md`, import.meta.url), "utf8");
+      expect(md.match(/^version: "([^"]+)"/m)?.[1]).toBe(CONFIG_DEFAULTS["creator.agreement_version"]);
+    }
   });
 });

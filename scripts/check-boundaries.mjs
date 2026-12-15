@@ -1,5 +1,6 @@
 // Fails when a domain module reaches into another module's internals, or when code or Markdown docs contain
-// CJK text outside the i18n catalogs (all user-facing copy must live in packages/i18n; docs are English).
+// CJK text outside the i18n catalogs and the zh-CN legal texts (all user-facing copy must live in packages/i18n; docs are
+// English).
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -19,10 +20,12 @@ const CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
 // Model-facing data: prompts and word lists the Character reply harness reads. They hold CJK on purpose (examples of
 // how people text in those languages, helpline names, stop words); nothing in there is shown to users.
 const MODEL_DATA = "packages/harness/src/data/";
+// Legal texts shown to users, one Markdown file per document and locale; only the zh-CN ones are Chinese.
+const LEGAL_ZH = "packages/i18n/src/legal/zh-CN/";
 // design/ boards (*.dc.html) carry the original copy; only its Markdown docs are checked
 for (const file of walk(root, [])) {
   const rel = relative(root, file);
-  if (rel.startsWith(MODEL_DATA)) continue;
+  if (rel.startsWith(MODEL_DATA) || rel.startsWith(LEGAL_ZH)) continue;
   if (rel.endsWith(".md") && CJK.test(readFileSync(file, "utf8"))) errors.push(`${rel}: CJK text in docs (docs are English)`);
 }
 for (const file of walk(root)) {

@@ -1,6 +1,6 @@
 import type { Page, TipLedgerRow } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Chip, DataTable, SearchField } from "@app/ui";
+import { Chip, DataTable, Points, SearchField } from "@app/ui";
 import { Link, useSearchParams } from "react-router";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
@@ -26,7 +26,7 @@ export default function Tips() {
   const n = (v: number) => v.toLocaleString(locale);
   return (
     <>
-      <PageHeader title="admin.nav.tips" />
+      <PageHeader />
       <div className="adm-toolbar">
         <SearchField placeholder={t("admin.tips.account")} value={account} onChange={(v) => set({ account: v })} />
         {RANGES.map((d) => <Chip key={d} selected={days === d} onClick={() => set({ days: d })}>{t(d === "1" ? "admin.range.today" : d === "7" ? "admin.range.7d" : "admin.range.30d")}</Chip>)}
@@ -38,13 +38,13 @@ export default function Tips() {
               rows={rows}
               rowKey={(r) => r.id}
               columns={[
-                { key: "created", header: t("admin.col.created"), render: (r) => dateTime(r.createdAt, locale) },
+                { key: "created", header: t("admin.col.time"), render: (r) => dateTime(r.createdAt, locale) },
                 { key: "from", header: t("admin.tips.from"), render: (r) => who(r.from) },
                 { key: "to", header: t("admin.tips.to"), render: (r) => who(r.to) },
                 { key: "subject", header: t("admin.tips.subject"), render: (r) => (r.subject && SUBJECTS.has(r.subject) ? t(`admin.tips.on.${r.subject as "post" | "story" | "episode"}`) : (r.subject ?? t("admin.tips.on.profile"))) },
-                { key: "points", header: t("admin.tips.points"), align: "end", render: (r) => n(r.points) },
-                { key: "fee", header: t("admin.tips.fee"), align: "end", render: (r) => n(r.fee) },
-                { key: "net", header: t("admin.tips.net"), align: "end", render: (r) => n(r.net) },
+                { key: "points", header: t("admin.tips.points"), render: (r) => <Points value={n(r.points)} size={15} label={t("common.points")} /> },
+                { key: "fee", header: t("admin.tips.fee"), render: (r) => n(r.fee) },
+                { key: "net", header: t("admin.tips.net"), render: (r) => n(r.net) },
               ]}
             />
           </div>

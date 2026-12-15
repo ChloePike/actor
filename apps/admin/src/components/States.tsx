@@ -31,6 +31,7 @@ export function TableSkeleton({ rows = 8, cols = 5 }: { rows?: number; cols?: nu
   const t = useT();
   return (
     <div role="status" aria-label={t("common.loading")} className="adm-skel-table">
+      <div className="adm-skel-head"><Skeleton width={120} height={10} /></div>
       {Array.from({ length: rows }, (_, r) => (
         <div key={r} className="adm-skel-row">
           {Array.from({ length: cols }, (_, c) => <Skeleton key={c} width={c === 0 ? "60%" : "40%"} />)}
@@ -46,6 +47,30 @@ export function PanelSkeleton() {
     <div role="status" aria-label={t("common.loading")} className="stack adm-pad" style={{ gap: 14 }}>
       <Skeleton width="50%" height={20} />
       {Array.from({ length: 7 }, (_, i) => <Skeleton key={i} width={i % 2 ? "70%" : "90%"} />)}
+    </div>
+  );
+}
+
+/** Dashboard-shaped loading state: stat cards, a column chart and table rows */
+export function DashSkeleton({ stats = 5 }: { stats?: number }) {
+  const t = useT();
+  return (
+    <div role="status" aria-label={t("common.loading")}>
+      <div className="adm-stats">
+        {Array.from({ length: stats }, (_, i) => (
+          <div key={i} className="adm-stat stack" style={{ gap: 8 }}>
+            <Skeleton width="40%" height={10} />
+            <Skeleton width="60%" height={18} />
+          </div>
+        ))}
+      </div>
+      <div className="adm-bars">
+        <Skeleton width={64} height={14} />
+        <div className="adm-bars__plot">
+          {[60, 68, 72, 64, 78, 74, 82].map((h, i) => <div key={i} className="adm-bars__col"><div className="adm-bars__bar adm-skel-bar" style={{ height: `${h}%` }} /></div>)}
+        </div>
+      </div>
+      <TableSkeleton rows={3} cols={5} />
     </div>
   );
 }

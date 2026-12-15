@@ -45,7 +45,7 @@ export default function Topics() {
 
   return (
     <>
-      <PageHeader title="admin.nav.topics" />
+      <PageHeader />
       <div className="adm-toolbar">
         <SearchField placeholder={t("admin.topics.search")} value={q} onChange={(v) => update({ q: v || null })} />
         {FILTERS.map((f) => (
@@ -62,13 +62,12 @@ export default function Topics() {
               rowKey={(r) => r.tag}
               columns={[
                 { key: "tag", header: t("admin.col.topic"), render: (r) => <span dir="auto">#{r.tag}</span> },
-                { key: "posts", header: t("admin.col.posts"), align: "end", render: (r) => r.posts.toLocaleString(locale) },
-                { key: "score", header: t("admin.col.score"), align: "end", render: (r) => r.score.toLocaleString(locale, { maximumFractionDigits: 1 }) },
+                { key: "posts", header: t("admin.col.posts"), render: (r) => r.posts.toLocaleString(locale) },
+                { key: "score", header: t("admin.col.score"), render: (r) => r.score.toLocaleString(locale, { maximumFractionDigits: 1 }) },
                 { key: "status", header: t("admin.col.status"), render: (r) => (r.blockedAt ? <Tag strong>{t("admin.topics.blockedAt", { at: dateTime(r.blockedAt, locale) })}</Tag> : <Tag>{t("admin.topics.listed")}</Tag>) },
                 {
                   key: "actions",
-                  header: "",
-                  align: "end",
+                  header: t("admin.col.actions"),
                   render: (r) =>
                     r.blockedAt ? (
                       <Button size="sm" variant="secondary" disabled={setBlocked.isPending} onClick={() => setBlocked.mutate({ tag: r.tag, blocked: false })}>{t("admin.topics.unblock")}</Button>

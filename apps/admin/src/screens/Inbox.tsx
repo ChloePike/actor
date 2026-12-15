@@ -29,7 +29,7 @@ export default function Inbox() {
       : t("admin.cost.alertCharacter", { name: n.character.username ? `@${n.character.username}` : n.character.id, day: n.day, cost: usd(n.cost), limit: usd(n.limit) });
   return (
     <>
-      <PageHeader title="admin.nav.inbox" />
+      <PageHeader />
       <PagedView query={list} skeleton={<TableSkeleton cols={3} />} empty={<Empty icon="bell" title="admin.inbox.empty" />}>
         {(rows) => (
           <div className="adm-table-pad">
