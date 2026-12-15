@@ -1,17 +1,10 @@
+import type { MeView } from "@app/contracts";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, onAuthChange, refresh } from "./api.ts";
 import { realtime } from "./realtime.ts";
 
-export interface Me {
-  id: string;
-  username: string | null;
-  displayName: string;
-  tier: number;
-  verified: "blue" | "gold" | null;
-  status: "pending" | "active" | "suspended" | "deleting";
-  role: "admin" | "moderator" | null;
-}
+export type Me = MeView;
 
 interface SessionState {
   ready: boolean;

@@ -5,6 +5,7 @@
  * Supports authorization code + PKCE (S256), refresh tokens, and ES256 JWT id/access tokens verifiable via JWKS.
  * scope：openid profile email drama:read drama:write characters:read
  */
+import type { ConsentInfo } from "@app/contracts";
 import { AppError, base64url, fromBase64url, newId, randomToken, safeEqual, sha256Hex } from "@app/core";
 import { many, one, run } from "@app/db";
 import type { Ctx } from "../context.ts";
@@ -82,7 +83,7 @@ export interface AuthorizeRequest {
 }
 
 /** Called by the consent page: validates the request and returns the client name and scopes to show */
-export async function validateAuthorize(ctx: Ctx, req: AuthorizeRequest): Promise<{ clientName: string; scopes: string[]; firstParty: boolean }> {
+export async function validateAuthorize(ctx: Ctx, req: AuthorizeRequest): Promise<ConsentInfo> {
   const c = await one<ClientRow>(ctx.db.get("core"), "SELECT * FROM oidc_clients WHERE client_id = ?", req.clientId);
   if (!c) throw new AppError("bad_request", "unknown client");
   if (!(JSON.parse(c.redirect_uris) as string[]).includes(req.redirectUri)) throw new AppError("bad_request", "redirect_uri mismatch");

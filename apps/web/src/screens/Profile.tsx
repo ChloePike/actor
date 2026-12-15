@@ -1,4 +1,4 @@
-import type { AccountSummary } from "@app/contracts";
+import type { ProfileView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, CreatorLine, NameLine, Skeleton, Tabs } from "@app/ui";
 import { useState } from "react";
@@ -9,13 +9,6 @@ import { ErrorView } from "../components/States.tsx";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
-
-interface Profile extends AccountSummary {
-  bio: string;
-  banner: string | null;
-  counts: { followers: number; following: number; posts: number };
-  viewer: { following: boolean; isSelf: boolean };
-}
 
 function ProfileSkeleton() {
   return (
@@ -37,7 +30,7 @@ export default function Profile() {
   const navigate = useNavigate();
   const { username = "" } = useParams();
   const [tab, setTab] = useState(0);
-  const q = useApi<Profile>(["profile", username], `/accounts/u/${username}`);
+  const q = useApi<ProfileView>(["profile", username], `/accounts/u/${username}`);
   if (q.isPending) return <><PageHeader back title={`@${username}`} /><ProfileSkeleton /></>;
   if (q.error || !q.data) return <><PageHeader back title={`@${username}`} /><ErrorView error={q.error} onRetry={() => void q.refetch()} /></>;
   const p = q.data;

@@ -1,3 +1,4 @@
+import type { TierEntitlements } from "@app/contracts";
 import type { ConfigSource } from "@app/core";
 import { many, one, run, stmt, batch } from "@app/db";
 
@@ -27,10 +28,10 @@ export const CONFIG_DEFAULTS = {
    * chatPerDay null = unlimited. Gold check accounts get Blue entitlements (see BLUE_TIER).
    */
   "tiers": {
-    "0": { characterSlots: 1, storiesPerDay: 1, autoPostsPerDay: 1, autoStory: false, proactiveComments: false, chatPerDay: 50 as number | null, monthlyPoints: 50, editContent: false, priority: false, monetization: false, blueCheck: false },
-    "1": { characterSlots: 3, storiesPerDay: 5, autoPostsPerDay: 3, autoStory: false, proactiveComments: false, chatPerDay: 300 as number | null, monthlyPoints: 300, editContent: true, priority: false, monetization: false, blueCheck: false },
-    "2": { characterSlots: 10, storiesPerDay: 20, autoPostsPerDay: 10, autoStory: true, proactiveComments: true, chatPerDay: null as number | null, monthlyPoints: 1000, editContent: true, priority: true, monetization: true, blueCheck: true },
-  },
+    "0": { characterSlots: 1, storiesPerDay: 1, autoPostsPerDay: 1, autoStory: false, proactiveComments: false, chatPerDay: 50, monthlyPoints: 50, editContent: false, priority: false, monetization: false, blueCheck: false },
+    "1": { characterSlots: 3, storiesPerDay: 5, autoPostsPerDay: 3, autoStory: false, proactiveComments: false, chatPerDay: 300, monthlyPoints: 300, editContent: true, priority: false, monetization: false, blueCheck: false },
+    "2": { characterSlots: 10, storiesPerDay: 20, autoPostsPerDay: 10, autoStory: true, proactiveComments: true, chatPerDay: null, monthlyPoints: 1000, editContent: true, priority: true, monetization: true, blueCheck: true },
+  } satisfies Record<string, TierEntitlements>,
   /** Price of an extra Character slot, in points */
   "character.extra_slot_points": 500,
   /** Boost price per hour, in points */
@@ -47,7 +48,7 @@ export const CONFIG_DEFAULTS = {
 } as const;
 
 export type ConfigKey = keyof typeof CONFIG_DEFAULTS;
-export type TierEntitlements = (typeof CONFIG_DEFAULTS)["tiers"]["0"];
+export type { TierEntitlements };
 
 /** The tier that carries the blue check; gold check accounts get its entitlements */
 export const BLUE_TIER = 2;

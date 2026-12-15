@@ -1,4 +1,4 @@
-import type { SeriesView } from "@app/contracts";
+import type { SeriesDetail } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button, Icon, MenuRow, Points, Skeleton } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -8,13 +8,12 @@ import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-type Detail = SeriesView & { episodeList: Array<{ id: string; idx: number; title: string; locked: boolean; price: number }> };
 
 export default function Series() {
   const t = useT();
   const { id = "" } = useParams();
   const qc = useQueryClient();
-  const q = useApi<Detail>(["series", id], `/drama/series/${id}`);
+  const q = useApi<SeriesDetail>(["series", id], `/drama/series/${id}`);
   const follow = useMutation({
     mutationFn: (on: boolean) => api(`/drama/series/${id}/follow`, { method: on ? "PUT" : "DELETE" }),
     onSettled: () => qc.invalidateQueries({ queryKey: ["series", id] }),

@@ -1,4 +1,4 @@
-import { Username } from "@app/contracts";
+import { Username, type MeView, type ProfileView } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as graph from "@app/domain/graph";
@@ -33,7 +33,7 @@ export const accountRoutes = router()
     const me = viewerOf(c);
     const a = await accounts.byId(c.get("ctx"), me.id);
     if (!a) throw new AppError("not_found");
-    return c.json({ id: a.id, username: a.username, displayName: a.display_name, tier: a.tier, verified: a.verified, status: a.status, role: a.role });
+    return c.json({ id: a.id, username: a.username, displayName: a.display_name, tier: a.tier, verified: a.verified, status: a.status, role: a.role } satisfies MeView);
   })
   .patch("/:id/profile", async (c) => {
     const me = viewerOf(c);
@@ -48,7 +48,8 @@ export const accountRoutes = router()
   .get("/u/:username", async (c) => {
     const ctx = c.get("ctx");
     const a = await resolve(ctx, c.req.param("username"));
-    const [summary] = [...(await accounts.summaries(ctx, [a.id])).values()];
+    const summary = (await accounts.summaries(ctx, [a.id])).get(a.id);
+    if (!summary) throw new AppError("not_found");
     const followed = ctx.viewer ? (await graph.isFollowing(ctx, ctx.viewer.id, [a.id])).has(a.id) : false;
     return c.json({
       ...summary,
@@ -58,7 +59,7 @@ export const accountRoutes = router()
       isPrivate: !!a.is_private,
       viewer: { following: followed, isSelf: ctx.viewer?.id === a.id },
       createdAt: new Date(a.created_at).toISOString(),
-    });
+    } satisfies ProfileView);
   })
   .get("/u/:username/posts", async (c) => {
     const ctx = c.get("ctx");

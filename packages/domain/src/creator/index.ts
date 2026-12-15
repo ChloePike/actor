@@ -1,10 +1,11 @@
 /** Creator program: gates wallet, payouts, tips, paid messages and drama pricing. */
+import type { CreatorStatus } from "@app/contracts";
 import { AppError } from "@app/core";
 import { one, run } from "@app/db";
 import type { TierEntitlements } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
-export type CreatorStatus = "none" | "applied" | "approved" | "rejected" | "suspended";
+export type { CreatorStatus };
 
 export async function status(ctx: Ctx, accountId: string): Promise<CreatorStatus> {
   const r = await one<{ status: CreatorStatus }>(ctx.db.get("core"), "SELECT status FROM creator_program WHERE account_id = ?", accountId);

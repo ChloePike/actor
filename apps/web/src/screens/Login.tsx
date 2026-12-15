@@ -1,3 +1,4 @@
+import type { PublicConfig, TokenResponse } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button, TextField } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
@@ -7,8 +8,6 @@ import { api, ApiError, setAccessToken } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { queryClient } from "../lib/query.ts";
 
-interface PublicConfig { googleClientId: string; turnstileSiteKey: string }
-interface TokenResponse { accessToken: string; account: { needsSignup: boolean } }
 
 declare global {
   interface Window { turnstile?: { render: (el: HTMLElement, opts: { sitekey: string; callback: (token: string) => void }) => void } }

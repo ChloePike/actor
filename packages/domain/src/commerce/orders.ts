@@ -3,6 +3,7 @@
  * Prices are resolved on the server; the client only names a SKU. Fulfillment runs from the
  * provider webhook and is idempotent at every step, so the provider may redeliver freely.
  */
+import type { Catalog, CheckoutView, OrderItem, OrderView, Plan, PointsPack, SubscriptionView } from "@app/contracts";
 import { AppError, newId, type PaymentEvent } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import type { TierEntitlements } from "../config/index.ts";
@@ -13,12 +14,9 @@ import { settlePayout } from "./payouts.ts";
 const DAY_MS = 86_400_000;
 const GRANT_EVERY_MS = 30 * DAY_MS;
 
-export interface PointsPack { sku: string; points: number; priceMinor: number; currency: string }
-export interface Plan { id: string; tier: number; period: "month" | "year"; periodDays: number; priceMinor: number; currency: string }
+interface OrderRow { id: string; account_id: string; kind: OrderView["kind"]; sku: string; quantity: number; amount_minor: number; currency: string; status: OrderView["status"]; provider: string; provider_ref: string | null; created_at: number; paid_at: number | null }
 
-interface OrderRow { id: string; account_id: string; kind: "points" | "subscription"; sku: string; quantity: number; amount_minor: number; currency: string; status: "pending" | "paid" | "failed" | "refunded"; provider: string; provider_ref: string | null; created_at: number; paid_at: number | null }
-
-export async function catalog(ctx: Ctx): Promise<{ packs: PointsPack[]; plans: Plan[] }> {
+export async function catalog(ctx: Ctx): Promise<Catalog> {
   const [packs, plans] = await Promise.all([
     ctx.config.get<PointsPack[]>("points.packs", []),
     many<{ id: string; tier: number; period: "month" | "year"; period_days: number; price_minor: number; currency: string }>(
@@ -29,13 +27,11 @@ export async function catalog(ctx: Ctx): Promise<{ packs: PointsPack[]; plans: P
   return { packs, plans: plans.map((p) => ({ id: p.id, tier: p.tier, period: p.period, periodDays: p.period_days, priceMinor: p.price_minor, currency: p.currency })) };
 }
 
-export type OrderItem = { kind: "points"; sku: string } | { kind: "subscription"; planId: string };
-
-/** Records a pending order, then asks the provider for a hosted checkout */
 /** What the provider's checkout page names the purchase; built by the caller in the buyer's language */
 export type Describe = (o: { kind: "points"; points: number } | { kind: "subscription"; tier: number; period: Plan["period"] }) => string;
 
-export async function createOrder(ctx: Ctx, accountId: string, item: OrderItem, opts: { returnUrl: (orderId: string) => string; describe: Describe }): Promise<{ orderId: string; redirectUrl: string }> {
+/** Records a pending order, then asks the provider for a hosted checkout */
+export async function createOrder(ctx: Ctx, accountId: string, item: OrderItem, opts: { returnUrl: (orderId: string) => string; describe: Describe }): Promise<CheckoutView> {
   const { packs, plans } = await catalog(ctx);
   let sku: string, quantity: number, amountMinor: number, currency: string, description: string;
   if (item.kind === "points") {
@@ -62,7 +58,7 @@ export async function createOrder(ctx: Ctx, accountId: string, item: OrderItem, 
   return { orderId, redirectUrl };
 }
 
-export async function getOrder(ctx: Ctx, accountId: string, orderId: string) {
+export async function getOrder(ctx: Ctx, accountId: string, orderId: string): Promise<OrderView> {
   const o = await one<OrderRow>(ctx.db.primary("commerce"), "SELECT * FROM orders WHERE id = ? AND account_id = ?", orderId, accountId);
   if (!o) throw new AppError("not_found");
   return { id: o.id, kind: o.kind, sku: o.sku, quantity: o.quantity, amountMinor: o.amount_minor, currency: o.currency, status: o.status, createdAt: o.created_at, paidAt: o.paid_at };
@@ -212,7 +208,7 @@ export async function subscriptionTick(ctx: Ctx): Promise<void> {
 }
 
 /** Running and queued periods, for the membership screen */
-export async function subscriptionsOf(ctx: Ctx, accountId: string) {
+export async function subscriptionsOf(ctx: Ctx, accountId: string): Promise<SubscriptionView[]> {
   const rows = await many<{ id: string; plan_id: string; tier: number; current_start: number; current_end: number }>(
     ctx.db.get("commerce"),
     `SELECT s.id, s.plan_id, p.tier, s.current_start, s.current_end FROM subscriptions s JOIN plans p ON p.id = s.plan_id

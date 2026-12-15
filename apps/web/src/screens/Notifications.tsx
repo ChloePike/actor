@@ -1,4 +1,4 @@
-import type { AccountSummary } from "@app/contracts";
+import type { NotificationView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Tabs } from "@app/ui";
@@ -10,7 +10,6 @@ import { relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-interface Item { id: string; kind: string; actor: AccountSummary | null; subjectId: string; createdAt: number; read: boolean }
 
 const TABS: Array<{ label: MessageKey; kinds: string[] | null }> = [
   { label: "notifications.tabs.all", kinds: null },
@@ -21,7 +20,7 @@ const TABS: Array<{ label: MessageKey; kinds: string[] | null }> = [
 export default function Notifications() {
   const t = useT();
   const [tab, setTab] = useState(0);
-  const q = useApi<{ items: Item[] }>(["notifications"], "/me/notifications");
+  const q = useApi<{ items: NotificationView[] }>(["notifications"], "/me/notifications");
   useEffect(() => void api("/me/notifications/read", { method: "POST" }).catch(() => {}), []);
   const kinds = TABS[tab]!.kinds;
   return (

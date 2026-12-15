@@ -62,3 +62,5 @@ export interface DramaFeedItem {
   lead: AccountSummary;
   episode: EpisodeView;
 }
+
+export interface SeriesDetail extends SeriesView { episodeList: EpisodeView[] }

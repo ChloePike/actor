@@ -3,20 +3,20 @@
  * rejection or a failed transfer puts the points back. Lifecycle:
  * requested -> approved (admin) -> processing -> paid | failed, or requested -> rejected.
  */
+import type { PayoutMethodKind, PayoutMethodView, PayoutQuote, PayoutStatus, PayoutView } from "@app/contracts";
 import { AppError, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
 
-type PayoutStatus = "requested" | "approved" | "processing" | "paid" | "rejected" | "failed";
 interface PayoutRow { id: string; account_id: string; points: number; amount_minor: number; currency: string; fee_minor: number; status: PayoutStatus; destination_ref: string | null; note: string | null; created_at: number; updated_at: number }
 
-function toPayout(r: PayoutRow) {
+function toPayout(r: PayoutRow): PayoutView {
   return { id: r.id, accountId: r.account_id, points: r.points, amountMinor: r.amount_minor, feeMinor: r.fee_minor, currency: r.currency, status: r.status, note: r.note, createdAt: r.created_at, updatedAt: r.updated_at };
 }
 
-export async function payoutMethod(ctx: Ctx, accountId: string): Promise<{ method: string; masked: string; ready: boolean } | null> {
-  const r = await one<{ method: string; masked: string; ready: number }>(ctx.db.get("commerce"), "SELECT method, masked, ready FROM payout_methods WHERE account_id = ?", accountId);
-  return r && { method: r.method, masked: r.masked, ready: !!r.ready };
+export async function payoutMethod(ctx: Ctx, accountId: string): Promise<PayoutMethodView | null> {
+  const r = await one<{ method: PayoutMethodKind | ""; masked: string; ready: number }>(ctx.db.get("commerce"), "SELECT method, masked, ready FROM payout_methods WHERE account_id = ?", accountId);
+  return r && { method: r.method || null, masked: r.masked, ready: !!r.ready };
 }
 
 /** Starts (or resumes) onboarding on the provider's page; details never pass through us */
@@ -29,7 +29,7 @@ export async function startPayoutSetup(ctx: Ctx, accountId: string, returnUrl: s
 }
 
 /** Called when the user returns from onboarding */
-export async function refreshPayoutMethod(ctx: Ctx, accountId: string) {
+export async function refreshPayoutMethod(ctx: Ctx, accountId: string): Promise<PayoutMethodView | null> {
   const db = ctx.db.primary("commerce");
   const row = await one<{ provider_ref: string }>(db, "SELECT provider_ref FROM payout_methods WHERE account_id = ?", accountId);
   if (!row) return null;
@@ -39,7 +39,7 @@ export async function refreshPayoutMethod(ctx: Ctx, accountId: string) {
 }
 
 /** Quote shown on the withdraw form and charged on request */
-export async function payoutQuote(ctx: Ctx, points: number): Promise<{ amountMinor: number; feeMinor: number; currency: string; minPoints: number }> {
+export async function payoutQuote(ctx: Ctx, points: number): Promise<PayoutQuote> {
   const [cents, feePct, currency, minPoints] = await Promise.all([
     ctx.config.get<number>("points.usd_cents_per_point", 1),
     ctx.config.get<number>("payout.fee_pct", 0),

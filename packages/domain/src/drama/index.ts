@@ -2,7 +2,7 @@
  * Drama: a series belongs to one lead Character (plus supporting cast). Episodes are not generated here:
  * the external studio, authorized via OIDC (scope drama:write), delivers them through ingestEpisode.
  */
-import type { AccountSummary, DramaFeedItem, EpisodeView, Page, SeriesCard, SeriesView } from "@app/contracts";
+import type { AccountSummary, DramaFeedItem, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -198,7 +198,7 @@ async function viewerUnlocked(ctx: Ctx, seriesId: string, pricing: Pricing, idx:
   return viewer ? commerce.hasUnlocked(ctx, viewer, seriesId, idx) : false;
 }
 
-export async function series(ctx: Ctx, id: string): Promise<(SeriesView & { episodeList: EpisodeView[] }) | null> {
+export async function series(ctx: Ctx, id: string): Promise<SeriesDetail | null> {
   const db = ctx.db.get("content");
   const row = await one<SeriesRow>(db, `SELECT ${SERIES_COLS} FROM series WHERE id = ? AND status <> 'removed'`, id);
   if (!row) return null;

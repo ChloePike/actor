@@ -1,3 +1,4 @@
+import type { Catalog, CheckoutView, CreatorStatus, LedgerEntry, OrderItem, PayoutList, PayoutMethodView, PayoutQuote, Plan, PointsBalance, PublicConfig, SubscriptionView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button, Chip, EmptyState, Icon, MenuRow, Points, Tabs, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -12,18 +13,11 @@ import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-interface TierInfo { characterSlots: number; storiesPerDay: number; autoPostsPerDay: number; autoStory: boolean; proactiveComments: boolean; chatPerDay: number | null; monthlyPoints: number; editContent: boolean; priority: boolean; monetization: boolean; blueCheck: boolean }
-
-interface Pack { sku: string; points: number; priceMinor: number; currency: string }
-interface Plan { id: string; tier: number; period: "month" | "year"; periodDays: number; priceMinor: number; currency: string }
-type Catalog = { packs: Pack[]; plans: Plan[] };
-type OrderItem = { kind: "points"; sku: string } | { kind: "subscription"; planId: string };
-
 /** Creates the order and leaves for the provider's hosted checkout; the provider sends the user back with ?order= */
 function useCheckout() {
   return useMutation({
     // locale names the purchase on the provider's checkout page
-    mutationFn: (item: OrderItem) => api<{ orderId: string; redirectUrl: string }>("/me/orders", { method: "POST", body: { item, locale: document.documentElement.lang } }),
+    mutationFn: (item: OrderItem) => api<CheckoutView>("/me/orders", { method: "POST", body: { item, locale: document.documentElement.lang } }),
     onSuccess: (r) => window.location.assign(r.redirectUrl),
   });
 }
@@ -34,9 +28,9 @@ export function Membership() {
   const t = useT();
   const { me } = useSession();
   const [period, setPeriod] = useState<Plan["period"]>("month");
-  const cfg = useApi<{ tiers: Record<string, TierInfo> }>(["config"], "/config");
+  const cfg = useApi<PublicConfig>(["config"], "/config");
   const catalog = useApi<Catalog>(["catalog"], "/payments/catalog");
-  const subs = useApi<{ items: Array<{ tier: number; end: number }> }>(["subscriptions"], "/me/subscriptions", !!me);
+  const subs = useApi<{ items: SubscriptionView[] }>(["subscriptions"], "/me/subscriptions", !!me);
   const checkout = useCheckout();
   const until = subs.data?.items.reduce((max, s) => (s.tier === me?.tier ? Math.max(max, s.end) : max), 0);
   return (
@@ -89,12 +83,10 @@ export function Membership() {
   );
 }
 
-interface LedgerRow { id: string; delta: number; reason: string; created_at: number }
-
 export function PointsScreen() {
   const t = useT();
-  const balance = useApi<{ balance: number; earnings: number }>(["points"], "/me/points");
-  const ledger = useApi<{ items: LedgerRow[] }>(["points", "ledger"], "/me/points/ledger");
+  const balance = useApi<PointsBalance>(["points"], "/me/points");
+  const ledger = useApi<{ items: LedgerEntry[] }>(["points", "ledger"], "/me/points/ledger");
   const catalog = useApi<Catalog>(["catalog"], "/payments/catalog");
   const [sku, setSku] = useState<string | null>(null);
   const checkout = useCheckout();
@@ -136,7 +128,7 @@ export function PointsScreen() {
       <QueryView query={ledger} skeleton={<ListSkeleton rows={5} lines={1} avatar={0} />} empty={(d) => (d.items.length ? null : <Empty icon="points" title="points.empty" />)}>
         {(d) =>
           d.items.map((r) => (
-            <MenuRow key={r.id} description={relativeTime(r.created_at)} trailing={<Points value={Math.abs(r.delta)} sign={r.delta >= 0 ? "+" : "−"} />}>
+            <MenuRow key={r.id} description={relativeTime(r.createdAt)} trailing={<Points value={Math.abs(r.delta)} sign={r.delta >= 0 ? "+" : "−"} />}>
               {t(`points.reason.${r.reason}` as MessageKey)}
             </MenuRow>
           ))
@@ -149,7 +141,7 @@ export function PointsScreen() {
 export function CreatorProgram() {
   const t = useT();
   const qc = useQueryClient();
-  const q = useApi<{ status: "none" | "applied" | "approved" | "rejected" | "suspended" }>(["creator"], "/me/creator");
+  const q = useApi<{ status: CreatorStatus }>(["creator"], "/me/creator");
   const apply = useMutation({ mutationFn: () => api("/me/creator/apply", { method: "POST" }), onSettled: () => qc.invalidateQueries({ queryKey: ["creator"] }) });
   return (
     <>
@@ -172,14 +164,12 @@ export function CreatorProgram() {
   );
 }
 
-interface Payout { id: string; points: number; amountMinor: number; currency: string; status: "requested" | "approved" | "processing" | "paid" | "rejected" | "failed"; note: string | null; createdAt: number }
-interface PayoutMethod { method: "bank_account" | "card"; masked: string; ready: boolean }
 
 export function Wallet() {
   const t = useT();
-  const creator = useApi<{ status: string }>(["creator"], "/me/creator");
-  const balance = useApi<{ balance: number; earnings: number }>(["points"], "/me/points");
-  const payouts = useApi<{ items: Payout[]; minPoints: number; currency: string }>(["payouts"], "/me/payouts");
+  const creator = useApi<{ status: CreatorStatus }>(["creator"], "/me/creator");
+  const balance = useApi<PointsBalance>(["points"], "/me/points");
+  const payouts = useApi<PayoutList>(["payouts"], "/me/payouts");
   // Members removed from the program can still withdraw what they earned
   const open = creator.data?.status === "approved" || creator.data?.status === "suspended";
   return (
@@ -216,8 +206,8 @@ function WithdrawForm({ earnings, minPoints }: { earnings: number; minPoints: nu
   const [points, setPoints] = useState(String(Math.max(minPoints, earnings)));
   const [key, setKey] = useState(() => crypto.randomUUID());
   const n = Math.floor(Number(points)) || 0;
-  const method = useApi<{ method: PayoutMethod | null }>(["payout-method"], "/me/payout-method");
-  const quote = useApi<{ amountMinor: number; feeMinor: number; currency: string }>(["payout-quote", n], `/me/payouts/quote?points=${n}`);
+  const method = useApi<{ method: PayoutMethodView | null }>(["payout-method"], "/me/payout-method");
+  const quote = useApi<PayoutQuote>(["payout-quote", n], `/me/payouts/quote?points=${n}`);
   const submit = useMutation({
     mutationFn: () => api<{ id: string }>("/me/payouts", { method: "POST", body: { points: n }, idempotencyKey: key }),
     onSuccess: () => {
@@ -241,7 +231,7 @@ function WithdrawForm({ earnings, minPoints }: { earnings: number; minPoints: nu
       ) : null}
       <div className="row">
         <span className="grow muted">{t("wallet.method")}</span>
-        <span>{m.masked ? t("wallet.methodMasked", { method: t(`wallet.method.${m.method}`), last4: m.masked }) : t(`wallet.method.${m.method}`)}</span>
+        <span>{m.method ? (m.masked ? t("wallet.methodMasked", { method: t(`wallet.method.${m.method}`), last4: m.masked }) : t(`wallet.method.${m.method}`)) : null}</span>
       </div>
       <span className="muted">{t("wallet.minimum", { n: minPoints })}</span>
       <Button block disabled={submit.isPending || n < minPoints || n > earnings} onClick={() => submit.mutate()}>{t("wallet.submit")}</Button>
@@ -257,7 +247,7 @@ function PayoutSetup({ pending }: { pending: boolean }) {
   const [params, setParams] = useSearchParams();
   const returned = params.get("setup") === "1";
   const refresh = useMutation({
-    mutationFn: () => api<{ method: PayoutMethod | null }>("/me/payout-method/refresh", { method: "POST" }),
+    mutationFn: () => api<{ method: PayoutMethodView | null }>("/me/payout-method/refresh", { method: "POST" }),
     onSettled: () => {
       setParams({}, { replace: true });
       void qc.invalidateQueries({ queryKey: ["payout-method"] });

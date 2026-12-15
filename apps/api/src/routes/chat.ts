@@ -1,3 +1,4 @@
+import type { ConversationSummary } from "@app/contracts";
 import { AppError, sha256Hex } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import { many, placeholders } from "@app/db";
@@ -29,7 +30,7 @@ export const chatRoutes = router()
     const before = c.req.query("before");
     const list = await c.env.USER_HUB.getByName(me.id).conversations(before ? Number(before) : null, limitOf(c, 30, 100));
     const peers = await accounts.summaries(c.get("ctx"), list.map((l) => l.peerId).filter(Boolean));
-    return c.json({ items: list.map((l) => ({ ...l, peer: peers.get(l.peerId) ?? null, unread: l.lastSeq > l.lastReadSeq })) });
+    return c.json({ items: list.map((l): ConversationSummary => ({ conversationId: l.conversationId, lastSeq: l.lastSeq, lastReadSeq: l.lastReadSeq, preview: l.preview, updatedAt: l.updatedAt, peer: peers.get(l.peerId) ?? null, unread: l.lastSeq > l.lastReadSeq })) });
   })
   .get("/conversations/:id/messages", async (c) => {
     const me = viewerOf(c);

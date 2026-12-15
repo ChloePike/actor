@@ -23,7 +23,7 @@ export interface PaymentProvider {
    */
   startPayoutOnboarding(input: { accountId: string; providerRef: string | null; returnUrl: string }): Promise<{ providerRef: string; redirectUrl: string }>;
   /** Whether the destination can receive payouts yet, with a label for the UI (masked may be empty) */
-  payoutDestination(providerRef: string): Promise<{ ready: boolean; method: string; masked: string }>;
+  payoutDestination(providerRef: string): Promise<{ ready: boolean; method: "bank_account" | "card"; masked: string }>;
   payout(input: { payoutId: string; amountMinor: number; currency: string; destinationRef: string }): Promise<{ providerRef: string; status: "paid" | "processing" }>;
 }
 

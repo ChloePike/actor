@@ -15,6 +15,8 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 - **Componentized UI in three layers**: `packages/ui` (presentational, no router, no copy defaults beyond i18n),
   `apps/web/src/components` (app components), `apps/web/src/screens` (composition only). Screens always handle
   loading (skeleton), empty and error states (`components/States.tsx`).
+- **API types live in `packages/contracts`**: request schemas (valibot) and response types. The API and domain return
+  them (`satisfies X` or a declared return type), the web and admin apps import them. Never redeclare an API shape locally.
 - **Module boundaries**: domain modules (`packages/domain/src/<module>`) import each other only via `index.ts`.
   Domain code knows nothing about Hono, Durable Objects or Queues; it receives a `Ctx` (`src/context.ts`).
 - **Never touch the user's Cloudflare account** (no `cf deploy`, no resource creation) unless asked. Never commit secrets.
@@ -37,7 +39,7 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 infra/resources.ts   shared names/routes/sampling
 packages/i18n        catalogs + t()
 packages/ui          design-system components (tokens.css generated from tokens.json)
-packages/contracts   valibot REST schemas, realtime .proto (+ generated), persisted GraphQL
+packages/contracts   REST request schemas (valibot) and response types, realtime .proto (+ generated), persisted GraphQL
 packages/core        ids, tokens, D1 sessions, ConfigCache, JobBus, ports (payments, memory, LLM, moderation, media),
                      payment provider adapters (payments.ts)
 packages/db          migrations/{core,content,commerce} + SQL helpers

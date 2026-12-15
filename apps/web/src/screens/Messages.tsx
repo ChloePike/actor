@@ -1,4 +1,4 @@
-import type { AccountSummary } from "@app/contracts";
+import type { ConversationSummary } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, NameLine, UnreadBadge } from "@app/ui";
 import { Link } from "react-router";
@@ -7,11 +7,10 @@ import { relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-interface Conversation { conversationId: string; preview: string; updatedAt: number; unread: boolean; peer: AccountSummary | null }
 
 export default function Messages() {
   const t = useT();
-  const q = useApi<{ items: Conversation[] }>(["conversations"], "/chat/conversations");
+  const q = useApi<{ items: ConversationSummary[] }>(["conversations"], "/chat/conversations");
   return (
     <>
       <PageHeader title={t("messages.title")} />

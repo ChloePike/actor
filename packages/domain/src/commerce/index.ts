@@ -2,6 +2,7 @@
  * Points ledger. Every debit is a conditional update plus ledger rows in one batch (a D1 batch is a transaction):
  * with insufficient balance the update touches 0 rows and the chained inserts are skipped; idempotency keys prevent double charges.
  */
+import type { PointsBalance } from "@app/contracts";
 import { AppError, newId } from "@app/core";
 import { batch, one, run, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
@@ -10,7 +11,7 @@ export type Reason =
   | "topup" | "subscription_grant" | "tip_sent" | "tip_received" | "message_sent" | "message_received"
   | "unlock_paid" | "unlock_earned" | "boost" | "character_slot" | "invite_reward" | "payout" | "refund" | "admin_adjust" | "platform_fee";
 
-export async function balance(ctx: Ctx, accountId: string): Promise<{ balance: number; earnings: number }> {
+export async function balance(ctx: Ctx, accountId: string): Promise<PointsBalance> {
   const r = await one<{ balance: number; earnings: number }>(ctx.db.get("commerce"), "SELECT balance, earnings FROM points_balance WHERE account_id = ?", accountId);
   return r ?? { balance: 0, earnings: 0 };
 }

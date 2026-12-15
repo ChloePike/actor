@@ -1,3 +1,4 @@
+import type { ConsentInfo } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button, EmptyState } from "@app/ui";
 import { useEffect, useState } from "react";
@@ -32,7 +33,6 @@ export function Invite() {
   );
 }
 
-interface ConsentInfo { clientName: string; scopes: string[] }
 
 /** OIDC consent page for the external drama studio and other clients. */
 export function OAuthConsent() {

@@ -1,3 +1,4 @@
+import type { OrderView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Icon } from "@app/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -5,7 +6,6 @@ import { useEffect } from "react";
 import { useSearchParams } from "react-router";
 import { api, refresh } from "../lib/api.ts";
 
-interface Order { id: string; status: "pending" | "paid" | "failed" | "refunded" }
 
 /**
  * Result banner after returning from the provider's checkout (?order=ID). The webhook may land
@@ -19,7 +19,7 @@ export function OrderStatus({ invalidate }: { invalidate: unknown[][] }) {
   const q = useQuery({
     queryKey: ["order", id],
     enabled: !!id,
-    queryFn: ({ signal }) => api<Order>(`/me/orders/${id}`, { signal }),
+    queryFn: ({ signal }) => api<OrderView>(`/me/orders/${id}`, { signal }),
     refetchInterval: (query) => (query.state.data?.status === "pending" && query.state.dataUpdateCount < 30 ? 2000 : false),
   });
   const status = q.data?.status;

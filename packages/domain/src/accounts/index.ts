@@ -1,4 +1,4 @@
-import type { AccountCard, AccountSearchKind, AccountSummary, Page } from "@app/contracts";
+import type { AccountCard, AccountSearchKind, AccountSummary, MeView, Page } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import { ftsQuery, many, one, placeholders, run } from "@app/db";
 import type { Ctx } from "../context.ts";
@@ -17,7 +17,7 @@ export interface AccountRow {
   tier: number;
   birthday: string | null;
   show_nsfw: number;
-  status: string;
+  status: MeView["status"];
   followers: number;
   following: number;
   posts: number;

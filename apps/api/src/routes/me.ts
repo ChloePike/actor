@@ -1,3 +1,4 @@
+import { CreateOrder, type LedgerEntry, type NotificationView, type PayoutList } from "@app/contracts";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
 import * as commerce from "@app/domain/commerce";
@@ -14,7 +15,7 @@ export const meRoutes = router()
     const me = viewerOf(c);
     const items = await c.env.USER_HUB.getByName(me.id).notifications(c.req.query("before") ?? null, limitOf(c, 30, 100));
     const actors = await accounts.summaries(c.get("ctx"), items.map((i) => i.actor_id));
-    return c.json({ items: items.map((i) => ({ id: i.id, kind: i.kind, actor: actors.get(i.actor_id) ?? null, subjectId: i.subject_id, createdAt: i.created_at, read: !!i.read })) });
+    return c.json({ items: items.map((i): NotificationView => ({ id: i.id, kind: i.kind, actor: actors.get(i.actor_id) ?? null, subjectId: i.subject_id, createdAt: i.created_at, read: !!i.read })) });
   })
   .post("/notifications/read", async (c) => {
     await c.env.USER_HUB.getByName(viewerOf(c).id).markNotificationsRead();
@@ -24,12 +25,12 @@ export const meRoutes = router()
   .get("/points/ledger", async (c) => {
     const me = viewerOf(c);
     const before = c.req.query("before");
-    const rows = await many(
+    const rows = await many<{ id: string; delta: number; bucket: LedgerEntry["bucket"]; reason: string; ref_type: string | null; ref_id: string | null; created_at: number }>(
       c.get("ctx").db.get("commerce"),
       `SELECT id, delta, bucket, reason, ref_type, ref_id, created_at FROM points_ledger WHERE account_id = ? ${before ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
       ...(before ? [me.id, before, limitOf(c)] : [me.id, limitOf(c)]),
     );
-    return c.json({ items: rows });
+    return c.json({ items: rows.map((r): LedgerEntry => ({ id: r.id, delta: r.delta, bucket: r.bucket, reason: r.reason, refType: r.ref_type, refId: r.ref_id, createdAt: r.created_at })) });
   })
   .post("/tips", async (c) => {
     const me = viewerOf(c);
@@ -41,10 +42,7 @@ export const meRoutes = router()
   })
   .post("/orders", async (c) => {
     const me = viewerOf(c);
-    const input = await body(c, v.object({
-      item: v.variant("kind", [v.object({ kind: v.literal("points"), sku: v.string() }), v.object({ kind: v.literal("subscription"), planId: v.string() })]),
-      locale: v.optional(v.string()),
-    }));
+    const input = await body(c, CreateOrder);
     const t = createT(resolveLocale(input.locale));
     const back = input.item.kind === "points" ? "/points" : "/membership";
     return c.json(
@@ -70,7 +68,7 @@ export const meRoutes = router()
     const ctx = c.get("ctx");
     const me = viewerOf(c);
     const [items, quote] = await Promise.all([commerce.payoutsOf(ctx, me.id, c.req.query("before") ?? null, limitOf(c)), commerce.payoutQuote(ctx, 0)]);
-    return c.json({ items, minPoints: quote.minPoints, currency: quote.currency });
+    return c.json({ items, minPoints: quote.minPoints, currency: quote.currency } satisfies PayoutList);
   })
   .get("/payouts/quote", async (c) => c.json(await commerce.payoutQuote(c.get("ctx"), Math.max(0, Math.floor(Number(c.req.query("points")) || 0)))))
   .post("/payouts", async (c) => {

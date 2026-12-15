@@ -1,0 +1,69 @@
+import * as v from "valibot";
+
+/** Per-tier entitlements (admin config `tiers`). chatPerDay null = unlimited. */
+export interface TierEntitlements {
+  characterSlots: number;
+  storiesPerDay: number;
+  autoPostsPerDay: number;
+  autoStory: boolean;
+  proactiveComments: boolean;
+  chatPerDay: number | null;
+  monthlyPoints: number;
+  editContent: boolean;
+  priority: boolean;
+  monetization: boolean;
+  blueCheck: boolean;
+}
+
+export interface PointsPack { sku: string; points: number; priceMinor: number; currency: string }
+export interface Plan { id: string; tier: number; period: "month" | "year"; periodDays: number; priceMinor: number; currency: string }
+export interface Catalog { packs: PointsPack[]; plans: Plan[] }
+
+export const OrderItem = v.variant("kind", [
+  v.object({ kind: v.literal("points"), sku: v.string() }),
+  v.object({ kind: v.literal("subscription"), planId: v.string() }),
+]);
+export type OrderItem = v.InferOutput<typeof OrderItem>;
+/** locale names the purchase on the provider's checkout page */
+export const CreateOrder = v.object({ item: OrderItem, locale: v.optional(v.string()) });
+export interface CheckoutView { orderId: string; redirectUrl: string }
+
+export type OrderStatus = "pending" | "paid" | "failed" | "refunded";
+export interface OrderView {
+  id: string;
+  kind: "points" | "subscription";
+  sku: string;
+  /** Points for a pack, days for a plan */
+  quantity: number;
+  amountMinor: number;
+  currency: string;
+  status: OrderStatus;
+  createdAt: number;
+  paidAt: number | null;
+}
+
+export interface SubscriptionView { id: string; planId: string; tier: number; start: number; end: number }
+
+export interface PointsBalance { balance: number; earnings: number }
+export interface LedgerEntry { id: string; delta: number; bucket: "balance" | "earnings"; reason: string; refType: string | null; refId: string | null; createdAt: number }
+
+export type CreatorStatus = "none" | "applied" | "approved" | "rejected" | "suspended";
+
+export type PayoutStatus = "requested" | "approved" | "processing" | "paid" | "rejected" | "failed";
+export interface PayoutView {
+  id: string;
+  accountId: string;
+  points: number;
+  amountMinor: number;
+  feeMinor: number;
+  currency: string;
+  status: PayoutStatus;
+  note: string | null;
+  createdAt: number;
+  updatedAt: number;
+}
+export type PayoutMethodKind = "bank_account" | "card";
+/** method is null until the provider onboarding is finished */
+export interface PayoutMethodView { method: PayoutMethodKind | null; masked: string; ready: boolean }
+export interface PayoutQuote { amountMinor: number; feeMinor: number; currency: string; minPoints: number }
+export interface PayoutList { items: PayoutView[]; minPoints: number; currency: string }
