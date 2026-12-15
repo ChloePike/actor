@@ -1,6 +1,6 @@
-底部导航，固定五项：首页、Shorts、发布、消息、我。
+Bottom navigation, five fixed items: Home, Shorts, Post, Messages, Me.
 
-- 当前项用 `text` 并把图标线宽加粗；其余项用 `text-muted`；发布按钮始终用 `text`。
-- 有未读消息时 `unread` 为真，消息图标右上角出现红点。
-- 不显示文字标签，所以必须通过 `labels` 提供每一项翻译后的名称，供读屏软件使用。
-- 搜索入口在首页顶栏，不在底部导航里。Shorts 播放页的底部导航固定为深色。
+- The current item uses `text` with a thicker icon stroke; other items use `text-muted`; the post button always uses `text`.
+- When there are unread messages `unread` is true, and a red dot appears at the top-right of the messages icon.
+- No text labels are shown, so each item's translated name must be provided through `labels` for screen readers.
+- The search entry is in the Home top bar, not in the bottom navigation. The bottom navigation on the Shorts player page is always dark.

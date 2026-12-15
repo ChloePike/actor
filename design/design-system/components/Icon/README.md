@@ -1,8 +1,8 @@
-线性图标，取自 Lucide 图标库，按名字取用，颜色跟随所在文字的颜色。
+Line icons from the Lucide icon library, picked by name; the color follows the color of the surrounding text.
 
-- 默认 22px；底部导航 24px；按钮里 20px；搜索框里 18px。
-- 默认颜色是 `text`，未激活的导航项和次要操作用 `text-muted`。图标不使用 `accent`。
-- `strong` 把线宽加到 2.4px，只用于表示当前项，不换成实心图标。
-- 装饰性图标不传 `label`；单独承担含义的图标传 `label`。
-- 可用的名字见素材里的图标一组，与文件名相同；那里也列出了每个名字对应的 Lucide 图标。需要新图标时从 Lucide 里选并加进来，不混用其他图标库。
-- `filled` 把图标填成实心，只用于两处：已喜欢的心（粉色 `like`）和已收藏的书签（颜色 `text`）。
+- 22px by default; 24px in the bottom navigation; 20px in buttons; 18px in the search field.
+- Default color is `text`; inactive navigation items and secondary actions use `text-muted`. Icons do not use `accent`.
+- `strong` increases the stroke to 2.4px, only to indicate the current item; it does not switch to a solid icon.
+- Decorative icons get no `label`; icons that carry meaning on their own get a `label`.
+- The available names are in the Icons group under assets, the same as the file names; it also lists the Lucide icon for each name. When a new icon is needed, pick it from Lucide and add it; don't mix in other icon libraries.
+- `filled` makes the icon solid, used in only two places: a liked heart (pink `like`) and a bookmarked bookmark (color `text`).

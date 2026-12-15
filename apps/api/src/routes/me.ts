@@ -38,6 +38,37 @@ export const meRoutes = router()
     const id = await commerce.tip(ctx, me.id, input.to, input.points, input.subjectType && input.subjectId ? { type: input.subjectType, id: input.subjectId } : null, input.note ?? null, c.req.header("idempotency-key") ?? `${me.id}:${ctx.now}`);
     return c.json({ id }, 201);
   })
+  .post("/orders", async (c) => {
+    const me = viewerOf(c);
+    const item = await body(c, v.variant("kind", [v.object({ kind: v.literal("points"), sku: v.string() }), v.object({ kind: v.literal("subscription"), planId: v.string() })]));
+    const back = item.kind === "points" ? "/points" : "/membership";
+    return c.json(await commerce.createOrder(c.get("ctx"), me.id, item, (id) => `${c.env.PUBLIC_ORIGIN}${back}?order=${id}`), 201);
+  })
+  .get("/orders/:id", async (c) => c.json(await commerce.getOrder(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
+  .get("/subscriptions", async (c) => c.json({ items: await commerce.subscriptionsOf(c.get("ctx"), viewerOf(c).id) }))
+  .get("/payout-method", async (c) => c.json({ method: await commerce.payoutMethod(c.get("ctx"), viewerOf(c).id) }))
+  .put("/payout-method", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, v.object({ method: v.picklist(["bank", "wallet"]), details: v.record(v.string(), v.pipe(v.string(), v.maxLength(200))) }));
+    const ctx = c.get("ctx");
+    await creator.requireCanWithdraw(ctx, me.id);
+    return c.json(await commerce.setPayoutMethod(ctx, me.id, input.method, input.details));
+  })
+  .get("/payouts", async (c) => {
+    const ctx = c.get("ctx");
+    const me = viewerOf(c);
+    const [items, quote] = await Promise.all([commerce.payoutsOf(ctx, me.id, c.req.query("before") ?? null, limitOf(c)), commerce.payoutQuote(ctx, 0)]);
+    return c.json({ items, minPoints: quote.minPoints, currency: quote.currency });
+  })
+  .get("/payouts/quote", async (c) => c.json(await commerce.payoutQuote(c.get("ctx"), Math.max(0, Math.floor(Number(c.req.query("points")) || 0)))))
+  .post("/payouts", async (c) => {
+    const me = viewerOf(c);
+    const { points } = await body(c, v.object({ points: v.pipe(v.number(), v.integer(), v.minValue(1)) }));
+    const ctx = c.get("ctx");
+    await creator.requireCanWithdraw(ctx, me.id);
+    const id = await commerce.requestPayout(ctx, me.id, points, c.req.header("idempotency-key") ?? `${ctx.now}`);
+    return c.json({ id }, 201);
+  })
   .get("/creator", async (c) => c.json({ status: await creator.status(c.get("ctx"), viewerOf(c).id) }))
   .post("/creator/apply", async (c) => {
     await creator.apply(c.get("ctx"), viewerOf(c).id);

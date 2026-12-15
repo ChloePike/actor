@@ -1,5 +1,5 @@
-分栏，切换同一页面下的内容。
+Tabs, switching content within the same page.
 
-- 当前项用 `text` 加粗，下方一条 3px 的 `text` 色短横线；其余项用 `text-muted`。不使用 `accent`。
-- 各项等分宽度。项数多到文字放不下时改为横向滑动，不缩小字号。
-- 用于个人主页的“帖子、Shorts、喜欢”和首页的“推荐、关注”。
+- The current item uses bold `text`, with a 3px short `text`-colored bar below it; other items use `text-muted`. Does not use `accent`.
+- Items share the width equally. When there are so many items that the text doesn't fit, it switches to horizontal scrolling; the font size is not reduced.
+- Used for "Posts, Shorts, Likes" on the profile and "For you, Following" on Home.

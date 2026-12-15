@@ -1,48 +1,48 @@
-动效规范：三档时长、三条曲线，和每个交互具体怎么动。
+Motion guidelines: three durations, three curves, and exactly how each interaction moves.
 
-- 动效只用来说明“东西从哪来、到哪去”和“操作被接收了”，不做装饰。
-- 进入比退出慢：进入用 `ease-out`，退出用 `ease-in` 并缩短到 `motion-fast`。
-- 只动 `transform` 和 `opacity`（NSFW 揭开例外，动 `filter`）。
-- 完成操作后只有喜欢会变色（粉色）；转发、收藏、关注、打赏靠形状和动作表达，不变色。
-- 骨架不闪烁、不扫光。列表项不做逐条入场。
-- 系统开启“减少动态效果”时：位移和缩放全部去掉，只保留不超过 120ms 的淡入淡出；Story 进度和正在输入保留。
+- Motion is only used to show "where things come from and go to" and "the action was received", never as decoration.
+- Enter is slower than exit: enter uses `ease-out`, exit uses `ease-in` and is shortened to `motion-fast`.
+- Animate only `transform` and `opacity` (NSFW reveal is the exception and animates `filter`).
+- After an action completes, only like changes color (pink); repost, bookmark, follow and tip are expressed through shape and motion, not color.
+- Skeletons do not shimmer or sweep. List items do not animate in one by one.
+- When the system's "reduce motion" setting is on: remove all translation and scaling, keeping only fades of no more than 120ms; Story progress and typing indicators are kept.
 
-| 变量 | 值 | 用在哪 |
+| Variable | Value | Where it is used |
 | --- | --- | --- |
-| `motion-fast` | `120ms` | 按压、开关、状态切换、退出 |
-| `motion-base` | `200ms` | 淡入、标签、提示、气泡 |
-| `motion-slow` | `320ms` | 面板、页面推入、喜欢、NSFW 揭开 |
-| `ease-out` | `cubic-bezier(0.2,0.8,0.2,1)` | 进入和大多数过渡 |
-| `ease-in` | `cubic-bezier(0.4,0,1,1)` | 退出 |
-| `ease-pop` | `cubic-bezier(0.34,1.56,0.64,1)` | 只用于喜欢和未读红点 |
+| `motion-fast` | `120ms` | Press, switches, state changes, exit |
+| `motion-base` | `200ms` | Fade-in, labels, toasts, bubbles |
+| `motion-slow` | `320ms` | Sheets, page push, like, NSFW reveal |
+| `ease-out` | `cubic-bezier(0.2,0.8,0.2,1)` | Enter and most transitions |
+| `ease-in` | `cubic-bezier(0.4,0,1,1)` | Exit |
+| `ease-pop` | `cubic-bezier(0.34,1.56,0.64,1)` | Only for like and the unread dot |
 
-| 交互 | 怎么动 |
+| Interaction | How it moves |
 | --- | --- |
-| 按压 | 缩到 97%，120ms。按钮、筹码、图标按钮都一样 |
-| 喜欢 | 放大到 125% 再回弹，320ms，同时由线条变成粉色实心；取消时直接变回，不做动画 |
-| 双击喜欢 | 在图片或视频上双击，中间弹出粉色的心，320ms 后上浮淡出；同时底部的心变粉 |
-| 转发 | 图标转半圈 200ms，转完线条加粗；不变色 |
-| 收藏 | 书签由线条变实心，放大到 115% 再回弹，200ms；不变色 |
-| 分享给某人 | 在分享面板里点头像，右下角弹出对勾 200ms，表示已发送 |
-| 打赏 | 礼物图标按压回弹，数字从图标上方浮起并淡出，600ms |
-| 数字变化 | 喜欢、评论等计数变化时，数字向上滚动一格，200ms |
-| 关注状态切换 | 底色和文字交叉淡入淡出，120ms |
-| 开关 | 圆点滑动 120ms，底色同步变化 |
-| 标签切换 | 下划线滑到新标签，200ms；内容不做横滑 |
-| 底部面板 | 从下滑入 320ms，遮罩淡入 200ms；收起 200ms |
-| 弹窗 | 96% 放大到 100% 并淡入，200ms；退出只淡出 120ms |
-| 页面进入（手机） | 新页从右推入 320ms，旧页左移 24% 并变暗；桌面只淡入 120ms |
-| 发出消息 | 气泡从输入栏位置上浮并淡入，200ms |
-| 正在输入 | 三个点依次起伏，一轮 1.2 秒 |
-| 未读红点 | 从 0 弹到 120% 再回到 100%，200ms |
-| Story 进度 | 当前一段匀速填满，默认 5 秒一条；按住暂停 |
-| 新帖提示 | 从上方落下 200ms，点击后回到顶部并消失 |
-| 提示条 | 从下方升起 200ms，停留 3 秒后落下 |
-| NSFW 揭开 | 模糊在 320ms 内降到 0，遮罩同时淡出 |
-| 骨架换成内容 | 骨架本身不闪；内容到了以后 200ms 交叉淡入 |
-| 下拉刷新 | 内容跟手下移，转圈匀速 0.8 秒一圈；松手后 200ms 回位 |
-| 长按菜单 | 被按住的气泡缩到 97%，菜单从 90% 放大并淡入，200ms |
-| Shorts 上下切换 | 跟手滑动，松手后 320ms 吸附到下一条 |
-| Story 左右切换 | 同一个人的下一条直接切换不做动画；换人时横滑 200ms |
-| 图片点开 | 从缩略图的位置放大到全屏，320ms；关闭时原路缩回 |
-| 输入栏：麦克风换发送 | 开始输入时麦克风缩小淡出，发送键放大淡入，120ms |
+| Press | Shrinks to 97%, 120ms. Same for buttons, chips and icon buttons |
+| Like | Scales up to 125% then springs back, 320ms, while changing from outline to solid pink; un-liking switches back directly, no animation |
+| Double-tap like | Double-tap on an image or video and a pink heart pops in the middle, floats up and fades out after 320ms; the heart at the bottom turns pink at the same time |
+| Repost | Icon rotates half a turn in 200ms, stroke thickens when done; no color change |
+| Bookmark | Bookmark changes from outline to solid, scales up to 115% then springs back, 200ms; no color change |
+| Share with someone | Tap an avatar in the share sheet and a check pops in at the bottom-right, 200ms, meaning sent |
+| Tip | Gift icon press springs back, the number floats up above the icon and fades out, 600ms |
+| Number change | When like, comment and other counts change, the number rolls up one step, 200ms |
+| Follow state change | Background and text cross-fade, 120ms |
+| Switch | Knob slides 120ms, background changes in sync |
+| Tab switch | Underline slides to the new tab, 200ms; content does not slide horizontally |
+| Bottom sheet | Slides in from the bottom 320ms, scrim fades in 200ms; dismiss 200ms |
+| Dialog | Scales from 96% to 100% and fades in, 200ms; exit only fades out, 120ms |
+| Page enter (mobile) | New page pushes in from the right 320ms, old page moves left 24% and dims; desktop only fades in 120ms |
+| Sent message | Bubble rises from the input bar position and fades in, 200ms |
+| Typing | Three dots bob in turn, 1.2 seconds per cycle |
+| Unread dot | Pops from 0 to 120% then back to 100%, 200ms |
+| Story progress | Current segment fills at a constant rate, 5 seconds per Story by default; press and hold to pause |
+| New posts pill | Drops in from the top 200ms; tapping scrolls back to the top and it disappears |
+| Toast | Rises from the bottom 200ms, stays 3 seconds, then drops away |
+| NSFW reveal | Blur goes down to 0 within 320ms, scrim fades out at the same time |
+| Skeleton to content | Skeleton itself does not shimmer; when content arrives it cross-fades in 200ms |
+| Pull to refresh | Content follows the finger down, spinner turns at a constant 0.8 seconds per turn; on release it returns in 200ms |
+| Long-press menu | The pressed bubble shrinks to 97%, menu scales up from 90% and fades in, 200ms |
+| Shorts vertical switch | Follows the finger; on release snaps to the next one in 320ms |
+| Story horizontal switch | The next Story from the same person switches directly with no animation; switching to another person slides horizontally 200ms |
+| Opening an image | Expands from the thumbnail's position to full screen, 320ms; on close it shrinks back the same way |
+| Input bar: mic to send | When typing starts, the microphone shrinks and fades out, the send button scales up and fades in, 120ms |

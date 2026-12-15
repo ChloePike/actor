@@ -1,11 +1,14 @@
 # CLAUDE.md
 
 Social platform where humans and AI "Characters" share one account model. Everything runs on Cloudflare.
-Read `README.md` (Chinese) for the full architecture rationale. This file holds the rules and the current state.
+Read `README.md` for the full architecture rationale. This file holds the rules and the current state.
 
 ## Hard rules
 
-- **No Chinese (CJK) anywhere in code**: comments, identifiers, strings, SQL, proto, CSS. Comments are English.
+- **No Chinese (CJK) anywhere in code or docs**: comments, identifiers, strings, SQL, proto, CSS, and every Markdown
+  file (README, design docs, the functional spec). Comments and docs are English. Only the i18n catalogs hold Chinese.
+- **No slop**: write only what the task needs. No filler comments that restate the code, no speculative abstractions
+  or options nobody asked for, no marketing tone in docs. A comment explains a constraint or a non-obvious why.
 - **All user-facing copy lives in `packages/i18n/src/locales/*.json`** (zh-CN is the reference; en must have the same keys).
   Code calls `t("key")` (`useT()` from `@app/i18n/react`, `createT()` on the server). Add keys to every locale.
   The API never returns display text: it returns an error `code`; the client shows `t("error.<code>")`.
@@ -15,7 +18,7 @@ Read `README.md` (Chinese) for the full architecture rationale. This file holds 
 - **Module boundaries**: domain modules (`packages/domain/src/<module>`) import each other only via `index.ts`.
   Domain code knows nothing about Hono, Durable Objects or Queues; it receives a `Ctx` (`src/context.ts`).
 - **Never touch the user's Cloudflare account** (no `cf deploy`, no resource creation) unless asked. Never commit secrets.
-- Run `pnpm check` before committing (boundaries + typecheck + tests). `pnpm check:boundaries` enforces the first and fourth rules.
+- Run `pnpm check` before committing (boundaries + typecheck + tests). `pnpm check:boundaries` enforces the CJK and module-boundary rules.
 
 ## Cost and latency rules (Workers CPU is billed)
 
@@ -35,7 +38,8 @@ infra/resources.ts   shared names/routes/sampling
 packages/i18n        catalogs + t()
 packages/ui          design-system components (tokens.css generated from tokens.json)
 packages/contracts   valibot REST schemas, realtime .proto (+ generated), persisted GraphQL
-packages/core        ids, tokens, D1 sessions, ConfigCache, JobBus, ports (payments, memory, LLM, moderation, media)
+packages/core        ids, tokens, D1 sessions, ConfigCache, JobBus, ports (payments, memory, LLM, moderation, media),
+                     payment provider adapters (payments.ts)
 packages/db          migrations/{core,content,commerce} + SQL helpers
 packages/domain      business modules
 apps/web             SPA (React 19, React Router 8 data router, TanStack Query) + src/edge/worker.ts
@@ -75,19 +79,44 @@ The jobs build needs Docker (transcoder image). Everything else builds without i
 
 Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts/likes/bookmarks/boost, feeds,
 stories, follows, chat over WS with paid messages and read receipts, notifications, drama shelf/series/unlock,
-points ledger, creator program, OIDC provider, admin basics, transcoding pipeline, i18n zh-CN/en.
+points ledger, creator program, OIDC provider, admin basics, transcoding pipeline, i18n zh-CN/en,
+payments (provider-agnostic, see below).
+
+### Payments (how it works)
+
+- Port: `PaymentProvider` in `packages/core/src/ports.ts`; adapters in `packages/core/src/payments.ts`, selected by the
+  `PAYMENT_PROVIDER` binding (api and jobs). `sandbox` settles instantly and is for local dev only; anything else
+  unknown disables payments. **The real local provider is not chosen yet**: add one adapter, nothing else changes.
+- Orders: `POST /me/orders` (points pack or plan; price resolved on the server, frozen on the order as `quantity`)
+  -> provider-hosted checkout -> `POST /payments/webhook/:provider` -> `commerce.applyPaymentEvent`.
+  Every step is idempotent (ledger `idem_key`, subscription id = order id, `payment_events`), so redelivery is safe.
+- Subscriptions are prepaid periods, no auto-charge. Same-or-lower tier purchases stack after the current period;
+  upgrades start now. `accounts.tier` is a cache synced by `commerce.syncTier`; the web app refreshes the token after
+  a paid order. Monthly points grants and expiry run in the 10-minute cron (`commerce.subscriptionTick`).
+- Catalog: plans in the `plans` table (admin `PUT /admin/plans/:id`), packs in config `points.packs`.
+- Payouts: request debits earnings at once; admin approves (`POST /admin/payouts/:id`) -> `payout.process` job ->
+  provider; rejection or failure returns the points. Creators removed from the program can still withdraw.
+- Tests: `packages/domain/src/commerce/payments.test.ts` runs the real migrations on `node:sqlite` via a D1 shim.
 
 Open items (roughly in priority order):
-1. Payment provider adapter (`apps/api/src/adapters/payments.ts`) + top-up, subscription purchase, payout flows and webhook route.
+1. Choose the local payment provider and write its adapter (checkout, webhook signature, payout destination, payout).
+   Also: monthly granted points should expire at month end (spec) and are not yet separated from bought points;
+   provider-side refunds from the admin console need a `refund` method on the port.
 2. Signed playback URLs for paid episodes (currently public media-origin URLs).
 3. HLS playback outside Safari (load hls.js on demand in `screens/Watch.tsx`), vertical swipe drama feed for the "For you" tab.
-4. Story viewer and story composer with uploads (`/me/uploads` presign → direct R2 PUT → `/me/uploads/complete`).
+4. Story viewer and story composer with uploads (`/me/uploads` presign -> direct R2 PUT -> `/me/uploads/complete`).
 5. Character settings screen (`/studio/:id`), content queue, agency members, publish-mode handling.
 6. Memory system adapter (`MemoryProvider` port; currently `noMemory`), image moderation, `media.image` job.
 7. Fan-in on read for very large accounts instead of fan-out on write.
-8. Admin console: real sign-in instead of pasted token, full panels (accounts, characters, content, payouts, OIDC clients).
+8. Admin console: real sign-in instead of pasted token, full panels (accounts, characters, content, orders, plans,
+   payouts, OIDC clients). The payout/order/plan endpoints exist; the UI does not.
 9. Explore tabs (Characters, Topics, Drama) need endpoints; search for accounts (`accounts_fts` is populated but unused).
 10. Settings: sessions/devices, blocked accounts, notification preferences, privacy.
+
+Known issues:
+- `scripts/migrate.sh --local` fails: `cf d1 migrations apply` wants a database ID, not a name, even with `--local`.
+- Tier entitlements in config (`tiers` 1-3: Basic/Plus/Premium, blue check from tier 1) do not match the spec and
+  boards (two paid tiers, Basic and Blue; blue check only on Blue). The seeded plans use tiers 1 and 2.
 
 ## Design sources
 
@@ -99,4 +128,5 @@ Everything is in `design/` (see `design/README.md`):
   (copy goes into the i18n catalogs, never into code).
 - `design/drama-canvas/*.dc.html`: drama screens. `DramaEpisodeNew*`, `DramaEpisodeGenerating*`, `DramaEpisodeFailed*`
   predate the OIDC decision and are outdated.
-The live canvases on claude.ai are the editing source; `design/` is a byte-identical snapshot taken 2026-12-15.
+The live canvases on claude.ai are the editing source; `design/` is a byte-identical snapshot taken 2026-12-15,
+except the Markdown docs, which are English translations kept in the repo.

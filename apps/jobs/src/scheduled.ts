@@ -1,3 +1,4 @@
+import { subscriptionTick } from "@app/domain/commerce";
 import { afterPublish } from "@app/domain/posts";
 import { jobCtx } from "./ctx.ts";
 import { refreshSeries } from "./handlers/media.ts";
@@ -38,7 +39,7 @@ export async function everyTenMinutes(env: Env): Promise<void> {
     .bind(now)
     .run();
   await env.DB_CONTENT.prepare("DELETE FROM stories WHERE expires_at < ?").bind(now - 24 * 3600_000).run();
-  await env.DB_COMMERCE.prepare("UPDATE subscriptions SET status = 'expired' WHERE status IN ('active', 'past_due') AND current_end < ?").bind(now).run();
+  await subscriptionTick(jobCtx(env));
 
   const chars = await env.DB_CORE.prepare("SELECT account_id, autopost FROM characters WHERE review_status = 'approved' AND autopost <> '{}' LIMIT 500").all<{ account_id: string; autopost: string }>();
   const jobs = [];

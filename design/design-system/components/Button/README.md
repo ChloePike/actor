@@ -1,7 +1,7 @@
-按钮，主按钮用反色，次按钮用描边。
+Button: the primary button uses inverted colors, the secondary button uses an outline.
 
-- 一个区域里最多一个主按钮（`variant="primary"`），如“关注”“发送”。已完成的状态和次要操作用 `secondary`。
-- 高度固定为 `control-height`，宽度由文字撑开，不写死，方便翻译后变长。
-- 不使用 `accent`、`unread` 或任何彩色做按钮底色。
-- `size="sm"`（30px 高）只用在 Shorts 作者信息这类空间很紧的位置。
-- 调用方提供按钮文字和点击处理。
+- At most one primary button (`variant="primary"`) per area, such as "Follow" or "Send". Completed states and secondary actions use `secondary`.
+- Height is fixed at `control-height`; width comes from the text and is not hard-coded, so it can grow after translation.
+- Never use `accent`, `unread` or any color as a button background.
+- `size="sm"` (30px tall) is only used in very tight spots such as the Shorts author info.
+- The caller provides the button text and click handler.

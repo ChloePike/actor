@@ -3,7 +3,7 @@
  * The ConfigCache lives at module scope and is shared by the isolate.
  */
 import type { RealtimeEnv } from "./env.ts";
-import { ConfigCache, DbSessions, createLogger, queueJobBus, type MediaStore, type PaymentProvider } from "@app/core";
+import { ConfigCache, DbSessions, createLogger, queueJobBus, type MediaStore, unconfiguredPaymentProvider } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 
@@ -13,13 +13,6 @@ const noMedia: MediaStore = {
   presignPut: () => Promise.reject(new Error("not available in realtime")),
   publicUrl: (key) => key,
 };
-const noPayments: PaymentProvider = {
-  id: "none",
-  createCheckout: () => Promise.reject(new Error("not available in realtime")),
-  parseWebhook: () => Promise.reject(new Error("not available in realtime")),
-  payout: () => Promise.reject(new Error("not available in realtime")),
-};
-
 export function domainCtx(env: RealtimeEnv, realtime: RealtimePort, viewer: Ctx["viewer"]): Ctx {
   config ??= new ConfigCache(d1ConfigSource(env.DB_CORE.withSession("first-unconstrained")));
   return {
@@ -28,7 +21,7 @@ export function domainCtx(env: RealtimeEnv, realtime: RealtimePort, viewer: Ctx[
     config,
     realtime,
     media: noMedia,
-    payments: noPayments,
+    payments: unconfiguredPaymentProvider,
     log: createLogger({ worker: "realtime" }),
     now: Date.now(),
     viewer,

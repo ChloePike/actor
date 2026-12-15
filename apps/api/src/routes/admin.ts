@@ -1,12 +1,13 @@
 import { newId } from "@app/core";
 import { deleteConfig, setConfig } from "@app/domain/config";
+import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as moderation from "@app/domain/moderation";
 import { many, run } from "@app/db";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
 import { adminOf } from "../lib/guards.ts";
-import { body, limitOf } from "../lib/validate.ts";
+import { body, limitOf, query } from "../lib/validate.ts";
 
 async function audit(db: D1DatabaseSession, actorId: string, action: string, target: string, detail: unknown) {
   await run(db, "INSERT INTO audit_log (id, actor_id, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(), actorId, action, target, JSON.stringify(detail), Date.now());
@@ -60,6 +61,54 @@ export const adminRoutes = router()
     const me = adminOf(c);
     const { approve, note } = await body(c, v.object({ approve: v.boolean(), note: v.optional(v.string()) }));
     await creator.decide(c.get("ctx"), me.id, c.req.param("id"), approve, note);
+    return c.body(null, 204);
+  })
+  .get("/payouts", async (c) => {
+    adminOf(c);
+    const { status } = query(c, v.object({ status: v.optional(v.picklist(["requested", "approved", "processing", "paid", "rejected", "failed"]), "requested") }));
+    return c.json({ items: await commerce.payoutQueue(c.get("ctx"), status, c.req.query("after") ?? null, limitOf(c, 50, 200)) });
+  })
+  .post("/payouts/:id", async (c) => {
+    const me = adminOf(c);
+    const { action, note } = await body(c, v.object({ action: v.picklist(["approve", "reject", "paid", "failed"]), note: v.optional(v.pipe(v.string(), v.maxLength(500))) }));
+    const ctx = c.get("ctx");
+    const id = c.req.param("id");
+    // paid / failed settle a transfer the provider never reported back on
+    if (action === "approve" || action === "reject") await commerce.reviewPayout(ctx, id, action === "approve", note ?? null);
+    else await commerce.settlePayout(ctx, id, action, note ?? null);
+    await audit(ctx.db.primary("core"), me.id, `payout.${action}`, id, note ?? null);
+    return c.body(null, 204);
+  })
+  .get("/orders", async (c) => {
+    adminOf(c);
+    const account = c.req.query("account");
+    const before = c.req.query("before");
+    const where = [account ? "account_id = ?" : null, before ? "id < ?" : null].filter(Boolean).join(" AND ");
+    const params = [account, before].filter((x): x is string => !!x);
+    return c.json({ items: await many(c.get("ctx").db.get("commerce"), `SELECT * FROM orders ${where ? `WHERE ${where}` : ""} ORDER BY id DESC LIMIT ?`, ...params, limitOf(c, 50, 200)) });
+  })
+  .get("/plans", async (c) => {
+    adminOf(c);
+    return c.json({ items: await many(c.get("ctx").db.primary("commerce"), "SELECT * FROM plans ORDER BY tier, period_days") });
+  })
+  .put("/plans/:id", async (c) => {
+    const me = adminOf(c);
+    const plan = await body(c, v.object({
+      tier: v.pipe(v.number(), v.integer(), v.minValue(1)),
+      period: v.picklist(["month", "year"]),
+      periodDays: v.pipe(v.number(), v.integer(), v.minValue(1)),
+      priceMinor: v.pipe(v.number(), v.integer(), v.minValue(1)),
+      currency: v.pipe(v.string(), v.length(3)),
+      active: v.boolean(),
+    }));
+    const ctx = c.get("ctx");
+    await run(
+      ctx.db.primary("commerce"),
+      `INSERT INTO plans (id, tier, period, period_days, price_minor, currency, active) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET tier = excluded.tier, period = excluded.period, period_days = excluded.period_days, price_minor = excluded.price_minor, currency = excluded.currency, active = excluded.active`,
+      c.req.param("id"), plan.tier, plan.period, plan.periodDays, plan.priceMinor, plan.currency, plan.active ? 1 : 0,
+    );
+    await audit(ctx.db.primary("core"), me.id, "plan.set", c.req.param("id"), plan);
     return c.body(null, 204);
   })
   .get("/reports", async (c) => {

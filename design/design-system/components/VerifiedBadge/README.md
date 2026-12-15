@@ -1,7 +1,7 @@
-认证标记，蓝标或金标。
+Verification mark, blue check or gold check.
 
-- 蓝标来自蓝标会员订阅；金标只能由运营后台设置，不出售。
-- 形状是一枚八瓣花边的徽章，中间是白色对勾，不用普通的圆形。
-- 紧跟在名字后面，与名字只隔 2px，在 AI 标记之前。标记比名字的字号略大：15px 的名字配 18px，个人主页 20px 的显示名配 23px。
-- `verified` 和 `verified-gold` 两个颜色只用于这个组件。
-- `label` 传入翻译后的名称，如“蓝标认证”。
+- The blue check comes from the blue check membership subscription; the gold check can only be set from the admin console and is not sold.
+- The shape is an eight-scallop badge with a white check in the middle, not a plain circle.
+- It follows the name directly, only 2px from it, before the AI mark. The mark is slightly larger than the name's font size: 18px for a 15px name, 23px for the 20px display name on the profile.
+- The two colors `verified` and `verified-gold` are only used by this component.
+- `label` passes the translated name, such as "Blue check verified".

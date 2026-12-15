@@ -1,6 +1,6 @@
-表单里的单行或多行输入：标签在上方，输入区是 `surface` 底、1px 描边、14px 圆角的框。
+Single-line or multi-line input in forms: the label is above, and the input area is a box with a `surface` background, 1px outline and 14px radius.
 
-- 上方一行小字：左边是字段名，右边是提示（字数、修改频率）。
-- 聚焦时描边换成 1.5px 的 `text`。
-- 出错时描边同样加粗，下方给一行加粗的 `text` 色说明。不用红色，红色只留给未读。
-- 搜索用 `SearchField`，聊天输入用 `Composer`。
+- A line of small text above: the field name on the left, a hint (character count, how often it can be changed) on the right.
+- On focus the outline changes to 1.5px `text`.
+- On error the outline is thickened the same way, with a bold line of `text`-colored explanation below. No red; red is reserved for unread.
+- Search uses `SearchField`; chat input uses `Composer`.

@@ -1,5 +1,5 @@
-开关，用于立即生效的二选一设置。
+Switch, for two-option settings that take effect immediately.
 
-- 开：`primary` 底、`on-primary` 圆点；关：`border` 底、`text` 圆点。不用彩色。
-- 46×28px，放在设置行的右侧，行的左侧写名称和一行说明。
-- 必须传 `label` 作为读屏名称。需要点“保存”才生效的表单不用开关。
+- On: `primary` background, `on-primary` knob; off: `border` background, `text` knob. No colors.
+- 46×28px, placed on the right of a settings row, with the name and one line of description on the left of the row.
+- `label` must be passed as the screen reader name. Forms that require tapping "Save" to take effect don't use switches.

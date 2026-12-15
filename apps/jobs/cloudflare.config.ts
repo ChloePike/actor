@@ -46,10 +46,13 @@ export const worker = defineWorker({
     AI: bindings.ai(),
     EMAIL: bindings.sendEmail(),
     MAIL_FROM: bindings.text(process.env.MAIL_FROM ?? "no-reply@example.com"),
+    // "sandbox" settles instantly (local dev only); unset disables payments
+    PAYMENT_PROVIDER: bindings.text(process.env.PAYMENT_PROVIDER ?? "none"),
     R2_ACCESS_KEY_ID: bindings.secret(),
     R2_SECRET_ACCESS_KEY: bindings.secret(),
     R2_ACCOUNT_ID: bindings.secret(),
     PAYMENT_API_KEY: bindings.secret(),
+    PAYMENT_WEBHOOK_SECRET: bindings.secret(),
   },
 });
 

@@ -10,8 +10,18 @@ export const CONFIG_DEFAULTS = {
   "points.usd_cents_per_point": 1,
   /** Platform fee percentage on tips, paid messages and drama unlocks */
   "commerce.platform_fee_pct": 20,
+  /** Top-up packs; points are frozen on the order at checkout */
+  "points.packs": [
+    { sku: "p500", points: 500, priceMinor: 499, currency: "USD" },
+    { sku: "p1200", points: 1200, priceMinor: 999, currency: "USD" },
+    { sku: "p6500", points: 6500, priceMinor: 4999, currency: "USD" },
+  ],
   /** Minimum payout, in points */
   "payout.min_points": 5000,
+  /** Payout currency; amounts are points x points.usd_cents_per_point */
+  "payout.currency": "USD",
+  /** Payout fee, percent of the amount */
+  "payout.fee_pct": 0,
   /** Entitlements per tier: 0 free / 1 basic / 2 plus / 3 premium */
   "tiers": {
     "0": { characterSlots: 1, storiesPerDay: 1, autoPost: false, autoStory: false, blueCheck: false, monthlyPoints: 0 },

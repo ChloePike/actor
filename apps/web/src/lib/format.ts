@@ -14,3 +14,13 @@ export function relativeTime(iso: string | number, locale = document.documentEle
 export function clockTime(ms: number, locale = document.documentElement.lang || undefined): string {
   return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(ms);
 }
+
+/** Minor units (cents) to a localized price; currencies with other exponents are handled by Intl */
+export function money(minor: number, currency: string, locale = document.documentElement.lang || undefined): string {
+  const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  return new Intl.NumberFormat(locale, { style: "currency", currency }).format(minor / 10 ** digits);
+}
+
+export function shortDate(ms: number, locale = document.documentElement.lang || undefined): string {
+  return new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric" }).format(ms);
+}

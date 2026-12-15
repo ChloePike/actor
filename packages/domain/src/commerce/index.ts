@@ -6,7 +6,7 @@ import { AppError, newId } from "@app/core";
 import { batch, one, run, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
 
-type Reason =
+export type Reason =
   | "topup" | "subscription_grant" | "tip_sent" | "tip_received" | "message_sent" | "message_received"
   | "unlock_paid" | "unlock_earned" | "boost" | "character_slot" | "invite_reward" | "payout" | "refund" | "admin_adjust" | "platform_fee";
 
@@ -46,6 +46,8 @@ export async function transfer(
   const fee = Math.floor((input.points * feePct) / 100);
   const net = input.points - fee;
   const db = ctx.db.primary("commerce");
+  // Replay of a request that already succeeded (checked first: by then the debit may no longer fit)
+  if (await one(db, "SELECT 1 FROM points_ledger WHERE idem_key = ?", `${input.idemKey}:pay`)) return { fee, net };
   try {
     const results = await batch(db, [
       stmt(db, "UPDATE points_balance SET balance = balance - ?, updated_at = ? WHERE account_id = ? AND balance >= ?", input.points, ctx.now, input.payerId, input.points),
@@ -97,22 +99,5 @@ export async function recordUnlock(ctx: Ctx, accountId: string, seriesId: string
   await run(ctx.db.primary("commerce"), "INSERT OR IGNORE INTO unlocks (account_id, series_id, episode_idx, points, created_at) VALUES (?, ?, ?, ?, ?)", accountId, seriesId, episodeIdx, points, ctx.now);
 }
 
-/** Create an order (points, subscription, extra Character slot) and redirect to the local payment provider */
-export async function checkout(ctx: Ctx, accountId: string, input: { kind: "points" | "subscription" | "character_slot"; sku: string; amountMinor: number; currency: string; description: string; returnUrl: string }): Promise<{ orderId: string; redirectUrl: string }> {
-  const orderId = newId(ctx.now);
-  const { redirectUrl, providerRef } = await ctx.payments.createCheckout({ orderId, amountMinor: input.amountMinor, currency: input.currency, description: input.description, returnUrl: input.returnUrl });
-  await run(
-    ctx.db.get("commerce"),
-    "INSERT INTO orders (id, account_id, kind, sku, amount_minor, currency, status, provider, provider_ref, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
-    orderId,
-    accountId,
-    input.kind,
-    input.sku,
-    input.amountMinor,
-    input.currency,
-    ctx.payments.id,
-    providerRef,
-    ctx.now,
-  );
-  return { orderId, redirectUrl };
-}
+export * from "./orders.ts";
+export * from "./payouts.ts";

@@ -1,6 +1,6 @@
-消息的时间和回执，贴在气泡底边的外侧，不放进气泡里。
+Message time and receipt, sitting outside the bottom edge of the bubble, not inside it.
 
-- 自己的消息放在气泡左边，对方的放在右边，与气泡底边对齐，间距 6px。
-- 回执只出现在自己的消息上：发送中是时钟，已送达是单勾，已读是双勾，发送失败是感叹号。
-- 颜色统一用 `text-muted`，双勾也不用蓝色。
-- 图片和视频的时间压在媒体右下角的 `scrim` 小标签里。
+- Your own messages have it to the left of the bubble, the other person's to the right, aligned with the bubble's bottom edge, 6px apart.
+- Receipts appear only on your own messages: sending is a clock, delivered is a single check, read is a double check, failed is an exclamation mark.
+- The color is always `text-muted`; the double check is not blue either.
+- For images and videos the time sits in a small `scrim` label at the bottom-right of the media.

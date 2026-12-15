@@ -15,6 +15,7 @@ import { graphqlRoutes } from "./routes/graphql.ts";
 import { meRoutes } from "./routes/me.ts";
 import { oauthRoutes, wellKnownRoutes } from "./routes/oidc.ts";
 import { partnerRoutes } from "./routes/partner.ts";
+import { paymentRoutes } from "./routes/payments.ts";
 
 const app = new Hono<AppEnv>();
 
@@ -37,6 +38,7 @@ const v1 = new Hono<AppEnv>()
   .route("/drama", dramaRoutes)
   .route("/chat", chatRoutes)
   .route("/me", meRoutes)
+  .route("/payments", paymentRoutes)
   .route("/config", configRoutes)
   .route("/graphql", graphqlRoutes)
   .route("/partner", partnerRoutes)

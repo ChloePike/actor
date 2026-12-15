@@ -3,13 +3,23 @@
  * Workers inject adapters, so switching vendors means writing a new adapter.
  */
 
-/** Local payment provider */
+/** Order or payout status change reported by the provider, already verified */
+export type PaymentEvent =
+  | { kind: "order"; eventId: string; orderId: string; status: "paid" | "failed" | "refunded"; amountMinor: number; currency: string }
+  | { kind: "payout"; eventId: string; payoutId: string; status: "paid" | "failed" };
+
+/**
+ * Local payment provider. Checkout is hosted by the provider (it picks the payment method);
+ * results arrive only through the webhook. orderId and payoutId double as the provider's idempotency keys.
+ */
 export interface PaymentProvider {
   readonly id: string;
   createCheckout(input: { orderId: string; amountMinor: number; currency: string; description: string; returnUrl: string }): Promise<{ redirectUrl: string; providerRef: string }>;
-  /** Verify and parse a webhook into an idempotent event */
-  parseWebhook(req: Request): Promise<{ eventId: string; orderId: string; status: "paid" | "failed" | "refunded"; amountMinor: number }>;
-  payout(input: { payoutId: string; amountMinor: number; currency: string; destination: Record<string, string> }): Promise<{ providerRef: string }>;
+  /** Verify the signature and parse; throws AppError("bad_request") on a bad signature. null = event we ignore */
+  parseWebhook(req: Request): Promise<PaymentEvent | null>;
+  /** Hand payout details to the provider; we only keep its reference and a masked label */
+  registerPayoutDestination(input: { accountId: string; details: Record<string, string> }): Promise<{ providerRef: string; masked: string }>;
+  payout(input: { payoutId: string; amountMinor: number; currency: string; destinationRef: string }): Promise<{ providerRef: string; status: "paid" | "processing" }>;
 }
 
 /** Memory system ported from another product; only the interface lives here */

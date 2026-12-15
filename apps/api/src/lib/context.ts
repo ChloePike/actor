@@ -3,7 +3,7 @@ import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx } from "@app/domain/context";
 import type { MiddlewareHandler } from "hono";
 import { r2MediaStore } from "../adapters/media.ts";
-import { localPaymentProvider } from "../adapters/payments.ts";
+import { apiPaymentProvider } from "../adapters/payments.ts";
 import { realtimePort } from "../adapters/realtime.ts";
 import type { AppEnv } from "./app.ts";
 
@@ -42,7 +42,7 @@ export const contextMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
     config,
     realtime: realtimePort(env),
     media: r2MediaStore(env),
-    payments: localPaymentProvider(env),
+    payments: apiPaymentProvider(env),
     log: baseLog.child({ path: c.req.path, method: c.req.method }),
     now: Date.now(),
     viewer,

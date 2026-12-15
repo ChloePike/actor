@@ -1,0 +1,194 @@
+/**
+ * Orders paid through the local payment provider: points top-ups and membership periods.
+ * Prices are resolved on the server; the client only names a SKU. Fulfillment runs from the
+ * provider webhook and is idempotent at every step, so the provider may redeliver freely.
+ */
+import { AppError, newId, type PaymentEvent } from "@app/core";
+import { batch, many, one, run, stmt } from "@app/db";
+import type { Ctx } from "../context.ts";
+import { credit } from "./index.ts";
+import { settlePayout } from "./payouts.ts";
+
+const DAY_MS = 86_400_000;
+const GRANT_EVERY_MS = 30 * DAY_MS;
+
+export interface PointsPack { sku: string; points: number; priceMinor: number; currency: string }
+export interface Plan { id: string; tier: number; period: "month" | "year"; periodDays: number; priceMinor: number; currency: string }
+
+interface OrderRow { id: string; account_id: string; kind: "points" | "subscription"; sku: string; quantity: number; amount_minor: number; currency: string; status: "pending" | "paid" | "failed" | "refunded"; provider: string; provider_ref: string | null; created_at: number; paid_at: number | null }
+
+export async function catalog(ctx: Ctx): Promise<{ packs: PointsPack[]; plans: Plan[] }> {
+  const [packs, plans] = await Promise.all([
+    ctx.config.get<PointsPack[]>("points.packs", []),
+    many<{ id: string; tier: number; period: "month" | "year"; period_days: number; price_minor: number; currency: string }>(
+      ctx.db.get("commerce"),
+      "SELECT id, tier, period, period_days, price_minor, currency FROM plans WHERE active = 1 ORDER BY tier, period_days",
+    ),
+  ]);
+  return { packs, plans: plans.map((p) => ({ id: p.id, tier: p.tier, period: p.period, periodDays: p.period_days, priceMinor: p.price_minor, currency: p.currency })) };
+}
+
+export type OrderItem = { kind: "points"; sku: string } | { kind: "subscription"; planId: string };
+
+/** Records a pending order, then asks the provider for a hosted checkout */
+export async function createOrder(ctx: Ctx, accountId: string, item: OrderItem, returnUrl: (orderId: string) => string): Promise<{ orderId: string; redirectUrl: string }> {
+  const { packs, plans } = await catalog(ctx);
+  let sku: string, quantity: number, amountMinor: number, currency: string;
+  if (item.kind === "points") {
+    const pack = packs.find((p) => p.sku === item.sku);
+    if (!pack) throw new AppError("not_found");
+    [sku, quantity, amountMinor, currency] = [pack.sku, pack.points, pack.priceMinor, pack.currency];
+  } else {
+    const plan = plans.find((p) => p.id === item.planId);
+    if (!plan) throw new AppError("not_found");
+    [sku, quantity, amountMinor, currency] = [plan.id, plan.periodDays, plan.priceMinor, plan.currency];
+  }
+
+  const orderId = newId(ctx.now);
+  const db = ctx.db.primary("commerce");
+  await run(
+    db,
+    "INSERT INTO orders (id, account_id, kind, sku, quantity, amount_minor, currency, status, provider, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+    orderId, accountId, item.kind, sku, quantity, amountMinor, currency, ctx.payments.id, ctx.now,
+  );
+  const { redirectUrl, providerRef } = await ctx.payments.createCheckout({ orderId, amountMinor, currency, description: `${item.kind}:${sku}`, returnUrl: returnUrl(orderId) });
+  await run(db, "UPDATE orders SET provider_ref = ? WHERE id = ?", providerRef, orderId);
+  return { orderId, redirectUrl };
+}
+
+export async function getOrder(ctx: Ctx, accountId: string, orderId: string) {
+  const o = await one<OrderRow>(ctx.db.primary("commerce"), "SELECT * FROM orders WHERE id = ? AND account_id = ?", orderId, accountId);
+  if (!o) throw new AppError("not_found");
+  return { id: o.id, kind: o.kind, sku: o.sku, quantity: o.quantity, amountMinor: o.amount_minor, currency: o.currency, status: o.status, createdAt: o.created_at, paidAt: o.paid_at };
+}
+
+/** Webhook entry point. Events are recorded only after they are fully applied, so a failure is retried by the provider. */
+export async function applyPaymentEvent(ctx: Ctx, provider: string, evt: PaymentEvent): Promise<void> {
+  const db = ctx.db.primary("commerce");
+  if (await one(db, "SELECT 1 FROM payment_events WHERE provider = ? AND event_id = ?", provider, evt.eventId)) return;
+  if (evt.kind === "order") await applyOrderEvent(ctx, provider, evt);
+  else await settlePayout(ctx, evt.payoutId, evt.status);
+  await run(db, "INSERT OR IGNORE INTO payment_events (provider, event_id, order_id, received_at) VALUES (?, ?, ?, ?)", provider, evt.eventId, evt.kind === "order" ? evt.orderId : evt.payoutId, ctx.now);
+}
+
+async function applyOrderEvent(ctx: Ctx, provider: string, evt: Extract<PaymentEvent, { kind: "order" }>): Promise<void> {
+  const db = ctx.db.primary("commerce");
+  const order = await one<OrderRow>(db, "SELECT * FROM orders WHERE id = ?", evt.orderId);
+  if (!order || order.provider !== provider) {
+    ctx.log.warn("payment.unknown_order", { provider, orderId: evt.orderId });
+    return;
+  }
+  if (evt.status === "paid") {
+    if (order.status === "paid" || order.status === "refunded") return;
+    if (evt.amountMinor !== order.amount_minor || evt.currency !== order.currency) {
+      ctx.log.error("payment.amount_mismatch", { orderId: order.id, expected: order.amount_minor, got: evt.amountMinor, currency: evt.currency });
+      return;
+    }
+    await fulfill(ctx, order);
+    // A failed attempt can still be followed by a successful one on the same checkout
+    await run(db, "UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ? AND status IN ('pending', 'failed')", ctx.now, order.id);
+  } else if (evt.status === "failed") {
+    await run(db, "UPDATE orders SET status = 'failed' WHERE id = ? AND status = 'pending'", order.id);
+  } else if (order.status === "paid") {
+    await revoke(ctx, order);
+    await run(db, "UPDATE orders SET status = 'refunded' WHERE id = ? AND status = 'paid'", order.id);
+  }
+}
+
+async function fulfill(ctx: Ctx, order: OrderRow): Promise<void> {
+  if (order.kind === "points") {
+    await credit(ctx, order.account_id, order.quantity, "topup", { type: "order", id: order.id }, `order:${order.id}`);
+    return;
+  }
+  const db = ctx.db.primary("commerce");
+  // One statement, so two orders settling at once cannot both start at the same instant.
+  // A period stacks after any active period of the same or a higher tier; an upgrade starts now.
+  await run(
+    db,
+    `INSERT OR IGNORE INTO subscriptions (id, account_id, plan_id, status, current_start, current_end, provider, provider_ref, created_at)
+     SELECT ?1, ?2, p.id, 'active', s.start, s.start + ?3, ?4, ?5, ?6
+     FROM plans p, (SELECT MAX(?6, COALESCE((
+       SELECT MAX(x.current_end) FROM subscriptions x JOIN plans xp ON xp.id = x.plan_id
+       WHERE x.account_id = ?2 AND x.status = 'active' AND xp.tier >= (SELECT tier FROM plans WHERE id = ?7)), 0)) AS start) s
+     WHERE p.id = ?7`,
+    order.id, order.account_id, order.quantity * DAY_MS, order.provider, order.provider_ref, ctx.now, order.sku,
+  );
+  await grantDue(ctx, [order.id]);
+  await syncTier(ctx, order.account_id);
+}
+
+/** Refund: take back what is left of a top-up (points already spent stay spent) or end the period now */
+async function revoke(ctx: Ctx, order: OrderRow): Promise<void> {
+  const db = ctx.db.primary("commerce");
+  if (order.kind === "subscription") {
+    await run(db, "UPDATE subscriptions SET status = 'canceled', current_end = MIN(current_end, ?) WHERE id = ?", ctx.now, order.id);
+    await syncTier(ctx, order.account_id);
+    return;
+  }
+  const key = `refund:${order.id}`;
+  await batch(db, [
+    stmt(
+      db,
+      `INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at)
+       SELECT ?, account_id, -MIN(balance, ?), 'balance', 'refund', 'order', ?, ?, ? FROM points_balance WHERE account_id = ?`,
+      newId(ctx.now), order.quantity, order.id, key, ctx.now, order.account_id,
+    ),
+    stmt(db, "UPDATE points_balance SET balance = balance + (SELECT delta FROM points_ledger WHERE idem_key = ?), updated_at = ? WHERE account_id = ? AND changes() = 1", key, ctx.now, order.account_id),
+  ]).catch((e: unknown) => {
+    if (!String(e).includes("idem_key")) throw e; // already refunded
+  });
+}
+
+/** Membership tier = highest tier with a period covering now. accounts.tier is a cache read into access tokens. */
+export async function syncTier(ctx: Ctx, accountId: string): Promise<number> {
+  const r = await one<{ tier: number | null }>(
+    ctx.db.primary("commerce"),
+    `SELECT MAX(p.tier) AS tier FROM subscriptions s JOIN plans p ON p.id = s.plan_id
+     WHERE s.account_id = ? AND s.status = 'active' AND s.current_start <= ? AND s.current_end > ?`,
+    accountId, ctx.now, ctx.now,
+  );
+  const tier = r?.tier ?? 0;
+  await run(ctx.db.primary("core"), "UPDATE accounts SET tier = ?, updated_at = ? WHERE id = ? AND tier <> ?", tier, ctx.now, accountId, tier);
+  return tier;
+}
+
+/** Monthly points for running periods: yearly plans get one grant per 30 days */
+async function grantDue(ctx: Ctx, ids: string[] | null): Promise<void> {
+  const db = ctx.db.primary("commerce");
+  const due = await many<{ id: string; account_id: string; tier: number; grants: number }>(
+    db,
+    `SELECT s.id, s.account_id, p.tier, s.grants FROM subscriptions s JOIN plans p ON p.id = s.plan_id
+     WHERE s.status = 'active' AND s.current_start <= ?1 AND s.current_end > ?1 AND s.current_start + s.grants * ?2 <= ?1
+     ${ids ? `AND s.id IN (${ids.map(() => "?").join(", ")})` : ""} LIMIT 500`,
+    ctx.now, GRANT_EVERY_MS, ...(ids ?? []),
+  );
+  if (!due.length) return;
+  const tiers = await ctx.config.get<Record<string, { monthlyPoints?: number }>>("tiers", {});
+  for (const s of due) {
+    const points = tiers[String(s.tier)]?.monthlyPoints ?? 0;
+    if (points > 0) await credit(ctx, s.account_id, points, "subscription_grant", { type: "subscription", id: s.id }, `grant:${s.id}:${s.grants}`);
+    await run(db, "UPDATE subscriptions SET grants = grants + 1 WHERE id = ? AND grants = ?", s.id, s.grants);
+  }
+}
+
+/** Cron: expire finished periods, refresh cached tiers, issue monthly grants */
+export async function subscriptionTick(ctx: Ctx): Promise<void> {
+  const expired = await many<{ account_id: string }>(
+    ctx.db.primary("commerce"),
+    "UPDATE subscriptions SET status = 'expired' WHERE status IN ('active', 'past_due') AND current_end <= ? RETURNING account_id",
+    ctx.now,
+  );
+  for (const id of new Set(expired.map((r) => r.account_id))) await syncTier(ctx, id);
+  await grantDue(ctx, null);
+}
+
+/** Running and queued periods, for the membership screen */
+export async function subscriptionsOf(ctx: Ctx, accountId: string) {
+  const rows = await many<{ id: string; plan_id: string; tier: number; current_start: number; current_end: number }>(
+    ctx.db.get("commerce"),
+    `SELECT s.id, s.plan_id, p.tier, s.current_start, s.current_end FROM subscriptions s JOIN plans p ON p.id = s.plan_id
+     WHERE s.account_id = ? AND s.status = 'active' AND s.current_end > ? ORDER BY s.current_start`,
+    accountId, ctx.now,
+  );
+  return rows.map((r) => ({ id: r.id, planId: r.plan_id, tier: r.tier, start: r.current_start, end: r.current_end }));
+}

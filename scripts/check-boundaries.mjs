@@ -1,21 +1,26 @@
-// Fails when a domain module reaches into another module's internals, or when code contains CJK text
-// outside the i18n catalogs (all user-facing copy must live in packages/i18n).
+// Fails when a domain module reaches into another module's internals, or when code or Markdown docs contain
+// CJK text outside the i18n catalogs (all user-facing copy must live in packages/i18n; docs are English).
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
 const errors = [];
 
-function* walk(dir) {
+function* walk(dir, skip = ["design"]) {
   for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name.startsWith(".") || name === "gen" || name === "dist" || name === "design") continue;
+    if (name === "node_modules" || name.startsWith(".") || name === "gen" || name === "dist" || skip.includes(name)) continue;
     const p = join(dir, name);
-    if (statSync(p).isDirectory()) yield* walk(p);
+    if (statSync(p).isDirectory()) yield* walk(p, skip);
     else yield p;
   }
 }
 
 const CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
+// design/ boards (*.dc.html) carry the original copy; only its Markdown docs are checked
+for (const file of walk(root, [])) {
+  const rel = relative(root, file);
+  if (rel.endsWith(".md") && CJK.test(readFileSync(file, "utf8"))) errors.push(`${rel}: CJK text in docs (docs are English)`);
+}
 for (const file of walk(root)) {
   const rel = relative(root, file);
   if (!/\.(ts|tsx|mjs|sql|proto|css)$/.test(rel)) continue;

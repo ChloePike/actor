@@ -7,6 +7,8 @@ import { transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
 import { indexForSearch } from "./handlers/search.ts";
+import { processPayout } from "@app/domain/commerce";
+import { jobCtx } from "./ctx.ts";
 import { everyMinute, everyTenMinutes } from "./scheduled.ts";
 
 export { Transcoder } from "./transcoder.ts";
@@ -28,8 +30,7 @@ const handlers: Handlers = {
   "character.autopost": character.autopost,
   "export.account": exportAccount,
   "delete.account": deleteAccount,
-  "payout.process": async (_env, job) => log.warn("payout.pending_provider", { payoutId: job.payoutId }),
-  "webhook.payment": async (_env, job) => log.warn("payment.pending_provider", { eventId: job.eventId }),
+  "payout.process": (env, job) => processPayout(jobCtx(env), job.payoutId),
 };
 
 export default {

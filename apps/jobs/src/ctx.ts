@@ -1,4 +1,4 @@
-import { ConfigCache, DbSessions, createLogger, queueJobBus, type MediaStore, type PaymentProvider } from "@app/core";
+import { ConfigCache, DbSessions, createLogger, queueJobBus, paymentProvider, type MediaStore } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 
@@ -11,13 +11,6 @@ export function mediaStore(env: Env): MediaStore {
     publicUrl: (key) => `${env.MEDIA_ORIGIN}/${key}`,
   };
 }
-
-const noPayments: PaymentProvider = {
-  id: "local",
-  createCheckout: () => Promise.reject(new Error("not available in jobs")),
-  parseWebhook: () => Promise.reject(new Error("not available in jobs")),
-  payout: () => Promise.reject(new Error("payment provider not configured")),
-};
 
 export function realtimePort(env: Env): RealtimePort {
   return {
@@ -40,7 +33,7 @@ export function jobCtx(env: Env): Ctx {
     config,
     realtime: realtimePort(env),
     media: mediaStore(env),
-    payments: noPayments,
+    payments: paymentProvider({ provider: env.PAYMENT_PROVIDER, webhookSecret: env.PAYMENT_WEBHOOK_SECRET, apiKey: env.PAYMENT_API_KEY, publicOrigin: "" }),
     log,
     now: Date.now(),
     viewer: null,

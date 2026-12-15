@@ -1,5 +1,5 @@
-搜索框，胶囊形，`surface` 底色。
+Search field, pill-shaped, `surface` background.
 
-- 高度为 `control-height`，左右各留 16px 页面边距。
-- 占位文字用 `text-muted`，输入的文字用 `text`。
-- 调用方提供翻译后的占位文字，并处理输入。
+- Height is `control-height`, with 16px page margins on the left and right.
+- Placeholder text uses `text-muted`; entered text uses `text`.
+- The caller provides the translated placeholder text and handles input.

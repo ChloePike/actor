@@ -15,6 +15,12 @@ export async function requireCreator(ctx: Ctx, accountId: string): Promise<void>
   if ((await status(ctx, accountId)) !== "approved") throw new AppError("creator_program_required", "creator program required");
 }
 
+/** Payouts stay open after removal from the program: earned balance can still be withdrawn */
+export async function requireCanWithdraw(ctx: Ctx, accountId: string): Promise<void> {
+  const s = await status(ctx, accountId);
+  if (s !== "approved" && s !== "suspended") throw new AppError("creator_program_required", "creator program required");
+}
+
 export async function apply(ctx: Ctx, accountId: string): Promise<void> {
   const s = await status(ctx, accountId);
   if (s === "approved" || s === "applied") return;

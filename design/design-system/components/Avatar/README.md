@@ -1,7 +1,7 @@
-圆形头像，有 Story 时外圈显示分段光环。
+Circular avatar; when there are Stories, a segmented ring is shown around it.
 
-- `stories` 是当前有效的 Story 条数，一段代表一条，最多显示 20 段；`unseen` 是其中访客还没看的条数。
-- 未看的段用 `accent`，已看的段用 `border`。这是 `accent` 在界面里唯一的图形用途。
-- 已看的段从起点开始排，未看的段在后，与播放顺序一致。
-- `size` 是包含光环的外径：信息流和聊天顶栏 36（不带光环），消息列表和 Story 栏 62，个人主页 92。
-- 没有图片时显示 `placeholder` 色。调用方提供 `src` 和 `alt`。
+- `stories` is the number of currently active Stories, one segment per Story, showing up to 20 segments; `unseen` is how many of them the viewer has not seen yet.
+- Unseen segments use `accent`, seen segments use `border`. This is the only graphic use of `accent` in the interface.
+- Seen segments are laid out from the start, unseen segments after them, matching playback order.
+- `size` is the outer diameter including the ring: feed and chat top bar 36 (no ring), message list and Story bar 62, profile 92.
+- Without an image it shows `placeholder` color. The caller provides `src` and `alt`.

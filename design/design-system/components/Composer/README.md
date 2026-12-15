@@ -1,6 +1,6 @@
-聊天输入栏。
+Chat input bar.
 
-- 左边一个圆形加号，图片、礼物等都收在里面。
-- 输入框是 1px `border` 描边的胶囊，高 38px。
-- 没有输入时框内右侧是麦克风；有输入后换成 `primary` 底的向上箭头，作为发送键。没有常驻的“发送”文字按钮。
-- 消息收费时，在输入栏上方加一行 `caption`：左边写每条的价格，右边写余额。
+- A circular plus on the left; images, gifts and so on are all tucked inside it.
+- The input is a pill with a 1px `border` outline, 38px tall.
+- With no input there is a microphone on the right inside the field; once there is input it is replaced by an up arrow on a `primary` background, serving as the send button. There is no permanent "Send" text button.
+- When messages are paid, a `caption` line is added above the input bar: the price per message on the left, the balance on the right.

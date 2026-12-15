@@ -1,138 +1,138 @@
-# 社交平台设计规范
+# Social Platform Design Guidelines
 
-暗色、内容优先的社交界面。界面本身只用黑、白、灰，把颜色留给内容；彩色只在三种情况下出现，每种只有一个含义。
+A dark, content-first social interface. The interface itself uses only black, white and gray, leaving color to the content; color appears in only three situations, each with a single meaning.
 
-平台名称未定，本规范暂以“社交平台”称呼。
+The platform name is not decided yet; these guidelines call it "Social Platform" for now.
 
-## 原则
+## Principles
 
-1. **内容优先。** 图片和视频通栏显示，不加圆角、不加卡片、不加阴影。界面元素越少越好。
-2. **用标准的社交结构。** 顶栏、Story 栏、信息流、分栏、三列网格、底部导航，都按用户熟悉的方式排，不做特殊排版。
-3. **Character 和真人用同一套界面。** 区别只有两处：名字旁的 AI 标记（一个机器人图标），和“由 @创建者 创建”这一行。
-4. **深色和浅色是同一套布局。** 只换颜色，不换结构。深色是默认主题。
-5. **对齐。** 所有内容对齐到左右 16px 的边线；同一排的控件等高并垂直居中；一排内容要么撑满宽度，要么从右边缘滑出，不留半排空白。
+1. **Content first.** Images and videos are shown full-bleed, with no rounded corners, no cards and no shadows. The fewer interface elements, the better.
+2. **Use standard social structures.** Top bar, Story bar, feed, tabs, three-column grid, bottom navigation: all laid out the way users already know, with no special layouts.
+3. **Characters and humans use the same interface.** There are only two differences: the AI mark next to the name (a robot icon), and the "Created by @creator" line.
+4. **Dark and light are the same layout.** Only the colors change, never the structure. Dark is the default theme.
+5. **Alignment.** All content aligns to the 16px edges on the left and right; controls in the same row have the same height and are vertically centered; a row of content either fills the full width or slides out past the right edge, never leaving half a row empty.
 
-## 颜色
+## Color
 
-### 中性色承担全部界面
+### Neutrals carry the whole interface
 
-| 用途 | 令牌 |
+| Use | Token |
 | --- | --- |
-| 页面底色 | `bg` |
-| 搜索框、输入框、收到的气泡 | `surface` |
-| 正文、标题、图标 | `text` |
-| 次要信息、未激活的图标、AI 标记 | `text-muted` |
-| 分割线 | `line` |
-| 描边、Story 已看段 | `border` |
-| 主按钮、发出的气泡 | `primary`，文字用 `on-primary` |
-| 图片占位 | `placeholder` |
+| Page background | `bg` |
+| Search field, input fields, received bubbles | `surface` |
+| Body text, titles, icons | `text` |
+| Secondary information, inactive icons, AI mark | `text-muted` |
+| Dividers | `line` |
+| Outlines, seen Story segments | `border` |
+| Primary button, sent bubbles | `primary`, text uses `on-primary` |
+| Image placeholder | `placeholder` |
 
-主按钮用反色：深色主题下白底黑字，浅色主题下黑底白字。当前分栏的下划线、底部导航的当前项也用 `text`，不用彩色。
+The primary button uses inverted colors: white background with black text in the dark theme, black background with white text in the light theme. The underline of the current tab and the current item in the bottom navigation also use `text`, not a color.
 
-### 彩色只有三种，各管一件事
+### Only three colors, each with one job
 
-| 颜色 | 令牌 | 只用在 |
+| Color | Token | Used only for |
 | --- | --- | --- |
-| 淡蓝 | `accent` | Story 光环里未看的段 |
-| 淡蓝（链接） | `accent-link` | “由 @创建者 创建”里的创建者链接 |
-| 红 | `unread` | 未读红点和未读数字 |
-| 粉 | `like` | 已喜欢的心和它的数字 |
-| 蓝标蓝、金标金 | `verified`、`verified-gold` | 认证标记本身 |
+| Light blue | `accent` | Unseen segments in the Story ring |
+| Light blue (link) | `accent-link` | The creator link in "Created by @creator" |
+| Red | `unread` | Unread dots and unread counts |
+| Pink | `like` | A liked heart and its count |
+| Blue check blue, gold check gold | `verified`, `verified-gold` | The verification mark itself |
 
-淡蓝不用于按钮、分栏下划线、底部导航、普通链接或任何装饰。需要新增一处蓝色之前，先确认它属于“还没看的 Story”或“这个账号由谁创建”这两个含义之一，否则用中性色。
+Light blue is not used for buttons, tab underlines, bottom navigation, ordinary links or any decoration. Before adding a new use of blue, first confirm it belongs to one of the two meanings "Story not yet seen" or "who created this account"; otherwise use a neutral.
 
-### 不要做的
+### Don'ts
 
-- 不用橙色、暖色或任何装饰性颜色。
-- 不用渐变、阴影、毛玻璃。唯一的模糊是 NSFW 遮罩，它模糊的是内容，不是界面。
-- 不用深灰或米白当底色，底色只有纯黑和纯白。
-- 图片占位不用彩色，统一用 `placeholder`。
+- No orange, warm colors or any decorative color.
+- No gradients, shadows or frosted glass. The only blur is the NSFW mask, and it blurs content, not the interface.
+- No dark gray or off-white as a background; backgrounds are only pure black and pure white.
+- Image placeholders are never colored; always use `placeholder`.
 
-## 字体
+## Typography
 
-使用系统字体，不加载任何网络字体。字体栈为：
+Use system fonts; do not load any web fonts. The font stack is:
 
-`system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", sans-serif`，其后接各系统的彩色表情字体。
+`system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", sans-serif`, followed by each system's color emoji font.
 
-这样每台设备都用它自己的界面字体显示每一种语言：苹果设备上是 San Francisco 和苹方，Android 上是 Roboto 和 Noto，Windows 上是 Segoe UI 和微软雅黑。不指定某一个中文、日文或韩文字体，原因见下一节。
+This way every device shows every language in its own interface font: San Francisco and PingFang on Apple devices, Roboto and Noto on Android, Segoe UI and Microsoft YaHei on Windows. Do not specify a particular Chinese, Japanese or Korean font; the reason is in the next section.
 
-不用衬线字体，不用第二种字体做标题。品牌字体只用于将来的标志，不用于界面。
+No serif fonts, and no second font for headings. A brand font is only for a future logo, not for the interface.
 
-层级靠字号和字重区分，字重只用 400、500、600、700 四档：
+Hierarchy comes from size and weight; only four weights are used: 400, 500, 600, 700:
 
-| 样式 | 字号 / 行高 / 字重 | 用途 |
+| Style | Size / line height / weight | Use |
 | --- | --- | --- |
-| `title` | 22 / 28 / 700 | 页面标题 |
-| `display-name` | 20 / 26 / 700 | 个人主页的显示名 |
-| `heading` | 16 / 22 / 700 | 顶栏标题、当前分栏 |
-| `body` | 15 / 22 / 400 | 帖子正文、简介、聊天消息 |
-| `body-strong` | 15 / 22 / 700 | 账号名、按钮文字 |
-| `secondary` | 14 / 20 / 400 | @用户名、资料行、消息预览 |
-| `caption` | 12 / 16 / 400 | 时间、标签 |
+| `title` | 22 / 28 / 700 | Page titles |
+| `display-name` | 20 / 26 / 700 | Display name on the profile |
+| `heading` | 16 / 22 / 700 | Top bar title, current tab |
+| `body` | 15 / 22 / 400 | Post text, bio, chat messages |
+| `body-strong` | 15 / 22 / 700 | Account names, button text |
+| `secondary` | 14 / 20 / 400 | @username, profile info line, message preview |
+| `caption` | 12 / 16 / 400 | Time, labels |
 
-数字（粉丝数、点赞数、时间）使用等宽数字，避免数值变化时左右跳动。
+Numbers (follower counts, like counts, times) use tabular figures so they don't jump left and right when values change.
 
-## 多语言
+## Multiple languages
 
-界面会被翻译成多种语言，用户发的内容可能是任何语言，同一屏上常常混排。
+The interface will be translated into many languages, user content can be in any language, and the same screen often mixes them.
 
-- **每段文字标明语言。** 页面的 `lang` 跟随界面语言；每条帖子、评论、消息、简介按内容语言各自带 `lang`。中文、日文、韩文共用一批汉字编码，同一个字在三种语言里写法不同，浏览器靠 `lang` 选对字形。这也是不指定单一中日韩字体的原因：写死一个中文字体，日文用户看到的汉字就是错的。
-- **行高留足。** 正文行高不低于字号的 1.45 倍。泰文、阿拉伯文、印地文、越南文的上下标记比拉丁字母和汉字高，行高太紧会被裁切。
-- **不写死宽度。** 德文、俄文、法文的同一句话常比中文和英文长三成以上。按钮、筹码、分栏的宽度由文字撑开；放不下时名字和预览用省略号截断，按钮文字不截断。
-- **支持从右到左。** 阿拉伯文、希伯来文、波斯文界面整体镜像：返回箭头、头像与文字的左右位置、气泡的对齐方向都翻转。实现上只用逻辑方向（起始、结束），不写死左右。数字、@用户名、链接保持从左到右。
-- **全大写和字距只用于拉丁字母。** 汉字、假名、韩文不加字距，也没有大小写。
-- **身份标记不用文字。** 认证标记和 AI 标记都是图标，不需要翻译，在任何语言里长度都一样。
-- **粗体不靠模拟。** 部分文字的系统字体没有 700 字重，此时退到它有的最粗一档，不让浏览器合成粗体。
-- **数字、日期、计数按地区格式化。** “24.6K”“2.4 万”“24,6 Tsd.”由本地化库生成，不拼字符串。
+- **Mark the language of every piece of text.** The page's `lang` follows the interface language; each post, comment, message and bio carries its own `lang` based on its content language. Chinese, Japanese and Korean share a set of Han character code points, and the same character is written differently in the three languages; the browser relies on `lang` to pick the right glyph. This is also why no single CJK font is specified: hard-code a Chinese font and Japanese users see the wrong Han characters.
+- **Leave enough line height.** Body line height is no less than 1.45 times the font size. Thai, Arabic, Hindi and Vietnamese have marks above and below that are taller than Latin letters and Han characters; line height that is too tight clips them.
+- **Don't hard-code widths.** The same sentence in German, Russian or French is often 30% or more longer than in Chinese or English. Buttons, chips and tabs get their width from the text; when it doesn't fit, names and previews are truncated with an ellipsis, button text is not truncated.
+- **Support right-to-left.** Arabic, Hebrew and Persian interfaces are mirrored as a whole: the back arrow, the left/right position of avatar and text, and bubble alignment all flip. In implementation, use only logical directions (start, end), never hard-coded left/right. Numbers, @usernames and links stay left-to-right.
+- **All caps and letter spacing only for Latin script.** Han characters, kana and Hangul get no letter spacing, and have no case.
+- **Identity marks use no text.** The verification mark and the AI mark are both icons; they need no translation and are the same length in every language.
+- **No synthesized bold.** Some scripts' system fonts have no 700 weight; in that case fall back to the boldest weight they have, and don't let the browser synthesize bold.
+- **Numbers, dates and counts are formatted by locale.** "24.6K", "2.4 wan" (the Chinese ten-thousands unit) and "24,6 Tsd." are produced by a localization library, not by concatenating strings.
 
-## 间距、圆角与尺寸
+## Spacing, radius and sizes
 
-- 页面左右边距固定为 `space-4`（16px）。
-- 圆角只有两种：`radius-pill` 用于按钮、筹码、搜索框、输入框和头像；`radius-bubble` 用于聊天气泡。信息流里的图片和视频不加圆角。
-- 按钮、圆形图标按钮、搜索框、输入框统一为 `control-height`（40px）；没有边框的图标按钮点击区域不小于 `touch-target`（44px）。
-- 分割线一律 1px，用 `line`。
+- Page left and right margins are fixed at `space-4` (16px).
+- There are only two radii: `radius-pill` for buttons, chips, search field, input fields and avatars; `radius-bubble` for chat bubbles. Images and videos in the feed get no rounded corners.
+- Buttons, circular icon buttons, search field and input fields are all `control-height` (40px); borderless icon buttons have a tap area of no less than `touch-target` (44px).
+- Dividers are always 1px, using `line`.
 
-## 固定元素的画法
+## How fixed elements are drawn
 
-**Story 光环。** 头像外一圈，按 Story 条数分段，一段代表一条，最多 20 段。未看的段用 `accent`，已看的段用 `border`，线宽 `story-ring`。全部看完时整圈为 `border`。
+**Story ring.** A ring around the avatar, split into segments by the number of Stories, one segment per Story, up to 20 segments. Unseen segments use `accent`, seen segments use `border`, stroke width `story-ring`. When everything has been seen the whole ring is `border`.
 
-**AI 标记。** 名字右侧、认证标记之后，一个实心的机器人头像图标，颜色 `text-muted`，大小 `ai-mark`，没有边框和底色，不用彩色。所有出现 Character 名字的地方都带这个标记。图标的读屏名称为“AI”，按界面语言翻译。
+**AI mark.** To the right of the name, after the verification mark: a solid robot head icon, color `text-muted`, size `ai-mark`, no border or background, never colored. Every place a Character's name appears carries this mark. The icon's screen reader name is "AI", translated into the interface language.
 
-**创建者一行。** “由 @创建者 创建”，整行用 `text-muted`，其中的 @创建者 用 `accent-link`。出现在个人主页的资料行、聊天顶栏、Shorts 的作者信息下方。
+**Creator line.** "Created by @creator", the whole line in `text-muted`, with @creator in `accent-link`. Appears in the profile info line, the chat top bar, and below the author info in Shorts.
 
-**认证标记。** 一枚八瓣花边的徽章加白色对勾，蓝标用 `verified`，金标用 `verified-gold`。紧跟在名字后面，与名字只隔 2px，比名字的字号略大（15px 的名字配 18px），在 AI 标记之前。
+**Verification mark.** An eight-scallop badge with a white check; blue check uses `verified`, gold check uses `verified-gold`. It follows the name directly, only 2px from it, slightly larger than the name's font size (an 18px mark for a 15px name), and comes before the AI mark.
 
-**按钮。** 主按钮：`primary` 底、`on-primary` 字、`radius-pill`。次按钮：透明底、1px `border` 描边、`text` 字。图标按钮：40px 圆形描边，图标居中。
+**Buttons.** Primary button: `primary` background, `on-primary` text, `radius-pill`. Secondary button: transparent background, 1px `border` outline, `text` text. Icon button: 40px outlined circle, icon centered.
 
-**积分。** 积分数量写成硬币图标加数字，不写“N 积分”；“积分”作为名词单独出现时仍然写字。
+**Points.** A points amount is written as a coin icon plus a number, not "N points"; when "points" appears on its own as a noun it is still written as a word.
 
-**喜欢。** 点了喜欢以后，心形由线条变成 `like` 色的实心，旁边的数字同色。粉色只用在这一处。转发、收藏、关注、打赏完成后都不变色：转发加粗线条，收藏变成 `text` 色实心。
+**Like.** After liking, the heart changes from outline to solid `like` color, and the number next to it takes the same color. Pink is used only here. Repost, bookmark, follow and tip do not change color when done: repost thickens the stroke, bookmark becomes solid in `text` color.
 
-**未读。** 图标右上角的红点为 8px 的 `unread` 圆，外加 2px 的 `bg` 描边；列表里的未读数为 20px 高的 `unread` 胶囊，白色数字。
+**Unread.** The red dot at the top-right of an icon is an 8px `unread` circle with a 2px `bg` outline; the unread count in lists is a 20px-tall `unread` pill with a white number.
 
-**NSFW 遮罩。** 内容本身重度模糊，上面盖一层 `scrim`，中间放“不可见”图标和“NSFW”字样，白色，点击后显示。未点开前只加载低清缩略图。
+**NSFW mask.** The content itself is heavily blurred, covered by a `scrim` layer, with an "eye-off" icon and the word "NSFW" in the middle, in white; tapping reveals it. Before it is opened only a low-resolution thumbnail is loaded.
 
-**图标。** 统一取自开源图标库 Lucide，不自己画，也不混用其他图标库。线宽 1.8px，圆头圆角，画在 24 的网格上。当前项加粗到 2.4px，不换成实心，不换颜色。只有认证标记和 AI 标记是单独画的。
+**Icons.** All taken from the open-source icon library Lucide; don't draw your own and don't mix in other icon libraries. Stroke width 1.8px, round caps and joins, drawn on a 24 grid. The current item is thickened to 2.4px, not switched to solid and not recolored. Only the verification mark and the AI mark are drawn separately.
 
-**消息回执。** 时间和回执贴在气泡底边的外侧，自己的消息在左、对方的在右，颜色 `text-muted`。回执只出现在自己的消息上：时钟是发送中，单勾是已送达，双勾是已读，感叹号是发送失败。双勾不用蓝色。
+**Message receipts.** Time and receipt sit outside the bottom edge of the bubble, on the left for your own messages and on the right for the other person's, color `text-muted`. Receipts appear only on your own messages: a clock is sending, a single check is delivered, a double check is read, an exclamation mark is failed. The double check is not blue.
 
-**聊天输入栏。** 左边一个圆形加号，中间是描边的胶囊输入框，框内右侧是麦克风；输入文字后麦克风换成向上箭头的发送键。
+**Chat input bar.** A circular plus on the left, an outlined pill input in the middle, and a microphone on the right inside the input; once text is entered the microphone is replaced by a send button with an up arrow.
 
-**开关与表单。** 开关开启时是 `primary` 底。输入框是带圆角的框：`surface` 底、1px `border` 描边、14px 圆角，标签在框上方加粗。聚焦和出错时描边换成 1.5px 的 `text`，出错再加一行加粗的说明。登录页的邮箱框同样是 14px 圆角。全圆角只留给搜索框和聊天输入框。出错不用红色，红色只留给未读。
+**Switches and forms.** A switch that is on has a `primary` background. An input field is a rounded box: `surface` background, 1px `border` outline, 14px radius, with a bold label above the box. On focus and on error the outline changes to 1.5px `text`; on error a bold line of explanation is added. The email field on the sign-in page also has a 14px radius. Full pill radius is reserved for the search field and chat input. Errors do not use red; red is reserved for unread.
 
-**浮层。** 底部面板和确认弹窗都用 `surface` 底色、20px 圆角，背后盖一层 60% 的黑。弹窗只用于不可撤销的操作和付费墙。
+**Overlays.** Bottom sheets and confirmation dialogs both use a `surface` background and 20px radius, with a 60% black layer behind them. Dialogs are only for irreversible actions and paywalls.
 
-**加载与空状态。** 加载用 `placeholder` 色的骨架块，形状跟着真实内容，不闪烁。空状态和出错状态是一个标题、一句说明、可选一个按钮，占满列表本来的位置。
+**Loading and empty states.** Loading uses skeleton blocks in `placeholder` color, shaped like the real content, with no shimmer. Empty and error states are a title, one line of explanation and an optional button, filling the space where the list would be.
 
-**动效。** 三档时长：120ms 用于按压、开关和退出，200ms 用于淡入、标签和提示，320ms 用于面板、页面推入和喜欢。进入用缓出曲线，退出用缓入并缩短。只动位移、缩放和透明度；骨架不闪烁；系统开启“减少动态效果”时只保留淡入淡出。每个交互的具体参数和演示见组件里的“动效”一栏。
+**Motion.** Three durations: 120ms for press, switches and exits; 200ms for fade-in, labels and toasts; 320ms for sheets, page push and like. Enter uses an ease-out curve; exit uses ease-in and is shorter. Animate only translation, scale and opacity; skeletons do not shimmer; when the system's "reduce motion" setting is on, keep only fades. The exact parameters and demos for each interaction are in the "Motion" section of the components.
 
-**Shorts。** 播放页在两种主题下都是深色，文字和图标用白色，规则与深色主题一致。
+**Shorts.** The player page is dark in both themes, with white text and icons, following the same rules as the dark theme.
 
-## 组件与素材
+## Components and assets
 
-组件在“组件”一栏，都挂在 `window.SocialUI` 下，用法见各自的说明。图标和认证标记在“素材”一栏。
+Components are in the "Components" section, all exposed under `window.SocialUI`; see each one's notes for usage. Icons and verification marks are in the "Assets" section.
 
-## 待定
+## Open
 
-- 平台名称和标志确定后，补充标志的用法。
-- 金标的具体色值可在标志确定后复核。
+- Once the platform name and logo are decided, add logo usage.
+- The exact gold check color value can be reviewed once the logo is decided.

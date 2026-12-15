@@ -1,5 +1,5 @@
-空状态和出错状态，占满列表本来的位置。
+Empty state and error state, filling the space where the list would be.
 
-- 一个标题、一句说明，可选一个按钮。居中。
-- 空状态说清楚这里以后会出现什么，按钮指向能填上它的操作。
-- 出错状态的按钮是次按钮“重试”。
+- A title, one line of explanation, and an optional button. Centered.
+- An empty state says clearly what will appear here later; the button points to the action that can fill it.
+- The error state's button is the secondary button "Retry".

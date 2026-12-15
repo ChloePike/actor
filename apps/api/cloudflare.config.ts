@@ -38,6 +38,8 @@ export const worker = defineWorker({
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     GOOGLE_CLIENT_ID: bindings.text(process.env.GOOGLE_CLIENT_ID ?? ""),
     TURNSTILE_SITE_KEY: bindings.text(process.env.TURNSTILE_SITE_KEY ?? ""),
+    // "sandbox" settles instantly (local dev only); unset disables payments
+    PAYMENT_PROVIDER: bindings.text(process.env.PAYMENT_PROVIDER ?? "none"),
     // Secrets: set with `cf workers secrets update`, never committed
     TOKEN_SECRET: bindings.secret(),
     GOOGLE_CLIENT_SECRET: bindings.secret(),
@@ -47,6 +49,7 @@ export const worker = defineWorker({
     R2_SECRET_ACCESS_KEY: bindings.secret(),
     R2_ACCOUNT_ID: bindings.secret(),
     PAYMENT_API_KEY: bindings.secret(),
+    PAYMENT_WEBHOOK_SECRET: bindings.secret(),
   },
 });
 

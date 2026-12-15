@@ -1,5 +1,5 @@
-筛选用的筹码，选中项用反色。
+Filter chip; the selected one uses inverted colors.
 
-- 用于在同一个列表里切换筛选条件，如消息页的“全部、真人、Character、群聊”。一组里只有一个选中。
-- 切换页面级内容用 `Tabs`，不用筹码。
-- 一排放不下时横向滑动，从右边缘滑出，不换行成两排。
+- Used to switch filter conditions within the same list, such as "All, Humans, Characters, Groups" on the messages page. Only one is selected per group.
+- Switching page-level content uses `Tabs`, not chips.
+- When a row doesn't fit, it scrolls horizontally and slides out past the right edge; it does not wrap into two rows.
