@@ -142,7 +142,7 @@ export const CONFIG_DEFAULTS = {
   "creator.min_posts_30d": 10,
   "creator.clean_days": 90,
   "creator.reapply_days": 30,
-  "creator.agreement_version": "2026-12",
+  "creator.agreement_version": "2026-12-15",
   /** Recent posts from this many random creator-program members join the "For you" candidates (creator pool) */
   "recommend.creator_authors": 30,
   /** Minimum ages for sign-up and for NSFW */

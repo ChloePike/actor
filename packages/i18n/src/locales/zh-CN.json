@@ -1994,7 +1994,8 @@
   "legal.doc.guidelines": "社区准则",
   "legal.doc.cookies": "Cookie 与本地存储",
   "legal.doc.creator-agreement": "创作者协议",
-  "legal.doc.paid-services": "付费服务条款",
+  "legal.doc.paid-services": "积分、会员与购买条款",
+  "legal.doc.drama-partner-terms": "短剧合作方条款",
   "legal.signupNotice": "继续即表示你同意{terms}，并确认已阅读{privacy}。",
   "settings.legal": "关于与法律信息",
   "settings.legalHint": "服务条款、隐私政策、社区准则",
@@ -2011,5 +2012,8 @@
   "admin.legal.contact_email": "法务联系邮箱",
   "admin.legal.contact_email.hint": "用于隐私请求、版权投诉和复核申请",
   "admin.legal.effective_date": "生效日期",
-  "admin.legal.effective_date.hint": "按文件中应显示的格式填写"
+  "admin.legal.effective_date.hint": "按文件中应显示的格式填写",
+  "legal.link.creatorAgreement": "阅读创作者协议",
+  "legal.link.paidServices": "积分、会员与购买条款",
+  "legal.link.dramaPartnerTerms": "短剧合作方条款"
 }

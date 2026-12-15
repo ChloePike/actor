@@ -16,7 +16,7 @@ By creating an account or using the Service you agree to these Terms and to the 
 - the [Privacy Policy](/legal/privacy), which explains what data we collect and how we use it;
 - the [Community Guidelines](/legal/guidelines), which say what is allowed on the Service;
 - the [Cookie and Storage Notice](/legal/cookies);
-- the [Paid Services Terms](/legal/paid-services), when you buy points, a subscription or other paid features;
+- the [Points, subscriptions and purchases terms](/legal/paid-services), when you buy or use points, a subscription or other paid features;
 - the [Creator Agreement](/legal/creator-agreement), when you join the creator program.
 
 If you do not agree, do not use the Service.
@@ -87,14 +87,14 @@ You must follow the [Community Guidelines](/legal/guidelines). In particular, yo
 
 ## 9. Points, subscriptions and payments
 
-Details are in the [Paid Services Terms](/legal/paid-services). In short:
+Details are in the [Points, subscriptions and purchases terms](/legal/paid-services). In short:
 
 - Points are a license to use features of the Service (for example generating pictures, paid messages, tips, drama unlocks and boosts). Points are not money, have no cash value, cannot be exchanged for cash and cannot be transferred outside the uses the Service offers, except for creator earnings under the [Creator Agreement](/legal/creator-agreement).
-- Points granted for free or with a subscription expire at the end of the month in which they were granted, and are spent before bought points.
+- Points granted for free or with a subscription expire as described in those terms, and are spent before bought points.
 - Subscriptions are paid in advance for a fixed period. They do not renew automatically and you are not charged again unless you buy again.
 - Payments are processed by Stripe. We do not receive or store your full card details.
 - Prices are shown before you pay. Price changes apply only to later purchases.
-- Payments are not refundable except where the law requires it, where these Terms or the Paid Services Terms say so, or where we decide otherwise (for example, points spent on a drama series are returned when the series is taken down).
+- Payments are not refundable except where the law requires it, where these Terms or the Points, subscriptions and purchases terms say so, or where we decide otherwise (for example, points spent on a drama series are returned when the series is taken down).
 
 ## 10. Creator program and earnings
 

@@ -9,13 +9,17 @@ export type MdBlock =
   | { type: "p"; text: string }
   | { type: "list"; ordered: boolean; items: string[] };
 
+// Wrapped source lines join with a space, except between two CJK characters, where a space would show.
+const WIDE = /[\u3000-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+const join = (a: string, b: string) => (WIDE.test(a.slice(-1)) && WIDE.test(b[0] ?? "") ? a + b : `${a} ${b}`);
+
 export function parseMarkdown(src: string): MdBlock[] {
   const blocks: MdBlock[] = [];
   let para: string[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
   let headings = 0;
   const flush = () => {
-    if (para.length) blocks.push({ type: "p", text: para.join(" ") });
+    if (para.length) blocks.push({ type: "p", text: para.reduce(join) });
     if (list) blocks.push({ type: "list", ...list });
     para = [];
     list = null;
@@ -35,7 +39,7 @@ export function parseMarkdown(src: string): MdBlock[] {
       list.items.push(item[3]!);
     } else if (list && raw.startsWith(" ")) {
       // An indented line continues the list item above it
-      list.items[list.items.length - 1] += ` ${line}`;
+      list.items[list.items.length - 1] = join(list.items[list.items.length - 1]!, line);
     } else {
       if (list) flush();
       para.push(line);

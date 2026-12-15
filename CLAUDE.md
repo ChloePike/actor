@@ -434,7 +434,11 @@ Open items (roughly in priority order):
    `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
 2. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
 3. Chat: video needs real R2 and the transcoder (generated asset videos need R2 for their public first frame).
-4. Growth gaps: the Creator Agreement text itself (legal copy; only its version string is accepted).
+4. Legal: every document in `packages/i18n/src/legal/<locale>/` (terms, privacy, guidelines, cookies, paid-services,
+   creator-agreement, drama-partner-terms) is a draft for legal review. They render at `/legal/:doc` (bundled lazy
+   chunks, `{{placeholders}}` filled from admin config `legal.*` via `/config`, set in the admin System > Legal tab;
+   unset ones show as `[name]`). Sign-up stores `TERMS_VERSION` in `accounts.terms_version`; later versions apply on
+   continued use after notice (no re-accept step). `creator.agreement_version` must equal the agreement's `version`.
 5. AI creation tools: voiceover is deferred.
 
 Known issues:

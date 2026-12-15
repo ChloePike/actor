@@ -3,7 +3,7 @@
  * web app bundles them as lazy chunks; the API only needs TERMS_VERSION, the version accounts accept.
  */
 
-export const LEGAL_DOCS = ["terms", "privacy", "guidelines", "cookies", "creator-agreement", "paid-services"] as const;
+export const LEGAL_DOCS = ["terms", "privacy", "guidelines", "cookies", "paid-services", "creator-agreement", "drama-partner-terms"] as const;
 export type LegalDoc = (typeof LEGAL_DOCS)[number];
 
 export const isLegalDoc = (s: string): s is LegalDoc => (LEGAL_DOCS as readonly string[]).includes(s);

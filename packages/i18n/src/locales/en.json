@@ -1994,7 +1994,8 @@
   "legal.doc.guidelines": "Community Guidelines",
   "legal.doc.cookies": "Cookies and storage",
   "legal.doc.creator-agreement": "Creator Agreement",
-  "legal.doc.paid-services": "Paid Services Terms",
+  "legal.doc.paid-services": "Points, subscriptions and purchases",
+  "legal.doc.drama-partner-terms": "Drama partner terms",
   "legal.signupNotice": "By continuing, you agree to the {terms} and confirm you have read the {privacy}.",
   "settings.legal": "About and legal",
   "settings.legalHint": "Terms, privacy policy, community guidelines",
@@ -2011,5 +2012,8 @@
   "admin.legal.contact_email": "Legal contact email",
   "admin.legal.contact_email.hint": "For privacy requests, copyright complaints and reviews of decisions",
   "admin.legal.effective_date": "Effective date",
-  "admin.legal.effective_date.hint": "Written as it should appear in the documents"
+  "admin.legal.effective_date.hint": "Written as it should appear in the documents",
+  "legal.link.creatorAgreement": "Read the Creator Agreement",
+  "legal.link.paidServices": "Points, subscriptions and purchases terms",
+  "legal.link.dramaPartnerTerms": "Drama partner terms for studios"
 }
