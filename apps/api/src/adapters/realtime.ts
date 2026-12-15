@@ -15,6 +15,10 @@ export function realtimePort(env: Env): RealtimePort {
     async bumpCounter(postId, field, delta) {
       await env.COUNTERS.getByName(counterShardOf(postId)).bump(postId, field, delta);
     },
+    watching: {
+      record: (accountId, seriesId, episode, at) => env.USER_HUB.getByName(accountId).watchRecord(seriesId, episode, at),
+      recent: (accountId, limit) => env.USER_HUB.getByName(accountId).watchRecent(limit),
+    },
   };
 }
 

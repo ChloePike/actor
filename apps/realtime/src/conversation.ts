@@ -9,8 +9,9 @@ import { DurableObject } from "cloudflare:workers";
 import type { ChatMessageView, ChatSearchMessage, GroupRole, MessageQuote } from "@app/contracts";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
-import { AppError, counterShardOf, newId, type ErrorCode as ApiErrorCode } from "@app/core";
+import { AppError, counterShardOf, newId, statCounterKey, type ErrorCode as ApiErrorCode } from "@app/core";
 import { one } from "@app/db";
+import { utcDay } from "@app/domain/analytics";
 import * as commerce from "@app/domain/commerce";
 import * as media from "@app/domain/media";
 import { entitlementsOf } from "@app/domain/config";
@@ -239,11 +240,15 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       }
     }
     const initiator = this.sql.exec("SELECT sender_id FROM messages ORDER BY seq LIMIT 1").toArray()[0];
-    const priced = await messagePrice(
-      { group, memberIds: members.map((m) => m.account_id), initiatorId: (initiator?.sender_id as string | undefined) ?? null, senderStarted: sender.paid_start === 1 },
-      senderId,
-      this.priceLookup(),
-    );
+    // features.paidMessages off: nothing is charged
+    const pricedOn = (await ctx.config.get<{ paidMessages?: boolean }>("features", {})).paidMessages !== false;
+    const priced = pricedOn
+      ? await messagePrice(
+          { group, memberIds: members.map((m) => m.account_id), initiatorId: (initiator?.sender_id as string | undefined) ?? null, senderStarted: sender.paid_start === 1 },
+          senderId,
+          this.priceLookup(),
+        )
+      : null;
     const memberIds = new Set(members.map((m) => m.account_id));
     const mentionIds = [...new Set(msg.mentionIds ?? [])].filter((id) => id !== senderId && memberIds.has(id));
     const characterIds = members.filter((m) => m.kind === "character" && m.account_id !== senderId).map((m) => m.account_id);
@@ -334,6 +339,9 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     if (sender.kind === "human") this.replies.clear();
     else if (!opts.ai) this.replies.clear(senderId);
 
+    // Daily message count for the admin dashboard, merged by CounterShard (spread over shards by conversation)
+    const metric = sender.kind === "human" ? "messages_human" : "messages_character";
+    this.ctx.waitUntil(own(this.ctx).CounterShard.getByName(counterShardOf(this.conversationId())).bump(statCounterKey(utcDay(now), metric), "views", 1).catch(() => {}));
     this.fanOut({ id, seq, senderId, clientId: msg.clientId, body, now, preview });
 
     // Character recipients: queue a reply (model + memory run in the jobs Worker)

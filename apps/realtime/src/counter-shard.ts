@@ -2,13 +2,15 @@
  * CounterShard merges like/reply/repost/view deltas.
  * Each bump is a local SQLite write; every 5 s one D1 batch flushes the shard,
  * so even a viral post costs one D1 write per shard per interval.
- * Keys are post ids, "e:<episodeId>" (episodeCounterKey) for episodes, whose comment count is the replies field,
- * "c:<commentId>" (commentCounterKey) for episode comments, which only count likes, or "b:<postId>:<day>"
- * (boostCounterKey) for promoted impressions, flushed (views field) into the post's running boost in DB_COMMERCE.
+ * Keys are post ids, "e:<episodeId>" (episodeCounterKey) for episodes, whose comment count is the replies field, or
+ * "c:<commentId>" (commentCounterKey) for episode comments, which only count likes,, "s:<day>:<metric>"
+ * (statCounterKey) for a dashboard metric, whose count rides the views field and is flushed into core stats_daily,
+ * or "b:<postId>:<day>" (boostCounterKey) for promoted impressions, flushed (views field) into the post's running
+ * boost in DB_COMMERCE.
  */
 import type { RealtimeEnv } from "./env.ts";
 import { DurableObject } from "cloudflare:workers";
-import { boostCounterKey, commentCounterKey, createLogger, episodeCounterKey } from "@app/core";
+import { boostCounterKey, commentCounterKey, createLogger, episodeCounterKey, statCounterKey } from "@app/core";
 
 const FLUSH_MS = 5_000;
 const log = createLogger({ do: "CounterShard" });
@@ -16,6 +18,7 @@ type Field = "likes" | "replies" | "reposts" | "views";
 const FIELDS: Field[] = ["likes", "replies", "reposts", "views"];
 const EPISODE = episodeCounterKey("");
 const COMMENT = commentCounterKey("");
+const STAT = statCounterKey("", "").slice(0, 2);
 const BOOST = boostCounterKey("", 0).slice(0, 2);
 
 /** Impressions after the boost ended are dropped: both statements only touch a running boost. */
@@ -51,6 +54,11 @@ function flush(db: D1Database, r: { post_id: string } & Record<Field, number>): 
   return db.prepare("UPDATE posts SET likes = MAX(likes + ?, 0), replies = MAX(replies + ?, 0), reposts = MAX(reposts + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.reposts, r.views, r.post_id);
 }
 
+function statFlush(db: D1Database, key: string, n: number): D1PreparedStatement {
+  const [, day, metric] = key.split(":");
+  return db.prepare("INSERT INTO stats_daily (day, metric, value) VALUES (?, ?, ?) ON CONFLICT(day, metric) DO UPDATE SET value = value + excluded.value").bind(day, metric, n);
+}
+
 export class CounterShard extends DurableObject<RealtimeEnv> {
   private sql: SqlStorage;
 
@@ -81,10 +89,11 @@ export class CounterShard extends DurableObject<RealtimeEnv> {
   override async alarm(): Promise<void> {
     const rows = this.sql.exec("SELECT post_id, likes, replies, reposts, views FROM pending LIMIT 500").toArray() as Array<{ post_id: string } & Record<Field, number>>;
     if (!rows.length) return;
-    // Two databases, two batches: each group's deltas are subtracted only once its own batch succeeded.
+    // Three databases, one batch each: each group's deltas are subtracted only once its own batch succeeded.
     const groups: Array<[D1Database, typeof rows, (db: D1Database, r: (typeof rows)[number]) => D1PreparedStatement[]]> = [
-      [this.env.DB_CONTENT, rows.filter((r) => !r.post_id.startsWith(BOOST)), (db, r) => [flush(db, r)]],
+      [this.env.DB_CONTENT, rows.filter((r) => !r.post_id.startsWith(BOOST) && !r.post_id.startsWith(STAT)), (db, r) => [flush(db, r)]],
       [this.env.DB_COMMERCE, rows.filter((r) => r.post_id.startsWith(BOOST)), flushBoost],
+      [this.env.DB_CORE, rows.filter((r) => r.post_id.startsWith(STAT)), (db, r) => [statFlush(db, r.post_id, r.views)]],
     ];
     for (const [db, part, toStmts] of groups) {
       if (!part.length) continue;

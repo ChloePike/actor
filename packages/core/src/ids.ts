@@ -27,6 +27,11 @@ export function commentCounterKey(commentId: string): string {
   return `c:${commentId}`;
 }
 
+/** CounterShard key of a dashboard metric for a UTC day ("YYYY-MM-DD"); flushed into core stats_daily */
+export function statCounterKey(day: string, metric: string): string {
+  return `s:${day}:${metric}`;
+}
+
 /** Lowest id created at `t` or later, for "since" filters on id-ordered indexes */
 export function idFloor(t: number): string {
   return Math.max(0, t).toString(36).padStart(10, "0");

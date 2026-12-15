@@ -143,28 +143,6 @@ export function RefThumb({ url, label, onRemove }: { url: string; label: string;
   );
 }
 
-/** One figure of the analytics dashboard, with an optional line under it. */
-export function StatTile({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="stack" style={{ gap: 2, padding: 12, border: "1px solid var(--line)", borderRadius: 12, minWidth: 0 }}>
-      <span className="muted" style={{ fontSize: 13 }}>{label}</span>
-      <b style={{ fontSize: 22 }}>{value}</b>
-      {sub ? <span className="muted ellipsis" style={{ fontSize: 13 }}>{sub}</span> : null}
-    </div>
-  );
-}
-
-/** Daily values as bars, oldest on the left; the label names the series for screen readers. */
-export function DailyBars({ label, values }: { label: string; values: number[] }) {
-  const max = Math.max(1, ...values);
-  return (
-    <div role="img" aria-label={label} style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 80 }}>
-      {values.map((v, i) => (
-        <span key={i} style={{ flex: 1, height: `${Math.max(2, (v / max) * 100)}%`, background: "var(--primary)", opacity: v ? 0.8 : 0.2, borderRadius: 2 }} />
-      ))}
-    </div>
-  );
-}
 
 export function SaveError({ error }: { error: unknown }) {
   const t = useT();

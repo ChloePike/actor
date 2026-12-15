@@ -1,4 +1,4 @@
-import { BLUE_TIER, effectiveTier, type DramaPriceBounds, type TierEntitlements } from "@app/contracts";
+import { BLUE_TIER, effectiveTier, type CostBudget, type DramaCategory, type DramaPriceBounds, type ModelPrice, type TierEntitlements } from "@app/contracts";
 import type { ConfigSource } from "@app/core";
 import { many, one, run, stmt, batch } from "@app/db";
 import { HARNESS_DEFAULTS } from "@app/harness/config";
@@ -224,6 +224,19 @@ export const CONFIG_DEFAULTS = {
   "recommend.engagement_prior": 50,
   /** One promoted (boosted) slot per this many items in the home feed; 0 turns promoted slots off */
   "recommend.promoted_every": 8,
+  /** Switches; the public ones are also in /config (see FeatureFlags in contracts) */
+  "features": { signupOpen: true, paidMessages: true, characterComments: true, autopost: true },
+  /**
+   * Model unit prices in USD (per million tokens, or per call for calls that report no tokens), keyed by model id.
+   * Hyperouter reports each call's cost itself, which wins over these; they cover Workers AI and providers that don't.
+   */
+  "ai.prices": {
+    "@cf/baai/bge-m3": { perCall: 0.00001 },
+  } as Record<string, ModelPrice>,
+  /** Daily generation budgets in USD; staff are emailed once a day when one is exceeded. 0 turns a check off */
+  "ai.budget": { dailyUsd: 100, perCharacterDailyUsd: 4 } satisfies CostBudget,
+  /** Drama shelf categories (key and a name per locale); series are assigned in the admin console */
+  "drama.categories": [] as DramaCategory[],
 } as const;
 
 export type ConfigKey = keyof typeof CONFIG_DEFAULTS;

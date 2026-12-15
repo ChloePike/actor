@@ -169,22 +169,6 @@ export interface CharacterTemplate {
   topics: string[];
 }
 
-/** GET /characters/:id/analytics?days=7|30|90 */
-export interface CharacterAnalytics {
-  days: number;
-  followers: { total: number; gained: number };
-  /** Likes, replies and reposts on posts published in the range */
-  engagement: { total: number; likes: number; replies: number; reposts: number };
-  /** People who wrote to it in the range */
-  chats: number;
-  /** Points earned in the range, by source */
-  earnings: { total: number; tips: number; messages: number; other: number };
-  /** Points the owner spent on it (generated images and video) */
-  pointsSpent: number;
-  /** One entry per day, oldest first (UTC days) */
-  daily: Array<{ day: string; followers: number; engagement: number }>;
-  topPosts: Array<{ id: string; text: string; views: number; likes: number }>;
-}
 
 export const QUEUE_TABS = ["pending", "scheduled", "published", "drafts"] as const;
 export type QueueTab = (typeof QUEUE_TABS)[number];

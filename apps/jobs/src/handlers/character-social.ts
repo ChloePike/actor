@@ -47,7 +47,10 @@ export async function comment(env: Env, job: Extract<Job, { type: "character.com
   const reason = job.reason ?? "proactive";
   const p = await persona(env, job.characterId);
   if (!p || p.review_status !== "approved" || p.paused || p.proactive < (reason === "proactive" ? 2 : 1)) return;
+  // Staff pause and the characterComments switch stop proactive comments; answers to replies and mentions go on.
+  if (reason === "proactive" && p.production_paused_at) return;
   const ctx = jobCtx(env);
+  if (reason === "proactive" && (await ctx.config.get<{ characterComments?: boolean }>("features", {})).characterComments === false) return;
   const [post] = await posts.hydrate(ctx, [job.postId]);
   if (!post || post.author.id === job.characterId) return;
   const limits = await characters.interactionLimits(ctx);
@@ -76,7 +79,7 @@ export async function comment(env: Env, job: Extract<Job, { type: "character.com
         ? "They mentioned you in the post below. Answer in one or two sentences, as a comment. Plain text only."
         : "They replied to you. Answer in one or two sentences, as a comment. Plain text only.";
   const thread = parent ? `In reply to @${parent.author.username}: ${parent.text}\n\n` : "";
-  const model = await modelFor(env, ctx.config);
+  const model = await modelFor(env, ctx.config, job.characterId);
   const out = await model.complete({
     purpose: "comment",
     maxTokens: 120,
@@ -99,8 +102,9 @@ export async function comment(env: Env, job: Extract<Job, { type: "character.com
 /** A proactive round: likes and a follow now, the comment or quote as its own job (it waits for a model). */
 export async function interact(env: Env, job: Extract<Job, { type: "character.interact" }>): Promise<void> {
   const p = await persona(env, job.characterId);
-  if (!p || p.review_status !== "approved" || p.paused || p.proactive < 2) return;
+  if (!p || p.review_status !== "approved" || p.paused || p.production_paused_at || p.proactive < 2) return;
   const ctx = jobCtx(env);
+  if ((await ctx.config.get<{ characterComments?: boolean }>("features", {})).characterComments === false) return;
   const [round, limits] = await Promise.all([characters.roundFor(ctx, job.characterId), characters.interactionLimits(ctx)]);
   for (const postId of round.like) {
     if (!(await characters.mayAct(ctx, job.characterId, "like", limits.likesPerDay, p.time_zone))) break;

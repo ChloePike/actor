@@ -1,0 +1,234 @@
+import { CUT_CATEGORIES, type CutOverrideView, type Page } from "@app/contracts";
+import { useLocale, useT } from "@app/i18n/react";
+import { Button, DataTable, Switch, TextField } from "@app/ui";
+import { useState } from "react";
+import { tierKey } from "../components/AccountPanel.tsx";
+import { PageHeader } from "../components/Shell.tsx";
+import { Link } from "react-router";
+import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
+import { adminApi } from "../lib/api.ts";
+import { usePaged } from "../lib/paged.ts";
+import { useConfigValues, useSaveConfig } from "../lib/config.ts";
+import { dateTime, money } from "../lib/format.ts";
+
+interface Pack { sku: string; points: number; priceMinor: number; currency: string }
+type Tiers = Record<string, Record<string, number | boolean | null>>;
+const isInt = (s: string) => /^\d+$/.test(s.trim());
+
+/** Editors for the price and quota config keys; each save applies without a deploy and is audited. */
+export default function Pricing() {
+  return (
+    <>
+      <PageHeader title="admin.nav.pricing" />
+      <Rates />
+      <Cuts />
+      <CutOverrides />
+      <Packs />
+      <TierQuotas />
+    </>
+  );
+}
+
+const RATE_KEYS = ["points.usd_cents_per_point", "payout.min_points", "payout.fee_pct", "boost.points_per_1000", "boost.min_points", "boost.max_points", "boost.max_days"] as const;
+type RateKey = (typeof RATE_KEYS)[number];
+
+function Rates() {
+  const t = useT();
+  const q = useConfigValues<Record<RateKey, number>>([...RATE_KEYS]);
+  const save = useSaveConfig();
+  const [draft, setDraft] = useState<Partial<Record<RateKey, string>>>({});
+  return (
+    <section className="adm-section">
+      <h2>{t("admin.pricing.rates")}</h2>
+      <QueryView query={q} skeleton={<TableSkeleton rows={1} cols={4} />}>
+        {(v) => (
+          <div className="stack" style={{ gap: 12, maxWidth: 640 }}>
+            {RATE_KEYS.map((k) => {
+              const value = draft[k] ?? String(v[k]);
+              const ok = Number.isFinite(Number(value)) && Number(value) >= 0 && value.trim() !== "";
+              return (
+                <div key={k} className="adm-inline">
+                  <TextField label={t(`admin.pricing.${k}`)} hint={t(`admin.pricing.${k}.hint`)} inputMode="numeric" value={value} onChange={(x) => setDraft({ ...draft, [k]: x })} />
+                  <Button style={{ flex: "none" }} disabled={draft[k] === undefined || !ok || save.isPending} onClick={() => save.mutate({ key: k, value: Number(value) }, { onSuccess: () => setDraft((d) => ({ ...d, [k]: undefined })) })}>{t("common.save")}</Button>
+                </div>
+              );
+            })}
+            <ErrorLine error={save.error} />
+          </div>
+        )}
+      </QueryView>
+    </section>
+  );
+}
+
+type PackRow = { sku: string; points: string; priceMinor: string; currency: string };
+
+function Packs() {
+  const t = useT();
+  const locale = useLocale();
+  const q = useConfigValues<{ "points.packs": Pack[] }>(["points.packs"]);
+  const save = useSaveConfig();
+  const [draft, setDraft] = useState<PackRow[] | null>(null);
+  return (
+    <section className="adm-section">
+      <h2>{t("admin.pricing.packs")}</h2>
+      <p className="muted">{t("admin.pricing.packsHint")}</p>
+      <QueryView query={q} skeleton={<TableSkeleton rows={3} cols={4} />}>
+        {(v) => {
+          const rows = draft ?? v["points.packs"].map((p) => ({ sku: p.sku, points: String(p.points), priceMinor: String(p.priceMinor), currency: p.currency }));
+          const edit = (i: number, patch: Partial<PackRow>) => setDraft(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+          const valid = rows.every((r) => /^[a-z0-9_]{1,40}$/.test(r.sku) && isInt(r.points) && Number(r.points) > 0 && isInt(r.priceMinor) && Number(r.priceMinor) > 0 && /^[A-Z]{3}$/.test(r.currency)) && new Set(rows.map((r) => r.sku)).size === rows.length;
+          return (
+            <>
+              <DataTable
+                rows={rows.map((r, i) => ({ ...r, i }))}
+                rowKey={(r) => String(r.i)}
+                columns={[
+                  { key: "sku", header: t("admin.pricing.sku"), render: (r) => <TextField label={t("admin.pricing.sku")} value={r.sku} onChange={(sku) => edit(r.i, { sku: sku.toLowerCase() })} /> },
+                  { key: "points", header: t("admin.pricing.points"), render: (r) => <TextField label={t("admin.pricing.points")} inputMode="numeric" value={r.points} onChange={(points) => edit(r.i, { points })} /> },
+                  { key: "price", header: t("admin.plan.price"), render: (r) => <TextField label={t("admin.plan.price")} inputMode="numeric" value={r.priceMinor} onChange={(priceMinor) => edit(r.i, { priceMinor })} /> },
+                  { key: "shown", header: t("admin.pricing.shown"), align: "end", render: (r) => (isInt(r.priceMinor) && /^[A-Z]{3}$/.test(r.currency) ? money(Number(r.priceMinor), r.currency, locale) : "-") },
+                  { key: "currency", header: t("admin.plan.currency"), render: (r) => <TextField label={t("admin.plan.currency")} value={r.currency} onChange={(currency) => edit(r.i, { currency: currency.toUpperCase() })} /> },
+                  { key: "x", header: "", align: "end", render: (r) => <Button size="sm" variant="secondary" onClick={() => setDraft(rows.filter((_, j) => j !== r.i))}>{t("admin.remove")}</Button> },
+                ]}
+              />
+              <div className="row" style={{ gap: 8, marginTop: 12 }}>
+                <Button variant="secondary" onClick={() => setDraft([...rows, { sku: "", points: "", priceMinor: "", currency: "USD" }])}>{t("admin.pricing.addPack")}</Button>
+                <Button disabled={!draft || !valid || save.isPending} onClick={() => save.mutate({ key: "points.packs", value: rows.map((r) => ({ sku: r.sku, points: Number(r.points), priceMinor: Number(r.priceMinor), currency: r.currency })) satisfies Pack[] }, { onSuccess: () => setDraft(null) })}>{t("common.save")}</Button>
+              </div>
+              <ErrorLine error={save.error} />
+            </>
+          );
+        }}
+      </QueryView>
+    </section>
+  );
+}
+
+/**
+ * Entitlements per tier (`tiers`). Fields are read from the stored value so ones added later show up too;
+ * a number field left empty is saved as null, which means unlimited where the field allows it (chatPerDay).
+ */
+function TierQuotas() {
+  const t = useT();
+  const q = useConfigValues<{ tiers: Tiers }>(["tiers"]);
+  const save = useSaveConfig();
+  const [draft, setDraft] = useState<Record<string, Record<string, string | boolean>> | null>(null);
+  return (
+    <section className="adm-section">
+      <h2>{t("admin.pricing.tiers")}</h2>
+      <p className="muted">{t("admin.pricing.tiersHint")}</p>
+      <QueryView query={q} skeleton={<TableSkeleton rows={8} cols={4} />}>
+        {(v) => {
+          const tiers = Object.keys(v.tiers).sort();
+          const fields = [...new Set(tiers.flatMap((k) => Object.keys(v.tiers[k]!)))];
+          const isBool = (f: string) => tiers.some((k) => typeof v.tiers[k]![f] === "boolean");
+          const d = draft ?? Object.fromEntries(tiers.map((k) => [k, Object.fromEntries(fields.map((f) => { const x = v.tiers[k]![f]; return [f, typeof x === "boolean" ? x : x === null || x === undefined ? "" : String(x)]; }))]));
+          const edit = (tier: string, f: string, x: string | boolean) => setDraft({ ...d, [tier]: { ...d[tier], [f]: x } });
+          const valid = tiers.every((k) => fields.every((f) => isBool(f) || d[k]![f] === "" || isInt(String(d[k]![f]))));
+          const value = Object.fromEntries(tiers.map((k) => [k, { ...v.tiers[k], ...Object.fromEntries(fields.map((f) => { const x = d[k]![f]!; return [f, typeof x === "boolean" ? x : x === "" ? null : Number(x)]; })) }]));
+          return (
+            <>
+              <DataTable
+                rows={fields}
+                rowKey={(f) => f}
+                columns={[
+                  { key: "field", header: t("admin.pricing.field"), render: (f) => <span className="adm-mono">{f}</span> },
+                  ...tiers.map((k) => ({
+                    key: k,
+                    header: t(tierKey(Number(k))),
+                    render: (f: string) => {
+                      const x = d[k]![f];
+                      return typeof x === "boolean" ? <Switch label={`${f} ${k}`} checked={x} onChange={(on) => edit(k, f, on)} /> : <TextField label={`${f} ${k}`} inputMode="numeric" value={x ?? ""} onChange={(s) => edit(k, f, s)} />;
+                    },
+                  })),
+                ]}
+              />
+              <div className="row" style={{ gap: 8, marginTop: 12 }}>
+                <Button disabled={!draft || !valid || save.isPending} onClick={() => save.mutate({ key: "tiers", value }, { onSuccess: () => setDraft(null) })}>{t("common.save")}</Button>
+                {draft ? <Button variant="secondary" onClick={() => setDraft(null)}>{t("common.cancel")}</Button> : null}
+              </div>
+              <ErrorLine error={save.error} />
+            </>
+          );
+        }}
+      </QueryView>
+    </section>
+  );
+}
+
+const CUT_KEYS = ["commerce.cuts", "commerce.gold_cuts"] as const;
+/** Categories with a platform-wide rate; payout cuts exist only as per-account overrides */
+const RATE_CATEGORIES = CUT_CATEGORIES.filter((c) => c !== "payout");
+
+/** Platform cut per category, percent: everyone, and gold check accounts. */
+function Cuts() {
+  const t = useT();
+  const q = useConfigValues<Record<(typeof CUT_KEYS)[number], Record<string, number>>>([...CUT_KEYS]);
+  const save = useSaveConfig();
+  const [draft, setDraft] = useState<Record<string, Record<string, string>> | null>(null);
+  return (
+    <section className="adm-section">
+      <h2>{t("admin.pricing.cuts")}</h2>
+      <p className="muted">{t("admin.pricing.cutsHint")}</p>
+      <QueryView query={q} skeleton={<TableSkeleton rows={3} cols={3} />}>
+        {(v) => {
+          const d = draft ?? Object.fromEntries(CUT_KEYS.map((k) => [k, Object.fromEntries(RATE_CATEGORIES.map((c) => [c, String(v[k][c] ?? "")]))]));
+          const ok = (x: string) => x.trim() !== "" && Number.isFinite(Number(x)) && Number(x) >= 0 && Number(x) <= 100;
+          const valid = CUT_KEYS.every((k) => RATE_CATEGORIES.every((c) => ok(d[k]![c]!)));
+          return (
+            <>
+              <DataTable
+                rows={[...RATE_CATEGORIES]}
+                rowKey={(c) => c}
+                columns={[
+                  { key: "c", header: t("admin.pricing.category"), render: (c) => t(`admin.cut.${c}`) },
+                  ...CUT_KEYS.map((k) => ({
+                    key: k,
+                    header: t(k === "commerce.cuts" ? "admin.pricing.cutAll" : "admin.pricing.cutGold"),
+                    render: (c: string) => <TextField label={`${k} ${c}`} inputMode="numeric" value={d[k]![c]!} onChange={(x) => setDraft({ ...d, [k]: { ...d[k], [c]: x } })} />,
+                  })),
+                ]}
+              />
+              <div className="row" style={{ gap: 8, marginTop: 12 }}>
+                <Button disabled={!draft || !valid || save.isPending} onClick={async () => {
+                  for (const k of CUT_KEYS) await save.mutateAsync({ key: k, value: { ...v[k], ...Object.fromEntries(RATE_CATEGORIES.map((c) => [c, Number(d[k]![c])])) } });
+                  setDraft(null);
+                }}>{t("common.save")}</Button>
+                {draft ? <Button variant="secondary" onClick={() => setDraft(null)}>{t("common.cancel")}</Button> : null}
+              </div>
+              <ErrorLine error={save.error} />
+            </>
+          );
+        }}
+      </QueryView>
+    </section>
+  );
+}
+
+/** Per-account cut overrides; they are set from the account panel. */
+function CutOverrides() {
+  const t = useT();
+  const locale = useLocale();
+  const list = usePaged(["cuts"], (cursor) => adminApi<Page<CutOverrideView>>("/cuts", { query: { cursor } }));
+  return (
+    <section className="adm-section">
+      <h2>{t("admin.pricing.cutOverrides")}</h2>
+      <PagedView query={list} skeleton={<TableSkeleton rows={3} />} empty={<Empty icon="cash" title="admin.pricing.noOverrides" />}>
+        {(rows) => (
+          <DataTable
+            rows={rows}
+            rowKey={(r) => `${r.accountId}:${r.category}`}
+            columns={[
+              { key: "a", header: t("admin.col.account"), render: (r) => <Link to={`/accounts?id=${r.accountId}`} className="adm-mono">{r.accountId}</Link> },
+              { key: "c", header: t("admin.pricing.category"), render: (r) => t(`admin.cut.${r.category}`) },
+              { key: "p", header: t("admin.cut.pct"), align: "end", render: (r) => `${r.pct}%` },
+              { key: "n", header: t("admin.note"), render: (r) => r.note ?? "-" },
+              { key: "u", header: t("admin.config.updated"), render: (r) => dateTime(r.updatedAt, locale) },
+            ]}
+          />
+        )}
+      </PagedView>
+    </section>
+  );
+}

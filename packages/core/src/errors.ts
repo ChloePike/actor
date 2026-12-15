@@ -16,6 +16,8 @@ export type ErrorCode =
   | "age_restricted"
   | "private_account"
   | "export_expired"
+  | "username_reserved"
+  | "invite_required"
   | "dm_closed"
   | "group_full"
   | "unsend_expired"
@@ -50,6 +52,8 @@ const STATUS: Record<ErrorCode, number> = {
   age_restricted: 403,
   private_account: 403,
   export_expired: 410,
+  username_reserved: 409,
+  invite_required: 403,
   dm_closed: 403,
   group_full: 409,
   unsend_expired: 410,

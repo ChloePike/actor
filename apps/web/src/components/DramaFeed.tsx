@@ -91,7 +91,7 @@ function FeedCard({ item, active, onSkip, onRefresh }: { item: DramaFeedItem; ac
             onProgress={setProgress}
             onEnded={() => {
               setEnded(true);
-              reportWatched(series.id);
+              reportWatched(series.id, episode.idx);
             }}
             onError={() => setFailedSrc(episode.hls)}
           />

@@ -3,7 +3,7 @@ import { deleteAccount, exportAccount, postPrivacy, postPrivacyBackfill } from "
 import * as character from "./handlers/character.ts";
 import * as content from "./handlers/character-content.ts";
 import * as social from "./handlers/character-social.ts";
-import { sendOtp } from "./handlers/email.ts";
+import { sendOtp, staffAlert } from "./handlers/email.ts";
 import { fanoutPost } from "./handlers/fanout.ts";
 import { deleteObjects, image, refreshSeries, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
@@ -14,6 +14,7 @@ import { conversationBackfill, extract, night, nightScan, queueNight, syncVector
 import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
 import { refundTakedown, searchBackfill } from "@app/domain/drama";
+import { flushModelUsage } from "./adapters/ai.ts";
 import { subscribed as referralSubscribed } from "@app/domain/referrals";
 import { jobCtx } from "./ctx.ts";
 import { everyMinute, everyTenMinutes } from "./scheduled.ts";
@@ -31,6 +32,7 @@ const handlers: Handlers = {
   "push.digest": pushDigest,
   "referral.subscribed": (env, job) => referralSubscribed(jobCtx(env), job.accountId),
   "email.otp": sendOtp,
+  "email.staff_alert": staffAlert,
   "search.index": indexForSearch,
   "search.accounts_backfill": accountsBackfill,
   "moderation.scan": scan,
@@ -78,9 +80,10 @@ export default {
         }
       }),
     );
+    exec.waitUntil(flushModelUsage(jobCtx(env)).catch((e) => log.error("usage.flush_failed", { err: String(e) })));
   },
   async scheduled(controller, env, ctx): Promise<void> {
-    if (controller.cron === "*/10 * * * *") ctx.waitUntil(Promise.all([everyTenMinutes(env), syncVectors(env), queueNight(env)]));
-    else ctx.waitUntil(everyMinute(env));
+    const work = controller.cron === "*/10 * * * *" ? Promise.all([everyTenMinutes(env), syncVectors(env), queueNight(env)]) : everyMinute(env);
+    ctx.waitUntil(work.finally(() => flushModelUsage(jobCtx(env))));
   },
 } satisfies ExportedHandler<Env, Job>;

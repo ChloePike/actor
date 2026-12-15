@@ -12,6 +12,11 @@ export interface RealtimePort {
    * an episode, whose comment count rides the "replies" field, or commentCounterKey() for an episode comment's likes.
    */
   bumpCounter(key: string, field: "likes" | "replies" | "reposts" | "views", delta: number): Promise<void>;
+  /** The account's recently watched series, kept in its UserHub (drama "Continue watching"). Unset outside the API. */
+  watching?: {
+    record(accountId: string, seriesId: string, episode: number, at: number): Promise<void>;
+    recent(accountId: string, limit: number): Promise<Array<{ seriesId: string; episode: number; at: number }>>;
+  };
 }
 
 export type RealtimeEvent =

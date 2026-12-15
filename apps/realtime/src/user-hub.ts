@@ -24,6 +24,7 @@ import { frame } from "./frames.ts";
 const TIMELINE_CAP = 1000;
 const DAY_MS = 86_400_000;
 const NOTIF_CAP = 500;
+const WATCHING_CAP = 50;
 /** A takeover watch lapses this long after its last subscribe; the studio chat renews it well before */
 const WATCH_MS = 5 * 60_000;
 const log = createLogger({ do: "UserHub" });
@@ -119,6 +120,8 @@ export class UserHub extends DurableObject<RealtimeEnv> {
         CREATE TABLE IF NOT EXISTS chat_sends (at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS chat_sends_at ON chat_sends (at);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS watching (series_id TEXT PRIMARY KEY, episode INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS watching_time ON watching (updated_at DESC);
         CREATE TABLE IF NOT EXISTS rate_hits (action TEXT NOT NULL, at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS rate_hits_action ON rate_hits (action, at);
       `);
@@ -466,6 +469,16 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     if (used >= limit) return false;
     this.sql.exec("INSERT INTO chat_sends (at) VALUES (?)", now);
     return true;
+  }
+
+  /** Drama "Continue watching": the last episode played to the end per series, the newest WATCHING_CAP kept. */
+  watchRecord(seriesId: string, episode: number, at: number): void {
+    this.sql.exec("INSERT INTO watching (series_id, episode, updated_at) VALUES (?, ?, ?) ON CONFLICT(series_id) DO UPDATE SET episode = excluded.episode, updated_at = excluded.updated_at", seriesId, episode, at);
+    this.sql.exec(`DELETE FROM watching WHERE series_id IN (SELECT series_id FROM watching ORDER BY updated_at DESC LIMIT -1 OFFSET ${WATCHING_CAP})`);
+  }
+
+  watchRecent(limit: number): Array<{ seriesId: string; episode: number; at: number }> {
+    return this.sql.exec("SELECT series_id, episode, updated_at FROM watching ORDER BY updated_at DESC LIMIT ?", limit).toArray().map((r) => ({ seriesId: r.series_id as string, episode: r.episode as number, at: r.updated_at as number }));
   }
 
   /**

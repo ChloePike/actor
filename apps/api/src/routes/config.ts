@@ -1,4 +1,4 @@
-import type { PublicConfig, TierEntitlements } from "@app/contracts";
+import type { FeatureFlags, PublicConfig, TierEntitlements } from "@app/contracts";
 import { settings as boostSettings } from "@app/domain/boost";
 import { CONFIG_DEFAULTS } from "@app/domain/config";
 import { priceBounds } from "@app/domain/drama";
@@ -9,7 +9,7 @@ import { router } from "../lib/app.ts";
 export const configRoutes = router().get("/", async (c) => {
   const ctx = c.get("ctx");
   const cfg = ctx.config;
-  const [tiers, boost, slot, cuts, minNsfw, dramaPriceBounds, soundLimits] = await Promise.all([
+  const [tiers, boost, slot, cuts, minNsfw, dramaPriceBounds, soundLimits, features] = await Promise.all([
     cfg.get<Record<string, TierEntitlements>>("tiers", {}),
     boostSettings(ctx),
     cfg.get<number>("character.extra_slot_points", CONFIG_DEFAULTS["character.extra_slot_points"]),
@@ -17,6 +17,7 @@ export const configRoutes = router().get("/", async (c) => {
     cfg.get<number>("age.min_nsfw", 18),
     priceBounds(ctx),
     stories.soundLimits(ctx),
+    cfg.get<Partial<FeatureFlags>>("features", {}),
   ]);
   c.header("cache-control", "public, max-age=15");
   return c.json({
@@ -30,5 +31,6 @@ export const configRoutes = router().get("/", async (c) => {
     googleClientId: c.env.GOOGLE_CLIENT_ID,
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY,
     vapidPublicKey: c.env.VAPID_PUBLIC_KEY,
+    features: { signupOpen: features.signupOpen !== false, paidMessages: features.paidMessages !== false },
   } satisfies PublicConfig);
 });

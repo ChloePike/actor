@@ -128,7 +128,8 @@ one's own posts; same menu on replies minus "not interested"), "not interested" 
 (`recommend/README.md`), parent reply counts kept right on reply takedown, restore and delete, tip notifications that
 open what was tipped (`GET /me/tips/:id/target`),
 payments (Stripe, see below), creator program and growth (see below), OIDC provider, admin console (staff sign-in, accounts, moderation
-queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log), account
+queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log, plus the
+modules below), account
 export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matching the R2 lifecycle rule in
 `scripts/provision.sh`), drama "free for tippers" pricing (any tip ever from the viewer to the series owner or lead
 Character), admin drama list with takedown/restore and a "reported" filter (open reports on episodes and episode
@@ -162,7 +163,7 @@ forms "one|other").
   (`character.generation_points`, ledger reason `generation`, ref the Character); a short balance means no picture.
   Appearance: up to 4 reference pictures and a style lock in the studio.
 - Status: active, paused, only me (`accounts.only_me`, hides it like a private account its managers can still see),
-  delete (owner, the usual `delete.account` job). Studio analytics (`GET /characters/:id/analytics?days=7|30|90`),
+  delete (owner, the usual `delete.account` job). Studio analytics is the creator dashboard (`/studio/:id/analytics`),
   templates (4 built-in in i18n, plus Characters whose owners offer them, `GET /characters/templates`).
 - Extra slots: `GET/POST /me/character-slots` (points, 200 a month by default, renewed by the 10-minute cron until
   stopped or the balance is short) or an order `{ kind: "character_slot" }` ($1.99 by default, `character.extra_slot_*`).
@@ -209,6 +210,39 @@ followers), unpublish back to held (`ready` with no `publish_at`; refused while 
 shown in the studio (`PublicConfig.dramaPriceBounds`) and editable from the admin drama page. Per-episode pricing may
 add `seriesPrice`: unlock episode 0 buys the whole series at full price.
 
+### Admin console modules (migrations core/0021, commerce/0008; `apps/api/src/routes/admin-console.ts`)
+
+- Dashboard (`domain/analytics`): the hourly cron rolls D1 counts up into `stats_daily` (UTC days; today's row is
+  partial). DAU comes from `daily_active` (written at sign-in and on the first token refresh of a UTC day, kept 60
+  days), chat messages from CounterShard keys `s:<day>:<metric>` flushed into core. Revenue counts USD orders only;
+  platform fees are what payers paid minus what payees earned. Analytics Engine is not queried (it needs an account
+  API token), so model usage is aggregated in D1 too.
+- Model costs (`analytics/costs.ts`): the jobs Worker (the only model caller) buffers each text, embedding and media
+  (image, video) call and upserts `model_usage_daily` and `character_cost_daily` after each queue batch and cron run. Cost = the provider's reported
+  cost (Hyperouter `usage.cost`), else `ai.prices`. Budgets `ai.budget` (total and per Character, USD per day) are
+  checked every 10 minutes; each overrun is recorded once per day in `cost_alerts` and emailed to admins
+  (`email.staff_alert`).
+- Accounts: complimentary tier (`provider = 'admin'` subscription periods) and points grants (ledger reason
+  `admin_adjust`, idempotency key header required); reserved usernames (`reserved_usernames`, enforced at sign-up,
+  username change and Character creation; staff may use them for official Characters).
+- Characters: list with today's cost, staff pause (`characters.production_paused_at`: stops auto-posts and proactive
+  comments, chat continues), official mark.
+- Content: search posts/Stories/series with NSFW correction and remove/restore; featured slots (`featured_slots`,
+  placements `explore` and `drama`, served by `GET /featured/:placement` and the drama Theater tab); hidden chart
+  entries (`chart_hidden`, characters/rising/drama); drama shelf categories (config `drama.categories`, assignments in
+  `drama_categories`; curated, separate from a series' own genre).
+- Drama Theater tab: `GET /drama/sections` (featured, continue watching from the UserHub `watching` table, new
+  releases, categories); creator analytics `GET /drama/series/:id/analytics` on the studio series page.
+- Subscriptions list and summary, tip ledger (fee and net per tip).
+- System: staff roles (admin/moderator only; no self-change), announcements (banner in the web app, audience and
+  locale filters), copy overrides (`copy_overrides`, merged over the bundled catalog by the web app through
+  `GET /copy/:locale`), feature switches in config `features` (`signupOpen`, `paidMessages`, `characterComments`,
+  `autopost`; with sign-up closed a referral invite code of an active person is required), referral rewards and
+  guards (`invite.*`). Pricing and quotas: editors for packs, rates, boost prices, platform cuts (`commerce.cuts`,
+  `commerce.gold_cuts`) and `tiers` instead of raw JSON, plus the list of per-account cut overrides.
+- Growth endpoints in the console: Boosts list (`GET /admin/boosts`); the account panel sets cut overrides
+  (`PUT /admin/accounts/:id/cuts`) and shows and applies penalties (`/admin/accounts/:id/penalties`).
+
 Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
 - Onboarding after signup: `/welcome/interests` (topics, stored in `account_interests`, each new one a `recommend.signal`
   `interest` on subject `topic` that pulls the interest vector toward the tag's embedding) then `/welcome/follow`.
@@ -245,7 +279,8 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   days, no takedown or rate limit in `creator.clean_days`), `creator.reapply_days` wait after a rejection, the
   agreement version `creator.agreement_version` accepted on apply. A Character without its own row has its owner's
   status. Approved creators' posts feed the `creator` recommend source. Dashboard `/analytics` (`GET /me/analytics`,
-  own account or a Character one configures).
+  own account or a Character one configures, also at `/studio/:id/analytics`; for a Character it adds chats and the
+  owner's generation spending).
 - Referrals (`domain/referrals`, `/invite`): one code per account, link `/login?invite=CODE` (kept in localStorage
   until sign-up). Sign-up pays both sides `invite.signup_points`, the invitee's first paid subscription pays the
   inviter `invite.subscribe_points`. Guards: human, active inviters only; `invite.monthly_cap` rewarded sign-ups per
@@ -310,8 +345,8 @@ Open items (roughly in priority order):
    (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
    for pairs with no Character reply since core/0014, so their nights can read the chat),
    `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
-2. Drama analytics (board DramaStats: plays, follows, unlock revenue, per-episode retention, revenue sources) and the
-   admin drama featured slots and categories.
+2. Admin console: roles beyond admin/moderator (finance, config) need the `accounts.role` CHECK rebuilt; cost
+   alerts go by email only (no in-app staff notification); the dashboard has no export.
 3. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
 4. Posts: location is a free-text label (a place search needs a geocoding service); quotes are rendered (embedded card,
    "unavailable" when the viewer cannot see the quoted post) but no board shows a Quote action, so they are API-only

@@ -1,0 +1,337 @@
+import * as v from "valibot";
+import { USERNAME_RE } from "./common.ts";
+import type { SeriesCard } from "./drama.ts";
+import type { AccountCard } from "./explore.ts";
+import type { PostView } from "./content.ts";
+import type { StaffRole } from "./admin.ts";
+
+// Admin console modules beyond accounts, moderation and orders: dashboard, Characters, content, settlement, models
+// and costs, system. All days are UTC calendar days written "YYYY-MM-DD".
+
+const Day = v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/));
+
+// ---------- Dashboard ----------
+
+export const DashboardQuery = v.object({
+  from: Day,
+  to: Day,
+});
+
+/**
+ * One UTC day of the dashboard. Money is in USD cents: orders are in their own currency, so only USD orders count
+ * toward revenue (the console notes other currencies apart); point amounts are converted with points.usd_cents_per_point.
+ */
+export interface DashboardDay {
+  day: string;
+  signups: number;
+  dau: number;
+  /** Distinct active accounts over the 7 days ending this day */
+  wau: number;
+  /** Share of this day's human sign-ups active the next day / 7 days later; null until that day has passed */
+  retainedD1: number | null;
+  retainedD7: number | null;
+  posts: { human: number; character: number };
+  replies: { human: number; character: number };
+  stories: { human: number; character: number };
+  episodes: number;
+  messages: { human: number; character: number };
+  revenue: { subscriptions: number; points: number; cuts: number; boost: number };
+  /** Paid orders in other currencies, which revenue leaves out */
+  otherCurrencyOrders: number;
+  /** Points moved per ledger reason (credits positive, debits negative) */
+  points: Record<string, number>;
+  /** Generation cost, USD cents */
+  cost: number;
+}
+
+export interface DashboardView {
+  days: DashboardDay[];
+  alerts: CostAlertView[];
+}
+
+// ---------- Accounts: tier, points, reserved usernames ----------
+
+/** Complimentary membership: tier 1 or 2 for `days` days, or tier 0 to end every running period now. */
+export const AdminSetTier = v.object({
+  tier: v.picklist([0, 1, 2]),
+  days: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(3660))),
+  note: v.optional(v.pipe(v.string(), v.maxLength(500))),
+});
+
+/** Positive grants, negative revokes (never below zero). The idempotency key comes from the request header. */
+export const AdminGrantPoints = v.object({
+  points: v.pipe(v.number(), v.integer(), v.minValue(-1_000_000), v.maxValue(1_000_000), v.check((n) => n !== 0, "zero")),
+  note: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(500)),
+});
+
+/** Reserved names follow the username rules, so any name a person could pick can be reserved. */
+export const ReserveUsername = v.object({
+  name: v.pipe(v.string(), v.trim(), v.toLowerCase(), v.regex(USERNAME_RE)),
+  note: v.optional(v.pipe(v.string(), v.maxLength(200))),
+});
+
+export interface ReservedUsernameView { name: string; note: string | null; createdBy: string; createdAt: number }
+
+// ---------- Characters ----------
+
+export const AdminCharacterQuery = v.object({
+  q: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
+  filter: v.optional(v.picklist(["all", "official", "user", "paused", "over_budget"]), "all"),
+  cursor: v.optional(v.string()),
+});
+
+export interface AdminCharacterRow {
+  id: string;
+  username: string | null;
+  displayName: string;
+  owner: { id: string; username: string | null } | null;
+  followers: number;
+  official: boolean;
+  /** Auto-posts per day from its schedule; 0 = off */
+  postsPerDay: number;
+  publishMode: "self" | "agency";
+  pausedAt: number | null;
+  status: "active" | "suspended" | "pending" | "deleting" | "deleted";
+  /** Generation cost today, USD cents */
+  costToday: number;
+  overBudget: boolean;
+  createdAt: number;
+}
+
+export const SetPaused = v.object({ paused: v.boolean() });
+export const SetOfficial = v.object({ official: v.boolean() });
+
+/** Staff create official Characters owned by their own account; reserved names are allowed here. */
+export const CreateOfficialCharacter = v.object({
+  username: v.pipe(v.string(), v.trim(), v.toLowerCase(), v.regex(USERNAME_RE)),
+  displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(50)),
+  bio: v.optional(v.pipe(v.string(), v.maxLength(300)), ""),
+  persona: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(4000)),
+  greeting: v.optional(v.pipe(v.string(), v.maxLength(500)), ""),
+  nsfw: v.optional(v.boolean(), false),
+});
+
+// ---------- Content ----------
+
+export const ADMIN_CONTENT_KINDS = ["post", "story", "series"] as const;
+export type AdminContentKind = (typeof ADMIN_CONTENT_KINDS)[number];
+
+export const AdminContentQuery = v.object({
+  kind: v.optional(v.picklist(ADMIN_CONTENT_KINDS), "post"),
+  /** Free text (posts: full-text; series: title), "@username" for an author, or an exact id */
+  q: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(100)), ""),
+  filter: v.optional(v.picklist(["all", "nsfw", "removed"]), "all"),
+  cursor: v.optional(v.string()),
+});
+
+export interface AdminContentRow {
+  kind: AdminContentKind;
+  id: string;
+  author: { id: string; username: string | null } | null;
+  /** Post text, series title; empty for Stories */
+  text: string;
+  mediaUrl: string | null;
+  nsfw: boolean;
+  removed: boolean;
+  views: number;
+  createdAt: number;
+}
+
+export const SetNsfw = v.object({ nsfw: v.boolean() });
+
+export const FEATURED_PLACEMENTS = ["explore", "drama"] as const;
+export type FeaturedPlacement = (typeof FEATURED_PLACEMENTS)[number];
+export type FeaturedSubject = "post" | "account" | "series";
+/** Which subject each placement shows */
+export const FEATURED_SUBJECT: Record<FeaturedPlacement, FeaturedSubject[]> = { explore: ["post", "account", "series"], drama: ["series"] };
+
+export const CreateFeaturedSlot = v.object({
+  placement: v.picklist(FEATURED_PLACEMENTS),
+  subject: v.picklist(["post", "account", "series"]),
+  /** Id, or @username for an account */
+  ref: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)),
+  weight: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(1000)),
+  startsAt: v.pipe(v.number(), v.integer()),
+  endsAt: v.nullable(v.pipe(v.number(), v.integer())),
+});
+
+export interface FeaturedSlotView {
+  id: string;
+  placement: FeaturedPlacement;
+  subject: FeaturedSubject;
+  subjectId: string;
+  /** Post text, account @username or series title; null when the item is gone */
+  label: string | null;
+  weight: number;
+  startsAt: number;
+  endsAt: number | null;
+  createdAt: number;
+}
+
+/** GET /featured/:placement: live slots, highest weight first, hydrated for the viewer */
+export type FeaturedItem = { kind: "post"; post: PostView } | { kind: "account"; account: AccountCard } | { kind: "series"; series: SeriesCard };
+
+export const CHARTS = ["characters", "rising", "drama"] as const;
+export type Chart = (typeof CHARTS)[number];
+export const SetChartHidden = v.object({ hidden: v.boolean() });
+export interface ChartHiddenView { chart: Chart; subjectId: string; label: string | null; createdAt: number }
+
+/** Drama shelf category, defined in config `drama.categories`; names per locale, falling back to the first one given */
+export interface DramaCategory { key: string; names: Record<string, string> }
+export const DramaCategoryInput = v.object({
+  key: v.pipe(v.string(), v.regex(/^[a-z0-9_]{1,32}$/)),
+  names: v.record(v.pipe(v.string(), v.maxLength(10)), v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40))),
+});
+export const SetSeriesCategories = v.object({ categories: v.pipe(v.array(v.pipe(v.string(), v.maxLength(32))), v.maxLength(10)) });
+
+// ---------- Drama shelf and creator analytics ----------
+
+/** GET /drama/sections: the Theater tab above the full ranking */
+export interface DramaShelfSections {
+  featured: SeriesCard[];
+  /** Series the viewer watched recently, with the episode to resume; empty when signed out */
+  continueWatching: Array<{ series: SeriesCard; episode: number }>;
+  newReleases: SeriesCard[];
+  categories: Array<{ key: string; name: string; items: SeriesCard[] }>;
+}
+
+export const RecordWatch = v.object({ episode: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))) });
+
+/** GET /drama/series/:id/analytics (owner and agency staff): totals plus per-episode retention and revenue */
+export interface SeriesAnalytics {
+  views: number;
+  followers: number;
+  revenue: { episodes: number; wholeSeries: number; tips: number };
+  unlocks: number;
+  episodes: Array<{ idx: number; title: string; views: number; likes: number; comments: number; unlocks: number; points: number; retention: number | null }>;
+}
+
+// ---------- Subscriptions and settlement ----------
+
+export const AdminSubscriptionQuery = v.object({
+  status: v.optional(v.picklist(["all", "active", "past_due", "canceled", "expired"]), "all"),
+  /** Account id or @username */
+  account: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
+  provider: v.optional(v.pipe(v.string(), v.maxLength(32))),
+  cursor: v.optional(v.string()),
+});
+
+export interface AdminSubscriptionView {
+  id: string;
+  account: { id: string; username: string | null };
+  planId: string;
+  tier: number;
+  status: "active" | "past_due" | "canceled" | "expired";
+  start: number;
+  end: number;
+  provider: string;
+  createdAt: number;
+}
+
+export interface SubscriptionSummary { active: Record<string, number>; newThisMonth: number; endedThisMonth: number }
+
+export const TipLedgerQuery = v.object({
+  days: v.optional(v.picklist(["1", "7", "30"]), "7"),
+  /** Account id or @username, as payer or payee */
+  account: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
+  cursor: v.optional(v.string()),
+});
+
+export interface TipLedgerRow {
+  id: string;
+  from: { id: string; username: string | null };
+  to: { id: string; username: string | null };
+  points: number;
+  fee: number;
+  net: number;
+  subject: string | null;
+  createdAt: number;
+}
+
+// ---------- Models and costs ----------
+
+/** `ai.prices`: USD per million tokens, or per call (embeddings and image models) */
+export interface ModelPrice { inputPerM?: number; outputPerM?: number; perCall?: number }
+/** `ai.budget`: daily limits in USD; 0 turns a check off */
+export interface CostBudget { dailyUsd: number; perCharacterDailyUsd: number }
+
+export const CostQuery = v.object({ days: v.optional(v.picklist(["1", "7", "30"]), "7") });
+
+export interface ModelUsageRow { purpose: string; model: string; calls: number; failures: number; inputTokens: number; outputTokens: number; cost: number }
+
+export interface CostAlertView {
+  day: string;
+  /** "total", or a Character */
+  scope: "total" | "character";
+  character: { id: string; username: string | null } | null;
+  /** USD cents */
+  cost: number;
+  limit: number;
+  createdAt: number;
+}
+
+export interface CostReport {
+  /** USD cents per day, oldest first */
+  daily: Array<{ day: string; cost: number; calls: number }>;
+  byRoute: ModelUsageRow[];
+  topCharacters: Array<{ character: { id: string; username: string | null }; cost: number }>;
+  alerts: CostAlertView[];
+  /** Average DAU over the range, for cost per active account */
+  avgDau: number;
+}
+
+// ---------- System ----------
+
+export interface StaffView { id: string; username: string | null; displayName: string; role: StaffRole; lastActiveAt: number | null }
+export const SetStaffRole = v.object({
+  /** Account id or @username */
+  account: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)),
+  role: v.nullable(v.picklist(["admin", "moderator"])),
+});
+
+export const ANNOUNCEMENT_AUDIENCES = ["all", "free", "members"] as const;
+export const AnnouncementInput = v.object({
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
+  body: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(280)), ""),
+  linkUrl: v.nullable(v.pipe(v.string(), v.url(), v.regex(/^https:\/\//), v.maxLength(500))),
+  audience: v.picklist(ANNOUNCEMENT_AUDIENCES),
+  locale: v.nullable(v.pipe(v.string(), v.maxLength(10))),
+  startsAt: v.pipe(v.number(), v.integer()),
+  endsAt: v.nullable(v.pipe(v.number(), v.integer())),
+});
+
+export interface AnnouncementView {
+  id: string;
+  title: string;
+  body: string;
+  linkUrl: string | null;
+  audience: (typeof ANNOUNCEMENT_AUDIENCES)[number];
+  locale: string | null;
+  startsAt: number;
+  endsAt: number | null;
+  createdAt: number;
+  cancelledAt: number | null;
+}
+
+/** GET /announcements: live banners for the viewer, newest first */
+export interface LiveAnnouncement { id: string; title: string; body: string; linkUrl: string | null }
+
+export const CopyOverrideInput = v.object({
+  locale: v.pipe(v.string(), v.maxLength(10)),
+  key: v.pipe(v.string(), v.maxLength(120)),
+  /** null removes the override */
+  value: v.nullable(v.pipe(v.string(), v.maxLength(2000))),
+});
+export interface CopyOverrideView { locale: string; key: string; value: string; updatedAt: number }
+
+/** `features`: switches read through ConfigCache; the public ones are in PublicConfig */
+export interface FeatureFlags {
+  /** Off: sign-up needs an invite code */
+  signupOpen: boolean;
+  /** Off: chat prices are not charged and cannot be set */
+  paidMessages: boolean;
+  /** Off: no Character writes proactive comments */
+  characterComments: boolean;
+  /** Off: no Character auto-posts */
+  autopost: boolean;
+}

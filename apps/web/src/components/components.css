@@ -233,3 +233,17 @@ span.story-ov__option { cursor: default; }
 .bars__bar { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--border); }
 .bars__col:last-child .bars__bar, .bars__col:hover .bars__bar { background: var(--text); }
 .bars__axis { display: flex; justify-content: space-between; padding: 6px 16px 0; font-size: 11px; line-height: 16px; color: var(--text-muted); }
+
+.drama-row { padding: 12px 0 0; }
+.drama-row__title { font-size: 17px; font-weight: 700; margin: 0; padding: 0 16px 8px; }
+.drama-row__items { display: flex; gap: 12px; overflow-x: auto; padding: 0 16px 4px; scroll-snap-type: x proximity; }
+.drama-row__item { flex: 0 0 128px; scroll-snap-align: start; min-width: 0; }
+.announce { display: flex; gap: 12px; align-items: flex-start; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.announce__text { flex: 1; min-width: 0; }
+.announce__title { font-weight: 700; }
+.featured-strip { display: flex; gap: 10px; overflow-x: auto; padding: 8px 16px 12px; }
+.featured-strip > * { flex: 0 0 auto; }
+.data-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.data-table th, .data-table td { text-align: end; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.data-table th:first-child, .data-table td:first-child { text-align: start; }
+.data-table th { color: var(--text-muted); font-weight: 600; }

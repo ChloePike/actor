@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ImagePicker, SaveError } from "../components/Studio.tsx";
-import { ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
+import { Empty, ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
 import { isValidUsername, UsernameField } from "../components/UsernameField.tsx";
 import { api, ApiError, setAccessToken } from "../lib/api.ts";
 import { shortDate } from "../lib/format.ts";
@@ -134,6 +134,15 @@ export function MessagingSettings() {
   const [per, setPer] = useState("0");
   const [exempt, setExempt] = useState(true);
   const save = useMutation({ mutationFn: () => api("/me/message-pricing", { method: "PUT", body: { accountId: me?.id, startPrice: Number(start) || 0, perMessage: Number(per) || 0, exemptFollowed: exempt } }) });
+  const cfg = useApi<PublicConfig>(["config"], "/config");
+  if (cfg.data?.features.paidMessages === false) {
+    return (
+      <>
+        <PageHeader back title={t("settings.messaging")} />
+        <Empty icon="message" title="messaging.paused" />
+      </>
+    );
+  }
   return (
     <>
       <PageHeader back title={t("settings.messaging")} />

@@ -29,3 +29,26 @@
 .adm-form { display: flex; flex-direction: column; gap: 14px; padding: 0 20px; }
 .adm-check { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .adm-table-pad { padding: 0 12px; }
+.adm-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; padding: 0 24px 16px; }
+.adm-stat { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.adm-stat__label { color: var(--text-muted); font-size: 13px; }
+.adm-stat__value { font-size: 24px; line-height: 30px; font-weight: 800; margin-top: 4px; }
+.adm-stat__note { color: var(--text-muted); font-size: 13px; margin-top: 2px; }
+.adm-section { padding: 8px 24px 20px; }
+.adm-section h2 { margin: 0 0 10px; font-size: 16px; font-weight: 800; }
+.adm-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; padding: 0 24px 16px; }
+.adm-bars { margin: 0; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.adm-bars__title { font-weight: 700; margin-bottom: 10px; }
+.adm-bars__plot { display: flex; align-items: flex-end; gap: 2px; height: 140px; }
+.adm-bars__col { flex: 1; height: 100%; display: flex; align-items: flex-end; min-width: 4px; }
+.adm-bars__bar { width: 100%; min-height: 1px; background: var(--primary); border-radius: 4px 4px 0 0; }
+.adm-bars__col:hover .adm-bars__bar { opacity: 0.75; }
+.adm-bars__axis { display: flex; justify-content: space-between; color: var(--text-muted); font-size: 12px; margin-top: 6px; }
+.adm-banner { margin: 12px 24px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.adm-tabs { padding: 0 12px; border-bottom: 1px solid var(--line); }
+.adm-num { width: 96px; }
+.adm-inline { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+.adm-inline > * { flex: 1; min-width: 120px; }
+/* Inline editors in table cells: the column header is the visible label */
+.sui-table .sui-field__top { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sui-table .sui-field { min-width: 90px; }

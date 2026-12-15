@@ -1,8 +1,8 @@
 /**
  * Character studio: settings within the owner's tier, status, the auto-post plan, generated content intake, and agency
  * members. Who may do what comes from accounts.access: owners and managers configure, editors only work the queue.
- * Auto-interaction is in interact.ts, the scheduler in schedule.ts, extra slots in slots.ts, analytics and templates
- * in studio.ts.
+ * Auto-interaction is in interact.ts, the scheduler in schedule.ts, extra slots in slots.ts, templates in studio.ts
+ * (the dashboard is creator.analytics).
  */
 import type {
   AgencyInvite,
@@ -92,7 +92,7 @@ export async function create(ctx: Ctx, actor: { id: string; tier: number }, inpu
   const owned = await one<{ n: number }>(ctx.db.primary("core"), "SELECT COUNT(*) AS n FROM accounts WHERE owner_id = ? AND kind = 'character' AND status NOT IN ('deleting', 'deleted')", actor.id);
   if ((owned?.n ?? 0) >= (await allowance(ctx, actor.id))) throw new AppError("character_slots_full");
   if (input.avatarKey && !input.avatarKey.startsWith(`u/${actor.id}/`)) throw new AppError("forbidden");
-  if (await one(core, "SELECT 1 FROM accounts WHERE username = ?", input.username)) throw new AppError("conflict", "username taken");
+  await accounts.assertUsernameFree(ctx, input.username);
   const id = newId(ctx.now);
   await batch(core, [
     stmt(
@@ -311,11 +311,12 @@ interface AutopostRow {
  * come once a day. Runs are spread evenly over the Character's active hours, offset by a hash of its id.
  */
 export async function dueAutoposts(ctx: Ctx): Promise<Array<{ characterId: string; kind: "post" | "story" }>> {
+  if ((await ctx.config.get<{ autopost?: boolean }>("features", {})).autopost === false) return [];
   const rows = await many<AutopostRow>(
     ctx.db.get("core"),
     `SELECT c.account_id, c.autopost, o.tier, o.verified, c.time_zone, c.active_from, c.active_to FROM characters c
        JOIN accounts a ON a.id = c.account_id JOIN accounts o ON o.id = a.owner_id
-      WHERE c.review_status = 'approved' AND c.autopost <> '{}' AND c.paused = 0 AND c.slot_paused = 0
+      WHERE c.review_status = 'approved' AND c.autopost <> '{}' AND c.paused = 0 AND c.slot_paused = 0 AND c.production_paused_at IS NULL
         AND a.status = 'active' AND a.only_me = 0 AND COALESCE(a.publish_mode, 'self') = 'self'
       LIMIT 500`,
   );
@@ -427,3 +428,5 @@ export async function accept(ctx: Ctx, memberId: string, agencyId: string): Prom
 export async function leave(ctx: Ctx, memberId: string, agencyId: string): Promise<void> {
   await removeMember(ctx, agencyId, memberId);
 }
+
+export * from "./admin.ts";

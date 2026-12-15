@@ -4,6 +4,7 @@ import { Button, Chip, EmptyState, SearchField, Tabs } from "@app/ui";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { AccountCardRow, SeriesRankRow, SeriesSearchRow, TopicRow } from "../components/Explore.tsx";
+import { FeaturedExplore } from "../components/Featured.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { PostCard, PostSkeleton } from "../components/Post.tsx";
 import { PostList } from "../components/PostList.tsx";
@@ -65,7 +66,12 @@ function Browse({ tab }: { tab: number }) {
       </PagedList>
     );
   }
-  return <PostList queryKey={["explore", "posts"]} path="/explore/posts" emptyTitle="explore.empty.trending" />;
+  return (
+    <>
+      <FeaturedExplore />
+      <PostList queryKey={["explore", "posts"]} path="/explore/posts" emptyTitle="explore.empty.trending" />
+    </>
+  );
 }
 
 const RANKINGS = [

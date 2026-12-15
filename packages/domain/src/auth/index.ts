@@ -5,6 +5,8 @@
 import type { IdentityView, Page, SessionView, StaffRole } from "@app/contracts";
 import { AppError, ageOn, decodeCursor, encodeCursor, newId, numericCode, randomToken, safeEqual, sha256Hex, signToken } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
+import * as accounts from "../accounts/index.ts";
+import { recordActive, utcDay } from "../analytics/index.ts";
 import { effectiveTier } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
@@ -141,13 +143,19 @@ async function linkIdentity(ctx: Ctx, provider: "google" | "email", subject: str
 export async function completeSignup(
   ctx: Ctx,
   accountId: string,
-  input: { username: string; displayName: string; birthday: string; locale: string },
+  input: { username: string; displayName: string; birthday: string; locale: string; inviteCode?: string },
 ): Promise<boolean> {
   const minAge = await ctx.config.get<number>("age.min_signup", 13);
   if (ageOn(input.birthday, new Date(ctx.now)) < minAge) throw new AppError("age_restricted", "below minimum sign-up age");
   const db = ctx.db.get("core");
-  const taken = await one(db, "SELECT 1 FROM accounts WHERE username = ? AND id <> ?", input.username, accountId);
-  if (taken) throw new AppError("conflict", "username taken");
+  await accounts.assertUsernameFree(ctx, input.username, { exceptId: accountId });
+  // features.signupOpen off: sign-up needs the invite code of an active person (referrals)
+  const features = await ctx.config.get<{ signupOpen?: boolean }>("features", {});
+  if (
+    features.signupOpen === false &&
+    !(input.inviteCode && (await one(db, "SELECT 1 FROM invite_codes c JOIN accounts a ON a.id = c.account_id WHERE c.code = ? AND a.kind = 'human' AND a.status = 'active' AND a.id <> ?", input.inviteCode, accountId)))
+  )
+    throw new AppError("invite_required");
   const done = await run(
     db,
     "UPDATE accounts SET username = ?, display_name = ?, birthday = ?, locale = ?, status = 'active', updated_at = ? WHERE id = ? AND status = 'pending'",
@@ -186,6 +194,7 @@ export async function issueSession(ctx: Ctx, accountId: string, secret: string, 
     ctx.now,
     ctx.now + REFRESH_TTL_SEC * 1000,
   );
+  await recordActive(ctx, accountId);
   const accessToken = await signToken(
     { sub: accountId, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: acct ? effectiveTier(acct.tier, acct.verified) : 0, role: acct?.role ?? undefined },
     secret,
@@ -197,7 +206,7 @@ export async function issueSession(ctx: Ctx, accountId: string, secret: string, 
 export async function refreshSession(ctx: Ctx, refreshToken: string, secret: string): Promise<IssuedSession & { accountId: string; role: StaffRole | null }> {
   const sid = refreshToken.split(".")[0] ?? "";
   const db = ctx.db.primary("core");
-  const row = await one<{ account_id: string; token_hash: string; expires_at: number; revoked_at: number | null }>(db, "SELECT account_id, token_hash, expires_at, revoked_at FROM sessions WHERE id = ?", sid);
+  const row = await one<{ account_id: string; token_hash: string; expires_at: number; revoked_at: number | null; last_used_at: number }>(db, "SELECT account_id, token_hash, expires_at, revoked_at, last_used_at FROM sessions WHERE id = ?", sid);
   if (!row || row.revoked_at || row.expires_at < ctx.now) throw new AppError("unauthorized");
   if (!safeEqual(row.token_hash, await sha256Hex(refreshToken))) {
     // Replay of a rotated token: revoke the whole session
@@ -208,6 +217,8 @@ export async function refreshSession(ctx: Ctx, refreshToken: string, secret: str
   if (!acct || acct.status === "suspended" || acct.status === "deleted") throw new AppError("unauthorized");
   const next = `${sid}.${randomToken(32)}`;
   await run(db, "UPDATE sessions SET token_hash = ?, last_used_at = ? WHERE id = ?", await sha256Hex(next), ctx.now, sid);
+  // The first refresh of a UTC day marks the account active for it (DAU); later ones skip the write.
+  if (utcDay(row.last_used_at) !== utcDay(ctx.now)) await recordActive(ctx, row.account_id);
   const accessToken = await signToken(
     { sub: row.account_id, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: effectiveTier(acct.tier, acct.verified), role: acct.role ?? undefined },
     secret,

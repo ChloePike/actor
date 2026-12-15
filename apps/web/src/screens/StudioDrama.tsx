@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { EPISODE_TABS, EpisodeActions, episodeTab, SeriesForm, SeriesSettingsForm, StudioEpisodeRow, StudioSeriesRow } from "../components/DramaStudio.tsx";
 import { PagedList } from "../components/PagedList.tsx";
+import { SeriesAnalytics } from "../components/SeriesAnalytics.tsx";
 import { pricingLine } from "../components/Series.tsx";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
 import { SaveError, SettingRow } from "../components/Studio.tsx";
@@ -199,6 +200,7 @@ export function StudioSeriesHome() {
               {series.status === "draft" ? null : <SettingRow icon="play" label={t("studio.drama.viewPage")} onClick={() => navigate(`/s/${id}`)} />}
               <SettingRow icon="delete" label={t("studio.drama.takeDown")} onClick={() => { takeDown.reset(); setConfirm(true); }} />
 
+              {series.status === "draft" ? null : <SeriesAnalytics id={id} />}
               <div className="page-section"><strong>{t("studio.episode.heading")}</strong></div>
               <Tabs items={EPISODE_TABS.map((k) => t(`studio.episode.tab.${k}`))} active={tab} onChange={setTab} />
               {shown.length ? (

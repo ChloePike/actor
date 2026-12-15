@@ -3,6 +3,7 @@ import { useT } from "@app/i18n/react";
 import { Tabs } from "@app/ui";
 import { useState } from "react";
 import { useLocation } from "react-router";
+import { DramaSections } from "../components/DramaSections.tsx";
 import { DramaFeed, DramaFeedFrame, DramaFeedSkeleton } from "../components/DramaFeed.tsx";
 import { SeriesGrid, SeriesGridSkeleton } from "../components/Series.tsx";
 import { Empty, ErrorView, QueryView } from "../components/States.tsx";
@@ -41,6 +42,7 @@ export default function Drama() {
   return (
     <>
       <PageHeader title={t("nav.drama")}>{tabs}</PageHeader>
+      {tab === 2 ? <DramaSections /> : null}
       <QueryView query={q} skeleton={<SeriesGridSkeleton />} empty={(d) => (d.items.length ? null : <Empty icon="shorts" title={tab === 1 ? "drama.empty.following" : "drama.empty.shelf"} />)}>
         {(d) => <SeriesGrid items={d.items} />}
       </QueryView>

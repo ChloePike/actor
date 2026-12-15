@@ -10,9 +10,12 @@ import { plannedTime } from "../lib/format.ts";
 import { useHls } from "../lib/hls.ts";
 import { useApi } from "../lib/hooks.ts";
 
-/** An episode played to the end feeds the viewer's recommendations; best effort, so failures are ignored. */
-export function reportWatched(seriesId: string): void {
-  if (isSignedIn()) api(`/drama/series/${seriesId}/watched`, { method: "POST" }).catch(() => {});
+/**
+ * An episode played to the end: counts a play, feeds the viewer's recommendations and their "Continue watching" row.
+ * Best effort, so failures are ignored.
+ */
+export function reportWatched(seriesId: string, episode: number): void {
+  if (isSignedIn()) api(`/drama/series/${seriesId}/watched`, { method: "POST", body: { episode } }).catch(() => {});
 }
 
 export function EpisodePlayer({ src, poster, controls, autoPlay, paused, onEnded, onError, onProgress, onPausedChange }: {

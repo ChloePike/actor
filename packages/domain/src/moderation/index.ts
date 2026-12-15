@@ -402,6 +402,7 @@ export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: strin
     { type: "notify", accountId: e.owner_id, kind: "media_blocked", actorId: "", subjectId: episodeId },
   ]);
 }
+export * from "./content.ts";
 
 export * from "./limits.ts";
 export * from "./penalties.ts";

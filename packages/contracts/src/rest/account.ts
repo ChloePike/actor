@@ -127,6 +127,8 @@ export interface PublicConfig {
   soundLimits: { maxBytes: number; maxSeconds: number };
   googleClientId: string;
   turnstileSiteKey: string;
+  /** Switches the web app hides entry points for (admin config `features`) */
+  features: { signupOpen: boolean; paidMessages: boolean };
 }
 
 export interface NotificationView { id: string; kind: string; actor: AccountSummary | null; subjectId: string; createdAt: number; read: boolean }

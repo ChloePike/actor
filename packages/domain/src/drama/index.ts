@@ -319,6 +319,24 @@ async function byScore(ctx: Ctx, cursor: string | undefined, limit: number): Pro
   return { rows: await forViewer(ctx, page, true), next: rows.length > limit && last ? encodeCursor([last.score, last.id]) : null };
 }
 
+/** Cards for the given series ids, in order: visible series whose lead the viewer may see (featured slots, shelf rows) */
+export async function cardsByIds(ctx: Ctx, ids: string[]): Promise<SeriesCard[]> {
+  if (!ids.length) return [];
+  const rows = await many<SeriesRow>(ctx.db.get("content"), `SELECT ${SERIES_COLS} FROM series WHERE id IN (${placeholders(ids.length)}) AND status IN ('ongoing', 'completed') AND episodes > 0`, ...ids);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return toCards(ctx, await forViewer(ctx, ids.map((id) => byId.get(id)).filter((r): r is SeriesRow => !!r), true));
+}
+
+/** Newest visible series with at least one episode, walking the id index backwards */
+export async function newReleases(ctx: Ctx, limit: number): Promise<SeriesCard[]> {
+  const rows = await many<SeriesRow>(
+    ctx.db.get("content"),
+    `SELECT ${SERIES_COLS} FROM series WHERE status IN ('ongoing', 'completed') AND episodes > 0 ORDER BY id DESC LIMIT ?`,
+    limit * 2,
+  );
+  return toCards(ctx, (await forViewer(ctx, rows, true)).slice(0, limit));
+}
+
 /** Shelf (theater tab), by score, with the viewer's follow state */
 export async function shelf(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<SeriesView>> {
   const { rows, next } = await byScore(ctx, cursor, limit);
@@ -745,3 +763,5 @@ export async function searchBackfill(ctx: Ctx, after = 0): Promise<void> {
   const last = page[page.length - 1];
   if (page.length === BACKFILL_PAGE && last) await ctx.jobs.dispatch({ type: "drama.search_backfill", after: last.rowid });
 }
+
+export * from "./shelf.ts";

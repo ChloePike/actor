@@ -1,6 +1,7 @@
 import type { AccountCard, AccountSearchKind, AccountSummary, MeView, NsfwDisplay, Page, RisingCharacterCard, TextFirstRate } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
+import { isReserved } from "./staff.ts";
 import type { Ctx } from "../context.ts";
 import * as graph from "../graph/index.ts";
 
@@ -96,6 +97,14 @@ async function forViewer<T extends { id: string }>(ctx: Ctx, rows: T[]): Promise
   if (!ctx.viewer || !rows.length) return rows;
   const vis = await graph.visibility(ctx, rows.map((r) => r.id));
   return rows.filter((r) => !vis.hidden.has(r.id) && !vis.filtered.has(r.id));
+}
+
+/** Cards for hand-picked accounts (featured slots), in the given order; unlisted, private and hidden ones are dropped. */
+export async function cardsByIds(ctx: Ctx, ids: string[]): Promise<AccountCard[]> {
+  if (!ids.length) return [];
+  const rows = await many<CardRow>(ctx.db.get("core"), `SELECT ${CARD_COLS} FROM accounts a WHERE a.id IN (${placeholders(ids.length)}) AND a.is_private = 0 AND ${LISTABLE}`, ...ids);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return toCards(ctx, await forViewer(ctx, ids.map((id) => byId.get(id)).filter((r): r is CardRow => !!r)));
 }
 
 /**
@@ -324,8 +333,8 @@ export async function adoptTimeZone(ctx: Ctx, accountId: string, timeZone: strin
 }
 
 export async function usernameAvailable(ctx: Ctx, username: string): Promise<boolean> {
-  const r = await one<{ id: string }>(ctx.db.get("core"), "SELECT id FROM accounts WHERE username = ?", username);
-  return !r;
+  const [r, reserved] = await Promise.all([one<{ id: string }>(ctx.db.get("core"), "SELECT id FROM accounts WHERE username = ?", username), isReserved(ctx, username)]);
+  return !r && !reserved;
 }
 
 export interface ProfilePatch {
@@ -420,5 +429,6 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
   ]);
 }
 export * from "./admin.ts";
+export * from "./staff.ts";
 export * from "./notifications.ts";
 export * from "./settings.ts";

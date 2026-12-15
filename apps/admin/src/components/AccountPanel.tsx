@@ -8,6 +8,8 @@ import { Link } from "react-router";
 import { adminApi } from "../lib/api.ts";
 import { date } from "../lib/format.ts";
 import { useRole, useSession } from "../lib/session.tsx";
+import { PointsSheet, TierSheet } from "./AccountGrants.tsx";
+import { CutSheet, Penalties } from "./AccountStanding.tsx";
 import { Confirm } from "./Confirm.tsx";
 import { ErrorLine, PanelSkeleton, QueryView } from "./States.tsx";
 
@@ -22,8 +24,10 @@ export function AccountPanel({ id, onClose }: { id: string; onClose: () => void 
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["account", id], queryFn: () => adminApi<AdminAccountDetail>(`/accounts/${id}`) });
   const [confirm, setConfirm] = useState(false);
+  const [sheet, setSheet] = useState<"tier" | "points" | "cuts" | null>(null);
   const done = () => {
     setConfirm(false);
+    setSheet(null);
     void qc.invalidateQueries({ queryKey: ["account", id] });
     void qc.invalidateQueries({ queryKey: ["accounts"] });
   };
@@ -105,7 +109,14 @@ export function AccountPanel({ id, onClose }: { id: string; onClose: () => void 
                   )
                 ) : null}
                 {role === "admin" ? <Link to={`/orders?account=${a.id}`} className="sui-btn sui-btn--secondary sui-btn--sm">{t("admin.account.orders")}</Link> : null}
+                {role === "admin" && a.kind === "human" ? <Button variant="secondary" size="sm" onClick={() => setSheet("tier")}>{t("admin.grant.tierTitle")}</Button> : null}
+                {role === "admin" ? <Button variant="secondary" size="sm" onClick={() => setSheet("points")}>{t("admin.grant.pointsTitle")}</Button> : null}
+                {role === "admin" ? <Button variant="secondary" size="sm" onClick={() => setSheet("cuts")}>{t("admin.cut.title")}</Button> : null}
               </div>
+              {a.id !== me?.id ? <Penalties id={a.id} /> : null}
+              {sheet === "tier" ? <TierSheet id={a.id} tier={a.tier} onDone={done} onClose={() => setSheet(null)} /> : null}
+              {sheet === "points" ? <PointsSheet id={a.id} onDone={done} onClose={() => setSheet(null)} /> : null}
+              {sheet === "cuts" ? <CutSheet id={a.id} onDone={() => { done(); void qc.invalidateQueries({ queryKey: ["cuts"] }); }} onClose={() => setSheet(null)} /> : null}
               {confirm ? (
                 <Confirm
                   title={t("admin.account.suspendTitle", { name: a.username ? `@${a.username}` : a.id })}

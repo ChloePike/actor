@@ -1,4 +1,4 @@
-import { AddCharacterAsset, ANALYTICS_RANGES, CharacterChatMessage, type CharacterChatSent, CharacterUpload, CreateCharacter, QUEUE_TABS, SetCharacterStatus, UpdateCharacter, UpdateQueuedPost } from "@app/contracts";
+import { AddCharacterAsset, CharacterChatMessage, type CharacterChatSent, CharacterUpload, CreateCharacter, QUEUE_TABS, SetCharacterStatus, UpdateCharacter, UpdateQueuedPost } from "@app/contracts";
 import { AppError } from "@app/core";
 import { MediaKind } from "@app/contracts/realtime";
 import * as characters from "@app/domain/characters";
@@ -10,8 +10,6 @@ import { router } from "../lib/app.ts";
 import { chatHistory, conversationList, sendRefused } from "../lib/dm.ts";
 import { limit, viewerOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
-
-const AnalyticsQuery = v.object({ days: v.optional(v.picklist(ANALYTICS_RANGES.map(String)), "30") });
 
 const QueueQuery = v.object({ tab: v.optional(v.picklist(QUEUE_TABS), "pending"), character: v.optional(v.string()), cursor: v.optional(v.string()) });
 
@@ -110,10 +108,6 @@ export const characterRoutes = router()
   .delete("/:id/assets/:assetId", async (c) => {
     await chat.removeAsset(c.get("ctx"), viewerOf(c).id, c.req.param("id"), c.req.param("assetId"));
     return c.body(null, 204);
-  })
-  .get("/:id/analytics", async (c) => {
-    const { days } = query(c, AnalyticsQuery);
-    return c.json(await characters.analytics(c.get("ctx"), viewerOf(c).id, c.req.param("id"), Number(days)));
   })
   .post("/:id/status", async (c) => {
     const { status } = await body(c, SetCharacterStatus);

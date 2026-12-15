@@ -29,9 +29,9 @@ const slotOf = (now: number) => Math.floor(now / 600_000);
  */
 export async function autopost(env: Env, job: Extract<Job, { type: "character.autopost" }>): Promise<void> {
   const p = await persona(env, job.characterId);
-  if (!p || p.review_status !== "approved" || p.paused) return;
+  if (!p || p.review_status !== "approved" || p.paused || p.production_paused_at) return;
   const ctx = jobCtx(env);
-  const model = await modelFor(env, ctx.config);
+  const model = await modelFor(env, ctx.config, job.characterId);
   const look = lookOf(job.characterId, p);
   const now = new Date();
   const localTime = `${localDay(now, p.time_zone)} ${String(localHour(now, p.time_zone)).padStart(2, "0")}h`;
@@ -82,12 +82,12 @@ export async function autopost(env: Env, job: Extract<Job, { type: "character.au
  */
 export async function initiate(env: Env, job: Extract<Job, { type: "character.initiate" }>): Promise<void> {
   const p = await persona(env, job.characterId);
-  if (!p || p.review_status !== "approved" || p.paused || !p.initiate) return;
+  if (!p || p.review_status !== "approved" || p.paused || p.production_paused_at || !p.initiate) return;
   const ctx = jobCtx(env);
   await harnessConfig(ctx.config);
   const [targets, settings, limits] = await Promise.all([characters.initiateTargets(ctx, job.characterId), characters.initiateSettings(ctx), characters.interactionLimits(ctx)]);
   if (!targets.length) return;
-  const model = await modelFor(env, ctx.config);
+  const model = await modelFor(env, ctx.config, job.characterId);
   const look = lookOf(job.characterId, p);
   const character = profile(job.characterId, p);
   const now = new Date();
@@ -150,7 +150,7 @@ async function startVideo(env: Env, ctx: Ctx, look: Look, t: { userId: string; c
   if (!(await charge(ctx, look, points, key))) return;
   const opts = { seconds: 5, resolution: "720p", ...(await ctx.config.get<Partial<{ seconds: number; resolution: string }>>("character.video", {})) };
   try {
-    const media = await mediaFor(env, ctx.config);
+    const media = await mediaFor(env, ctx.config, look.characterId);
     const v = await media.startVideo({
       prompt: lookPrompt(look, scene.replace("selfie", "selfie video")),
       seconds: opts.seconds,
@@ -184,7 +184,7 @@ export async function video(env: Env, job: Extract<Job, { type: "character.video
   const p = await persona(env, job.characterId);
   const owner = p?.owner_id ?? (await one<{ owner_id: string }>(env.DB_CORE, "SELECT owner_id FROM accounts WHERE id = ?", job.characterId))?.owner_id;
   const giveUp = () => (owner ? refund(ctx, owner, job.characterId, job.points, `video:${job.videoId}`) : Promise.resolve());
-  const media = await mediaFor(env, ctx.config);
+  const media = await mediaFor(env, ctx.config, job.characterId);
   const v = await media.video(job.videoId);
   if (v.status === "queued" || v.status === "in_progress") {
     if (job.attempt + 1 >= MAX_POLLS) return giveUp();

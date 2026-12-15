@@ -2,7 +2,7 @@ import { ANALYTICS_RANGES, REPORT_REASONS, type AccountStanding, type CreatorAna
 import { useT } from "@app/i18n/react";
 import { Button, MenuRow, Points, Tabs } from "@app/ui";
 import { useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import { DailyBars, fillDays, Stat } from "../components/Growth.tsx";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
 import { compactNumber, relativeTime, shortDate } from "../lib/format.ts";
@@ -11,11 +11,11 @@ import { PageHeader } from "../layout/AppShell.tsx";
 
 const DAY = 86_400_000;
 
-/** Boards Dashboard / DashboardEmpty: the viewer's own account, or ?account=<id> for a Character they run */
+/** Boards Dashboard / DashboardEmpty: the viewer's own account, or a Character they run (/studio/:id/analytics, or ?account=<id>) */
 export function Analytics() {
   const t = useT();
   const [params] = useSearchParams();
-  const account = params.get("account");
+  const account = useParams().id ?? params.get("account");
   const [range, setRange] = useState(0);
   const days = ANALYTICS_RANGES[range]!;
   const q = useApi<CreatorAnalytics>(["analytics", account, days], `/me/analytics?days=${days}${account ? `&account=${encodeURIComponent(account)}` : ""}`);
@@ -42,8 +42,10 @@ export function Analytics() {
                 />
               ) : null}
               <Stat label={t("analytics.spent")} value={a.spent.toLocaleString()} hint={t("analytics.spentHint")} />
+              {a.chats !== null ? <Stat label={t("analytics.chats")} value={compactNumber(a.chats)} /> : null}
             </div>
             <DailyBars label={t("analytics.daily")} items={fillDays(a.daily, now - (days - 1) * DAY, now, (d) => d.followers)} />
+            <DailyBars label={t("analytics.interactionsDaily")} items={fillDays(a.daily, now - (days - 1) * DAY, now, (d) => d.interactions)} />
             {a.topPosts.length ? (
               <>
                 <div className="page-section muted" style={{ fontSize: 12 }}>{t("analytics.topPosts")}</div>

@@ -150,7 +150,10 @@ export const meRoutes = router()
     const input = await body(c, v.object({ accountId: v.string(), startPrice: v.pipe(v.number(), v.integer(), v.minValue(0)), perMessage: v.pipe(v.number(), v.integer(), v.minValue(0)), exemptFollowed: v.boolean() }));
     const ctx = c.get("ctx");
     if (!(await accounts.canConfigure(ctx, me.id, input.accountId))) return c.json({ error: { code: "forbidden", message: "forbidden" } }, 403);
-    if (input.startPrice > 0 || input.perMessage > 0) await creator.requireCreator(ctx, me.id);
+    if (input.startPrice > 0 || input.perMessage > 0) {
+      if ((await ctx.config.get<{ paidMessages?: boolean }>("features", {})).paidMessages === false) throw new AppError("forbidden");
+      await creator.requireCreator(ctx, me.id);
+    }
     await run(
       ctx.db.get("core"),
       `INSERT INTO message_pricing (account_id, start_price, per_message, exempt_followed, updated_at) VALUES (?, ?, ?, ?, ?)

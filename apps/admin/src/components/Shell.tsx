@@ -5,19 +5,30 @@ import { Button, SideNav, type IconName } from "@app/ui";
 import { Link, Outlet, useLocation } from "react-router";
 import { signOut, useSession } from "../lib/session.tsx";
 
-type Section = "accounts" | "moderation" | "drama" | "topics" | "orders" | "plans" | "payouts" | "creators" | "oidc" | "config" | "audit";
+type Section =
+  | "dashboard" | "accounts" | "characters" | "moderation" | "content" | "drama" | "topics" | "orders" | "subscriptions" | "plans" | "pricing"
+  | "payouts" | "boosts" | "tips" | "creators" | "costs" | "oidc" | "system" | "config" | "audit";
 
 /** Moderators get accounts and moderation; every other section is admin-only (the API enforces the same split). */
 const SECTIONS: Array<{ key: Section; icon: IconName; label: MessageKey; roles: StaffRole[] }> = [
+  { key: "dashboard", icon: "trend", label: "admin.nav.dashboard", roles: ["admin"] },
   { key: "accounts", icon: "people", label: "admin.nav.accounts", roles: ["admin", "moderator"] },
+  { key: "characters", icon: "character", label: "admin.nav.characters", roles: ["admin", "moderator"] },
   { key: "moderation", icon: "shield", label: "admin.nav.moderation", roles: ["admin", "moderator"] },
+  { key: "content", icon: "images", label: "admin.nav.content", roles: ["admin", "moderator"] },
   { key: "drama", icon: "video", label: "admin.nav.drama", roles: ["admin", "moderator"] },
   { key: "topics", icon: "trend", label: "admin.nav.topics", roles: ["admin"] },
   { key: "orders", icon: "cash", label: "admin.nav.orders", roles: ["admin"] },
+  { key: "subscriptions", icon: "calendar", label: "admin.nav.subscriptions", roles: ["admin"] },
   { key: "plans", icon: "member", label: "admin.nav.plans", roles: ["admin"] },
+  { key: "pricing", icon: "points", label: "admin.nav.pricing", roles: ["admin"] },
   { key: "payouts", icon: "wallet", label: "admin.nav.payouts", roles: ["admin"] },
+  { key: "boosts", icon: "repost", label: "admin.nav.boosts", roles: ["admin", "moderator"] },
+  { key: "tips", icon: "gift", label: "admin.nav.tips", roles: ["admin"] },
   { key: "creators", icon: "sparkle", label: "admin.nav.creators", roles: ["admin"] },
+  { key: "costs", icon: "refresh", label: "admin.nav.costs", roles: ["admin"] },
   { key: "oidc", icon: "lock", label: "admin.nav.oidc", roles: ["admin"] },
+  { key: "system", icon: "help", label: "admin.nav.system", roles: ["admin"] },
   { key: "config", icon: "settings", label: "admin.nav.config", roles: ["admin"] },
   { key: "audit", icon: "read", label: "admin.nav.audit", roles: ["admin"] },
 ];

@@ -76,8 +76,21 @@ describe("creator program", () => {
     expect(a.followers).toEqual({ total: 40, gained: 2 });
     expect(a.revenue).toEqual({ tips: 80, messages: 40, drama: 0 });
     expect(a.spent).toBe(70);
-    expect(a.daily).toEqual([{ day: new Date(NOW - DAY).toISOString().slice(0, 10), followers: 2 }]);
+    expect(a.daily).toEqual([{ day: new Date(NOW - DAY).toISOString().slice(0, 10), followers: 2, interactions: 0 }]);
+    expect(a.chats).toBeNull();
     expect(a.topPosts.map((p) => p.text)).toEqual(["x"]);
     expect((await analytics(as(), "fan", 7)).revenue).toBeNull();
+  });
+
+  it("adds a Character's chats, interactions per day and what its owner spent generating media for it", async () => {
+    env.content.prepare("UPDATE posts SET likes = 3, replies = 1, created_at = ? WHERE author_id = 'mira'").run(NOW - 2 * DAY);
+    env.core.prepare("INSERT INTO relationships (user_id, character_id, last_user_message_at, updated_at) VALUES ('fan', 'mira', ?, 0)").run(NOW - DAY);
+    env.commerce
+      .prepare("INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, created_at) VALUES ('g1', 'op', -10, 'balance', 'generation', 'character', 'mira', ?)")
+      .run(NOW - DAY);
+    const a = await analytics(as(), "mira", 7);
+    expect(a.chats).toBe(1);
+    expect(a.spent).toBe(10);
+    expect(a.daily).toEqual([{ day: new Date(NOW - 2 * DAY).toISOString().slice(0, 10), followers: 0, interactions: 8 }]);
   });
 });

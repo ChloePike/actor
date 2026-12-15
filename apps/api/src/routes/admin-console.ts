@@ -1,0 +1,328 @@
+import {
+  AdminCharacterQuery,
+  AdminContentQuery,
+  AdminGrantPoints,
+  AdminSetTier,
+  AdminSubscriptionQuery,
+  AnnouncementInput,
+  CHARTS,
+  CopyOverrideInput,
+  CostQuery,
+  CreateFeaturedSlot,
+  CreateOfficialCharacter,
+  DashboardQuery,
+  FEATURED_PLACEMENTS,
+  ReserveUsername,
+  SetChartHidden,
+  SetNsfw,
+  SetOfficial,
+  SetPaused,
+  SetSeriesCategories,
+  SetStaffRole,
+  TipLedgerQuery,
+  ADMIN_CONTENT_KINDS,
+  type AdminSubscriptionView,
+  type Page,
+  type TipLedgerRow,
+} from "@app/contracts";
+import { AppError } from "@app/core";
+import * as accounts from "@app/domain/accounts";
+import * as analytics from "@app/domain/analytics";
+import * as characters from "@app/domain/characters";
+import * as commerce from "@app/domain/commerce";
+import { CONFIG_DEFAULTS } from "@app/domain/config";
+import * as drama from "@app/domain/drama";
+import * as featured from "@app/domain/featured";
+import * as moderation from "@app/domain/moderation";
+import * as system from "@app/domain/system";
+import { many, placeholders } from "@app/db";
+import { LOCALES, type Locale } from "@app/i18n";
+import type { Context } from "hono";
+import * as v from "valibot";
+import { router, type AppEnv } from "../lib/app.ts";
+import { audit } from "../lib/audit.ts";
+import { adminOf } from "../lib/guards.ts";
+import { body, limitOf, query } from "../lib/validate.ts";
+
+/** Admin console modules: dashboard, accounts extras, Characters, content, settlement, models and costs, system. */
+
+const MAX_RANGE_DAYS = 92;
+
+function param<S extends v.GenericSchema>(c: Context<AppEnv>, name: string, schema: S): v.InferOutput<S> {
+  const r = v.safeParse(schema, c.req.param(name));
+  if (!r.success) throw new AppError("not_found");
+  return r.output;
+}
+
+/** An account by id or @username, or 404 */
+async function accountRef(c: Context<AppEnv>, ref: string) {
+  const a = await accounts.resolveRef(c.get("ctx"), ref);
+  if (!a) throw new AppError("not_found");
+  return a;
+}
+
+export const adminConsoleRoutes = router()
+  // ---------- Dashboard ----------
+  .get("/dashboard", async (c) => {
+    adminOf(c);
+    const { from, to } = query(c, DashboardQuery);
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+    if (!(days >= 0 && days < MAX_RANGE_DAYS)) throw new AppError("bad_request");
+    return c.json(await analytics.dashboard(c.get("ctx"), from, to));
+  })
+
+  // Effective values of config keys (stored, else the default), read from the primary for the dedicated editors
+  .get("/config-values", async (c) => {
+    adminOf(c);
+    const keys = (c.req.query("keys") ?? "").split(",").filter(Boolean).slice(0, 50);
+    if (!keys.length) return c.json({ values: {} });
+    const rows = await many<{ key: string; value: string }>(c.get("ctx").db.primary("core"), `SELECT key, value FROM config WHERE key IN (${placeholders(keys.length)})`, ...keys);
+    const stored = new Map(rows.map((r) => [r.key, JSON.parse(r.value) as unknown]));
+    const defaults = CONFIG_DEFAULTS as Record<string, unknown>;
+    return c.json({ values: Object.fromEntries(keys.map((k) => [k, stored.has(k) ? stored.get(k) : (defaults[k] ?? null)])) } satisfies { values: Record<string, unknown> });
+  })
+
+  // ---------- Accounts ----------
+  .post("/accounts/:id/points", async (c) => {
+    const me = adminOf(c);
+    const { points, note } = await body(c, AdminGrantPoints);
+    const key = c.req.header("idempotency-key");
+    if (!key) throw new AppError("bad_request");
+    const ctx = c.get("ctx");
+    const id = c.req.param("id");
+    if (!(await accounts.adminDetail(ctx, id))) throw new AppError("not_found");
+    await commerce.adminGrant(ctx, me.id, id, points, key);
+    await audit(ctx.db.primary("core"), me.id, "account.points", id, { points, note });
+    return c.body(null, 204);
+  })
+  .put("/accounts/:id/tier", async (c) => {
+    const me = adminOf(c);
+    const { tier, days, note } = await body(c, AdminSetTier);
+    const ctx = c.get("ctx");
+    const id = c.req.param("id");
+    const before = await accounts.adminDetail(ctx, id);
+    if (!before || before.kind !== "human") throw new AppError("not_found");
+    const after = await commerce.adminSetTier(ctx, id, tier, days);
+    await audit(ctx.db.primary("core"), me.id, "account.tier", id, { from: before.tier, to: after, days: days ?? null, note: note ?? null });
+    return c.json({ tier: after });
+  })
+  .get("/reserved-usernames", async (c) => {
+    adminOf(c);
+    return c.json(await accounts.reservedNames(c.get("ctx"), c.req.query("q") ?? "", c.req.query("cursor"), limitOf(c, 50, 100)));
+  })
+  .put("/reserved-usernames", async (c) => {
+    const me = adminOf(c);
+    const { name, note } = await body(c, ReserveUsername);
+    const ctx = c.get("ctx");
+    await accounts.reserve(ctx, me.id, name, note ?? null);
+    await audit(ctx.db.primary("core"), me.id, "username.reserve", name, note ?? null);
+    return c.body(null, 204);
+  })
+  .delete("/reserved-usernames/:name", async (c) => {
+    const me = adminOf(c);
+    const ctx = c.get("ctx");
+    const name = c.req.param("name").toLowerCase();
+    await accounts.release(ctx, name);
+    await audit(ctx.db.primary("core"), me.id, "username.release", name, null);
+    return c.body(null, 204);
+  })
+
+  // ---------- Characters ----------
+  .get("/characters", async (c) => {
+    adminOf(c, "moderator");
+    const f = query(c, AdminCharacterQuery);
+    return c.json(await characters.adminList(c.get("ctx"), f, limitOf(c, 50, 100)));
+  })
+  .put("/characters/:id/paused", async (c) => {
+    const me = adminOf(c, "moderator");
+    const { paused } = await body(c, SetPaused);
+    const ctx = c.get("ctx");
+    await characters.setPaused(ctx, c.req.param("id"), paused);
+    await audit(ctx.db.primary("core"), me.id, "character.paused", c.req.param("id"), paused);
+    return c.body(null, 204);
+  })
+  .put("/characters/:id/official", async (c) => {
+    const me = adminOf(c);
+    const { official } = await body(c, SetOfficial);
+    const ctx = c.get("ctx");
+    await characters.setOfficial(ctx, c.req.param("id"), official);
+    await audit(ctx.db.primary("core"), me.id, "character.official", c.req.param("id"), official);
+    return c.body(null, 204);
+  })
+  .post("/characters", async (c) => {
+    const me = adminOf(c);
+    const input = await body(c, CreateOfficialCharacter);
+    const ctx = c.get("ctx");
+    const id = await characters.createOfficial(ctx, me.id, input);
+    await audit(ctx.db.primary("core"), me.id, "character.create_official", id, { username: input.username });
+    return c.json({ id }, 201);
+  })
+
+  // ---------- Content ----------
+  .get("/content", async (c) => {
+    adminOf(c, "moderator");
+    const f = query(c, AdminContentQuery);
+    return c.json(await moderation.searchContent(c.get("ctx"), f, limitOf(c, 50, 100)));
+  })
+  .put("/content/:kind/:id/nsfw", async (c) => {
+    const me = adminOf(c, "moderator");
+    const kind = param(c, "kind", v.picklist(ADMIN_CONTENT_KINDS));
+    const { nsfw } = await body(c, SetNsfw);
+    const ctx = c.get("ctx");
+    await moderation.setNsfw(ctx, kind, c.req.param("id"), nsfw);
+    await audit(ctx.db.primary("core"), me.id, `${kind}.nsfw`, c.req.param("id"), nsfw);
+    return c.body(null, 204);
+  })
+  .get("/featured", async (c) => {
+    adminOf(c);
+    const { placement } = query(c, v.object({ placement: v.picklist(FEATURED_PLACEMENTS) }));
+    return c.json({ items: await featured.slots(c.get("ctx"), placement) });
+  })
+  .post("/featured", async (c) => {
+    const me = adminOf(c);
+    const input = await body(c, CreateFeaturedSlot);
+    const ctx = c.get("ctx");
+    const id = await featured.addSlot(ctx, me.id, input);
+    await audit(ctx.db.primary("core"), me.id, "featured.add", id, input);
+    return c.json({ id }, 201);
+  })
+  .delete("/featured/:id", async (c) => {
+    const me = adminOf(c);
+    const ctx = c.get("ctx");
+    await featured.removeSlot(ctx, c.req.param("id"));
+    await audit(ctx.db.primary("core"), me.id, "featured.remove", c.req.param("id"), null);
+    return c.body(null, 204);
+  })
+  .get("/charts/:chart/hidden", async (c) => {
+    adminOf(c);
+    return c.json({ items: await featured.hidden(c.get("ctx"), param(c, "chart", v.picklist(CHARTS))) });
+  })
+  .put("/charts/:chart/:id", async (c) => {
+    const me = adminOf(c);
+    const chart = param(c, "chart", v.picklist(CHARTS));
+    const { hidden } = await body(c, SetChartHidden);
+    const ctx = c.get("ctx");
+    // Account charts also take "@username"
+    const id = chart !== "drama" && c.req.param("id").startsWith("@") ? (await accountRef(c, c.req.param("id"))).id : c.req.param("id");
+    await featured.setHidden(ctx, me.id, chart, id, hidden);
+    await audit(ctx.db.primary("core"), me.id, "chart.hidden", `${chart}:${id}`, hidden);
+    return c.body(null, 204);
+  })
+  .get("/drama/categories/:key", async (c) => {
+    adminOf(c);
+    return c.json({ items: await drama.categoryAssignments(c.get("ctx"), c.req.param("key")) });
+  })
+  .get("/series/:id/categories", async (c) => {
+    adminOf(c);
+    return c.json({ categories: await drama.seriesCategories(c.get("ctx"), c.req.param("id")) });
+  })
+  .put("/series/:id/categories", async (c) => {
+    const me = adminOf(c);
+    const { categories } = await body(c, SetSeriesCategories);
+    const ctx = c.get("ctx");
+    await drama.setSeriesCategories(ctx, c.req.param("id"), categories);
+    await audit(ctx.db.primary("core"), me.id, "series.categories", c.req.param("id"), categories);
+    return c.body(null, 204);
+  })
+
+  // ---------- Subscriptions and settlement ----------
+  .get("/subscriptions", async (c) => {
+    adminOf(c);
+    const f = query(c, AdminSubscriptionQuery);
+    const ctx = c.get("ctx");
+    const who = f.account ? await accounts.resolveRef(ctx, f.account) : null;
+    if (f.account && !who) return c.json({ items: [], next: null } satisfies Page<AdminSubscriptionView>);
+    const page = await commerce.adminSubscriptions(ctx, { status: f.status, accountId: who?.id, provider: f.provider || undefined, cursor: f.cursor }, limitOf(c, 50, 100));
+    const names = await accounts.usernames(ctx, page.items.map((s) => s.accountId));
+    return c.json({
+      items: page.items.map(({ accountId, ...s }) => ({ ...s, account: { id: accountId, username: names.get(accountId) ?? null } })),
+      next: page.next,
+    } satisfies Page<AdminSubscriptionView>);
+  })
+  .get("/subscriptions/summary", async (c) => {
+    adminOf(c);
+    return c.json(await commerce.subscriptionSummary(c.get("ctx")));
+  })
+  .get("/tips", async (c) => {
+    adminOf(c);
+    const f = query(c, TipLedgerQuery);
+    const ctx = c.get("ctx");
+    const who = f.account ? await accounts.resolveRef(ctx, f.account) : null;
+    if (f.account && !who) return c.json({ items: [], next: null } satisfies Page<TipLedgerRow>);
+    const page = await commerce.tipLedger(ctx, { days: Number(f.days), accountId: who?.id, cursor: f.cursor }, limitOf(c, 50, 100));
+    const names = await accounts.usernames(ctx, page.items.flatMap((t) => [t.fromId, t.toId]));
+    return c.json({
+      items: page.items.map(({ fromId, toId, ...t }) => ({ ...t, from: { id: fromId, username: names.get(fromId) ?? null }, to: { id: toId, username: names.get(toId) ?? null } })),
+      next: page.next,
+    } satisfies Page<TipLedgerRow>);
+  })
+
+  // ---------- Models and costs ----------
+  .get("/costs", async (c) => {
+    adminOf(c);
+    const { days } = query(c, CostQuery);
+    return c.json(await analytics.costReport(c.get("ctx"), Number(days)));
+  })
+  .post("/costs/alerts/:day/:scope/dismiss", async (c) => {
+    const me = adminOf(c);
+    const ctx = c.get("ctx");
+    await analytics.dismissAlert(ctx, c.req.param("day"), c.req.param("scope"));
+    await audit(ctx.db.primary("core"), me.id, "cost_alert.dismiss", `${c.req.param("day")}:${c.req.param("scope")}`, null);
+    return c.body(null, 204);
+  })
+
+  // ---------- System ----------
+  .get("/staff", async (c) => {
+    adminOf(c);
+    return c.json({ items: await accounts.staff(c.get("ctx")) });
+  })
+  .put("/staff", async (c) => {
+    const me = adminOf(c);
+    const input = await body(c, SetStaffRole);
+    const ctx = c.get("ctx");
+    const target = await accountRef(c, input.account);
+    const { from } = await accounts.setStaffRole(ctx, me.id, target.id, input.role);
+    await audit(ctx.db.primary("core"), me.id, "staff.role", target.id, { from, to: input.role });
+    return c.body(null, 204);
+  })
+  .get("/announcements", async (c) => {
+    adminOf(c);
+    return c.json({ items: await system.announcements(c.get("ctx")) });
+  })
+  .post("/announcements", async (c) => {
+    const me = adminOf(c);
+    const input = await body(c, AnnouncementInput);
+    const ctx = c.get("ctx");
+    const id = await system.saveAnnouncement(ctx, me.id, null, input);
+    await audit(ctx.db.primary("core"), me.id, "announcement.create", id, input);
+    return c.json({ id }, 201);
+  })
+  .put("/announcements/:id", async (c) => {
+    const me = adminOf(c);
+    const input = await body(c, AnnouncementInput);
+    const ctx = c.get("ctx");
+    await system.saveAnnouncement(ctx, me.id, c.req.param("id"), input);
+    await audit(ctx.db.primary("core"), me.id, "announcement.update", c.req.param("id"), input);
+    return c.body(null, 204);
+  })
+  .delete("/announcements/:id", async (c) => {
+    const me = adminOf(c);
+    const ctx = c.get("ctx");
+    await system.cancelAnnouncement(ctx, c.req.param("id"));
+    await audit(ctx.db.primary("core"), me.id, "announcement.cancel", c.req.param("id"), null);
+    return c.body(null, 204);
+  })
+  .get("/copy", async (c) => {
+    adminOf(c);
+    return c.json({ items: await system.copyOverrides(c.get("ctx")) });
+  })
+  .put("/copy", async (c) => {
+    const me = adminOf(c);
+    const { locale, key, value } = await body(c, CopyOverrideInput);
+    if (!(locale in LOCALES) || !(key in LOCALES[locale as Locale].catalog)) throw new AppError("bad_request");
+    const ctx = c.get("ctx");
+    const before = (await system.copyOverrides(ctx)).find((o) => o.locale === locale && o.key === key)?.value ?? null;
+    await system.setCopy(ctx, me.id, locale, key, value);
+    await audit(ctx.db.primary("core"), me.id, "copy.set", `${locale}:${key}`, { from: before, to: value });
+    return c.body(null, 204);
+  });

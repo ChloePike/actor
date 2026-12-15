@@ -23,6 +23,9 @@
     "./chat": "./src/chat/index.ts",
     "./recommend": "./src/recommend/index.ts",
     "./recommend/state": "./src/recommend/state.ts",
+    "./analytics": "./src/analytics/index.ts",
+    "./featured": "./src/featured/index.ts",
+    "./system": "./src/system/index.ts",
     "./context": "./src/context.ts",
     "./testing": "./src/testing/index.ts"
   },

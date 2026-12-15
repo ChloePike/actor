@@ -26,10 +26,11 @@ export type Translate = (key: MessageKey, vars?: Record<string, string | number>
 
 /**
  * A message may list plural forms as "one|other" (English "{n} vote|{n} votes"); the numeric `n` picks the form
- * through Intl.PluralRules. Locales without plural forms (Chinese) write one form.
+ * through Intl.PluralRules. Locales without plural forms (Chinese) write one form. `overrides` is copy edited in the
+ * admin console, laid over the bundled catalog.
  */
-export function createT(locale: Locale): Translate {
-  const cat = LOCALES[locale].catalog;
+export function createT(locale: Locale, overrides?: Partial<Record<string, string>>): Translate {
+  const cat = overrides ? { ...LOCALES[locale].catalog, ...overrides } : LOCALES[locale].catalog;
   const fallback = LOCALES[DEFAULT_LOCALE].catalog;
   const plural = new Intl.PluralRules(locale);
   return (key, vars) => {

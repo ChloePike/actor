@@ -1,8 +1,9 @@
-import { TopicTag, type AccountCard, type SeriesView, type TopicView } from "@app/contracts";
+import { TopicTag, type AccountCard, type Chart, type Page, type SeriesView, type TopicView } from "@app/contracts";
 import { AppError } from "@app/core";
 import type { Context } from "hono";
 import * as accounts from "@app/domain/accounts";
 import * as drama from "@app/domain/drama";
+import * as featured from "@app/domain/featured";
 import * as posts from "@app/domain/posts";
 import * as topics from "@app/domain/topics";
 import * as v from "valibot";
@@ -21,6 +22,12 @@ export function tagOf(c: Context<AppEnv>): string {
   return r.output;
 }
 
+/** Drops chart entries staff hid (admin console); the page may come back short, as after the viewer filter. */
+async function withoutHidden<T extends { id: string }>(c: Context<AppEnv>, chart: Chart, page: Page<T>): Promise<Page<T>> {
+  const hidden = await featured.hiddenIds(c.get("ctx"), chart);
+  return hidden.size ? { ...page, items: page.items.filter((i) => !hidden.has(i.id)) } : page;
+}
+
 const AccountSearch = v.object({
   q: v.pipe(v.string(), v.maxLength(100)),
   kind: v.optional(v.picklist(["human", "character"])),
@@ -31,7 +38,7 @@ const TextSearch = v.object({ q: v.pipe(v.string(), v.maxLength(100)) });
 
 export const exploreRoutes = router()
   .get("/explore/characters", async (c) => {
-    const page = await accounts.popularCharacters(c.get("ctx"), c.req.query("cursor"), limitOf(c));
+    const page = await withoutHidden(c, "characters", await accounts.popularCharacters(c.get("ctx"), c.req.query("cursor"), limitOf(c)));
     cacheFor(c, 60, true);
     return c.json(page);
   })
@@ -41,7 +48,7 @@ export const exploreRoutes = router()
     return c.json(page);
   })
   .get("/explore/characters/rising", async (c) => {
-    const page = await accounts.risingCharacters(c.get("ctx"), c.req.query("cursor"), limitOf(c));
+    const page = await withoutHidden(c, "rising", await accounts.risingCharacters(c.get("ctx"), c.req.query("cursor"), limitOf(c)));
     cacheFor(c, 60, true);
     return c.json(page);
   })
@@ -66,7 +73,7 @@ export const exploreRoutes = router()
     return c.json({ items } satisfies { items: AccountCard[] });
   })
   .get("/explore/drama", async (c) => {
-    const page = await drama.ranking(c.get("ctx"), c.req.query("cursor"), limitOf(c));
+    const page = await withoutHidden(c, "drama", await drama.ranking(c.get("ctx"), c.req.query("cursor"), limitOf(c)));
     // Series whose lead blocked the viewer are left out, so a signed-in viewer's list is their own.
     cacheFor(c, 60, true);
     return c.json(page);

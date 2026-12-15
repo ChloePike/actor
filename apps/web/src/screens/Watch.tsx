@@ -35,7 +35,7 @@ export default function Watch() {
               {ep.hls && failedSrc !== ep.hls ? (
                 <EpisodePlayer key={`player-${ep.id}`} src={ep.hls} poster={ep.poster} controls autoPlay onEnded={() => {
                     setEndedIdx(ep.idx);
-                    reportWatched(s.id);
+                    reportWatched(s.id, ep.idx);
                   }} onError={() => setFailedSrc(ep.hls)} />
               ) : null}
               {ep.locked ? (

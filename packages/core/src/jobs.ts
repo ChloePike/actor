@@ -45,6 +45,8 @@ export type Job =
   /** One-off backfill: relationships.conversation_id from the two account ids, a page per run (after = [user_id, character_id]) */
   | { type: "memory.conversation_backfill"; after?: [string, string] }
   | { type: "email.otp"; email: string; code: string; locale: string }
+  /** Admin email about a generation-cost overrun (analytics.checkBudgets); cost and limit in USD cents */
+  | { type: "email.staff_alert"; kind: "cost_total" | "cost_character"; day: string; cost: number; limit: number; character?: string }
   | { type: "search.index"; postId: string }
   /** One-off backfill: search.index for every active account, a page per run (after = accounts rowid) */
   | { type: "search.accounts_backfill"; after?: number }

@@ -4,7 +4,7 @@ import { deleteConfig, setConfig } from "@app/domain/config";
 import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as recommend from "@app/domain/recommend";
-import { many } from "@app/db";
+import { many, one } from "@app/db";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
 import { audit } from "../lib/audit.ts";
@@ -24,9 +24,10 @@ export const adminRoutes = router()
     const { value } = await body(c, SetConfig);
     const ctx = c.get("ctx");
     const db = ctx.db.primary("core");
+    const before = await one<{ value: string }>(db, "SELECT value FROM config WHERE key = ?", c.req.param("key"));
     const version = await setConfig(db, c.req.param("key"), value, me.id, ctx.now);
     ctx.config.invalidate();
-    await audit(db, me.id, "config.set", c.req.param("key"), value);
+    await audit(db, me.id, "config.set", c.req.param("key"), { from: before ? (JSON.parse(before.value) as unknown) : null, to: value });
     // Other isolates revalidate within the ConfigCache TTL; clients refetch /api/v1/config on focus and every few minutes.
     return c.json({ version });
   })

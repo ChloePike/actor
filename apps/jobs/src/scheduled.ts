@@ -1,3 +1,4 @@
+import * as analytics from "@app/domain/analytics";
 import type { Job } from "@app/core";
 import { dueDeletions } from "@app/domain/accounts";
 import { settle as settleBoosts } from "@app/domain/boost";
@@ -46,7 +47,11 @@ export async function everyTenMinutes(env: Env): Promise<void> {
     .bind(now)
     .run();
   await refreshTopicScores(jobCtx(env));
-  if (new Date(now).getUTCMinutes() < 10) await refreshGrowth(jobCtx(env));
+  if (new Date(now).getUTCMinutes() < 10) {
+    await refreshGrowth(jobCtx(env));
+    await analytics.hourly(jobCtx(env));
+  }
+  await costAlerts(env);
   await sweepStories(env);
   await subscriptionTick(jobCtx(env));
   const due = await dueDeletions(jobCtx(env), 100);
@@ -75,4 +80,13 @@ async function sweepStories(env: Env): Promise<void> {
     const r = await sweepExpired(ctx);
     if (!r.more) return;
   }
+}
+
+/** Budget overruns found this run are emailed to admins once each (cost_alerts dedupes per day and scope). */
+async function costAlerts(env: Env): Promise<void> {
+  const fresh = await analytics.checkBudgets(jobCtx(env));
+  if (!fresh.length) return;
+  await jobCtx(env).jobs.dispatchMany(
+    fresh.map((a) => ({ type: "email.staff_alert" as const, kind: a.scope === "total" ? ("cost_total" as const) : ("cost_character" as const), day: a.day, cost: a.cost, limit: a.limit, character: a.character ? (a.character.username ? `@${a.character.username}` : a.character.id) : undefined })),
+  );
 }

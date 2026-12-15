@@ -3,6 +3,7 @@ import { Avatar, BottomNav, Button, Icon, IconButton, UnreadBadge, type BottomNa
 import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { AccountSwitcher } from "../components/AccountSwitcher.tsx";
+import { AnnouncementBar } from "../components/AnnouncementBar.tsx";
 import { useUnread } from "../components/Unread.ts";
 import { RightRail } from "../components/RightRail.tsx";
 import { useActing } from "../lib/acting.ts";
@@ -83,6 +84,7 @@ export function AppShell() {
       <div className="shell__row">
         <Sidebar />
         <main className="shell__main">
+          <AnnouncementBar />
           <Outlet />
         </main>
         <aside className="shell__rail">

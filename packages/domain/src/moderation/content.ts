@@ -1,0 +1,75 @@
+/** Admin content search and NSFW mark correction across posts, Stories and series. */
+import type { AdminContentKind, AdminContentRow, Page } from "@app/contracts";
+import { AppError, decodeCursor, encodeCursor } from "@app/core";
+import { ftsQuery, many, run } from "@app/db";
+import * as accounts from "../accounts/index.ts";
+import type { Ctx } from "../context.ts";
+
+interface Media { key: string; kind: "image" | "video"; poster?: string | null }
+type Row = { id: string; author_id: string; text: string; media: string | null; nsfw: number; removed: number; views: number; created_at: number };
+
+const SOURCES: Record<AdminContentKind, { table: string; cols: string; live: string; removed: string }> = {
+  post: { table: "posts", cols: "id, author_id, text, media, nsfw, status = 'removed' AS removed, views, created_at", live: "status IN ('published', 'removed') AND kind <> 'repost'", removed: "status = 'removed'" },
+  story: { table: "stories", cols: "id, author_id, '' AS text, media, nsfw, removed_at IS NOT NULL AS removed, views, created_at", live: "1 = 1", removed: "removed_at IS NOT NULL" },
+  series: { table: "series", cols: "id, owner_id AS author_id, title AS text, NULL AS media, nsfw, status = 'removed' AS removed, views, created_at", live: "status <> 'draft'", removed: "status = 'removed'" },
+};
+
+/**
+ * Newest first, cursor = id. q: "@username" (that author's items), an exact id, or text (posts: full-text, published
+ * only, one page; series: title search; Stories have no text).
+ */
+export async function searchContent(ctx: Ctx, f: { kind: AdminContentKind; q: string; filter: "all" | "nsfw" | "removed"; cursor?: string }, limit: number): Promise<Page<AdminContentRow>> {
+  const src = SOURCES[f.kind];
+  const db = ctx.db.primary("content");
+  const where = [src.live];
+  const args: unknown[] = [];
+  if (f.filter === "nsfw") where.push("nsfw = 1");
+  if (f.filter === "removed") where.push(src.removed);
+  const q = f.q.trim();
+  let paged = true;
+  if (q.startsWith("@")) {
+    const a = await accounts.resolveRef(ctx, q);
+    if (!a) return { items: [], next: null };
+    where.push(f.kind === "series" ? "(owner_id = ? OR lead_id = ?)" : "author_id = ?");
+    args.push(...(f.kind === "series" ? [a.id, a.id] : [a.id]));
+  } else if (/^[0-9a-z]{20}$/.test(q)) {
+    where.push("id = ?");
+    args.push(q);
+  } else if (q && f.kind !== "story") {
+    const match = ftsQuery(q);
+    if (!match) return { items: [], next: null };
+    where.push(`rowid IN (SELECT rowid FROM ${f.kind === "post" ? "posts_fts" : "series_fts"} WHERE ${f.kind === "post" ? "posts_fts" : "series_fts"} MATCH ? LIMIT 200)`);
+    args.push(match);
+    paged = false;
+  }
+  const c = paged ? decodeCursor(f.cursor) : null;
+  if (c) (where.push("id < ?"), args.push(c[0]));
+  const rows = await many<Row>(db, `SELECT ${src.cols} FROM ${src.table} WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT ?`, ...args, limit + 1);
+  const page = rows.slice(0, limit);
+  const names = await accounts.usernames(ctx, page.map((r) => r.author_id));
+  const preview = (m: Media | undefined) => (!m ? null : m.kind === "image" ? ctx.media.publicUrl(m.key) : m.poster ? ctx.media.publicUrl(m.poster) : null);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => {
+      const media = r.media ? (JSON.parse(r.media) as Media[] | Media) : null;
+      return {
+        kind: f.kind,
+        id: r.id,
+        author: { id: r.author_id, username: names.get(r.author_id) ?? null },
+        text: r.text,
+        mediaUrl: preview(Array.isArray(media) ? media[0] : (media ?? undefined)),
+        nsfw: !!r.nsfw,
+        removed: !!r.removed,
+        views: r.views,
+        createdAt: r.created_at,
+      };
+    }),
+    next: paged && rows.length > limit && last ? encodeCursor([last.id]) : null,
+  };
+}
+
+/** Staff correction of the publisher's NSFW mark */
+export async function setNsfw(ctx: Ctx, kind: AdminContentKind, id: string, nsfw: boolean): Promise<void> {
+  const r = await run(ctx.db.primary("content"), `UPDATE ${SOURCES[kind].table} SET nsfw = ? WHERE id = ?`, nsfw ? 1 : 0, id);
+  if (!r.meta.changes) throw new AppError("not_found");
+}

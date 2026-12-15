@@ -55,11 +55,12 @@ export interface RequestOptions {
   method?: "GET" | "POST" | "PUT" | "DELETE";
   body?: unknown;
   query?: Record<string, string | number | undefined>;
+  headers?: Record<string, string>;
 }
 
 /** Call an endpoint under /api/v1/admin. A 401 triggers one refresh and retry. */
 export async function adminApi<T>(path: string, opts: RequestOptions = {}, retried = false): Promise<T> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...opts.headers };
   if (accessToken) headers.authorization = `Bearer ${accessToken}`;
   if (bookmark) headers[BOOKMARK] = bookmark;
   if (opts.body !== undefined) headers["content-type"] = "application/json";

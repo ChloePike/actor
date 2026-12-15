@@ -45,6 +45,8 @@ export interface Persona {
   nsfw: number;
   /** Comment level: 0 off, 1 passive, 2 proactive */
   proactive: number;
+  /** Staff pause of auto-production (posts, Stories, proactive comments and texting first); replies continue */
+  production_paused_at: number | null;
   review_status: string;
   owner_id: string;
   style: string;
@@ -64,7 +66,7 @@ export interface Persona {
 export async function persona(env: Env, characterId: string): Promise<Persona | null> {
   return one<Persona>(
     env.DB_CORE,
-    `SELECT a.username, a.display_name, a.owner_id, c.persona, c.nsfw, c.proactive, c.review_status, c.style, c.topics, c.appearance,
+    `SELECT a.username, a.display_name, a.owner_id, c.persona, c.nsfw, c.proactive, c.review_status, c.production_paused_at, c.style, c.topics, c.appearance,
        MAX(c.paused, c.slot_paused, a.only_me) AS paused, c.time_zone, c.active_from, c.active_to, c.ref_images, c.style_lock, c.initiate
      FROM accounts a JOIN characters c ON c.account_id = a.id WHERE a.id = ? AND a.status = 'active'`,
     characterId,
@@ -209,7 +211,7 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
   if (!viewer) return;
   const group = isGroup ? { userId: viewer.id, names: await memberNames(env, state.members.map((m) => m.accountId).filter((id) => id !== viewer.id && id !== job.characterId)) } : undefined;
 
-  const model = await modelFor(env, ctx.config);
+  const model = await modelFor(env, ctx.config, job.characterId);
   const store = vectorStore(env);
   const tz = await zoneOf(ctx, viewer);
   const character = profile(job.characterId, p);
@@ -364,7 +366,7 @@ export async function checkin(env: Env, job: Extract<Job, { type: "character.che
   const p = await persona(env, job.characterId);
   if (!p || p.review_status !== "approved") return;
   const ctx = jobCtx(env);
-  const model = await modelFor(env, ctx.config);
+  const model = await modelFor(env, ctx.config, job.characterId);
   const rel = await one<RelationshipRow>(env.DB_CORE, "SELECT * FROM relationships WHERE user_id = ? AND character_id = ?", job.userId, job.characterId);
   if (!rel?.check_in_from) return;
   const viewer = await person(env, job.userId);

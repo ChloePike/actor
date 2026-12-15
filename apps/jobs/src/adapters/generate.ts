@@ -88,7 +88,7 @@ export async function generateImage(env: Env, ctx: Ctx, look: Look, scene: strin
   const [points, limits] = await Promise.all([generationPoints(ctx), characters.interactionLimits(ctx)]);
   if ((await commerce.balance(ctx, look.ownerId)).balance < points.image) return null;
   if (!(await characters.mayAct(ctx, look.characterId, "image", limits.imagesPerDay, look.timeZone))) return null;
-  const media = await mediaFor(env, ctx.config);
+  const media = await mediaFor(env, ctx.config, look.characterId);
   const references = look.refImages.map((k) => ctx.media.publicUrl(k));
   const file = await media.image({ purpose: references.length ? "image_ref" : "image", prompt: lookPrompt(look, scene), references, size: opts.size, idempotencyKey: opts.idemKey });
   const bytes = await fileBytes(file);

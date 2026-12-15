@@ -51,11 +51,11 @@ export function TopicRow({ topic, rank }: { topic: TopicView; rank?: number }) {
   );
 }
 
-export function SeriesRankRow({ series, rank }: { series: SeriesCard; rank: number }) {
+export function SeriesRankRow({ series, rank }: { series: SeriesCard; rank?: number }) {
   const t = useT();
   return (
     <Link to={`/s/${series.id}`} className="list-row">
-      <Rank n={rank} />
+      {rank ? <Rank n={rank} /> : null}
       <span className="series-card__cover" style={{ width: 54, flex: "none", backgroundImage: series.cover ? `url("${series.cover}")` : undefined }} />
       <span className="grow" style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
         <b className="ellipsis" dir="auto">{series.title}</b>

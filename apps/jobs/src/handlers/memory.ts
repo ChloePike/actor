@@ -9,7 +9,7 @@ import { jobCtx } from "../ctx.ts";
 /** Learns from one exchange, after the reply has gone out (dispatched by character.reply). */
 export async function extract(env: Env, job: Extract<Job, { type: "memory.extract" }>): Promise<void> {
   const ctx = jobCtx(env);
-  const model = await modelFor(env, ctx.config);
+  const model = await modelFor(env, ctx.config, job.characterId);
   const lines = await env.CONVERSATION.getByName(job.conversationId).chatLines(config.harness.recentMessages);
   const ids = new Set(job.messageIds);
   // A message unsent while the job waited is gone from the chat, and nothing is learned from it.
@@ -59,7 +59,7 @@ export async function nightScan(env: Env): Promise<void> {
 /** One relationship's night (packages/harness memory/night.ts); the first text it wrote is queued for the morning. */
 export async function night(env: Env, job: Extract<Job, { type: "memory.night" }>): Promise<void> {
   const ctx = jobCtx(env);
-  const model = await modelFor(env, ctx.config);
+  const model = await modelFor(env, ctx.config, job.characterId);
   const out = await runNight(env.DB_CORE, model, vectorStore(env), job, (id, limit) => env.CONVERSATION.getByName(id).chatLines(limit), await ctx.config.get("ai.default_timezone", "UTC"));
   if (out.firstText) await dispatchFirstText(ctx.jobs, { type: "character.first_text", characterId: job.characterId, userId: job.userId, conversationId: out.firstText.conversationId, at: out.firstText.at });
 }

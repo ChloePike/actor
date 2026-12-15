@@ -146,6 +146,14 @@ export async function poolAuthors(ctx: Ctx, operators: number): Promise<string[]
   return [...ops, ...chars.map((c) => c.id)];
 }
 
+/** Followers and interactions per day, one entry for each day that has either */
+function mergeDays(followers: Array<{ day: string; n: number }>, interactions: Array<{ day: string; n: number }>): CreatorAnalytics["daily"] {
+  const by = new Map<string, { day: string; followers: number; interactions: number }>();
+  for (const f of followers) by.set(f.day, { day: f.day, followers: f.n, interactions: 0 });
+  for (const i of interactions) by.set(i.day, { day: i.day, followers: by.get(i.day)?.followers ?? 0, interactions: i.n });
+  return [...by.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
 /**
  * Analytics dashboard of one account (the operator or one of its Characters) over the last `days` days. Revenue is
  * only shown to creator-program members.
@@ -156,8 +164,8 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
   const core = ctx.db.get("core");
   const content = ctx.db.get("content");
   const commerce = ctx.db.get("commerce");
-  const [acct, daily, inter, top, ledger, st] = await Promise.all([
-    one<{ followers: number }>(core, "SELECT followers FROM accounts WHERE id = ?", accountId),
+  const [acct, daily, inter, top, ledger, st, perDay] = await Promise.all([
+    one<{ followers: number; kind: string }>(core, "SELECT followers, kind FROM accounts WHERE id = ?", accountId),
     many<{ day: string; n: number }>(
       core,
       "SELECT date(created_at / 1000, 'unixepoch') AS day, COUNT(*) AS n FROM follows INDEXED BY follows_followee WHERE followee_id = ? AND created_at >= ? GROUP BY day ORDER BY day",
@@ -183,7 +191,21 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
       floor,
     ),
     status(ctx, accountId),
+    many<{ day: string; n: number }>(
+      content,
+      "SELECT date(created_at / 1000, 'unixepoch') AS day, SUM(likes + replies + reposts) AS n FROM posts INDEXED BY posts_author WHERE author_id = ? AND status = 'published' AND kind <> 'reply' AND id >= ? GROUP BY day HAVING n > 0",
+      accountId,
+      floor,
+    ),
   ]);
+  // A Character: the people who chatted with it, and what its owner spent generating its pictures and videos.
+  const character = acct?.kind === "character";
+  const [chats, generated] = character
+    ? await Promise.all([
+        one<{ n: number }>(core, "SELECT COUNT(*) AS n FROM relationships WHERE character_id = ? AND last_user_message_at >= ?", accountId, since),
+        one<{ n: number | null }>(commerce, "SELECT -SUM(delta) AS n FROM points_ledger WHERE ref_type = 'character' AND ref_id = ? AND created_at >= ?", accountId, since),
+      ])
+    : [null, null];
   const sum = (reason: string, bucket: string) => ledger.find((l) => l.reason === reason && l.bucket === bucket)?.total ?? 0;
   const spent = ledger.filter((l) => l.bucket === "balance" && l.total < 0 && l.reason !== "grant_expired").reduce((n, l) => n - l.total, 0) - Math.max(0, sum("refund", "balance"));
   return {
@@ -191,8 +213,9 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
     followers: { total: acct?.followers ?? 0, gained: daily.reduce((n, d) => n + d.n, 0) },
     interactions: { likes: inter?.likes ?? 0, replies: inter?.replies ?? 0, reposts: inter?.reposts ?? 0 },
     revenue: st === "approved" || st === "suspended" ? { tips: sum("tip_received", "earnings"), messages: sum("message_received", "earnings"), drama: sum("unlock_earned", "earnings") } : null,
-    spent: Math.max(0, spent),
-    daily: daily.map((d) => ({ day: d.day, followers: d.n })),
+    spent: Math.max(0, spent) + Math.max(0, generated?.n ?? 0),
+    chats: character ? (chats?.n ?? 0) : null,
+    daily: mergeDays(daily, perDay),
     topPosts: top,
   };
 }

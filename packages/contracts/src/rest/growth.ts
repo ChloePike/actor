@@ -56,10 +56,13 @@ export interface CreatorAnalytics {
   interactions: { likes: number; replies: number; reposts: number };
   /** Earnings in points by source; null outside the creator program */
   revenue: { tips: number; messages: number; drama: number } | null;
-  /** Points the account spent (generation, boosts, paid messages, unlocks) */
+  /** Points the account spent (generation, boosts, paid messages, unlocks); for a Character, also what its owner spent
+   * generating its pictures and videos */
   spent: number;
-  /** New followers per UTC day, oldest first */
-  daily: Array<{ day: string; followers: number }>;
+  /** People who chatted with a Character in the range; null for a person's own account */
+  chats: number | null;
+  /** New followers, and likes + replies + reposts on posts published that day, per UTC day with any, oldest first */
+  daily: Array<{ day: string; followers: number; interactions: number }>;
   topPosts: Array<{ id: string; text: string; views: number; likes: number }>;
 }
 

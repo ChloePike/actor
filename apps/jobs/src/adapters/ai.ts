@@ -1,32 +1,55 @@
 import { MODERATION_LABELS, type ConfigCache, type Moderator } from "@app/core";
 import { applyConfig, CONFIG_KEYS, type VectorStore } from "@app/harness";
 import { createMedia, createModel, readModelConfig, ScriptedMedia, ScriptedProvider, type MediaModels, type ModelCall, type ModelProvider } from "@app/model";
+import { flushUsage, type UsageEntry } from "@app/domain/analytics";
+import type { Ctx } from "@app/domain/context";
 
 /**
  * Every model call of the jobs Worker goes through this one provider (packages/model): routes per purpose come from
  * admin config, so a model or vendor changes without a deploy. Each call is written to the `MODEL_CALLS` Analytics
  * Engine dataset when it is bound.
  */
-export async function modelFor(env: Env, config: ConfigCache): Promise<ModelProvider> {
+export async function modelFor(env: Env, config: ConfigCache, characterId?: string): Promise<ModelProvider> {
   await harnessConfig(config);
   if (env.MODEL_PROVIDER === "scripted") return new ScriptedProvider();
   return createModel(await readModelConfig((key, fallback) => config.get(key, fallback)), {
     ai: env.AI as unknown as { run(model: string, input: Record<string, unknown>): Promise<unknown> },
     apiKey: env.LLM_API_KEY || undefined,
-    onCall: (call) => report(env, call),
+    onCall: (call) => {
+      report(env, call);
+      usage.push({ call, characterId, at: Date.now() });
+    },
   });
 }
 
+/** Calls since the last flush; written to D1 (analytics.flushUsage) after each queue batch and cron run. */
+let usage: UsageEntry[] = [];
+
+export async function flushModelUsage(ctx: Ctx): Promise<void> {
+  const entries = usage;
+  usage = [];
+  try {
+    await flushUsage(ctx, entries);
+  } catch (e) {
+    // Put them back for the next flush rather than lose the cost record.
+    usage = entries.concat(usage);
+    throw e;
+  }
+}
+
 /** Images and video (packages/model media routes); each billed call is written to `MODEL_CALLS` too. */
-export async function mediaFor(env: Env, config: ConfigCache): Promise<MediaModels> {
+export async function mediaFor(env: Env, config: ConfigCache, characterId?: string): Promise<MediaModels> {
   if (env.MODEL_PROVIDER === "scripted") return new ScriptedMedia();
   return createMedia(await readModelConfig((key, fallback) => config.get(key, fallback)), {
     apiKey: env.LLM_API_KEY || undefined,
-    onCall: (call) => (env.MODEL_CALLS as AnalyticsEngineDataset | undefined)?.writeDataPoint({
-      indexes: [call.purpose],
-      blobs: [call.purpose, call.model, call.ok ? "ok" : "failed", ""],
-      doubles: [0, 0, 0, call.costUsd ?? 0, call.latencyMs],
-    }),
+    onCall: (call) => {
+      (env.MODEL_CALLS as AnalyticsEngineDataset | undefined)?.writeDataPoint({
+        indexes: [call.purpose],
+        blobs: [call.purpose, call.model, call.ok ? "ok" : "failed", ""],
+        doubles: [0, 0, 0, call.costUsd ?? 0, call.latencyMs],
+      });
+      usage.push({ call: { purpose: call.purpose, model: call.model, ok: call.ok, usage: call.costUsd === undefined ? undefined : { costUsd: call.costUsd } }, characterId, at: Date.now() });
+    },
   });
 }
 
