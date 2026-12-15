@@ -17,9 +17,19 @@ export function episodeCounterKey(episodeId: string): string {
   return `e:${episodeId}`;
 }
 
+/** CounterShard key of a boosted post's promoted impressions on a UTC day; flushed into the running boost (views field) */
+export function boostCounterKey(postId: string, now: number): string {
+  return `b:${postId}:${new Date(now).toISOString().slice(0, 10)}`;
+}
+
 /** CounterShard key of an episode comment; only its likes field is stored */
 export function commentCounterKey(commentId: string): string {
   return `c:${commentId}`;
+}
+
+/** Lowest id created at `t` or later, for "since" filters on id-ordered indexes */
+export function idFloor(t: number): string {
+  return Math.max(0, t).toString(36).padStart(10, "0");
 }
 
 export function idTime(id: string): number {

@@ -2,6 +2,7 @@ import { AdminGoogleSignIn, CompleteSignup, EmailOtpStart, EmailOtpVerify, Googl
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as auth from "@app/domain/auth";
+import * as referrals from "@app/domain/referrals";
 import * as commerce from "@app/domain/commerce";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
@@ -67,7 +68,12 @@ export const authRoutes = router()
   .post("/signup", async (c) => {
     const me = viewerOf(c);
     const input = await body(c, CompleteSignup);
-    await auth.completeSignup(c.get("ctx"), me.id, input);
+    const ctx = c.get("ctx");
+    const done = await auth.completeSignup(ctx, me.id, input);
+    if (done && input.inviteCode) {
+      const ip = c.req.header("cf-connecting-ip");
+      await referrals.attach(ctx, me.id, input.inviteCode, ip ? await referrals.hashIp(ip, c.env.TOKEN_SECRET) : null);
+    }
     return c.body(null, 204);
   })
   .post("/logout", async (c) => {

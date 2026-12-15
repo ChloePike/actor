@@ -127,7 +127,7 @@ the post "more" menu (board PostMenu: bookmark, copy link, not interested, mute,
 one's own posts; same menu on replies minus "not interested"), "not interested" as a negative recommend signal
 (`recommend/README.md`), parent reply counts kept right on reply takedown, restore and delete, tip notifications that
 open what was tipped (`GET /me/tips/:id/target`),
-payments (Stripe, see below), creator program, OIDC provider, admin console (staff sign-in, accounts, moderation
+payments (Stripe, see below), creator program and growth (see below), OIDC provider, admin console (staff sign-in, accounts, moderation
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log), account
 export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matching the R2 lifecycle rule in
 `scripts/provision.sh`), drama "free for tippers" pricing (any tip ever from the viewer to the series owner or lead
@@ -195,6 +195,46 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
 - Explore: topic results in search, trending posts, an Accounts tab (rising Characters, most followed, rising people;
   `follow_days` now also counts humans).
 
+### Growth, push and account rules
+
+- Boost (`domain/boost`, commerce/0007): a budget in points buys `budget * 1000 / boost.points_per_1000` impressions
+  over 1..`boost.max_days` days, paid up front (ledger `boost`). Public, non-NSFW top-level posts only (config
+  `boost.allow_nsfw`), one running boost per post. Served impressions are counted when the For you feed serves the
+  post in a promoted slot (CounterShard key `b:<postId>:<day>`, flushed into `boost_daily` and `boosts.served`).
+  The minute cron (`boost.settle`) ends boosts whose impressions are used up or whose time ran out; ending or
+  cancelling refunds the unserved part as bought points (`boost-refund:<id>`). Results compare the author's
+  followers and the post's counters with the values saved at the start. Web: post menu "Boost", `/p/:id/boost`,
+  `/boosts`, `/boosts/:id`; admin `GET /admin/boosts`.
+- Cuts (`commerce/cuts.ts`): per-category platform cut (`commerce.cuts` tip/message/drama), a lower set for gold
+  checks (`commerce.gold_cuts`), and per-account overrides in `cut_overrides` (also for the payout fee, default
+  `payout.fee_pct`); `transfer` applies them on every tip, paid message and unlock. Admin `GET /admin/cuts`,
+  `PUT /admin/accounts/:id/cuts`.
+- Creator program: eligibility checks (monetization tier, followers of the operator plus its Characters, posts in 30
+  days, no takedown or rate limit in `creator.clean_days`), `creator.reapply_days` wait after a rejection, the
+  agreement version `creator.agreement_version` accepted on apply. A Character without its own row has its owner's
+  status. Approved creators' posts feed the `creator` recommend source. Dashboard `/analytics` (`GET /me/analytics`,
+  own account or a Character one configures).
+- Referrals (`domain/referrals`, `/invite`): one code per account, link `/login?invite=CODE` (kept in localStorage
+  until sign-up). Sign-up pays both sides `invite.signup_points`, the invitee's first paid subscription pays the
+  inviter `invite.subscribe_points`. Guards: human, active inviters only; `invite.monthly_cap` rewarded sign-ups per
+  inviter per 30 days; `invite.per_ip_daily` per hashed IP (salted with `TOKEN_SECRET`); over a cap the referral is
+  stored as `capped` and pays nothing.
+- Web Push (RFC 8291/8292 in `packages/core/src/webpush.ts`): `VAPID_PUBLIC_KEY` (api and jobs, plain var; served in
+  `/config`), `VAPID_PRIVATE_KEY` (jobs secret, base64url raw P-256 scalar), `VAPID_SUBJECT` (jobs, `mailto:` or
+  https URL). Generate a pair once (e.g. `npx web-push generate-vapid-keys`). Without the private key no push is
+  sent. Every delivered notification and every chat message to a human goes through `pushFor` (jobs), which applies
+  the notification preferences and quiet hours (`accounts.quiet_start/quiet_end`, minutes in `accounts.time_zone`):
+  the first push inside the window queues one summary push for its end (`push.digest`), the rest are dropped
+  (`push.quiet_digest: false` drops all). Expired subscriptions (404/410) are deleted. The service worker shows the
+  push unless an app window is visible and keeps the last `/` as an offline shell.
+- Anti-spam and penalties: per-action limits (`antispam.limits`, counted in the UserHub `rate_hits` table via
+  `ctx.rate`) on posts, replies, comments, messages and follows; restricted accounts get `antispam.restricted_factor`
+  of each limit. Texts get a rule-based spam score (`antispam.text`: links, listed domains, phrases, repetition) plus
+  the AI "spam" label (threshold in `moderation.thresholds`). Staff warn, restrict for N hours or lift
+  (`POST /admin/accounts/:id/penalties`); suspensions are recorded too; every penalty notifies the account
+  (`penalty_*`), history at `/settings/standing`. Takedowns and AI blocks of live content are recorded as `takedown`;
+  `antispam.auto_restrict_after` spam blocks in a day restrict the account automatically.
+
 ### Recommendations
 
 `packages/domain/src/recommend`: candidates from Vectorize (near the viewer's interest vector), affinity authors,
@@ -232,7 +272,8 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 Open items (roughly in priority order):
 1. Deploy setup (needs the Cloudflare account; do not do without being asked): `scripts/provision.sh` for the
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
-   admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, the `LLM_API_KEY` secret (Hyperouter key; every text, review and moderation call needs it);
+   admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, the `LLM_API_KEY` secret (Hyperouter key; every text, review and moderation call needs it),
+   a VAPID key pair (`VAPID_PUBLIC_KEY` vars in api and jobs, `VAPID_PRIVATE_KEY` secret, `VAPID_SUBJECT`);
    after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
    (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
    for pairs with no Character reply since core/0014, so their nights can read the chat),
@@ -245,6 +286,9 @@ Open items (roughly in priority order):
 5. Chat: generating a new Character photo or video when nothing in the asset library fits (the request answers
    `asset_none` and charges nothing). Not built: reactions, forwarding, a read-receipts toggle, reporting a whole group.
    Chat video needs real R2 and the transcoder.
+6. Growth gaps: admin console screens for boosts, cuts and penalties (endpoints exist); the Creator Agreement text
+   itself (legal copy; only its version string is accepted); the boost "goal" choice and the dashboard's chat-user
+   and generation-cost tiles from the boards (no data source yet).
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see

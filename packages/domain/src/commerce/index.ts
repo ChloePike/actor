@@ -6,6 +6,7 @@ import type { PointsBalance } from "@app/contracts";
 import { AppError, newId } from "@app/core";
 import { batch, many, one, placeholders, run, stmt, type Db } from "@app/db";
 import type { Ctx } from "../context.ts";
+import { cutOf, cutPct, type CutCategory } from "./cuts.ts";
 
 export type Reason =
   | "topup" | "subscription_grant" | "grant_expired" | "tip_sent" | "tip_received" | "message_sent" | "message_received"
@@ -66,8 +67,11 @@ export async function credit(ctx: Ctx, accountId: string, points: number, reason
   });
 }
 
+/** Which cut applies to an earning */
+const CUT_OF_REASON: Partial<Record<Reason, CutCategory>> = { tip_received: "tip", message_received: "message", unlock_earned: "drama" };
+
 /**
- * Debit the payer and credit the payee's earnings minus the platform fee, in one transaction.
+ * Debit the payer and credit the payee's earnings minus the platform cut (cuts.ts), in one transaction.
  * Earnings accrue even outside the creator program but can only be withdrawn after joining.
  */
 export async function transfer(
@@ -75,8 +79,9 @@ export async function transfer(
   input: { payerId: string; payeeId: string; points: number; paidReason: Reason; earnedReason: Reason; ref: { type: string; id: string }; idemKey: string },
 ): Promise<{ fee: number; net: number; replayed: boolean }> {
   if (input.points <= 0) throw new AppError("bad_request");
-  const feePct = await ctx.config.get<number>("commerce.platform_fee_pct", 20);
-  const fee = Math.floor((input.points * feePct) / 100);
+  const category = CUT_OF_REASON[input.earnedReason];
+  if (!category) throw new AppError("bad_request");
+  const fee = cutOf(input.points, await cutPct(ctx, input.payeeId, category));
   const net = input.points - fee;
   const db = ctx.db.primary("commerce");
   const debitId = newId(ctx.now);
@@ -107,13 +112,26 @@ export async function transfer(
   return { fee, net, replayed: false };
 }
 
-export async function spend(ctx: Ctx, accountId: string, points: number, reason: Reason, ref: { type: string; id: string }, idemKey: string): Promise<void> {
+/**
+ * `then` adds statements to the debit's transaction; they must check that the debit happened, e.g. with
+ * `WHERE EXISTS (SELECT 1 FROM points_ledger WHERE id = <ledgerId>)`.
+ */
+export async function spend(
+  ctx: Ctx,
+  accountId: string,
+  points: number,
+  reason: Reason,
+  ref: { type: string; id: string },
+  idemKey: string,
+  then?: (db: Db, ledgerId: string) => D1PreparedStatement[],
+): Promise<void> {
   const db = ctx.db.primary("commerce");
   const debitId = newId(ctx.now);
   const [upd] = await batch(db, [
     stmt(db, "UPDATE points_balance SET balance = balance - ?, updated_at = ? WHERE account_id = ? AND balance >= ?", points, ctx.now, accountId, points),
     stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'balance', ?, ?, ?, ?, ? WHERE changes() = 1", debitId, accountId, -points, reason, ref.type, ref.id, idemKey, ctx.now),
     consumeGrants(db, accountId, points, debitId),
+    ...(then?.(db, debitId) ?? []),
   ]);
   if (!upd?.meta.changes) throw new AppError("payment_required", "insufficient points");
 }
@@ -149,6 +167,7 @@ export async function tippedAmong(ctx: Ctx, fromId: string, toIds: string[]): Pr
   return new Set(rows.map((r) => r.to_id));
 }
 
+export * from "./cuts.ts";
 export * from "./orders.ts";
 export * from "./unlocks.ts";
 export * from "./payouts.ts";

@@ -27,7 +27,7 @@ export const CompleteSignup = v.object({
   displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(50)),
   birthday: v.pipe(v.string(), v.isoDate()),
   locale: v.optional(v.string(), "zh-CN"),
-  inviteCode: v.optional(v.string()),
+  inviteCode: v.optional(v.pipe(v.string(), v.maxLength(20))),
 });
 
 export interface TokenResponse {

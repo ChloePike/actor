@@ -23,17 +23,6 @@ export function MeRedirect() {
   return me?.username ? <Navigate to={`/u/${me.username}`} replace /> : <Navigate to="/settings" replace />;
 }
 
-export function Invite() {
-  const t = useT();
-  return (
-    <>
-      <PageHeader back title={t("invite.title")} />
-      <Empty icon="invite" title="invite.title" text="invite.text" />
-    </>
-  );
-}
-
-
 /** OIDC consent page for the external drama studio and other clients. */
 export function OAuthConsent() {
   const t = useT();

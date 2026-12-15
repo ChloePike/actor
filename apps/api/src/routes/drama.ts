@@ -1,6 +1,7 @@
 import { EpisodeComment, EpisodeTip, SeriesSettings, StudioEpisodeAction, UpsertSeries, type EpisodeCommentTarget, type EpisodeCommentView, type Page, type SeriesDetail, type StudioEpisodes, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as drama from "@app/domain/drama";
+import * as moderation from "@app/domain/moderation";
 import * as recommend from "@app/domain/recommend";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
@@ -72,6 +73,7 @@ export const dramaRoutes = router()
   .get("/episodes/:id/comments", async (c) => c.json((await drama.comments(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c))) satisfies Page<EpisodeCommentView>))
   .post("/episodes/:id/comments", async (c) => {
     const { text } = await body(c, EpisodeComment);
+    await moderation.checkRate(c.get("ctx"), viewerOf(c).id, "comment");
     return c.json((await drama.comment(c.get("ctx"), viewerOf(c).id, c.req.param("id"), text)) satisfies EpisodeCommentView, 201);
   })
   .delete("/comments/:id", async (c) => {

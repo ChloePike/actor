@@ -17,6 +17,8 @@ import { configRoutes } from "./routes/config.ts";
 import { contentRoutes } from "./routes/content.ts";
 import { dramaRoutes } from "./routes/drama.ts";
 import { exploreRoutes } from "./routes/explore.ts";
+import { adminGrowthRoutes } from "./routes/admin-growth.ts";
+import { growthRoutes } from "./routes/growth.ts";
 import { graphqlRoutes } from "./routes/graphql.ts";
 import { meRoutes } from "./routes/me.ts";
 import { oauthRoutes, wellKnownRoutes } from "./routes/oidc.ts";
@@ -45,6 +47,7 @@ const v1 = new Hono<AppEnv>()
   .route("/characters", characterRoutes)
   .route("/", contentRoutes)
   .route("/", exploreRoutes)
+  .route("/", growthRoutes)
   .route("/drama", dramaRoutes)
   .route("/chat", chatRoutes)
   .route("/me", meRoutes)
@@ -58,7 +61,8 @@ const v1 = new Hono<AppEnv>()
   .route("/admin", adminModerationRoutes)
   .route("/admin", adminOidcRoutes)
   .route("/admin", adminTopicRoutes)
-  .route("/admin", adminAuditRoutes);
+  .route("/admin", adminAuditRoutes)
+  .route("/admin", adminGrowthRoutes);
 
 app.route("/api/v1", v1);
 app.route("/oauth", oauthRoutes);

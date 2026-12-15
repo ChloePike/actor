@@ -24,7 +24,7 @@ async function drainRefunds() {
 }
 
 beforeEach(async () => {
-  env = testEnv({ "commerce.platform_fee_pct": 20 });
+  env = testEnv();
   const add = env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0)");
   add.run("op", "human", "op", "Operator", null);
   add.run("mira", "character", "mira", "Mira", "op");

@@ -1,6 +1,7 @@
 import { ConfigCache, DbSessions, analyticsEventLog, createLogger, paymentProvider, posterPath, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
+import type { RateLimiter } from "@app/domain/moderation";
 import type { RecommendStore } from "@app/domain/recommend/state";
 import type { ModelProvider } from "@app/model";
 import { modelFor } from "./adapters/ai.ts";
@@ -38,6 +39,14 @@ export function hubRecommendStore(env: Env): RecommendStore {
   };
 }
 
+/** Penalties set from jobs (automatic spam rate limits) are mirrored into the account's UserHub */
+function hubRateLimiter(env: Env): RateLimiter {
+  return {
+    hit: (accountId, action, limit, now) => env.USER_HUB.getByName(accountId).rateHit(action, limit, now),
+    restrict: (accountId, until) => env.USER_HUB.getByName(accountId).setRestriction(until),
+  };
+}
+
 /** Embeddings through the jobs Worker's one model provider (routes from admin config, so no deploy to change). */
 function embedder(env: Env, cfg: ConfigCache): Pick<ModelProvider, "embed"> {
   return {
@@ -59,6 +68,7 @@ export function jobCtx(env: Env): Ctx {
     payments: paymentProvider({ provider: env.PAYMENT_PROVIDER, webhookSecret: env.PAYMENT_WEBHOOK_SECRET, apiKey: env.PAYMENT_API_KEY, publicOrigin: "" }),
     log,
     recommend: { vectors: vectorizeIndex(env.VECTORS), store: hubRecommendStore(env), events: analyticsEventLog(env.RECOMMEND_EVENTS), model: embedder(env, config) },
+    rate: hubRateLimiter(env),
     now: Date.now(),
     viewer: null,
   };

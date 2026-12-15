@@ -6,6 +6,8 @@ import type { RealtimeEnv } from "./env.ts";
 import { ConfigCache, DbSessions, createLogger, posterPath, queueJobBus, type MediaStore, unconfiguredPaymentProvider } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
+import type { RateLimiter } from "@app/domain/moderation";
+import type { UserHub } from "./user-hub.ts";
 
 let config: ConfigCache | null = null;
 
@@ -15,7 +17,15 @@ const noMedia: MediaStore = {
   episodePlaybackUrl: () => Promise.reject(new Error("not available in realtime")),
   episodePosterUrl: posterPath,
 };
-export function domainCtx(env: RealtimeEnv, realtime: RealtimePort, viewer: Ctx["viewer"]): Ctx {
+/** Rate limits counted in each account's UserHub */
+export function hubRateLimiter(hubs: DurableObjectNamespace<UserHub>): RateLimiter {
+  return {
+    hit: (accountId, action, limit, now) => hubs.getByName(accountId).rateHit(action, limit, now),
+    restrict: (accountId, until) => hubs.getByName(accountId).setRestriction(until),
+  };
+}
+
+export function domainCtx(env: RealtimeEnv, realtime: RealtimePort, viewer: Ctx["viewer"], rate?: RateLimiter): Ctx {
   config ??= new ConfigCache(d1ConfigSource(env.DB_CORE.withSession("first-unconstrained")));
   return {
     db: new DbSessions({ core: env.DB_CORE, content: env.DB_CONTENT, commerce: env.DB_COMMERCE }, {}, true),
@@ -25,6 +35,7 @@ export function domainCtx(env: RealtimeEnv, realtime: RealtimePort, viewer: Ctx[
     media: noMedia,
     payments: unconfiguredPaymentProvider,
     log: createLogger({ worker: "realtime" }),
+    rate,
     now: Date.now(),
     viewer,
   };

@@ -29,7 +29,9 @@ const SECTIONS: Array<{ to: string; icon: IconName; label: MessageKey; hint?: Me
   { to: "/settings/character-chats", icon: "character", label: "settings.characterChats", hint: "settings.characterChatsHint" },
   { to: "/settings/messaging", icon: "cash", label: "settings.messaging" },
   { to: "/wallet", icon: "wallet", label: "wallet.title" },
+  { to: "/boosts", icon: "trend", label: "boost.list.title" },
   { to: "/invite", icon: "invite", label: "invite.title" },
+  { to: "/settings/standing", icon: "help", label: "standing.title" },
   { to: "/settings/account", icon: "shield", label: "settings.account" },
 ];
 

@@ -15,7 +15,8 @@ import * as commerce from "@app/domain/commerce";
 import * as media from "@app/domain/media";
 import { entitlementsOf } from "@app/domain/config";
 import type { RealtimePort } from "@app/domain/context";
-import { domainCtx } from "./ctx.ts";
+import { checkRate } from "@app/domain/moderation";
+import { domainCtx, hubRateLimiter } from "./ctx.ts";
 import { frame } from "./frames.ts";
 import { groupResponders } from "./group-replies.ts";
 import { messagePrice, type PriceLookup } from "./pricing.ts";
@@ -226,8 +227,17 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     const dup = this.sql.exec("SELECT id, seq, created_at, charged FROM messages WHERE sender_id = ? AND client_id = ?", senderId, msg.clientId).toArray()[0];
     if (dup) return { messageId: dup.id as string, seq: dup.seq as number, createdAt: dup.created_at as number, charged: dup.charged as number };
 
-    const ctx = domainCtx(this.env, this.realtimePort(), { id: senderId, tier: 0 });
+    const ctx = domainCtx(this.env, this.realtimePort(), { id: senderId, tier: 0 }, hubRateLimiter(own(this.ctx).UserHub));
     const group = this.isGroup();
+    // Anti-spam limit on what people send; a Character's generated replies are paced by the harness instead
+    if (!opts.ai && sender.kind === "human") {
+      try {
+        await checkRate(ctx, senderId, "message");
+      } catch (e) {
+        if (e instanceof AppError && e.code === "rate_limited") return { error: ErrorCode.RATE_LIMITED, message: "rate" };
+        throw e;
+      }
+    }
     const initiator = this.sql.exec("SELECT sender_id FROM messages ORDER BY seq LIMIT 1").toArray()[0];
     const priced = await messagePrice(
       { group, memberIds: members.map((m) => m.account_id), initiatorId: (initiator?.sender_id as string | undefined) ?? null, senderStarted: sender.paid_start === 1 },
@@ -328,7 +338,12 @@ export class Conversation extends DurableObject<RealtimeEnv> {
 
     // Character recipients: queue a reply (model + memory run in the jobs Worker)
     const conversationId = this.conversationId();
-    if (responders.length) await ctx.jobs.dispatchMany(responders.map((characterId) => ({ type: "character.reply" as const, characterId, conversationId, messageId: id })));
+    const jobs = responders.map((characterId) => ({ type: "character.reply" as const, characterId, conversationId, messageId: id }));
+    // Web Push to the people in the chat; the jobs Worker applies their message notification setting and quiet hours
+    const pushes = members
+      .filter((m) => m.kind === "human" && m.account_id !== senderId)
+      .map((m) => ({ type: "push.send" as const, accountId: m.account_id, kind: "message", actorId: senderId, subjectId: conversationId }));
+    if (jobs.length || pushes.length) await ctx.jobs.dispatchMany([...jobs, ...pushes]);
 
     return { messageId: id, seq, createdAt: now, charged };
   }

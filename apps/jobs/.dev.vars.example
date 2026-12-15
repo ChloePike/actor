@@ -8,3 +8,8 @@ R2_SECRET_ACCESS_KEY=
 PAYMENT_API_KEY=
 # Signs sandbox checkout callbacks (and Stripe webhooks in production); any value works locally
 PAYMENT_WEBHOOK_SECRET=local-dev-webhook-secret
+# Web Push (optional): keys from `npx web-push generate-vapid-keys` (base64url); public key must match apps/api/.dev.vars.
+# Without VAPID_PRIVATE_KEY no pushes are sent.
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
+VAPID_SUBJECT=mailto:you@example.com

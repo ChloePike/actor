@@ -2,12 +2,13 @@
  * CounterShard merges like/reply/repost/view deltas.
  * Each bump is a local SQLite write; every 5 s one D1 batch flushes the shard,
  * so even a viral post costs one D1 write per shard per interval.
- * Keys are post ids, "e:<episodeId>" (episodeCounterKey) for episodes, whose comment count is the replies field, or
- * "c:<commentId>" (commentCounterKey) for episode comments, which only count likes.
+ * Keys are post ids, "e:<episodeId>" (episodeCounterKey) for episodes, whose comment count is the replies field,
+ * "c:<commentId>" (commentCounterKey) for episode comments, which only count likes, or "b:<postId>:<day>"
+ * (boostCounterKey) for promoted impressions, flushed (views field) into the post's running boost in DB_COMMERCE.
  */
 import type { RealtimeEnv } from "./env.ts";
 import { DurableObject } from "cloudflare:workers";
-import { commentCounterKey, createLogger, episodeCounterKey } from "@app/core";
+import { boostCounterKey, commentCounterKey, createLogger, episodeCounterKey } from "@app/core";
 
 const FLUSH_MS = 5_000;
 const log = createLogger({ do: "CounterShard" });
@@ -15,6 +16,25 @@ type Field = "likes" | "replies" | "reposts" | "views";
 const FIELDS: Field[] = ["likes", "replies", "reposts", "views"];
 const EPISODE = episodeCounterKey("");
 const COMMENT = commentCounterKey("");
+const BOOST = boostCounterKey("", 0).slice(0, 2);
+
+/** Impressions after the boost ended are dropped: both statements only touch a running boost. */
+function flushBoost(db: D1Database, r: { post_id: string; views: number }): D1PreparedStatement[] {
+  if (r.views <= 0) return [];
+  const rest = r.post_id.slice(BOOST.length);
+  const cut = rest.lastIndexOf(":");
+  const postId = rest.slice(0, cut);
+  const day = rest.slice(cut + 1);
+  return [
+    db
+      .prepare(
+        `INSERT INTO boost_daily (boost_id, day, impressions) SELECT id, ?, ? FROM boosts INDEXED BY boosts_post WHERE post_id = ? AND status = 'active'
+         ON CONFLICT(boost_id, day) DO UPDATE SET impressions = impressions + excluded.impressions`,
+      )
+      .bind(day, r.views, postId),
+    db.prepare("UPDATE boosts SET served = served + ? WHERE post_id = ? AND status = 'active'").bind(r.views, postId),
+  ];
+}
 
 /** D1 statement for a key: posts by id, episodes and episode comments by the id after the prefix */
 function target(key: string): { sql: string; id: string } {
@@ -61,18 +81,25 @@ export class CounterShard extends DurableObject<RealtimeEnv> {
   override async alarm(): Promise<void> {
     const rows = this.sql.exec("SELECT post_id, likes, replies, reposts, views FROM pending LIMIT 500").toArray() as Array<{ post_id: string } & Record<Field, number>>;
     if (!rows.length) return;
-    const db = this.env.DB_CONTENT;
-    const stmts = rows.map((r) => flush(db, r));
-    try {
-      await db.batch(stmts);
-      // Subtract only what was flushed (new deltas may have arrived meanwhile)
-      for (const r of rows) {
-        this.sql.exec("UPDATE pending SET likes = likes - ?, replies = replies - ?, reposts = reposts - ?, views = views - ? WHERE post_id = ?", r.likes, r.replies, r.reposts, r.views, r.post_id);
+    // Two databases, two batches: each group's deltas are subtracted only once its own batch succeeded.
+    const groups: Array<[D1Database, typeof rows, (db: D1Database, r: (typeof rows)[number]) => D1PreparedStatement[]]> = [
+      [this.env.DB_CONTENT, rows.filter((r) => !r.post_id.startsWith(BOOST)), (db, r) => [flush(db, r)]],
+      [this.env.DB_COMMERCE, rows.filter((r) => r.post_id.startsWith(BOOST)), flushBoost],
+    ];
+    for (const [db, part, toStmts] of groups) {
+      if (!part.length) continue;
+      try {
+        const stmts = part.flatMap((r) => toStmts(db, r));
+        if (stmts.length) await db.batch(stmts);
+        // Subtract only what was flushed (new deltas may have arrived meanwhile)
+        for (const r of part) {
+          this.sql.exec("UPDATE pending SET likes = likes - ?, replies = replies - ?, reposts = reposts - ?, views = views - ? WHERE post_id = ?", r.likes, r.replies, r.reposts, r.views, r.post_id);
+        }
+      } catch (e) {
+        log.error("flush.failed", { err: String(e), rows: part.length });
       }
-      this.sql.exec("DELETE FROM pending WHERE likes = 0 AND replies = 0 AND reposts = 0 AND views = 0");
-    } catch (e) {
-      log.error("flush.failed", { err: String(e), rows: rows.length });
     }
+    this.sql.exec("DELETE FROM pending WHERE likes = 0 AND replies = 0 AND reposts = 0 AND views = 0");
     const left = this.sql.exec("SELECT COUNT(*) AS n FROM pending").one().n as number;
     if (left) await this.ctx.storage.setAlarm(Date.now() + FLUSH_MS);
   }

@@ -36,6 +36,12 @@ const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   story_too_long: "system",
   report_actioned: "system",
   report_dismissed: "system",
+  boost_ended: "system",
+  creator_approved: "system",
+  creator_rejected: "system",
+  invite_reward: "system",
+  // A push for a chat message (push.send); chat itself is never filtered
+  message: "messages",
 };
 
 /** Off = no unread badge for new chat messages; the conversations themselves are unaffected. */

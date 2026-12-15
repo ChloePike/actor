@@ -4,6 +4,7 @@ import { Button, Dialog, Icon, MenuRow, Sheet } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { useBlockToggle } from "./AccountActions.tsx";
 import { VisibilitySheet } from "./ComposeExtras.tsx";
@@ -15,8 +16,8 @@ export type PostGone = "notInterested" | "muted" | "blocked" | "deleted";
 /**
  * The post "more" menu (board PostMenu). Someone else's post: bookmark, copy link, not interested (top-level posts
  * only, since replies are never recommended), mute, block and report. One's own: bookmark, copy link, pin to the
- * profile (top-level posts; unpin where it shows as pinned), edit, who can see it (top-level posts; replies follow
- * their parent) and delete.
+ * profile (top-level posts; unpin where it shows as pinned), edit, who can see it and boost (top-level posts; replies
+ * follow their parent) and delete.
  */
 export function PostMenu({
   post,
@@ -41,6 +42,7 @@ export function PostMenu({
 }) {
   const t = useT();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [open, setOpen] = useState<"menu" | "report" | "block" | "delete" | "visibility" | null>(null);
   const username = post.author.username ?? "";
   const close = () => setOpen(null);
@@ -85,6 +87,7 @@ export function PostMenu({
                 <>
                   {pinned ? <MenuRow onClick={act(() => pin.mutate(false))}>{t("post.unpin")}</MenuRow> : post.replyTo ? null : <MenuRow onClick={act(() => pin.mutate(true))}>{t("post.pin")}</MenuRow>}
                   {canEdit ? <MenuRow onClick={act(onEdit)}>{t("post.edit")}</MenuRow> : null}
+                  {post.replyTo ? null : <MenuRow onClick={act(() => navigate(`/p/${post.id}/boost`))}>{t("post.boost")}</MenuRow>}
                   {post.replyTo ? null : <MenuRow onClick={() => setOpen("visibility")}>{t("post.changeVisibility")}</MenuRow>}
                   <MenuRow onClick={() => setOpen("delete")}>{t("post.delete")}</MenuRow>
                 </>

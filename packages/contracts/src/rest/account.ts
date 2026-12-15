@@ -4,6 +4,7 @@ import type { TierEntitlements } from "./commerce.ts";
 import type { ChatSystemEvent, ConversationKind } from "./chat.ts";
 import type { PostView } from "./content.ts";
 import type { CharacterStyle } from "./studio.ts";
+import type { BoostSettings } from "./growth.ts";
 import type { DramaPriceBounds } from "./drama.ts";
 
 /** How NSFW content shows: left out of feeds and search, blurred until tapped, or shown as is */
@@ -109,9 +110,12 @@ export interface SessionView {
 /** GET /config: public client config */
 export interface PublicConfig {
   tiers: Record<string, TierEntitlements>;
-  boostPointsPerHour: number;
+  boost: BoostSettings;
   extraSlotPoints: number;
-  platformFeePct: number;
+  /** Platform cut in percent per category (tip, message, drama) for accounts without a gold check or override */
+  cuts: Record<string, number>;
+  /** VAPID public key for Web Push subscriptions; empty when push is not configured */
+  vapidPublicKey: string;
   minNsfwAge: number;
   dramaPriceBounds: DramaPriceBounds;
   /** Story sound uploads */

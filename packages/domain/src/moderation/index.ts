@@ -1,10 +1,12 @@
 import type { ModeratedKind, ModerationTarget, Page, ReportSubject, ReportView } from "@app/contracts";
-import { AppError, decodeCursor, encodeCursor, episodeCounterKey, newId } from "@app/core";
+import { AppError, decodeCursor, encodeCursor, episodeCounterKey, newId, type Moderator } from "@app/core";
 import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import * as chat from "../chat/index.ts";
 import type { Ctx } from "../context.ts";
 import * as stories from "../stories/index.ts";
+import { recordTakedown } from "./penalties.ts";
+import { spamLabels } from "./spam.ts";
 
 /** reporter_id of reports filed by the AI scan, so its blocks land in the same queue as user reports */
 export const SYSTEM_REPORTER = "system";
@@ -137,8 +139,12 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
   // Removal closes the item's open reports as actioned; RETURNING names the reporters to tell (last result of a batch).
   const closeReports = stmt(db, "UPDATE reports SET status = 'actioned' WHERE subject = ? AND subject_id = ? AND status = 'open' RETURNING id, reporter_id", kind, id);
   const closed = (results: D1Result[]) => notifyReporters(ctx, removed ? ((results[results.length - 1]?.results ?? []) as Array<{ id: string; reporter_id: string }>) : [], "actioned");
+  // A takedown counts on the owner's record (creator program eligibility)
+  const strike = async (results: D1Result[], ownerId: string) => {
+    if (removed && results[0]?.meta.changes) await recordTakedown(ctx, ownerId, kind);
+  };
   if (kind === "post") {
-    const p = await one<{ reply_to: string | null }>(db, "SELECT reply_to FROM posts WHERE id = ?", id);
+    const p = await one<{ reply_to: string | null; author_id: string }>(db, "SELECT reply_to, author_id FROM posts WHERE id = ?", id);
     if (!p) throw new AppError("not_found");
     // Only published posts are taken down, so restore always returns to published.
     const set = removed
@@ -147,20 +153,23 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
     const results = await batch(db, removed ? [set, closeReports] : [set]);
     // A reply counts toward its parent only while it is published.
     if (p.reply_to && results[0]?.meta.changes) await ctx.realtime.bumpCounter(p.reply_to, "replies", removed ? -1 : 1);
+    await strike(results, p.author_id);
     await closed(results);
     // The search index drops or re-adds the post based on its status
     await ctx.jobs.dispatch({ type: "search.index", postId: id });
     return;
   }
   if (kind === "story") {
-    const s = await one(db, "SELECT 1 FROM stories WHERE id = ?", id);
+    const s = await one<{ author_id: string }>(db, "SELECT author_id FROM stories WHERE id = ?", id);
     if (!s) throw new AppError("not_found");
-    const set = stmt(db, "UPDATE stories SET removed_at = ? WHERE id = ?", removed ? ctx.now : null, id);
-    await closed(await batch(db, removed ? [set, closeReports] : [set]));
+    const set = stmt(db, `UPDATE stories SET removed_at = ? WHERE id = ? AND removed_at IS ${removed ? "NULL" : "NOT NULL"}`, removed ? ctx.now : null, id);
+    const results = await batch(db, removed ? [set, closeReports] : [set]);
+    await strike(results, s.author_id);
+    await closed(results);
     return;
   }
   if (kind === "comment") {
-    const x = await one<{ episode_id: string }>(db, "SELECT episode_id FROM episode_comments WHERE id = ?", id);
+    const x = await one<{ episode_id: string; author_id: string }>(db, "SELECT episode_id, author_id FROM episode_comments WHERE id = ?", id);
     if (!x) throw new AppError("not_found");
     const set = removed
       ? stmt(db, "UPDATE episode_comments SET removed_at = ? WHERE id = ? AND removed_at IS NULL", ctx.now, id)
@@ -168,6 +177,7 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
     const results = await batch(db, removed ? [set, closeReports] : [set]);
     // The episode's comment count only covers visible comments.
     if (results[0]?.meta.changes) await ctx.realtime.bumpCounter(episodeCounterKey(x.episode_id), "replies", removed ? -1 : 1);
+    await strike(results, x.author_id);
     await closed(results);
     return;
   }
@@ -181,10 +191,10 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
     return;
   }
   if (kind === "series") {
-    const s = await one(db, "SELECT 1 FROM series WHERE id = ?", id);
+    const s = await one<{ owner_id: string }>(db, "SELECT owner_id FROM series WHERE id = ?", id);
     if (!s) throw new AppError("not_found");
     // Restore returns to the status the series had before its takedown.
-    await run(
+    const r = await run(
       db,
       removed
         ? "UPDATE series SET removed_from = status, status = 'removed', updated_at = ? WHERE id = ? AND status <> 'removed'"
@@ -192,18 +202,21 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
       ctx.now,
       id,
     );
+    await strike([r], s.owner_id);
     if (removed) await ctx.jobs.dispatch({ type: "drama.refund", seriesId: id, episodeIdx: null });
     return;
   }
-  const e = await one<{ series_id: string; idx: number }>(db, "SELECT series_id, idx FROM episodes WHERE id = ?", id);
+  const e = await one<{ series_id: string; idx: number; owner_id: string }>(db, "SELECT e.series_id, e.idx, s.owner_id FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id = ?", id);
   if (!e) throw new AppError("not_found");
-  await closed(await batch(db, removed ? [removeEpisode(ctx, id), episodeCount(ctx, e.series_id), closeReports] : [restoreEpisode(ctx, id), episodeCount(ctx, e.series_id)]));
+  const results = await batch(db, removed ? [removeEpisode(ctx, id), episodeCount(ctx, e.series_id), closeReports] : [restoreEpisode(ctx, id), episodeCount(ctx, e.series_id)]);
+  await strike(results, e.owner_id);
+  await closed(results);
   // Points spent on the episode go back to its buyers (spec: takedown refunds the original payer).
   if (removed) await ctx.jobs.dispatch({ type: "drama.refund", seriesId: e.series_id, episodeIdx: e.idx });
 }
 
 function removeEpisode(ctx: Ctx, id: string): D1PreparedStatement {
-  return stmt(ctx.db.primary("content"), "UPDATE episodes SET status = 'removed' WHERE id = ?", id);
+  return stmt(ctx.db.primary("content"), "UPDATE episodes SET status = 'removed' WHERE id = ? AND status <> 'removed'", id);
 }
 
 /** Restore follows the transcoder's rule: published once due, ready while scheduled, failed if never transcoded. */
@@ -231,9 +244,19 @@ export async function blockingLabels(ctx: Ctx, verdict: { labels: string[]; scor
   return verdict.labels.filter((l) => thresholds[l] !== undefined && (verdict.scores?.[l] ?? 1) >= thresholds[l]!);
 }
 
-/** AI moderation block log entry, for the admin console */
-export async function logBlock(ctx: Ctx, subject: "post" | "character" | "media" | "comment" | "answer", subjectId: string, ownerId: string | null, labels: string[]): Promise<void> {
+/** Labels that block a text: the AI verdict over the thresholds plus the rule-based spam check, once each */
+export async function textLabels(ctx: Ctx, mod: Moderator, text: string): Promise<string[]> {
+  const [ai, spam] = await Promise.all([mod.check({ kind: "text", content: text }).then((v) => blockingLabels(ctx, v)), spamLabels(ctx, text)]);
+  return [...new Set([...ai, ...spam])];
+}
+
+/**
+ * AI moderation block log entry, for the admin console. Blocks of live content count as a takedown on the owner's
+ * record (penalties.recordTakedown); `strike: false` for content that never went live (generated drafts in the AI gate).
+ */
+export async function logBlock(ctx: Ctx, subject: "post" | "character" | "media" | "comment" | "answer", subjectId: string, ownerId: string | null, labels: string[], strike = true): Promise<void> {
   await run(ctx.db.get("content"), "INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(ctx.now), subject, subjectId, ownerId, JSON.stringify(labels), ctx.now);
+  if (strike && ownerId) await recordTakedown(ctx, ownerId, labels.includes("spam") ? "spam" : subject);
 }
 
 export async function blocks(ctx: Ctx, cursor: string | undefined, limit: number) {
@@ -379,3 +402,7 @@ export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: strin
     { type: "notify", accountId: e.owner_id, kind: "media_blocked", actorId: "", subjectId: episodeId },
   ]);
 }
+
+export * from "./limits.ts";
+export * from "./penalties.ts";
+export * from "./spam.ts";

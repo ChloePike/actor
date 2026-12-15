@@ -179,7 +179,7 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
       const r = await run(db, "UPDATE posts SET ai_status = 'flagged', ai_labels = ?, updated_at = ? WHERE id = ? AND ai_status = 'pending'", JSON.stringify(labels), ctx.now, postId);
       if (!r.meta.changes) return null;
       const owner = (await accounts.byId(ctx, p.author_id))?.owner_id ?? p.author_id;
-      await moderation.logBlock(ctx, "post", postId, owner, labels);
+      await moderation.logBlock(ctx, "post", postId, owner, labels, false);
       await ctx.jobs.dispatch({ type: "notify", accountId: owner, kind: "post_flagged", actorId: p.author_id, subjectId: postId });
       return "flagged";
     }
@@ -640,13 +640,9 @@ export async function search(ctx: Ctx, q: string, limit: number): Promise<PostVi
   return hydrate(ctx, rows.map((r) => r.id));
 }
 
-export async function boost(ctx: Ctx, accountId: string, postId: string, hours: number): Promise<void> {
-  const db = ctx.db.get("content");
-  const p = await one<{ boost_until: number | null }>(db, "SELECT boost_until FROM posts WHERE id = ? AND status = 'published'", postId);
-  if (!p) throw new AppError("not_found");
-  const base = Math.max(p.boost_until ?? 0, ctx.now);
-  await run(db, "UPDATE posts SET boost_until = ? WHERE id = ?", base + hours * 3600_000, postId);
-  void accountId;
+/** Promoted slots read boost_until (boost module); null when the boost ends */
+export async function setBoostUntil(ctx: Ctx, postId: string, until: number | null): Promise<void> {
+  await run(ctx.db.primary("content"), "UPDATE posts SET boost_until = ? WHERE id = ?", until, postId);
 }
 
 // Content queue: scheduled posts, drafts, generated drafts waiting for review, and generated drafts in (or blocked by)

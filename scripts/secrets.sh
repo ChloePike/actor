@@ -28,3 +28,6 @@ put sp-jobs LLM_API_KEY
 # OIDC signing key (ES256) for the identity provider.
 OIDC_JWK="$(node scripts/gen-oidc-key.mjs)"
 cf workers secrets update OIDC_PRIVATE_JWK --worker sp-api --text "$OIDC_JWK" --type secret_text
+
+# Web Push private key (base64url, from `npx web-push generate-vapid-keys`); its public key is VAPID_PUBLIC_KEY at deploy.
+put sp-jobs VAPID_PRIVATE_KEY

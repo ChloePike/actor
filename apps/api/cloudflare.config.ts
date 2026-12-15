@@ -43,6 +43,8 @@ export const worker = defineWorker({
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     GOOGLE_CLIENT_ID: bindings.text(process.env.GOOGLE_CLIENT_ID ?? ""),
     TURNSTILE_SITE_KEY: bindings.text(process.env.TURNSTILE_SITE_KEY ?? ""),
+    // Web Push: the browser subscribes with this key; the jobs Worker signs with the matching private key
+    VAPID_PUBLIC_KEY: bindings.text(process.env.VAPID_PUBLIC_KEY ?? ""),
     // "sandbox" settles instantly (local dev only); unset disables payments
     PAYMENT_PROVIDER: bindings.text(process.env.PAYMENT_PROVIDER ?? "none"),
     // Secrets: set with `cf workers secrets update`, never committed

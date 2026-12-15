@@ -105,7 +105,7 @@ const feedIds = async (viewer: string, cursor?: string, limit = 50, now = NOW, p
 const authorsOf = (page: { items: Array<{ author: { id: string } }> }) => page.items.map((p) => p.author.id);
 
 describe("ranking", () => {
-  const w: Weights = { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4 };
+  const w: Weights = { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4, creator: 0.5 };
   const cand = (id: string, authorId: string, o: Partial<Candidate> = {}): Candidate => ({
     id,
     authorId,

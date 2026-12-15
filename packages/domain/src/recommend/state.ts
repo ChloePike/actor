@@ -5,7 +5,7 @@
  */
 
 export type Feed = "post" | "series";
-export type Source = "vector" | "follow" | "affinity" | "trending" | "explore" | "promoted";
+export type Source = "vector" | "follow" | "affinity" | "creator" | "trending" | "explore" | "promoted";
 
 /** One entry of a ranked list: item id, author, score and the source that brought it in (logged with impressions) */
 export interface ListItem {

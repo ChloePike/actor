@@ -17,6 +17,7 @@ import { AppError, createLogger } from "@app/core";
 import { RecommendState, type Feed, type ListItem, type ReadRequest, type ReadResult, type SignalInput } from "@app/domain/recommend/state";
 import { MESSAGES_OFF_BIT, notificationAllowed } from "@app/domain/accounts";
 import { assertCanChatAs } from "@app/domain/characters";
+import type { LimitedAction } from "@app/domain/moderation";
 import { domainCtx } from "./ctx.ts";
 import { frame } from "./frames.ts";
 
@@ -118,6 +119,8 @@ export class UserHub extends DurableObject<RealtimeEnv> {
         CREATE TABLE IF NOT EXISTS chat_sends (at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS chat_sends_at ON chat_sends (at);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
+        CREATE TABLE IF NOT EXISTS rate_hits (action TEXT NOT NULL, at INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS rate_hits_action ON rate_hits (action, at);
       `);
       await this.migrate();
       this.rec = new RecommendState((q, ...p) => this.sql.exec(q, ...p).toArray());
@@ -463,6 +466,26 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     if (used >= limit) return false;
     this.sql.exec("INSERT INTO chat_sends (at) VALUES (?)", now);
     return true;
+  }
+
+  /**
+   * Per-action rate limit (moderation/limits.ts) over a sliding window; counts and records in one call, like the chat
+   * quota. A restricted account (penalties) gets restrictedMax instead of max.
+   */
+  rateHit(action: LimitedAction, limit: { max: number; restrictedMax: number; windowMs: number }, now: number): boolean {
+    this.sql.exec("DELETE FROM rate_hits WHERE action = ? AND at <= ?", action, now - limit.windowMs);
+    const until = this.sql.exec("SELECT value FROM settings WHERE key = 'restricted_until'").toArray()[0]?.value as number | undefined;
+    const max = until && until > now ? limit.restrictedMax : limit.max;
+    const used = this.sql.exec("SELECT COUNT(*) AS n FROM rate_hits WHERE action = ?", action).one().n as number;
+    if (used >= max) return false;
+    this.sql.exec("INSERT INTO rate_hits (action, at) VALUES (?, ?)", action, now);
+    return true;
+  }
+
+  /** Copy of accounts.restricted_until, pushed when a penalty starts or is lifted */
+  setRestriction(until: number | null): void {
+    if (until === null) this.sql.exec("DELETE FROM settings WHERE key = 'restricted_until'");
+    else this.sql.exec("INSERT INTO settings (key, value) VALUES ('restricted_until', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", until);
   }
 
   /** A page of the cached "For you" list, or the profile to rank a new one (with the follow timeline for the home feed). */

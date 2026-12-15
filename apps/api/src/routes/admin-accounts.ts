@@ -61,6 +61,7 @@ export const adminAccountRoutes = router()
       const hub = c.env.USER_HUB.getByName(id);
       await Promise.all(sids.map((sid) => hub.disconnectSession(sid)));
     }
+    if (target.status !== status) await moderation.recordSuspension(ctx, me.id, id, status === "suspended", "staff", null);
     await audit(db, me.id, "account.status", id, { from: target.status, to: status });
     return c.body(null, 204);
   })

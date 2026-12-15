@@ -6,11 +6,12 @@
  * Boosted posts never compete in the ranking: they fill labeled promoted slots. See README.md for the setup.
  */
 import { effectiveTier, type DramaFeedItem, type NsfwDisplay, type Page, type PostView, type TierEntitlements } from "@app/contracts";
-import { decodeCursor, encodeCursor, newId, type Job, type VectorFilter } from "@app/core";
+import { boostCounterKey, decodeCursor, encodeCursor, idFloor, newId, type Job, type VectorFilter } from "@app/core";
 import { many, one, placeholders } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
+import * as creator from "../creator/index.ts";
 import * as drama from "../drama/index.ts";
 import * as graph from "../graph/index.ts";
 import * as posts from "../posts/index.ts";
@@ -28,6 +29,8 @@ const CHUNK = 90;
 /** Fresh items read for the exploration picks */
 const FRESH_POOL = 50;
 const PROMOTED_POOL = 20;
+/** Recent posts read from the creator recommendation pool */
+const CREATOR_POOL = 50;
 
 type Signal = Extract<Job, { type: "recommend.signal" }>["signal"];
 
@@ -50,11 +53,12 @@ export interface Settings {
   engagementPrior: number;
   promotedEvery: number;
   avoidSimilarity: number;
+  creatorAuthors: number;
 }
 
 export async function settings(ctx: Ctx): Promise<Settings> {
   const get = <K extends keyof typeof CONFIG_DEFAULTS>(k: K) => ctx.config.get(k, CONFIG_DEFAULTS[k]) as Promise<(typeof CONFIG_DEFAULTS)[K]>;
-  const [weights, signals, authorPenalty, maxPerAuthor, listSize, cacheMin, seenH, topK, affN, trendK, explore, maxAgeD, freshH, interestD, affinityD, prior, promotedEvery, avoidSimilarity] = await Promise.all([
+  const [weights, signals, authorPenalty, maxPerAuthor, listSize, cacheMin, seenH, topK, affN, trendK, explore, maxAgeD, freshH, interestD, affinityD, prior, promotedEvery, avoidSimilarity, creatorAuthors] = await Promise.all([
     get("recommend.weights"),
     get("recommend.signals"),
     get("recommend.author_penalty"),
@@ -73,6 +77,7 @@ export async function settings(ctx: Ctx): Promise<Settings> {
     get("recommend.engagement_prior"),
     get("recommend.promoted_every"),
     get("recommend.avoid_similarity"),
+    get("recommend.creator_authors"),
   ]);
   return {
     // Stored values may leave keys out; the defaults fill them in.
@@ -94,6 +99,7 @@ export async function settings(ctx: Ctx): Promise<Settings> {
     engagementPrior: prior,
     promotedEvery,
     avoidSimilarity,
+    creatorAuthors: Math.min(CHUNK, creatorAuthors),
   };
 }
 
@@ -150,6 +156,8 @@ async function serve(ctx: Ctx, viewerId: string, feed: Feed, cursor: string | un
   }
   const events = ctx.recommend?.events;
   if (events) for (const [i, it] of items.entries()) events.write({ index: viewerId, blobs: ["impression", feed, it.id, it.a, it.src], doubles: [offset + i, it.s] });
+  // Promoted impressions are what a boost pays for (boost module); CounterShard merges them into the running boost.
+  for (const it of items) if (it.src === "promoted") await ctx.realtime.bumpCounter(boostCounterKey(it.id, ctx.now), "views", 1);
   return { items, next: total ? encodeCursor([listId, offset + items.length]) : null };
 }
 
@@ -173,14 +181,10 @@ const SERIES_COLS = "id, lead_id AS author_id, COALESCE(last_episode_at, created
 interface Sources {
   trending: Row[];
   affinity: Row[];
+  creator: Row[];
   fresh: Row[];
   promoted: Row[];
   byIds(ids: string[]): Promise<Row[]>;
-}
-
-/** Lowest id created at `t` or later (ids start with the base36 creation time). */
-function idFloor(t: number): string {
-  return Math.max(0, t).toString(36).padStart(10, "0");
 }
 
 async function chunked(ids: string[], f: (part: string[]) => Promise<Row[]>): Promise<Row[]> {
@@ -195,8 +199,9 @@ const LIVE_POSTS = `${posts.PUBLIC_POSTS} AND p.ai_status IS NULL AND p.kind IN 
 async function postSources(ctx: Ctx, authors: string[], s: Settings): Promise<Sources> {
   const db = ctx.db.get("content");
   const minId = idFloor(ctx.now - s.maxAgeMs);
-  const ex = await graph.excludedAuthors(ctx);
-  const [affinity, trending, fresh, promoted] = await Promise.all([
+  const [ex, pool] = await Promise.all([graph.excludedAuthors(ctx), creator.poolAuthors(ctx, s.creatorAuthors)]);
+  const creators = pool.slice(0, CHUNK);
+  const [affinity, trending, fresh, promoted, creatorRows] = await Promise.all([
     authors.length
       ? many<Row>(
           db,
@@ -213,9 +218,22 @@ async function postSources(ctx: Ctx, authors: string[], s: Settings): Promise<So
     s.promotedEvery > 0
       ? many<Row>(db, `SELECT ${POST_COLS} FROM posts p INDEXED BY posts_boosted WHERE p.boost_until > ? AND ${LIVE_POSTS} ORDER BY p.boost_until DESC LIMIT ?`, ctx.now, ex, PROMOTED_POOL)
       : [],
+    creators.length
+      ? many<Row>(
+          db,
+          `SELECT ${POST_COLS} FROM posts p INDEXED BY posts_author
+            WHERE p.author_id IN (${placeholders(creators.length)}) AND p.kind <> 'reply' AND ${LIVE_POSTS} AND p.id > ?
+            ORDER BY p.id DESC LIMIT ?`,
+          ...creators,
+          ex,
+          minId,
+          CREATOR_POOL,
+        )
+      : [],
   ]);
   return {
     affinity,
+    creator: creatorRows,
     trending,
     fresh,
     promoted,
@@ -236,6 +254,7 @@ async function seriesSources(ctx: Ctx, authors: string[], s: Settings): Promise<
   ]);
   return {
     affinity,
+    creator: [],
     trending,
     fresh,
     promoted: [],
@@ -295,6 +314,7 @@ export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile:
     sources.set(r.id, set);
   };
   for (const r of src.affinity) add(r, "affinity");
+  for (const r of src.creator) add(r, "creator");
   src.trending.forEach((r) => add(r, "trending"));
   const similarity = new Map<string, number>();
   for (const h of hits) if (h.id.startsWith(PREFIX[feed])) similarity.set(h.id.slice(2), h.score);

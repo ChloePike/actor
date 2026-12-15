@@ -12,8 +12,9 @@ import type { Ctx } from "../context.ts";
 export const CONFIG_DEFAULTS = {
   /** US cents per point (display and payout conversion) */
   "points.usd_cents_per_point": 1,
-  /** Platform fee percentage on tips, paid messages and drama unlocks */
-  "commerce.platform_fee_pct": 20,
+  /** Platform cut in percent per category; gold check accounts use gold_cuts. Per-account overrides: cut_overrides */
+  "commerce.cuts": { tip: 20, message: 20, drama: 20 } as Record<string, number>,
+  "commerce.gold_cuts": { tip: 10, message: 10, drama: 10 } as Record<string, number>,
   /** Top-up packs; points are frozen on the order at checkout */
   "points.packs": [
     { sku: "p500", points: 500, priceMinor: 499, currency: "USD" },
@@ -39,10 +40,52 @@ export const CONFIG_DEFAULTS = {
   } satisfies Record<string, TierEntitlements>,
   /** Price of an extra Character slot, in points */
   "character.extra_slot_points": 500,
-  /** Boost price per hour, in points */
-  "boost.points_per_hour": 20,
-  /** Invite reward in points (both sides) */
-  "invite.reward_points": 100,
+  /** Boost: price per 1000 promoted impressions, smallest budget, longest run, whether NSFW posts may be boosted */
+  "boost.points_per_1000": 200,
+  "boost.min_points": 100,
+  "boost.max_points": 50_000,
+  "boost.max_days": 7,
+  "boost.allow_nsfw": false,
+  /**
+   * Referrals: points to both sides when the invitee signs up, and to the inviter on the invitee's first paid
+   * subscription. Abuse guards: rewarded sign-ups per inviter per 30 days, and per sign-up network per day.
+   */
+  "invite.signup_points": 100,
+  "invite.subscribe_points": 300,
+  "invite.monthly_cap": 20,
+  "invite.per_ip_daily": 3,
+  /** Per-action limits per account (moderation/limits.ts); max 0 turns a limit off */
+  "antispam.limits": {
+    post: { max: 30, minutes: 60 },
+    reply: { max: 120, minutes: 60 },
+    comment: { max: 120, minutes: 60 },
+    message: { max: 300, minutes: 60 },
+    follow: { max: 200, minutes: 60 },
+  } as Record<string, { max: number; minutes: number }>,
+  /** Share of each limit a rate-limited account keeps, and the default length of a rate limit */
+  "antispam.restricted_factor": 0.1,
+  "antispam.restrict_hours": 24,
+  /** Spam blocks within a day that rate-limit the account automatically; 0 = never */
+  "antispam.auto_restrict_after": 3,
+  /** Spam and ad text check (moderation/spam.ts) */
+  "antispam.text": {
+    maxLinks: 2,
+    domains: [] as string[],
+    terms: ["buy followers", "free followers", "click the link in my bio", "dm me for promo", "guaranteed profit", "crypto giveaway", "whatsapp me", "telegram me"] as string[],
+    termWeight: 0.5,
+    maxRepeat: 0.5,
+    threshold: 1,
+  },
+  /** During quiet hours: true = one summary push when the window ends, false = drop the pushes */
+  "push.quiet_digest": true,
+  /** Creator program requirements (functional spec "Creator program") */
+  "creator.min_followers": 1000,
+  "creator.min_posts_30d": 10,
+  "creator.clean_days": 90,
+  "creator.reapply_days": 30,
+  "creator.agreement_version": "2026-12",
+  /** Recent posts from this many random creator-program members join the "For you" candidates (creator pool) */
+  "recommend.creator_authors": 30,
   /** Minimum ages for sign-up and for NSFW */
   "age.min_signup": 13,
   "age.min_nsfw": 18,
@@ -71,6 +114,7 @@ export const CONFIG_DEFAULTS = {
     violent_crimes: 0.8,
     indiscriminate_weapons: 0.8,
     hate: 0.8,
+    spam: 0.8,
   } as Record<string, number>,
   /** How long after sending a chat message can be unsent */
   "chat.unsend_minutes": 1440,
@@ -98,7 +142,7 @@ export const CONFIG_DEFAULTS = {
   /** Time zone for the local day and clock of an account that has none set (accounts.time_zone) */
   "ai.default_timezone": "UTC",
   /** Recommendation ranking weights; each feature is scaled to 0..1 (see recommend/README.md) */
-  "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4 },
+  "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4, creator: 0.5 },
   /** Signal weights added to the interest vector and to the author's affinity per interaction (interest: a topic picked in onboarding) */
   "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2, not_interested: 3, interest: 3 },
   /** Items at least this similar to what the viewer marked "not interested" are ranked lower (weights.avoid) */

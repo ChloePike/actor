@@ -4,7 +4,7 @@ import type { Ctx } from "@app/domain/context";
 import type { MiddlewareHandler } from "hono";
 import { r2MediaStore } from "../adapters/media.ts";
 import { apiPaymentProvider } from "../adapters/payments.ts";
-import { hubRecommendStore, realtimePort } from "../adapters/realtime.ts";
+import { hubRateLimiter, hubRecommendStore, realtimePort } from "../adapters/realtime.ts";
 import type { AppEnv } from "./app.ts";
 
 // One config cache per isolate; revalidated by version row (see @app/core ConfigCache).
@@ -45,6 +45,7 @@ export const contextMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
     payments: apiPaymentProvider(env),
     log: baseLog.child({ path: c.req.path, method: c.req.method }),
     recommend: { vectors: vectorizeIndex(env.VECTORS), store: hubRecommendStore(env), events: analyticsEventLog(env.RECOMMEND_EVENTS) },
+    rate: hubRateLimiter(env),
     now: Date.now(),
     viewer,
   };

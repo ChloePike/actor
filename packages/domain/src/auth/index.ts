@@ -141,30 +141,26 @@ async function linkIdentity(ctx: Ctx, provider: "google" | "email", subject: str
 export async function completeSignup(
   ctx: Ctx,
   accountId: string,
-  input: { username: string; displayName: string; birthday: string; locale: string; inviteCode?: string },
-): Promise<void> {
+  input: { username: string; displayName: string; birthday: string; locale: string },
+): Promise<boolean> {
   const minAge = await ctx.config.get<number>("age.min_signup", 13);
   if (ageOn(input.birthday, new Date(ctx.now)) < minAge) throw new AppError("age_restricted", "below minimum sign-up age");
   const db = ctx.db.get("core");
   const taken = await one(db, "SELECT 1 FROM accounts WHERE username = ? AND id <> ?", input.username, accountId);
   if (taken) throw new AppError("conflict", "username taken");
-  const stmts = [
-    stmt(
-      db,
-      "UPDATE accounts SET username = ?, display_name = ?, birthday = ?, locale = ?, status = 'active', updated_at = ? WHERE id = ? AND status = 'pending'",
-      input.username,
-      input.displayName,
-      input.birthday,
-      input.locale,
-      ctx.now,
-      accountId,
-    ),
-  ];
-  if (input.inviteCode) {
-    stmts.push(stmt(db, "UPDATE invites SET invitee_id = ?, used_at = ? WHERE code = ? AND invitee_id IS NULL AND inviter_id <> ?", accountId, ctx.now, input.inviteCode, accountId));
-  }
-  await batch(db, stmts);
+  const done = await run(
+    db,
+    "UPDATE accounts SET username = ?, display_name = ?, birthday = ?, locale = ?, status = 'active', updated_at = ? WHERE id = ? AND status = 'pending'",
+    input.username,
+    input.displayName,
+    input.birthday,
+    input.locale,
+    ctx.now,
+    accountId,
+  );
+  if (!done.meta.changes) return false;
   await ctx.jobs.dispatch({ type: "search.index", postId: `account:${accountId}` });
+  return true;
 }
 
 export interface IssuedSession {

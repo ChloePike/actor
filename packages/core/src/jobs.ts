@@ -5,6 +5,12 @@
 export type Job =
   | { type: "fanout.post"; postId: string; authorId: string; createdAt?: number; after?: string }
   | { type: "notify"; accountId: string; kind: string; actorId: string; subjectId: string }
+  /** A push without an in-app notification (chat messages: subjectId is the conversation) */
+  | { type: "push.send"; accountId: string; kind: string; actorId: string; subjectId: string }
+  /** The summary push at the end of the account's quiet hours */
+  | { type: "push.digest"; accountId: string }
+  /** A paid subscription: the inviter's reward if this account was referred */
+  | { type: "referral.subscribed"; accountId: string }
   | { type: "media.transcode"; key: string; ownerId: string; target: "post" | "story" | "episode" | "chat"; refId: string }
   | { type: "media.image"; key: string; ownerId: string }
   /** R2 objects of removed content: exact keys, and prefixes (HLS output) to list and delete */

@@ -1,0 +1,113 @@
+/** Boost, creator program and analytics, platform cuts, referrals, Web Push, quiet hours, account penalties. */
+import * as v from "valibot";
+import type { AccountSummary } from "./common.ts";
+import type { CreatorStatus } from "./commerce.ts";
+import type { PostView } from "./content.ts";
+
+const Int = v.pipe(v.number(), v.integer());
+
+// ---------- Boost ----------
+
+export const CreateBoost = v.object({ postId: v.pipe(v.string(), v.minLength(1)), points: v.pipe(Int, v.minValue(1)), days: v.pipe(Int, v.minValue(1), v.maxValue(30)) });
+export interface BoostSettings { pointsPer1000: number; minPoints: number; maxPoints: number; maxDays: number }
+
+export type BoostStatus = "active" | "completed" | "canceled";
+export interface BoostSummary {
+  id: string;
+  postId: string;
+  budget: number;
+  impressions: number;
+  served: number;
+  /** Points used so far (budget pro rata to served impressions); final once the boost has ended */
+  spent: number;
+  status: BoostStatus;
+  endsAt: number;
+  endedAt: number | null;
+  createdAt: number;
+}
+export interface BoostView extends BoostSummary {
+  post: PostView | null;
+  /** Changes since the boost started: the author's followers and the post's counters */
+  results: { followers: number; likes: number; replies: number; reposts: number };
+  daily: Array<{ day: string; impressions: number }>;
+}
+export interface AdminBoostRow extends BoostSummary { account: AccountSummary | null }
+
+// ---------- Creator program ----------
+
+export type CreatorCheckKey = "tier" | "followers" | "posts" | "clean";
+export interface CreatorCheck { key: CreatorCheckKey; ok: boolean; value: number; required: number }
+export interface CreatorView {
+  status: CreatorStatus;
+  checks: CreatorCheck[];
+  eligible: boolean;
+  /** After a rejection: when a new application is accepted */
+  reapplyAt: number | null;
+  /** The agreement version an application must accept */
+  agreement: string;
+  decidedAt: number | null;
+}
+export const ApplyCreator = v.object({ agreement: v.pipe(v.string(), v.minLength(1), v.maxLength(40)) });
+
+export const ANALYTICS_RANGES = [7, 30, 90] as const;
+export interface CreatorAnalytics {
+  days: number;
+  followers: { total: number; gained: number };
+  interactions: { likes: number; replies: number; reposts: number };
+  /** Earnings in points by source; null outside the creator program */
+  revenue: { tips: number; messages: number; drama: number } | null;
+  /** Points the account spent (generation, boosts, paid messages, unlocks) */
+  spent: number;
+  /** New followers per UTC day, oldest first */
+  daily: Array<{ day: string; followers: number }>;
+  topPosts: Array<{ id: string; text: string; views: number; likes: number }>;
+}
+
+// ---------- Cuts ----------
+
+export const CUT_CATEGORIES = ["tip", "message", "drama", "payout"] as const;
+export type CutCategory = (typeof CUT_CATEGORIES)[number];
+export interface CutOverrideView { accountId: string; category: CutCategory; pct: number; note: string | null; updatedBy: string; updatedAt: number }
+/** pct null removes the override */
+export const SetCutOverride = v.object({ category: v.picklist(CUT_CATEGORIES), pct: v.nullable(v.pipe(v.number(), v.minValue(0), v.maxValue(100))), note: v.optional(v.pipe(v.string(), v.maxLength(200))) });
+
+// ---------- Referrals ----------
+
+export type ReferralStatus = "joined" | "subscribed" | "capped";
+export interface ReferralView { account: AccountSummary | null; status: ReferralStatus; points: number; createdAt: number }
+export interface InviteView {
+  code: string;
+  signupPoints: number;
+  subscribePoints: number;
+  invited: number;
+  earned: number;
+  items: ReferralView[];
+  next: string | null;
+}
+
+// ---------- Push and quiet hours ----------
+
+export const PushSubscribe = v.object({
+  endpoint: v.pipe(v.string(), v.url(), v.startsWith("https://"), v.maxLength(1000)),
+  keys: v.object({ p256dh: v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{80,100}$/)), auth: v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{16,30}$/)) }),
+});
+export const PushUnsubscribe = v.object({ endpoint: v.pipe(v.string(), v.maxLength(1000)) });
+
+const MinuteOfDay = v.pipe(Int, v.minValue(0), v.maxValue(1439));
+export const QuietHours = v.object({ enabled: v.boolean(), start: MinuteOfDay, end: MinuteOfDay });
+export type QuietHours = v.InferOutput<typeof QuietHours>;
+/** timeZone: the account's zone the window is read in (null = the platform default) */
+export interface QuietHoursView extends QuietHours { timeZone: string | null }
+
+// ---------- Penalties ----------
+
+export type PenaltyKind = "warn" | "restrict" | "suspend" | "lift" | "takedown";
+export interface PenaltyView { id: string; kind: PenaltyKind; reason: string; note: string | null; until: number | null; createdAt: number }
+export interface AccountStanding { restrictedUntil: number | null; items: PenaltyView[] }
+/** Staff penalty: a warning, a rate limit for `hours`, or lifting an active rate limit */
+export const ApplyPenalty = v.object({
+  kind: v.picklist(["warn", "restrict", "lift"]),
+  reason: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
+  note: v.optional(v.pipe(v.string(), v.maxLength(500))),
+  hours: v.optional(v.pipe(Int, v.minValue(1), v.maxValue(24 * 365))),
+});

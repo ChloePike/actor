@@ -1,9 +1,9 @@
-import type { Catalog, CheckoutView, CreatorStatus, LedgerEntry, OrderItem, PayoutList, PayoutMethodView, PayoutQuote, Plan, PointsBalance, PublicConfig, SubscriptionView } from "@app/contracts";
+import type { Catalog, CheckoutView, CreatorStatus, CreatorView, LedgerEntry, OrderItem, PayoutList, PayoutMethodView, PayoutQuote, Plan, PointsBalance, PublicConfig, SubscriptionView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, EmptyState, Icon, MenuRow, Points, Tabs, TextField } from "@app/ui";
+import { Button, Chip, Dialog, EmptyState, Icon, MenuRow, Points, Tabs, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import type { MessageKey } from "@app/i18n";
 import { OrderStatus } from "../components/OrderStatus.tsx";
 import { Empty, ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
@@ -152,32 +152,87 @@ export function PointsScreen() {
   );
 }
 
+/** Boards CreatorProgram, CreatorNotEligible, CreatorApply, CreatorPending, CreatorRejected, CreatorJoined */
 export function CreatorProgram() {
   const t = useT();
+  const navigate = useNavigate();
   const qc = useQueryClient();
-  const q = useApi<{ status: CreatorStatus }>(["creator"], "/me/creator");
-  const apply = useMutation({ mutationFn: () => api("/me/creator/apply", { method: "POST" }), onSettled: () => qc.invalidateQueries({ queryKey: ["creator"] }) });
+  const q = useApi<CreatorView>(["creator"], "/me/creator");
+  const cfg = useApi<PublicConfig>(["config"], "/config");
+  const [confirm, setConfirm] = useState(false);
+  const [agreed, setAgreed] = useState(false);
+  const apply = useMutation({
+    mutationFn: (agreement: string) => api("/me/creator/apply", { method: "POST", body: { agreement } }),
+    onSuccess: () => setConfirm(false),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["creator"] }),
+  });
+  const keep = cfg.data ? 100 - (cfg.data.cuts.tip ?? 0) : null;
   return (
     <>
       <PageHeader back title={t("creator.title")} />
-      <section className="page-section stack" style={{ gap: 16 }}>
-        <h1 style={{ margin: 0, fontSize: 28 }}>{t("creator.headline")}</h1>
-        <p className="muted" style={{ margin: 0 }}>{t("creator.subhead")}</p>
-        {(["wallet", "tips", "paidMessages", "dramaPricing"] as const).map((k) => (
-          <div key={k} className="row"><Icon name="sparkle" /><span>{t(`creator.benefit.${k}`)}</span></div>
-        ))}
-        <QueryView query={q} skeleton={null}>
-          {(s) =>
-            s.status === "approved" ? <Button variant="secondary" disabled>{t("creator.status.approved")}</Button>
-            : s.status === "applied" ? <Button variant="secondary" disabled>{t("creator.status.applied")}</Button>
-            : <Button onClick={() => apply.mutate()} disabled={apply.isPending}>{t("creator.join")}</Button>
+      <QueryView query={q} skeleton={<ListSkeleton rows={5} lines={1} avatar={0} />}>
+        {(c) => {
+          if (c.status === "applied") return <Empty icon="sparkle" title="creator.pending.title" text="creator.pending.text"><Button variant="secondary" onClick={() => navigate(-1)}>{t("common.back")}</Button></Empty>;
+          if (c.status === "rejected" && c.reapplyAt) {
+            return (
+              <EmptyState icon="failed" title={t("creator.rejected.title")} text={t("creator.rejected.text", { date: shortDate(c.reapplyAt) })}>
+                <Button variant="secondary" onClick={() => navigate("/settings/standing")}>{t("standing.title")}</Button>
+              </EmptyState>
+            );
           }
-        </QueryView>
-      </section>
+          if (c.status === "approved" || c.status === "suspended") {
+            return (
+              <section className="page-section stack" style={{ gap: 16 }}>
+                <h1 style={{ margin: 0, fontSize: 28 }}>{t(c.status === "approved" ? "creator.joined.title" : "creator.status.suspended")}</h1>
+                {c.status === "approved" && c.decidedAt ? <span className="muted">{t("creator.joined.since", { date: shortDate(c.decidedAt) })}</span> : null}
+                {c.status === "suspended" ? <span className="muted">{t("creator.suspendedText")}</span> : null}
+                <MenuRow onClick={() => navigate("/wallet")} trailing={<Icon name="back" size={18} className="flip" />}><span className="row"><Icon name="wallet" size={20} />{t("creator.benefit.wallet")}</span></MenuRow>
+                {c.status === "approved" ? (
+                  <>
+                    <MenuRow onClick={() => navigate("/settings/messaging")} trailing={<Icon name="back" size={18} className="flip" />}><span className="row"><Icon name="cash" size={20} />{t("creator.benefit.paidMessages")}</span></MenuRow>
+                    <MenuRow onClick={() => navigate("/analytics")} trailing={<Icon name="back" size={18} className="flip" />}><span className="row"><Icon name="trend" size={20} />{t("analytics.title")}</span></MenuRow>
+                  </>
+                ) : null}
+              </section>
+            );
+          }
+          const missing = c.checks.filter((k) => !k.ok).length;
+          return (
+            <section className="page-section stack" style={{ gap: 16 }}>
+              <h1 style={{ margin: 0, fontSize: 28 }}>{t("creator.headline")}</h1>
+              <p className="muted" style={{ margin: 0 }}>{t("creator.subhead")}</p>
+              {keep !== null ? <div className="card"><div style={{ fontSize: 28, fontWeight: 800 }}>{keep}%</div><span className="muted">{t("creator.keep")}</span></div> : null}
+              {(["wallet", "tips", "paidMessages", "dramaPricing"] as const).map((k) => (
+                <div key={k} className="row"><Icon name="sparkle" /><span>{t(`creator.benefit.${k}`)}</span></div>
+              ))}
+              <b>{t("creator.checks.title")} {"\u00b7"} {missing ? t("creator.checks.missing", { n: missing }) : t("creator.checks.allMet")}</b>
+              {c.checks.map((k) => (
+                <div key={k.key} className="row">
+                  <Icon name={k.ok ? "read" : "close"} size={18} />
+                  <span className="grow">{t(`creator.check.${k.key}`)}</span>
+                  <span className="muted">
+                    {k.key === "followers" || k.key === "posts" ? `${k.value.toLocaleString()} / ${k.required.toLocaleString()}` : t(k.ok ? "creator.check.yes" : "creator.check.no")}
+                  </span>
+                </div>
+              ))}
+              {c.eligible ? <Button onClick={() => setConfirm(true)}>{t("creator.apply")}</Button> : <span className="muted">{t("creator.notEligibleHint")}</span>}
+              {confirm ? (
+                <Dialog title={t("creator.confirm.title")} text={t("creator.confirm.text")} onClose={() => setConfirm(false)}>
+                  <label className="row">
+                    <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+                    <span>{t("creator.agree", { version: c.agreement })}</span>
+                  </label>
+                  <Button disabled={!agreed || apply.isPending} onClick={() => apply.mutate(c.agreement)}>{t("creator.submit")}</Button>
+                  {apply.error ? <ErrorView error={apply.error} /> : null}
+                </Dialog>
+              ) : null}
+            </section>
+          );
+        }}
+      </QueryView>
     </>
   );
 }
-
 
 export function Wallet() {
   const t = useT();

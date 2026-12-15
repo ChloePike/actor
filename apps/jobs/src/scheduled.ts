@@ -1,4 +1,5 @@
 import { dueDeletions } from "@app/domain/accounts";
+import { settle as settleBoosts } from "@app/domain/boost";
 import { dueAutoposts } from "@app/domain/characters";
 import { subscriptionTick } from "@app/domain/commerce";
 import { refreshGrowth } from "@app/domain/graph";
@@ -8,10 +9,11 @@ import { refreshScores as refreshTopicScores } from "@app/domain/topics";
 import { jobCtx } from "./ctx.ts";
 import { refreshSeries } from "./handlers/media.ts";
 
-/** Every minute: publish due posts and episodes. */
+/** Every minute: publish due posts and episodes; end boosts that are served out or out of time. */
 export async function everyMinute(env: Env): Promise<void> {
   const now = Date.now();
   await publishDue(jobCtx(env));
+  await settleBoosts(jobCtx(env));
   const episodes = await env.DB_CONTENT.prepare("SELECT id FROM episodes WHERE status = 'ready' AND publish_at <= ? LIMIT 100").bind(now).all<{ id: string }>();
   for (const e of episodes.results) {
     await env.DB_CONTENT.prepare("UPDATE episodes SET status = 'published' WHERE id = ? AND status = 'ready'").bind(e.id).run();

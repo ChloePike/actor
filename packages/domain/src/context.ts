@@ -1,5 +1,6 @@
 import { AppError, type ConfigCache, type DbSessions, type EventLog, type JobBus, type Logger, type MediaStore, type PaymentProvider, type VectorIndex } from "@app/core";
 import type { ModelProvider } from "@app/model";
+import type { RateLimiter } from "./moderation/limits.ts";
 import type { RecommendStore } from "./recommend/state.ts";
 
 /** Realtime port, implemented with Durable Objects by the Worker layer */
@@ -40,6 +41,8 @@ export interface Ctx {
   payments: PaymentProvider;
   log: Logger;
   recommend?: RecommendPorts;
+  /** Per-account action counters (UserHub); without it actions are not rate-limited */
+  rate?: RateLimiter;
   now: number;
   /** Signed-in account, or null */
   viewer: { id: string; tier: number; role?: "admin" | "moderator" } | null;

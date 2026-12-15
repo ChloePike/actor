@@ -7,6 +7,7 @@ import type { PayoutMethodKind, PayoutMethodView, PayoutQuote, PayoutStatus, Pay
 import { AppError, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
+import { cutPct } from "./cuts.ts";
 
 interface PayoutRow { id: string; account_id: string; points: number; amount_minor: number; currency: string; fee_minor: number; status: PayoutStatus; destination_ref: string | null; note: string | null; created_at: number; updated_at: number }
 
@@ -39,10 +40,10 @@ export async function refreshPayoutMethod(ctx: Ctx, accountId: string): Promise<
 }
 
 /** Quote shown on the withdraw form and charged on request */
-export async function payoutQuote(ctx: Ctx, points: number): Promise<PayoutQuote> {
+export async function payoutQuote(ctx: Ctx, accountId: string, points: number): Promise<PayoutQuote> {
   const [cents, feePct, currency, minPoints] = await Promise.all([
     ctx.config.get<number>("points.usd_cents_per_point", 1),
-    ctx.config.get<number>("payout.fee_pct", 0),
+    cutPct(ctx, accountId, "payout"),
     ctx.config.get<string>("payout.currency", "USD"),
     ctx.config.get<number>("payout.min_points", 5000),
   ]);
@@ -51,7 +52,7 @@ export async function payoutQuote(ctx: Ctx, points: number): Promise<PayoutQuote
 }
 
 export async function requestPayout(ctx: Ctx, accountId: string, points: number, idemKey: string): Promise<string> {
-  const quote = await payoutQuote(ctx, points);
+  const quote = await payoutQuote(ctx, accountId, points);
   if (!Number.isInteger(points) || points < quote.minPoints) throw new AppError("bad_request", "below minimum payout", { minPoints: quote.minPoints });
   const db = ctx.db.primary("commerce");
   const dest = await one<{ provider_ref: string }>(db, "SELECT provider_ref FROM payout_methods WHERE account_id = ? AND ready = 1", accountId);

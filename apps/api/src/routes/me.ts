@@ -121,10 +121,10 @@ export const meRoutes = router()
   .get("/payouts", async (c) => {
     const ctx = c.get("ctx");
     const me = viewerOf(c);
-    const [items, quote] = await Promise.all([commerce.payoutsOf(ctx, me.id, c.req.query("before") ?? null, limitOf(c)), commerce.payoutQuote(ctx, 0)]);
+    const [items, quote] = await Promise.all([commerce.payoutsOf(ctx, me.id, c.req.query("before") ?? null, limitOf(c)), commerce.payoutQuote(ctx, me.id, 0)]);
     return c.json({ items, minPoints: quote.minPoints, currency: quote.currency } satisfies PayoutList);
   })
-  .get("/payouts/quote", async (c) => c.json(await commerce.payoutQuote(c.get("ctx"), Math.max(0, Math.floor(Number(c.req.query("points")) || 0)))))
+  .get("/payouts/quote", async (c) => c.json(await commerce.payoutQuote(c.get("ctx"), viewerOf(c).id, Math.max(0, Math.floor(Number(c.req.query("points")) || 0)))))
   .post("/payouts", async (c) => {
     const me = viewerOf(c);
     const { points } = await body(c, v.object({ points: v.pipe(v.number(), v.integer(), v.minValue(1)) }));
@@ -132,11 +132,6 @@ export const meRoutes = router()
     await creator.requireCanWithdraw(ctx, me.id);
     const id = await commerce.requestPayout(ctx, me.id, points, c.req.header("idempotency-key") ?? `${ctx.now}`);
     return c.json({ id }, 201);
-  })
-  .get("/creator", async (c) => c.json({ status: await creator.status(c.get("ctx"), viewerOf(c).id) }))
-  .post("/creator/apply", async (c) => {
-    await creator.apply(c.get("ctx"), viewerOf(c).id);
-    return c.body(null, 204);
   })
   .put("/message-pricing", async (c) => {
     const me = viewerOf(c);

@@ -70,6 +70,11 @@ export const worker = defineWorker({
     PAYMENT_WEBHOOK_SECRET: bindings.secret(),
     // Key of the OpenAI-compatible model endpoint (admin config ai.openai); unset leaves only Workers AI
     LLM_API_KEY: bindings.secret(),
+    // Web Push (VAPID): public key as in the api Worker, a contact for push services, and the private key (secret).
+    // Without the private key no pushes are sent.
+    VAPID_PUBLIC_KEY: bindings.text(process.env.VAPID_PUBLIC_KEY ?? ""),
+    VAPID_SUBJECT: bindings.text(process.env.VAPID_SUBJECT ?? "mailto:ops@example.com"),
+    VAPID_PRIVATE_KEY: bindings.secret(),
   },
 });
 

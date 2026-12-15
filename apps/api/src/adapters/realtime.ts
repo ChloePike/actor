@@ -1,4 +1,5 @@
 import type { RealtimePort } from "@app/domain/context";
+import type { RateLimiter } from "@app/domain/moderation";
 import type { RecommendStore } from "@app/domain/recommend";
 
 const SHARDS = 64;
@@ -28,5 +29,13 @@ export function hubRecommendStore(env: Env): RecommendStore {
     read: (accountId, feed, req) => env.USER_HUB.getByName(accountId).recommendRead(feed, req),
     write: (accountId, feed, list) => env.USER_HUB.getByName(accountId).recommendWrite(feed, list),
     signal: (accountId, input) => env.USER_HUB.getByName(accountId).recommendSignal(input),
+  };
+}
+
+/** Action rate limits, counted in each account's UserHub */
+export function hubRateLimiter(env: Env): RateLimiter {
+  return {
+    hit: (accountId, action, limit, now) => env.USER_HUB.getByName(accountId).rateHit(action, limit, now),
+    restrict: (accountId, until) => env.USER_HUB.getByName(accountId).setRestriction(until),
   };
 }

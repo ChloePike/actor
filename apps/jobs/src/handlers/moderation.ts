@@ -3,7 +3,7 @@ import { applyCommentScan } from "@app/domain/drama";
 import { applyScan } from "@app/domain/posts";
 import { answerText, applyAnswerScan } from "@app/domain/stories";
 import { one } from "@app/db";
-import { blockingLabels, episodeScanSource, logBlock, markEpisodeClean, markMediaClean, scanSource, takeDownEpisode, takeDownMedia } from "@app/domain/moderation";
+import { blockingLabels, episodeScanSource, logBlock, markEpisodeClean, markMediaClean, scanSource, takeDownEpisode, textLabels, takeDownMedia } from "@app/domain/moderation";
 import { imageModerator, modelFor, moderator } from "../adapters/ai.ts";
 import { jobCtx } from "../ctx.ts";
 
@@ -11,8 +11,9 @@ import { jobCtx } from "../ctx.ts";
 const SCAN_SIZE = 768;
 
 /**
- * AI review. NSFW is allowed (publishers flag it themselves), so content is blocked only when a label crosses its
- * threshold in admin config (moderation.thresholds). User-created Characters must pass before going live.
+ * AI review; texts also get the rule-based spam and ad check (antispam.text). NSFW is allowed (publishers flag it
+ * themselves), so content is blocked only when a label crosses its threshold in admin config
+ * (moderation.thresholds). User-created Characters must pass before going live.
  */
 export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan" }>): Promise<void> {
   const ctx = jobCtx(env);
@@ -57,20 +58,20 @@ export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan"
     // Published posts are checked after the fact; generated drafts in the AI gate wait for this verdict to go live.
     const p = await one<{ text: string }>(env.DB_CONTENT, "SELECT text FROM posts WHERE id = ? AND (status = 'published' OR ai_status = 'pending')", job.id);
     if (!p) return;
-    const blocked = p.text ? await blockingLabels(ctx, await mod.check({ kind: "text", content: p.text })) : [];
+    const blocked = p.text ? await textLabels(ctx, mod, p.text) : [];
     await applyScan(ctx, job.id, blocked);
     return;
   }
   if (job.subject === "comment") {
     const c = await one<{ text: string }>(env.DB_CONTENT, "SELECT text FROM episode_comments WHERE id = ? AND removed_at IS NULL", job.id);
     if (!c) return;
-    await applyCommentScan(ctx, job.id, await blockingLabels(ctx, await mod.check({ kind: "text", content: c.text })));
+    await applyCommentScan(ctx, job.id, await textLabels(ctx, mod, c.text));
     return;
   }
   if (job.subject === "answer") {
     const a = await answerText(ctx, job.id);
     if (!a) return;
-    const blocked = await blockingLabels(ctx, await mod.check({ kind: "text", content: a.text }));
+    const blocked = await textLabels(ctx, mod, a.text);
     if (await applyAnswerScan(ctx, job.id, blocked)) await logBlock(ctx, "answer", job.id, a.responderId, blocked);
     return;
   }

@@ -21,6 +21,7 @@ export const contentRoutes = router()
     const me = viewerOf(c);
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreatePost);
+    await moderation.checkRate(c.get("ctx"), me.id, input.replyTo ? "reply" : "post");
     const id = await posts.create(c.get("ctx"), me.id, {
       authorId: input.asAccountId ?? me.id,
       text: input.text,
@@ -120,17 +121,6 @@ export const contentRoutes = router()
   // "Not interested" (post menu): the post and ones like it drop out of the viewer's For you feed.
   .post("/posts/:id/not-interested", async (c) => {
     await recommend.notInterested(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
-    return c.body(null, 204);
-  })
-  .post("/posts/:id/boost", async (c) => {
-    const me = viewerOf(c);
-    const { hours } = await body(c, v.object({ hours: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(168)) }));
-    const ctx = c.get("ctx");
-    const perHour = await ctx.config.get<number>("boost.points_per_hour", 20);
-    const postId = c.req.param("id");
-    const idem = c.req.header("idempotency-key") ?? `${postId}:${hours}:${ctx.now}`;
-    await commerce.spend(ctx, me.id, perHour * hours, "boost", { type: "post", id: postId }, `boost:${me.id}:${idem}`);
-    await posts.boost(ctx, me.id, postId, hours);
     return c.body(null, 204);
   })
   .post("/reports", async (c) => {

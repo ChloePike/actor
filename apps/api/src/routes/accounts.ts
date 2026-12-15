@@ -6,6 +6,7 @@ import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as drama from "@app/domain/drama";
 import * as graph from "@app/domain/graph";
+import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
 import * as stories from "@app/domain/stories";
 import * as v from "valibot";
@@ -146,6 +147,7 @@ export const accountRoutes = router()
     return c.json({ items: page.items.map((id) => s.get(id)).filter(Boolean), next: page.next });
   })
   .put("/:id/follow", async (c) => {
+    await moderation.checkRate(c.get("ctx"), viewerOf(c).id, "follow");
     const state: FollowState = await graph.follow(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.json({ state });
   })

@@ -6,11 +6,13 @@ import { fanoutPost } from "./handlers/fanout.ts";
 import { deleteObjects, image, refreshSeries, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
+import { pushDigest, pushSend } from "./handlers/push.ts";
 import * as recommend from "./handlers/recommend.ts";
 import { conversationBackfill, extract, night, nightScan, queueNight, syncVectors } from "./handlers/memory.ts";
 import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
 import { refundTakedown, searchBackfill } from "@app/domain/drama";
+import { subscribed as referralSubscribed } from "@app/domain/referrals";
 import { jobCtx } from "./ctx.ts";
 import { everyMinute, everyTenMinutes } from "./scheduled.ts";
 
@@ -23,6 +25,9 @@ type Handlers = { [K in Job["type"]]: (env: Env, job: Extract<Job, { type: K }>,
 const handlers: Handlers = {
   "fanout.post": fanoutPost,
   notify,
+  "push.send": pushSend,
+  "push.digest": pushDigest,
+  "referral.subscribed": (env, job) => referralSubscribed(jobCtx(env), job.accountId),
   "email.otp": sendOtp,
   "search.index": indexForSearch,
   "search.accounts_backfill": accountsBackfill,

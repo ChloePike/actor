@@ -145,6 +145,8 @@ async function fulfill(ctx: Ctx, order: OrderRow): Promise<void> {
   );
   await grantDue(ctx, [order.id]);
   await syncTier(ctx, order.account_id);
+  // The inviter's reward for a first subscription (referrals module); idempotent, so redelivery is harmless
+  await ctx.jobs.dispatch({ type: "referral.subscribed", accountId: order.account_id });
 }
 
 /**
