@@ -82,7 +82,7 @@ interface Person {
   display_name: string;
   username: string | null;
   birthday: string | null;
-  show_nsfw: number;
+  nsfw_display: "hide" | "blur" | "show";
   country: string | null;
   stated_country: string | null;
   stated_country_at: number | null;
@@ -91,7 +91,7 @@ interface Person {
 async function person(env: Env, id: string): Promise<Person | null> {
   return one<Person>(
     env.DB_CORE,
-    `SELECT a.id, a.display_name, a.username, a.birthday, a.show_nsfw,
+    `SELECT a.id, a.display_name, a.username, a.birthday, a.nsfw_display,
        (SELECT country FROM sessions WHERE account_id = a.id ORDER BY last_used_at DESC LIMIT 1) AS country,
        s.stated_country, s.stated_country_at
      FROM accounts a LEFT JOIN ai_user_signals s ON s.user_id = a.id WHERE a.id = ? AND a.status = 'active'`,
@@ -219,7 +219,8 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
     now,
     previousUserMessageAt: previous ? new Date(previous.createdAt) : null,
     stage: { stage: stepped.state.stage, romance: romance(stepped.state), movedUp: stepped.movedUp },
-    explicitOk: !!p.nsfw && adult && !!viewer.show_nsfw,
+    // Explicit chat needs the person's own opt-in ("show"), not the default blur.
+    explicitOk: !!p.nsfw && adult && viewer.nsfw_display === "show",
     viewerMinor,
   };
 

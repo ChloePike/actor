@@ -115,6 +115,40 @@ export async function topic(ctx: Ctx, tag: string): Promise<TopicView> {
   return r ? { tag: r.tag, posts: r.posts } : { tag, posts: 0 };
 }
 
+/** Topic search: tags starting with the query (primary key range, case-insensitive), most posts first; blocked tags left out */
+export async function search(ctx: Ctx, q: string, limit: number): Promise<TopicView[]> {
+  const prefix = q.trim().replace(/^#/, "").normalize("NFKC");
+  if (!prefix) return [];
+  // Read a bounded range in key order, then rank it: a short prefix can match many tags.
+  const rows = await many<{ tag: string; posts: number }>(
+    ctx.db.get("content"),
+    "SELECT tag, posts FROM (SELECT tag, posts, blocked_at FROM topics WHERE tag >= ? AND tag < ? ORDER BY tag LIMIT 200) WHERE blocked_at IS NULL AND posts > 0 ORDER BY posts DESC, tag LIMIT ?",
+    prefix,
+    `${prefix}\u{10FFFF}`,
+    limit,
+  );
+  return rows.map((r) => ({ tag: r.tag, posts: r.posts }));
+}
+
+/** Authors of the top posts in these topics (public posts only), for suggested follows; most frequent first */
+export async function topAuthors(ctx: Ctx, tags: string[], limit: number): Promise<string[]> {
+  if (!tags.length) return [];
+  const db = ctx.db.get("content");
+  const perTag = await Promise.all(
+    tags.slice(0, 10).map((tag) =>
+      many<{ author_id: string }>(
+        db,
+        `SELECT p.author_id FROM hashtags h INDEXED BY hashtags_top JOIN posts p ON p.id = h.post_id
+          WHERE h.tag = ? AND p.status = 'published' AND p.author_private = 0 ORDER BY h.score DESC, h.post_id DESC LIMIT 30`,
+        tag,
+      ),
+    ),
+  );
+  const count = new Map<string, number>();
+  for (const rows of perTag) for (const r of rows) count.set(r.author_id, (count.get(r.author_id) ?? 0) + 1);
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([id]) => id);
+}
+
 async function assertNotBlocked(ctx: Ctx, tag: string): Promise<void> {
   if (await one(ctx.db.get("content"), "SELECT 1 FROM topics WHERE tag = ? AND blocked_at IS NOT NULL", tag)) throw new AppError("not_found");
 }

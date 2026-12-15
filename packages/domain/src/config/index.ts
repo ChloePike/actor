@@ -44,6 +44,10 @@ export const CONFIG_DEFAULTS = {
   /** Minimum ages for sign-up and for NSFW */
   "age.min_signup": 13,
   "age.min_nsfw": 18,
+  /** Days between username changes (the first one, at sign-up, is free) */
+  "account.username_change_days": 30,
+  /** Undo period of an account deletion: signing in within it restores the account */
+  "account.delete_undo_days": 30,
   /** Story lifetime in hours */
   "story.ttl_hours": 24,
   /** Longest Story video; enforced at creation and again after transcoding, when the real duration is known */
@@ -79,8 +83,8 @@ export const CONFIG_DEFAULTS = {
   "ai.default_timezone": "UTC",
   /** Recommendation ranking weights; each feature is scaled to 0..1 (see recommend/README.md) */
   "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4 },
-  /** Signal weights added to the interest vector and to the author's affinity per interaction */
-  "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2, not_interested: 3 },
+  /** Signal weights added to the interest vector and to the author's affinity per interaction (interest: a topic picked in onboarding) */
+  "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2, not_interested: 3, interest: 3 },
   /** Items at least this similar to what the viewer marked "not interested" are ranked lower (weights.avoid) */
   "recommend.avoid_similarity": 0.6,
   /** Each further item from the same author in one list is multiplied by this; and capped per list */

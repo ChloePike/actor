@@ -16,6 +16,13 @@ const routes: RouteObject[] = [
   { path: "/signup", lazy: screen(() => import("../screens/Signup.tsx")) },
   { path: "/authorize", lazy: named(() => import("../screens/Misc.tsx"), "OAuthConsent") },
   {
+    element: <RequireAuth />,
+    children: [
+      { path: "/welcome/interests", lazy: named(() => import("../screens/Onboarding.tsx"), "OnboardingInterests") },
+      { path: "/welcome/follow", lazy: named(() => import("../screens/Onboarding.tsx"), "OnboardingFollows") },
+    ],
+  },
+  {
     element: <AppShell />,
     errorElement: <RouteError />,
     children: [
@@ -67,6 +74,8 @@ const routes: RouteObject[] = [
           { path: "/settings/account", lazy: named(() => import("../screens/Settings.tsx"), "AccountSettings") },
           { path: "/settings/sessions", lazy: screen(() => import("../screens/Sessions.tsx")) },
           { path: "/settings/notifications", lazy: screen(() => import("../screens/NotificationSettings.tsx")) },
+          { path: "/settings/content", lazy: named(() => import("../screens/Settings.tsx"), "ContentSettings") },
+          { path: "/settings/interests", lazy: named(() => import("../screens/Onboarding.tsx"), "InterestSettings") },
           { path: "/settings/privacy", lazy: named(() => import("../screens/Privacy.tsx"), "PrivacySettings") },
           { path: "/settings/follow-requests", lazy: named(() => import("../screens/Privacy.tsx"), "FollowRequests") },
           { path: "/settings/blocked", lazy: named(() => import("../screens/Privacy.tsx"), "BlockedAccounts") },

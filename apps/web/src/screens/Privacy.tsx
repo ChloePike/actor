@@ -17,22 +17,30 @@ export function PrivacySettings() {
   const { me } = useSession();
   const qc = useQueryClient();
   const toggle = useMutation({
-    mutationFn: (isPrivate: boolean) => api(`/accounts/${me?.id}/profile`, { method: "PATCH", body: { isPrivate } }),
+    mutationFn: (patch: { isPrivate: boolean } | { likesPrivate: boolean }) => api(`/accounts/${me?.id}/profile`, { method: "PATCH", body: patch }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
   });
-  const isPrivate = toggle.isPending ? !!toggle.variables : !!me?.isPrivate;
+  const pending = toggle.isPending ? toggle.variables : undefined;
+  const isPrivate = pending && "isPrivate" in pending ? pending.isPrivate : !!me?.isPrivate;
+  const likesPrivate = pending && "likesPrivate" in pending ? pending.likesPrivate : !!me?.likesPrivate;
   const go = (to: string) => () => navigate(to);
   return (
     <>
       <PageHeader back title={t("settings.privacy")} />
-      <MenuRow description={t("settings.privateHint")} trailing={<Switch checked={isPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate(v)} label={t("settings.private")} />}>
+      <MenuRow description={t("settings.privateHint")} trailing={<Switch checked={isPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate({ isPrivate: v })} label={t("settings.private")} />}>
         <span className="row"><Icon name="lock" size={20} />{t("settings.private")}</span>
+      </MenuRow>
+      <MenuRow description={t("settings.likesPrivateHint")} trailing={<Switch checked={likesPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate({ likesPrivate: v })} label={t("settings.likesPrivate")} />}>
+        <span className="row"><Icon name="heart" size={20} />{t("settings.likesPrivate")}</span>
       </MenuRow>
       <MenuRow onClick={go("/settings/follow-requests")} trailing={<Icon name="back" size={18} className="flip" />}>
         <span className="row"><Icon name="people" size={20} />{t("follow.requests")}</span>
       </MenuRow>
       <MenuRow onClick={go("/settings/blocked")} trailing={<Icon name="back" size={18} className="flip" />}>
         <span className="row"><Icon name="shield" size={20} />{t("settings.blockedList")}</span>
+      </MenuRow>
+      <MenuRow onClick={go("/settings/content")} description={t("settings.mutedWords.hint")} trailing={<Icon name="back" size={18} className="flip" />}>
+        <span className="row"><Icon name="eye-off" size={20} />{t("settings.mutedWords")}</span>
       </MenuRow>
     </>
   );

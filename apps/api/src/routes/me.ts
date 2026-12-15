@@ -1,4 +1,4 @@
-import { CreateOrder, InviteMember, NotificationPrefsPatch, type ExportDownloadView, type LedgerEntry, type NotificationView, type PayoutList, type TipTarget } from "@app/contracts";
+import { ContentPrefsPatch, CreateOrder, InviteMember, LinkGoogle, NotificationPrefsPatch, SetInterests, type ExportDownloadView, type LedgerEntry, type NotificationView, type PayoutList, type TipTarget } from "@app/contracts";
 import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
@@ -9,6 +9,7 @@ import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as drama from "@app/domain/drama";
 import * as media from "@app/domain/media";
+import * as posts from "@app/domain/posts";
 import { many, run } from "@app/db";
 import { createT, resolveLocale, type MessageKey } from "@app/i18n";
 import { router } from "../lib/app.ts";
@@ -199,9 +200,40 @@ export const meRoutes = router()
     const token = await signExport(c.env.PLAYBACK_SECRET, me.id, id, expiresAt);
     return c.json({ url: c.env.PUBLIC_ORIGIN + exportPath(me.id, id, token), expiresAt: expiresAt * 1000 } satisfies ExportDownloadView);
   })
+  .get("/content-prefs", async (c) => c.json(await accounts.contentPrefs(c.get("ctx"), viewerOf(c).id)))
+  .put("/content-prefs", async (c) => c.json(await accounts.updateContentPrefs(c.get("ctx"), viewerOf(c).id, await body(c, ContentPrefsPatch))))
+  .get("/interests", async (c) => c.json({ tags: await accounts.interests(c.get("ctx"), viewerOf(c).id) }))
+  .put("/interests", async (c) => {
+    const { tags } = await body(c, SetInterests);
+    return c.json({ tags: await accounts.setInterests(c.get("ctx"), viewerOf(c).id, tags) });
+  })
+  .get("/bookmarks", async (c) => c.json(await posts.bookmarks(c.get("ctx"), viewerOf(c).id, c.req.query("cursor"), limitOf(c))))
+  .get("/identities", async (c) => c.json({ items: await auth.identities(c.get("ctx"), viewerOf(c).id) }))
+  .post("/identities/google", async (c) => {
+    const input = await body(c, LinkGoogle);
+    if (!input.redirectUri.startsWith(c.env.PUBLIC_ORIGIN)) throw new AppError("bad_request");
+    await auth.linkGoogle(c.get("ctx"), viewerOf(c).id, { code: input.code, redirectUri: input.redirectUri, clientId: c.env.GOOGLE_CLIENT_ID, clientSecret: c.env.GOOGLE_CLIENT_SECRET });
+    return c.body(null, 204);
+  })
+  .delete("/identities/:provider{google|email}", async (c) => {
+    await auth.unlinkIdentity(c.get("ctx"), viewerOf(c).id, c.req.param("provider") as "google" | "email");
+    return c.body(null, 204);
+  })
+  // Starts the undo period; this device stays signed in (Settings offers the undo), other devices are signed out.
+  // The deletion becomes final in the cron once the period is over (jobs scheduled.ts).
   .delete("/account", async (c) => {
     const me = viewerOf(c);
-    await run(c.get("ctx").db.get("core"), "UPDATE accounts SET status = 'deleting', updated_at = ? WHERE id = ?", Date.now(), me.id);
-    await c.get("ctx").jobs.dispatch({ type: "delete.account", accountId: me.id }, { delaySeconds: 3600 });
-    return c.body(null, 202);
+    const ctx = c.get("ctx");
+    const at = await accounts.scheduleDeletion(ctx, me.id);
+    const current = c.get("sessionId");
+    if (current) {
+      const revoked = await auth.revokeOtherSessions(ctx, me.id, current);
+      const hub = c.env.USER_HUB.getByName(me.id);
+      await Promise.all(revoked.map((sid) => hub.disconnectSession(sid)));
+    }
+    return c.json({ deleteAfter: new Date(at).toISOString() }, 202);
+  })
+  .post("/account/restore", async (c) => {
+    if (!(await accounts.cancelDeletion(c.get("ctx"), viewerOf(c).id))) throw new AppError("not_found");
+    return c.body(null, 204);
   });

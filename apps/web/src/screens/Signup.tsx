@@ -7,7 +7,7 @@ import { api, ApiError, refresh } from "../lib/api.ts";
 import { queryClient } from "../lib/query.ts";
 import { isValidUsername, UsernameField } from "../components/UsernameField.tsx";
 
-/** Finish sign-up: birthday (age verification), username, display name. */
+/** Finish sign-up: birthday (age verification), username, display name; then the interests and follows steps. */
 export default function Signup() {
   const t = useT();
   const locale = useLocale();
@@ -18,7 +18,7 @@ export default function Signup() {
     onSuccess: async () => {
       await refresh();
       await queryClient.invalidateQueries({ queryKey: ["me"] });
-      navigate("/", { replace: true });
+      navigate("/welcome/interests", { replace: true });
     },
   });
   const err = submit.error instanceof ApiError ? submit.error : null;

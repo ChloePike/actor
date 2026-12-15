@@ -64,6 +64,14 @@ export const contentRoutes = router()
     await posts.bookmark(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
     return c.body(null, 204);
   })
+  .put("/posts/:id/pin", async (c) => {
+    await posts.pin(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
+    return c.body(null, 204);
+  })
+  .delete("/posts/:id/pin", async (c) => {
+    await posts.pin(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
+    return c.body(null, 204);
+  })
   // "Not interested" (post menu): the post and ones like it drop out of the viewer's For you feed.
   .post("/posts/:id/not-interested", async (c) => {
     await recommend.notInterested(c.get("ctx"), viewerOf(c).id, c.req.param("id"));

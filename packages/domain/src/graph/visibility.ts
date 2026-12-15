@@ -23,6 +23,7 @@ export interface Relationship {
   isPrivate: boolean;
   manages: boolean;
   following: boolean;
+  followsYou: boolean;
   requested: boolean;
   blockedBy: boolean;
   blocking: boolean;
@@ -35,6 +36,7 @@ interface RelationRow {
   is_private: number;
   manages: number;
   follows: number;
+  follows_you: number;
   requested: number;
   blocked_by: number;
   my_filter: "block" | "mute" | null;
@@ -44,6 +46,7 @@ interface RelationRow {
 const RELATION_COLS = `a.id, a.is_private,
   (a.id = ?1 OR a.owner_id = ?1 OR EXISTS (SELECT 1 FROM agency_members m WHERE m.agency_id = a.owner_id AND m.member_id = ?1)) AS manages,
   EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ?1 AND f.followee_id = a.id) AS follows,
+  EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = a.id AND f.followee_id = ?1) AS follows_you,
   EXISTS (SELECT 1 FROM follow_requests r WHERE r.requester_id = ?1 AND r.target_id = a.id) AS requested,
   EXISTS (SELECT 1 FROM blocks b WHERE b.account_id = a.id AND b.target_id = ?1 AND b.kind = 'block') AS blocked_by,
   (SELECT b.kind FROM blocks b WHERE b.account_id = ?1 AND b.target_id = a.id) AS my_filter`;
@@ -55,6 +58,7 @@ function toRelationship(r: RelationRow): Relationship {
     isPrivate: !!r.is_private,
     manages,
     following: !!r.follows,
+    followsYou: !!r.follows_you,
     requested: !!r.requested,
     blockedBy: !manages && !!r.blocked_by,
     blocking: r.my_filter === "block",
@@ -75,7 +79,7 @@ async function relations(ctx: Ctx, ids: string[], viewer: string | null): Promis
   if (!viewer) {
     return many<RelationRow>(
       db,
-      `SELECT id, is_private, 0 AS manages, 0 AS follows, 0 AS requested, 0 AS blocked_by, NULL AS my_filter FROM accounts WHERE id IN (${placeholders(ids.length)})`,
+      `SELECT id, is_private, 0 AS manages, 0 AS follows, 0 AS follows_you, 0 AS requested, 0 AS blocked_by, NULL AS my_filter FROM accounts WHERE id IN (${placeholders(ids.length)})`,
       ...ids,
     );
   }
@@ -100,7 +104,7 @@ export async function visibility(ctx: Ctx, accountIds: string[], viewerId: strin
 export async function relationship(ctx: Ctx, accountId: string): Promise<Relationship> {
   const [r] = await relations(ctx, [accountId], ctx.viewer?.id ?? null);
   if (r) return toRelationship(r);
-  return { exists: false, isPrivate: false, manages: false, following: false, requested: false, blockedBy: false, blocking: false, muting: false, canView: false };
+  return { exists: false, isPrivate: false, manages: false, following: false, followsYou: false, requested: false, blockedBy: false, blocking: false, muting: false, canView: false };
 }
 
 /** Throws not_found when the account blocked the viewer (or does not exist), private_account when it is private. */

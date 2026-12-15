@@ -13,11 +13,13 @@ export type PostGone = "notInterested" | "muted" | "blocked" | "deleted";
 
 /**
  * The post "more" menu (board PostMenu). Someone else's post: bookmark, copy link, not interested (top-level posts
- * only, since replies are never recommended), mute, block and report. One's own: bookmark, copy link, edit and delete.
+ * only, since replies are never recommended), mute, block and report. One's own: bookmark, copy link, pin to the
+ * profile (top-level posts; unpin where it shows as pinned), edit and delete.
  */
 export function PostMenu({
   post,
   own,
+  pinned,
   canEdit,
   saved,
   onBookmark,
@@ -26,6 +28,7 @@ export function PostMenu({
 }: {
   post: PostView;
   own: boolean;
+  pinned: boolean;
   canEdit: boolean;
   saved: boolean;
   onBookmark: (on: boolean) => void;
@@ -49,6 +52,10 @@ export function PostMenu({
       onGone("deleted");
     },
   });
+  const pin = useMutation({
+    mutationFn: (on: boolean) => api(`/posts/${post.id}/pin`, { method: on ? "PUT" : "DELETE" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["profile", post.author.username] }),
+  });
   const act = (f: () => void) => () => {
     close();
     f();
@@ -65,6 +72,7 @@ export function PostMenu({
               <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/p/${post.id}`))}>{t("post.copyLink")}</MenuRow>
               {own ? (
                 <>
+                  {pinned ? <MenuRow onClick={act(() => pin.mutate(false))}>{t("post.unpin")}</MenuRow> : post.replyTo ? null : <MenuRow onClick={act(() => pin.mutate(true))}>{t("post.pin")}</MenuRow>}
                   {canEdit ? <MenuRow onClick={act(onEdit)}>{t("post.edit")}</MenuRow> : null}
                   <MenuRow onClick={() => setOpen("delete")}>{t("post.delete")}</MenuRow>
                 </>

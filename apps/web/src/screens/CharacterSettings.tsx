@@ -2,13 +2,13 @@ import { CHARACTER_STYLES, COMMENT_LEVELS, type CharacterSettings, type Characte
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, Icon, Skeleton, Switch, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
+import { ImagePicker, SaveError } from "../components/Forms.tsx";
 import { ListSkeleton, QueryView } from "../components/States.tsx";
 import { CharacterHeader, ChoiceRow, DisclosureNote, SettingRow } from "../components/Studio.tsx";
-import { api, ApiError } from "../lib/api.ts";
+import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
-import { completeUpload, probe, upload } from "../lib/upload.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
 /** Choices offered for posts per day; those above the owner's tier are shown disabled. */
@@ -29,11 +29,6 @@ function useSave(id: string, onDone?: () => void) {
       onDone?.();
     },
   });
-}
-
-function SaveError({ error }: { error: unknown }) {
-  const t = useT();
-  return error instanceof ApiError ? <div role="alert" style={{ color: "var(--unread)" }}>{t(error.messageKey)}</div> : null;
 }
 
 function SettingsSkeleton() {
@@ -101,32 +96,6 @@ export function CharacterSettingsIndex() {
           </>
         )}
       </QueryView>
-    </>
-  );
-}
-
-function ImagePicker({ label, onPicked }: { label: string; onPicked: (key: string, url: string) => void }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const pick = async (file: File) => {
-    setBusy(true);
-    setError(null);
-    try {
-      const media = await upload(file, await probe(file));
-      await completeUpload(media);
-      onPicked(media.key, URL.createObjectURL(file));
-    } catch (e) {
-      setError(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <Button size="sm" variant="secondary" disabled={busy} onClick={() => input.current?.click()}>{label}</Button>
-      <input ref={input} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && void pick(e.target.files[0])} />
-      <SaveError error={error} />
     </>
   );
 }

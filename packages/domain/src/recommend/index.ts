@@ -5,9 +5,10 @@
  * in the viewer's UserHub for a few minutes, so pages and refreshes inside that window cost one Durable Object call.
  * Boosted posts never compete in the ranking: they fill labeled promoted slots. See README.md for the setup.
  */
-import { effectiveTier, type DramaFeedItem, type Page, type PostView, type TierEntitlements } from "@app/contracts";
-import { ageOn, decodeCursor, encodeCursor, newId, type Job, type VectorFilter } from "@app/core";
+import { effectiveTier, type DramaFeedItem, type NsfwDisplay, type Page, type PostView, type TierEntitlements } from "@app/contracts";
+import { decodeCursor, encodeCursor, newId, type Job, type VectorFilter } from "@app/core";
 import { many, one, placeholders } from "@app/db";
+import * as accounts from "../accounts/index.ts";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 import * as drama from "../drama/index.ts";
@@ -251,10 +252,10 @@ export function vectorId(feed: Feed, id: string): string {
 
 async function viewerPrefs(ctx: Ctx, viewerId: string): Promise<{ nsfw: boolean; language: string }> {
   const [me, minAge] = await Promise.all([
-    one<{ birthday: string | null; show_nsfw: number; locale: string }>(ctx.db.get("core"), "SELECT birthday, show_nsfw, locale FROM accounts WHERE id = ?", viewerId),
+    one<{ birthday: string | null; nsfw_display: NsfwDisplay; locale: string }>(ctx.db.get("core"), "SELECT birthday, nsfw_display, locale FROM accounts WHERE id = ?", viewerId),
     ctx.config.get<number>("age.min_nsfw", CONFIG_DEFAULTS["age.min_nsfw"]),
   ]);
-  return { nsfw: !!me?.show_nsfw && !!me.birthday && ageOn(me.birthday, new Date(ctx.now)) >= minAge, language: localeLanguage(me?.locale) };
+  return { nsfw: me ? accounts.nsfwDisplayOf(me.birthday, me.nsfw_display, minAge, ctx.now) !== "hide" : false, language: localeLanguage(me?.locale) };
 }
 
 /** Authors whose tier has priority placement (tiers[n].priority, Blue; gold check counts as Blue) */
@@ -439,6 +440,14 @@ export async function applySignal(ctx: Ctx, job: Extract<Job, { type: "recommend
   const s = await settings(ctx);
   const weight = s.signals[job.signal] ?? 0;
   if (weight <= 0) return;
+  if (job.subject === "topic") {
+    const model = ctx.recommend?.model;
+    const text = embeddingText([job.id]);
+    if (!model?.embed || !text) return;
+    const [vector] = await model.embed([text], "recommend");
+    if (vector) await store.signal(job.accountId, { authorId: null, vector, weight, now: ctx.now, interestHalfLifeMs: s.interestHalfLifeMs, affinityHalfLifeMs: s.affinityHalfLifeMs });
+    return;
+  }
   const negative = job.signal === "not_interested" && job.subject !== "account" ? { feed: job.subject, itemId: job.id } : undefined;
   if (job.signal === "not_interested" && !negative) return;
   const db = ctx.db.get("content");

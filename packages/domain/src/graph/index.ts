@@ -7,18 +7,35 @@ import { assertCanView } from "./visibility.ts";
 
 export { assertCanView, excludedAuthors, relationship, visibility, type Relationship, type Visibility } from "./visibility.ts";
 
+/** Bound on the "followers you know" count; the profile shows "+N" up to it */
+const KNOWN_FOLLOWERS_CAP = 1000;
+
+/**
+ * "Followers you know": accounts the viewer follows that follow the target. Walks the viewer's own follow list with a
+ * primary-key probe each, so the cost depends on how many the viewer follows, not on the target's audience.
+ */
+export async function knownFollowers(ctx: Ctx, viewerId: string, targetId: string, sample: number): Promise<{ ids: string[]; total: number }> {
+  const db = ctx.db.get("core");
+  const known = "FROM follows mine WHERE mine.follower_id = ?1 AND mine.followee_id <> ?2 AND EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = mine.followee_id AND f.followee_id = ?2)";
+  const [ids, total] = await Promise.all([
+    many<{ id: string }>(db, `SELECT mine.followee_id AS id ${known} LIMIT ?3`, viewerId, targetId, sample),
+    one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM (SELECT 1 ${known} LIMIT ?3)`, viewerId, targetId, KNOWN_FOLLOWERS_CAP),
+  ]);
+  return { ids: ids.map((r) => r.id), total: total?.n ?? 0 };
+}
+
 const DAY = 86_400_000;
 /** Window of the Characters "Rising" ranking, in UTC days including today */
 export const GROWTH_DAYS = 7;
 
 /**
- * Adds delta to today's follower change of ?3 when it is a Character (humans are not ranked). ?1 = day, ?2 = delta;
+ * Adds delta to today's follower change of ?3 (the rising rankings of Characters and people). ?1 = day, ?2 = delta;
  * `cond` may add more conditions on the same parameters.
  */
 function followDay(db: Db, ctx: Ctx, accountId: string, delta: number, cond = "", ...more: unknown[]) {
   return stmt(
     db,
-    `INSERT INTO follow_days (day, account_id, delta) SELECT ?1, id, ?2 FROM accounts WHERE id = ?3 AND kind = 'character' ${cond}
+    `INSERT INTO follow_days (day, account_id, delta) SELECT ?1, id, ?2 FROM accounts WHERE id = ?3 ${cond}
      ON CONFLICT(day, account_id) DO UPDATE SET delta = delta + excluded.delta`,
     Math.floor(ctx.now / DAY),
     delta,
@@ -151,7 +168,7 @@ export async function acceptAllFollowRequests(ctx: Ctx, accountId: string): Prom
     stmt(
       db,
       `INSERT INTO follow_days (day, account_id, delta)
-       SELECT ?, a.id, n.c FROM accounts a, (SELECT COUNT(*) AS c ${fresh}) n WHERE a.id = ? AND a.kind = 'character' AND n.c > 0
+       SELECT ?, a.id, n.c FROM accounts a, (SELECT COUNT(*) AS c ${fresh}) n WHERE a.id = ? AND n.c > 0
        ON CONFLICT(day, account_id) DO UPDATE SET delta = delta + excluded.delta`,
       Math.floor(ctx.now / DAY),
       accountId,

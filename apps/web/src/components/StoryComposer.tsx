@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
+import { useActing } from "../lib/acting.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { completeUpload, mediaKind, probe, upload } from "../lib/upload.ts";
@@ -55,7 +56,8 @@ export function StoryComposer({ answer, onDone }: { answer?: SharedAnswer; onDon
   const navigate = useNavigate();
   const { me } = useSession();
   const chars = useApi<{ items: StudioCharacter[] }>(["me", "characters"], "/me/characters");
-  const [asId, setAsId] = useState<string | null>(answer && answer.authorId !== me?.id ? answer.authorId : null);
+  const { acting } = useActing();
+  const [asId, setAsId] = useState<string | null>(answer ? (answer.authorId !== me?.id ? answer.authorId : null) : acting?.account.id ?? null);
   const quota = useApi<StoryQuotaView>(["stories", "quota", asId], `/stories/quota${asId ? `?as=${encodeURIComponent(asId)}` : ""}`);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [tab, setTab] = useState(0);

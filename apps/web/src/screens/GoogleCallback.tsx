@@ -2,19 +2,25 @@ import type { TokenResponse } from "@app/contracts";
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
 import { ListSkeleton } from "../components/States.tsx";
-import { api } from "../lib/api.ts";
+import { api, ApiError } from "../lib/api.ts";
+import { takeGoogleRedirect } from "../lib/google.ts";
 import { finishSignIn } from "./Login.tsx";
 
+/** Google's redirect: signs in, or (started from Settings, Account) links Google to the signed-in account. */
 export default function GoogleCallback() {
   const navigate = useNavigate();
   useEffect(() => {
-    const p = new URLSearchParams(location.search);
-    const expected = sessionStorage.getItem("oauth_state");
-    sessionStorage.removeItem("oauth_state");
-    const code = p.get("code");
-    if (!code || !expected || p.get("state") !== expected) return void navigate("/login", { replace: true });
-    void api<TokenResponse>("/auth/google", { method: "POST", body: { code, redirectUri: `${location.origin}/auth/google` } })
-      .then((r) => finishSignIn(r, (to) => navigate(to, { replace: true })))
+    const r = takeGoogleRedirect();
+    const body = r && { code: r.code, redirectUri: `${location.origin}/auth/google` };
+    if (r?.mode === "link") {
+      void api("/me/identities/google", { method: "POST", body })
+        .then(() => navigate("/settings/account", { replace: true }))
+        .catch((e: unknown) => navigate("/settings/account", { replace: true, state: { linkError: e instanceof ApiError ? e.code : "internal" } }));
+      return;
+    }
+    if (!body) return void navigate("/login", { replace: true });
+    void api<TokenResponse>("/auth/google", { method: "POST", body })
+      .then((res) => finishSignIn(res, (to) => navigate(to, { replace: true })))
       .catch(() => navigate("/login", { replace: true }));
   }, [navigate]);
   return <ListSkeleton rows={2} />;

@@ -211,7 +211,10 @@ export async function remove(ctx: Ctx, actorId: string, postId: string): Promise
   if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
   // Conditional on the status read, so only the delete that unpublishes a reply lowers its parent's count.
   const r = await run(db, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ? AND status = ?", ctx.now, postId, p.status);
-  if (r.meta.changes && p.status === "published" && p.reply_to) await ctx.realtime.bumpCounter(p.reply_to, "replies", -1);
+  if (r.meta.changes && p.status === "published") {
+    if (p.reply_to) await ctx.realtime.bumpCounter(p.reply_to, "replies", -1);
+    await run(ctx.db.get("core"), "UPDATE accounts SET posts = MAX(posts - 1, 0), pinned_post_id = NULLIF(pinned_post_id, ?) WHERE id = ?", postId, p.author_id);
+  }
   await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
 }
 
@@ -276,7 +279,8 @@ export async function bookmark(ctx: Ctx, accountId: string, postId: string, on: 
 }
 
 /**
- * Turn post IDs into views with at most 5 queries (posts, authors, visibility, my likes, my bookmarks), all replica-safe.
+ * Turn post IDs into views with at most 6 queries (posts, authors, visibility, my likes, my bookmarks, my content
+ * filter: NSFW display, muted words, hidden kinds), all replica-safe.
  * Input order is preserved; removed posts and posts the viewer may not see (graph.visibility) are skipped. Lists also
  * drop authors the viewer blocked or muted; `direct` (one post, or the author's own profile) keeps them. Lists exclude
  * most of these in SQL already (author_private, graph.excludedAuthors) and go through collect(), so this filter is a
@@ -288,11 +292,12 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
   const rows = await many<PostRow>(db, `SELECT ${COLS} FROM posts WHERE id IN (${placeholders(ids.length)}) AND status = 'published'`, ...ids);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const viewer = ctx.viewer?.id;
-  const [authors, vis, liked, saved] = await Promise.all([
+  const [authors, vis, liked, saved, filter] = await Promise.all([
     accounts.summaries(ctx, rows.map((r) => r.author_id)),
     graph.visibility(ctx, rows.map((r) => r.author_id)),
     viewer ? many<{ post_id: string }>(db, `SELECT post_id FROM likes WHERE account_id = ? AND post_id IN (${placeholders(ids.length)})`, viewer, ...ids) : Promise.resolve([]),
     viewer ? many<{ post_id: string }>(db, `SELECT post_id FROM bookmarks WHERE account_id = ? AND post_id IN (${placeholders(ids.length)})`, viewer, ...ids) : Promise.resolve([]),
+    accounts.contentFilter(ctx),
   ]);
   const likedSet = new Set(liked.map((r) => r.post_id));
   const savedSet = new Set(saved.map((r) => r.post_id));
@@ -301,11 +306,15 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
     const r = byId.get(id);
     const author = r && authors.get(r.author_id);
     if (!r || !author || vis.hidden.has(r.author_id) || (!opts.direct && vis.filtered.has(r.author_id))) continue;
+    const media = mediaViews(ctx, r.media);
+    // The viewer's own posts and their Characters' are never filtered; opened directly, only the NSFW age gate applies.
+    const mine = !!viewer && (r.author_id === viewer || author.creator?.id === viewer);
+    if (!mine && (opts.direct ? !!r.nsfw && filter.nsfw === "hide" : accounts.filteredPost(filter, { text: r.text, nsfw: !!r.nsfw, byCharacter: author.kind === "character", video: media.some((m) => m.kind === "video") }))) continue;
     out.push({
       id: r.id,
       author,
       text: r.text,
-      media: mediaViews(ctx, r.media),
+      media,
       nsfw: !!r.nsfw,
       createdAt: new Date(r.created_at).toISOString(),
       counts: { likes: r.likes, replies: r.replies, reposts: r.reposts, views: r.views },
@@ -412,11 +421,12 @@ export async function replies(ctx: Ctx, postId: string, cursor: string | undefin
 }
 
 /**
- * Profile "Likes" tab: gated by the liker's privacy, then each post by its author's. Removed posts and blocked or
+ * Profile "Likes" tab: gated by the liker's privacy and their "private likes" setting, then each post by its author's. Removed posts and blocked or
  * muted authors are dropped in SQL; private authors are left to hydrate. Cursor = (liked at, post id)
  */
 export async function likedBy(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
-  await graph.assertCanView(ctx, accountId);
+  const rel = await graph.assertCanView(ctx, accountId);
+  if (!rel.manages && (await one<{ likes_private: number }>(ctx.db.get("core"), "SELECT likes_private FROM accounts WHERE id = ?", accountId))?.likes_private) throw new AppError("likes_private");
   const db = ctx.db.get("content");
   const ex = await graph.excludedAuthors(ctx);
   return collect(
@@ -434,6 +444,50 @@ export async function likedBy(ctx: Ctx, accountId: string, cursor: string | unde
     cursor,
     limit,
   );
+}
+
+/** Own profile "Bookmarks" tab, newest first. Cursor = (saved at, post id) */
+export async function bookmarks(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+  const db = ctx.db.get("content");
+  const ex = await graph.excludedAuthors(ctx, accountId);
+  return collect(
+    ctx,
+    async (c, n) =>
+      (
+        await many<{ id: string; created_at: number }>(
+          db,
+          `SELECT b.post_id AS id, b.created_at FROM bookmarks b INDEXED BY bookmarks_account_time JOIN posts p ON p.id = b.post_id
+            WHERE b.account_id = ? AND p.status = 'published' AND p.author_id NOT IN (SELECT value FROM json_each(?))
+              ${c ? "AND (b.created_at, b.post_id) < (?, ?)" : ""} ORDER BY b.created_at DESC, b.post_id DESC LIMIT ?`,
+          ...(c ? [accountId, ex, Number(c[0]), c[1], n] : [accountId, ex, n]),
+        )
+      ).map((r) => ({ id: r.id, key: [r.created_at, r.id] })),
+    cursor,
+    limit,
+  );
+}
+
+/** Pin a published top-level post to its author's profile (replacing the pinned one), or unpin it. */
+export async function pin(ctx: Ctx, actorId: string, postId: string, on: boolean): Promise<void> {
+  const p = await one<{ author_id: string; kind: PostRow["kind"]; status: string }>(ctx.db.get("content"), "SELECT author_id, kind, status FROM posts WHERE id = ?", postId);
+  if (!p || p.status !== "published" || p.kind === "reply") throw new AppError("not_found");
+  if (!(await accounts.canConfigure(ctx, actorId, p.author_id))) throw new AppError("forbidden");
+  const core = ctx.db.get("core");
+  if (on) await run(core, "UPDATE accounts SET pinned_post_id = ?, updated_at = ? WHERE id = ?", postId, ctx.now, p.author_id);
+  else await run(core, "UPDATE accounts SET pinned_post_id = NULL, updated_at = ? WHERE id = ? AND pinned_post_id = ?", ctx.now, p.author_id, postId);
+}
+
+/** Whether the recipient's content filter drops a reply notification (muted words, hidden kinds, NSFW). */
+export async function notificationFiltered(ctx: Ctx, recipientId: string, kind: string, actorId: string, subjectId: string): Promise<boolean> {
+  if (kind !== "reply") return false;
+  const filter = await accounts.contentFilter(ctx, recipientId);
+  if (!filter.words.length && !filter.kinds.size && filter.nsfw !== "hide") return false;
+  const [post, actor] = await Promise.all([
+    one<{ text: string; nsfw: number; media: string }>(ctx.db.get("content"), "SELECT text, nsfw, media FROM posts WHERE id = ?", subjectId),
+    one<{ kind: string }>(ctx.db.get("core"), "SELECT kind FROM accounts WHERE id = ?", actorId),
+  ]);
+  if (!post) return false;
+  return accounts.filteredPost(filter, { text: post.text, nsfw: !!post.nsfw, byCharacter: actor?.kind === "character", video: (JSON.parse(post.media) as StoredMedia[]).some((m) => m.kind === "video") });
 }
 
 /**

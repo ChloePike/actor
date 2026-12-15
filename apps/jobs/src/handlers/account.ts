@@ -4,11 +4,17 @@ import { syncAuthorPrivacy } from "@app/domain/posts";
 import { forgetAuthor } from "@app/domain/recommend";
 import { jobCtx } from "../ctx.ts";
 
-/** Account deletion: anonymise the account row, remove content and identities, wipe the UserHub. */
+/**
+ * Final account deletion, once the undo period is over (queued by the cron): anonymise the account row, remove content
+ * and identities, wipe the UserHub. The account's Characters go with it.
+ */
 export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.account" }>): Promise<void> {
-  const a = await env.DB_CORE.prepare("SELECT status FROM accounts WHERE id = ?").bind(job.accountId).first<{ status: string }>();
-  if (a?.status !== "deleting") return; // cancelled by signing in again within the grace period
   const now = Date.now();
+  const a = await env.DB_CORE.prepare("SELECT status, delete_after FROM accounts WHERE id = ?").bind(job.accountId).first<{ status: string; delete_after: number | null }>();
+  // Restored within the undo period (or not due yet)
+  if (a?.status !== "deleting" || (a.delete_after ?? 0) > now) return;
+  const owned = await env.DB_CORE.prepare("UPDATE accounts SET status = 'deleting', delete_after = ? WHERE owner_id = ? AND status <> 'deleted' RETURNING id").bind(now, job.accountId).all<{ id: string }>();
+  if (owned.results.length) await jobCtx(env).jobs.dispatchMany(owned.results.map((r) => ({ type: "delete.account" as const, accountId: r.id })));
   await env.DB_CORE.batch([
     env.DB_CORE.prepare("DELETE FROM identities WHERE account_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").bind(now, job.accountId),
@@ -18,7 +24,10 @@ export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.
     env.DB_CORE.prepare("DELETE FROM forgotten WHERE user_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("DELETE FROM relationships WHERE user_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("DELETE FROM ai_user_signals WHERE user_id = ?").bind(job.accountId),
-    env.DB_CORE.prepare("UPDATE accounts SET status = 'deleted', username = NULL, display_name = '', bio = '', avatar_key = NULL, banner_key = NULL, birthday = NULL, updated_at = ? WHERE id = ?").bind(now, job.accountId),
+    env.DB_CORE.prepare("DELETE FROM account_interests WHERE account_id = ?").bind(job.accountId),
+    env.DB_CORE.prepare(
+      "UPDATE accounts SET status = 'deleted', username = NULL, display_name = '', bio = '', avatar_key = NULL, banner_key = NULL, link_url = NULL, location = NULL, birthday = NULL, muted_words = '[]', pinned_post_id = NULL, delete_after = NULL, updated_at = ? WHERE id = ?",
+    ).bind(now, job.accountId),
   ]);
   // Reads the published posts, so it runs before they are removed (a retry after that finds none left to drop).
   await forgetAuthor(jobCtx(env), job.accountId);

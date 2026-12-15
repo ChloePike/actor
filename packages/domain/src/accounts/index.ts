@@ -1,4 +1,4 @@
-import type { AccountCard, AccountSearchKind, AccountSummary, MeView, Page, RisingCharacterCard } from "@app/contracts";
+import type { AccountCard, AccountSearchKind, AccountSummary, MeView, NsfwDisplay, Page, RisingCharacterCard } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
@@ -17,7 +17,14 @@ export interface AccountRow {
   publish_mode: "self" | "agency" | null;
   tier: number;
   birthday: string | null;
-  show_nsfw: number;
+  nsfw_display: NsfwDisplay;
+  nsfw_account: number;
+  likes_private: number;
+  pinned_post_id: string | null;
+  username_changed_at: number | null;
+  delete_after: number | null;
+  link_url: string | null;
+  location: string | null;
   status: MeView["status"];
   followers: number;
   following: number;
@@ -105,15 +112,15 @@ export async function popularCharacters(ctx: Ctx, cursor: string | undefined, li
   return { items: await toCards(ctx, await forViewer(ctx, page)), next: rows.length > limit && last ? encodeCursor([last.followers, last.id]) : null };
 }
 
-/** Explore "Characters", rising: net follower growth over graph.GROWTH_DAYS (rebuilt hourly). Cursor = (growth, id) */
-export async function risingCharacters(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<RisingCharacterCard>> {
+/** Explore rising accounts: net follower growth over graph.GROWTH_DAYS (rebuilt hourly). Cursor = (growth, id) */
+export async function risingAccounts(ctx: Ctx, kind: "human" | "character", cursor: string | undefined, limit: number): Promise<Page<RisingCharacterCard>> {
   const c = decodeCursor(cursor);
   const rows = await many<CardRow & { growth: number }>(
     ctx.db.get("core"),
     `SELECT ${CARD_COLS}, g.growth FROM character_growth g INDEXED BY character_growth_rank JOIN accounts a ON a.id = g.account_id
-      WHERE a.kind = 'character' AND a.is_private = 0 AND ${LISTABLE}
+      WHERE a.kind = ? AND a.is_private = 0 AND ${LISTABLE}
       ${c ? "AND (g.growth, g.account_id) < (?, ?)" : ""} ORDER BY g.growth DESC, g.account_id DESC LIMIT ?`,
-    ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
+    ...(c ? [kind, Number(c[0]), c[1], limit + 1] : [kind, limit + 1]),
   );
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
@@ -123,6 +130,68 @@ export async function risingCharacters(ctx: Ctx, cursor: string | undefined, lim
     items: cards.map((card, i) => ({ ...card, growth: visible[i]!.growth })),
     next: rows.length > limit && last ? encodeCursor([last.growth, last.id]) : null,
   };
+}
+
+export const risingCharacters = (ctx: Ctx, cursor: string | undefined, limit: number) => risingAccounts(ctx, "character", cursor, limit);
+
+/** Pool read per source of suggested follows; the viewer filter and exclusions then cut it down */
+const SUGGEST_POOL = 40;
+/** Rows of the friends-of-friends join, and the followees it starts from (most recent first) */
+const FOF_ROWS = 2000;
+const FOF_FOLLOWEES = 50;
+
+/**
+ * Suggested follows (onboarding and the right rail), interleaved from three sources: accounts followed by the people
+ * the viewer follows (most shared first), `seeds` (authors of top posts in the viewer's topics, from
+ * topics.topAuthors), and the most followed public people and Characters. The viewer, accounts they follow or asked
+ * to follow, and blocked or muted accounts are left out.
+ */
+export async function suggestions(ctx: Ctx, seeds: string[], limit: number): Promise<AccountCard[]> {
+  const core = ctx.db.get("core");
+  const viewer = ctx.viewer?.id ?? null;
+  const [fof, humans, characters] = await Promise.all([
+    viewer
+      ? many<{ id: string }>(
+          core,
+          `SELECT id FROM (
+             SELECT f2.followee_id AS id FROM (SELECT followee_id FROM follows INDEXED BY follows_follower_time WHERE follower_id = ?1 ORDER BY created_at DESC LIMIT ?2) mine
+             JOIN follows f2 ON f2.follower_id = mine.followee_id LIMIT ?3)
+           GROUP BY id ORDER BY COUNT(*) DESC, id LIMIT ?4`,
+          viewer,
+          FOF_FOLLOWEES,
+          FOF_ROWS,
+          SUGGEST_POOL,
+        )
+      : Promise.resolve([]),
+    many<{ id: string }>(core, "SELECT id FROM accounts INDEXED BY accounts_human_rank WHERE kind = 'human' AND status = 'active' AND is_private = 0 ORDER BY followers DESC, id DESC LIMIT ?", SUGGEST_POOL),
+    many<{ id: string }>(core, "SELECT id FROM accounts INDEXED BY accounts_character_rank WHERE kind = 'character' AND status = 'active' AND is_private = 0 ORDER BY followers DESC, id DESC LIMIT ?", SUGGEST_POOL),
+  ]);
+  const order: string[] = [];
+  const lists = [fof.map((r) => r.id), seeds.slice(0, SUGGEST_POOL), humans.map((r) => r.id), characters.map((r) => r.id)];
+  for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length && !order.includes(l[i]!)) order.push(l[i]!);
+  const candidates = order.filter((id) => id !== viewer).slice(0, 90);
+  if (!candidates.length) return [];
+  const rows = await many<CardRow>(
+    core,
+    `SELECT ${CARD_COLS} FROM accounts a WHERE a.id IN (SELECT value FROM json_each(?1)) AND a.is_private = 0 AND ${LISTABLE}
+       ${viewer ? "AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ?2 AND f.followee_id = a.id) AND NOT EXISTS (SELECT 1 FROM follow_requests r WHERE r.requester_id = ?2 AND r.target_id = a.id)" : ""}`,
+    JSON.stringify(candidates),
+    ...(viewer ? [viewer] : []),
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const ordered = candidates.map((id) => byId.get(id)).filter((r): r is CardRow => !!r);
+  return toCards(ctx, (await forViewer(ctx, ordered)).slice(0, limit));
+}
+
+/** The profile's "Characters" list: public, approved Characters the account owns, most followed first */
+export async function ownedCharacters(ctx: Ctx, ownerId: string, limit: number): Promise<AccountCard[]> {
+  const rows = await many<CardRow>(
+    ctx.db.get("core"),
+    `SELECT ${CARD_COLS} FROM accounts a INDEXED BY accounts_owner WHERE a.owner_id = ? AND a.kind = 'character' AND a.is_private = 0 AND ${LISTABLE} ORDER BY a.followers DESC, a.id LIMIT ?`,
+    ownerId,
+    limit,
+  );
+  return toCards(ctx, await forViewer(ctx, rows));
 }
 
 const HANDLE = /^@?([a-z0-9_]{1,32})$/i;
@@ -258,7 +327,8 @@ export interface ProfilePatch {
   link?: string | null;
   location?: string | null;
   isPrivate?: boolean;
-  showNsfw?: boolean;
+  nsfwAccount?: boolean;
+  likesPrivate?: boolean;
   locale?: string;
 }
 
@@ -309,7 +379,8 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
     ["link", "link_url", (v) => v],
     ["location", "location", (v) => v],
     ["isPrivate", "is_private", (v) => (v ? 1 : 0)],
-    ["showNsfw", "show_nsfw", (v) => (v ? 1 : 0)],
+    ["nsfwAccount", "nsfw_account", (v) => (v ? 1 : 0)],
+    ["likesPrivate", "likes_private", (v) => (v ? 1 : 0)],
     ["locale", "locale", (v) => v],
   ];
   for (const [k, col, f] of map) {
@@ -330,3 +401,4 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
 }
 export * from "./admin.ts";
 export * from "./notifications.ts";
+export * from "./settings.ts";

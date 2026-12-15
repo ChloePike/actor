@@ -298,6 +298,28 @@ export async function shelf(ctx: Ctx, cursor: string | undefined, limit: number)
   return { items: await toViews(ctx, rows), next };
 }
 
+/**
+ * Profile "Drama" tab: live series the account owns or appears in (lead or cast), newest first. Gated like the
+ * account's posts. Cursor = series id
+ */
+export async function byAccount(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<Page<SeriesView>> {
+  await graph.assertCanView(ctx, accountId);
+  const c = decodeCursor(cursor);
+  const rows = await many<SeriesRow>(
+    ctx.db.get("content"),
+    `SELECT ${SERIES_COLS} FROM series
+      WHERE status IN ('ongoing', 'completed') AND id IN (
+        SELECT id FROM series INDEXED BY series_owner WHERE owner_id = ?1
+        UNION SELECT id FROM series INDEXED BY series_lead WHERE lead_id = ?1
+        UNION SELECT series_id FROM series_cast INDEXED BY series_cast_character WHERE character_id = ?1)
+      ${c ? "AND id < ?2" : ""} ORDER BY id DESC LIMIT ${c ? "?3" : "?2"}`,
+    ...(c ? [accountId, c[0], limit + 1] : [accountId, limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return { items: await toViews(ctx, page), next: rows.length > limit && last ? encodeCursor([last.id]) : null };
+}
+
 /** Explore "Drama" ranking: same order as the shelf, without the viewer's follow state */
 export async function ranking(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<SeriesCard>> {
   const { rows, next } = await byScore(ctx, cursor, limit);

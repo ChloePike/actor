@@ -15,6 +15,10 @@ export type ErrorCode =
   | "age_restricted"
   | "private_account"
   | "export_expired"
+  | "username_change_too_soon"
+  | "last_sign_in_method"
+  | "identity_in_use"
+  | "likes_private"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -34,6 +38,10 @@ const STATUS: Record<ErrorCode, number> = {
   age_restricted: 403,
   private_account: 403,
   export_expired: 410,
+  username_change_too_soon: 409,
+  last_sign_in_method: 409,
+  identity_in_use: 409,
+  likes_private: 403,
   internal: 500,
 };
 

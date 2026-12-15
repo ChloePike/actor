@@ -1,3 +1,4 @@
+import { dueDeletions } from "@app/domain/accounts";
 import { dueAutoposts } from "@app/domain/characters";
 import { subscriptionTick } from "@app/domain/commerce";
 import { refreshGrowth } from "@app/domain/graph";
@@ -19,8 +20,8 @@ export async function everyMinute(env: Env): Promise<void> {
 }
 
 /**
- * Every 10 minutes: trending scores (posts, series, topics), story and subscription expiry, Character auto-post
- * scheduling; once an hour (the run in the first 10 minutes) the Characters growth ranking.
+ * Every 10 minutes: trending scores (posts, series, topics), story and subscription expiry, account deletions past
+ * their undo period, Character auto-post scheduling; once an hour (the run in the first 10 minutes) the Characters growth ranking.
  */
 export async function everyTenMinutes(env: Env): Promise<void> {
   const now = Date.now();
@@ -44,6 +45,8 @@ export async function everyTenMinutes(env: Env): Promise<void> {
   if (new Date(now).getUTCMinutes() < 10) await refreshGrowth(jobCtx(env));
   await sweepStories(env);
   await subscriptionTick(jobCtx(env));
+  const due = await dueDeletions(jobCtx(env), 100);
+  if (due.length) await env.JOBS.sendBatch(due.map((accountId) => ({ body: { type: "delete.account" as const, accountId }, contentType: "json" as const })));
 
   const jobs = (await dueAutoposts(jobCtx(env))).map((characterId) => ({ body: { type: "character.autopost" as const, characterId, kind: "post" as const }, contentType: "json" as const }));
   for (let i = 0; i < jobs.length; i += 100) await env.JOBS.sendBatch(jobs.slice(i, i + 100));

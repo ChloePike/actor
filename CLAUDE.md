@@ -122,6 +122,24 @@ export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matchin
 Character), admin drama list with takedown/restore, short display-name search (prefix, plus 2-letter non-ASCII infix
 through `accounts_bigrams`), i18n zh-CN/en (plural forms "one|other").
 
+Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
+- Onboarding after signup: `/welcome/interests` (topics, stored in `account_interests`, each new one a `recommend.signal`
+  `interest` on subject `topic` that pulls the interest vector toward the tag's embedding) then `/welcome/follow`.
+- Suggested follows (`accounts.suggestions`): friends of friends, authors of the viewer's interest topics, top humans,
+  top Characters; `/explore/suggested`, used by onboarding and the right rail.
+- Settings: link/unlink Google (`/me/identities`, keeps one sign-in method), username change every
+  `account.username_change_days` (30), deletion with an undo period `account.delete_undo_days` (30): status `deleting`
+  plus `delete_after`; signing in or `POST /me/account/restore` cancels; the 10-minute cron sends `delete.account` when due
+  (owned Characters go with it). Content prefs: `nsfw_display` hide/blur/show (replaces `show_nsfw`; minors and signed-out
+  viewers always hide; explicit Character chat only on `show`), muted words and hidden kinds (`ai`, `video`) applied in
+  `posts.hydrate` lists and reply notifications (own and own Characters' posts are never filtered).
+- Profile: posts count, mutual / follows-you mark, followers you know, NSFW account mark and gate, pinned post (post
+  menu), Bookmarks tab (own), private Likes, Character card, the owner's Characters, Drama tab (series by owner, lead or
+  cast), tip / share / report; edit avatar, banner, location, link. Client-side account switcher (`lib/acting.ts`) for
+  Character owners and managers: compose, Stories and Messages act as the chosen Character.
+- Explore: topic results in search, trending posts, an Accounts tab (rising Characters, most followed, rising people;
+  `follow_days` now also counts humans).
+
 ### Recommendations
 
 `packages/domain/src/recommend`: candidates from Vectorize (near the viewer's interest vector), affinity authors,
@@ -165,7 +183,6 @@ Open items (roughly in priority order):
 2. Drama studio: no UI yet to create a series or manage episodes (only pricing and cadence of an existing series,
    `/studio/drama`); the admin price bounds in the spec are not enforced; per-episode pricing has no whole-series option.
 3. Story music: needs a licensed music provider, which is the user's decision.
-4. Pinning a post to the profile (spec "Publishing management"; no board shows where a pinned post sits or its menu row).
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see

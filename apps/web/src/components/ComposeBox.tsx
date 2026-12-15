@@ -4,6 +4,7 @@ import { Avatar, Button, Chip, Switch } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { api, ApiError } from "../lib/api.ts";
+import { useActing } from "../lib/acting.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 
@@ -13,9 +14,11 @@ export function ComposeBox({ replyTo, compact, onDone }: { replyTo?: string; com
   const qc = useQueryClient();
   const { me } = useSession();
   const chars = useApi<{ items: StudioCharacter[] }>(["me", "characters"], "/me/characters", !compact);
-  const [asId, setAsId] = useState<string | null>(null);
+  const { acting } = useActing();
+  // Starts on the account picked in the switcher; an account marked NSFW starts with the flag on.
+  const [asId, setAsId] = useState<string | null>(compact ? null : acting?.account.id ?? null);
   const [text, setText] = useState("");
-  const [nsfw, setNsfw] = useState(false);
+  const [nsfw, setNsfw] = useState(!compact && !acting && !!me?.nsfwAccount);
   const post = useMutation({
     mutationFn: (draft: boolean) => api<{ id: string }>("/posts", { method: "POST", body: { text, nsfw, replyTo, asAccountId: asId ?? undefined, draft } }),
     onSuccess: (_r, draft) => {

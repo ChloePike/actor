@@ -1,5 +1,6 @@
 import { AdminGoogleSignIn, CompleteSignup, EmailOtpStart, EmailOtpVerify, type AdminAuthConfig, type AdminTokenResponse } from "@app/contracts";
 import { AppError } from "@app/core";
+import * as accounts from "@app/domain/accounts";
 import * as auth from "@app/domain/auth";
 import * as commerce from "@app/domain/commerce";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -29,6 +30,8 @@ async function signIn(c: Context<AppEnv>, accountId: string) {
   const s = await auth.issueSession(ctx, accountId, c.env.TOKEN_SECRET, { userAgent: c.req.header("user-agent"), country: c.req.raw.cf?.country as string | undefined });
   setCookie(c, REFRESH_COOKIE, s.refreshToken, { httpOnly: true, secure: true, sameSite: "Lax", path: "/api/v1/auth", maxAge: auth.REFRESH_TTL_SEC });
   const acct = await ctx.db.get("core").prepare("SELECT username, status FROM accounts WHERE id = ?").bind(accountId).first<{ username: string | null; status: string }>();
+  // Signing in during the deletion undo period restores the account.
+  if (acct?.status === "deleting" && (await accounts.cancelDeletion(ctx, accountId))) acct.status = "active";
   if (acct?.status === "active") await commerce.grantFreeMonthly(ctx, accountId);
   return c.json({ accessToken: s.accessToken, expiresIn: s.expiresIn, account: { id: accountId, username: acct?.username ?? null, needsSignup: acct?.status === "pending" } });
 }

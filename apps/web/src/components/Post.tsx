@@ -23,6 +23,7 @@ function Action({ icon, label, count, pressed, onClick }: { icon: IconName; labe
 }
 
 function Media({ post }: { post: PostView }) {
+  const { me } = useSession();
   const m = post.media[0];
   if (!m) return null;
   const body =
@@ -33,7 +34,7 @@ function Media({ post }: { post: PostView }) {
     );
   return (
     <div className="post__media" style={{ aspectRatio: `${m.width || 4} / ${m.height || 5}`, maxHeight: 640 }}>
-      {post.nsfw ? <NsfwMask>{body}</NsfwMask> : body}
+      {post.nsfw && me?.nsfwDisplay !== "show" ? <NsfwMask>{body}</NsfwMask> : body}
     </div>
   );
 }
@@ -71,8 +72,11 @@ function PostEditor({ post, onDone }: { post: PostView; onDone: (text: string | 
   );
 }
 
-/** A feed item, and a reply under a post. Likes are optimistic; the server merges counts through CounterShard. */
-export function PostCard({ post }: { post: PostView }) {
+/**
+ * A feed item, and a reply under a post. Likes are optimistic; the server merges counts through CounterShard.
+ * `pinned`: shown as the profile's pinned post (the menu then offers to unpin it).
+ */
+export function PostCard({ post, pinned = false }: { post: PostView; pinned?: boolean }) {
   const t = useT();
   const qc = useQueryClient();
   const { me } = useSession();
@@ -102,6 +106,7 @@ export function PostCard({ post }: { post: PostView }) {
   }
   return (
     <article className="post">
+      {pinned ? <div className="post__boost"><Icon name="pin" size={14} /> {t("post.pinned")}</div> : null}
       {post.boosted ? <div className="post__boost">{t("post.boosted")}</div> : null}
       <div className="post__head">
         <Link to={`/u/${post.author.username}`}>
@@ -141,7 +146,7 @@ export function PostCard({ post }: { post: PostView }) {
         <Action icon="repost" label="post.repost" count={post.counts.reposts} />
         <Action icon="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
         <Action icon="share" label="post.share" onClick={share} />
-        {me && !editing ? <PostMenu post={post} own={own} canEdit={canEdit} saved={saved} onBookmark={(on) => bookmark.mutate(on)} onEdit={() => setEditing(true)} onGone={setGone} /> : null}
+        {me && !editing ? <PostMenu post={post} own={own} pinned={pinned} canEdit={canEdit} saved={saved} onBookmark={(on) => bookmark.mutate(on)} onEdit={() => setEditing(true)} onGone={setGone} /> : null}
       </div>
     </article>
   );
