@@ -63,6 +63,8 @@ export interface CreatorView {
   reapplyAt: number | null;
   /** The agreement version an application must accept */
   agreement: string;
+  /** When the current application was sent */
+  appliedAt: number | null;
   decidedAt: number | null;
 }
 /**
@@ -82,6 +84,8 @@ export const ApplyCreator = v.object({ agreement: v.pipe(v.string(), v.minLength
 export const ANALYTICS_RANGES = [7, 30, 90] as const;
 export interface CreatorAnalytics {
   days: number;
+  /** The account the numbers are for (the header names it, for a Character) */
+  displayName: string;
   followers: { total: number; gained: number };
   interactions: { likes: number; replies: number; reposts: number };
   /** Earnings in points by source; null outside the creator program */
@@ -101,7 +105,8 @@ export interface CreatorAnalytics {
   generation: { posts: { items: number; points: number }; chat: { items: number; points: number; reused: number }; points: number } | null;
   /** New followers, and likes + replies + reposts on posts published that day, per UTC day with any, oldest first */
   daily: Array<{ day: string; followers: number; interactions: number }>;
-  topPosts: Array<{ id: string; text: string; views: number; likes: number }>;
+  /** thumb: the first picture, or a video's poster */
+  topPosts: Array<{ id: string; text: string; views: number; likes: number; thumb: string | null }>;
 }
 
 // ---------- Cuts ----------

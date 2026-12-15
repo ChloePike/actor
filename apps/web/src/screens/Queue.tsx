@@ -1,13 +1,15 @@
-import { QUEUE_TABS, type QueueItem, type QueueTab, type StudioCharacter } from "@app/contracts";
+import { QUEUE_TABS, type AiLookInfo, type AiSourceView, type QueueItem, type QueueTab, type StudioCharacter } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, Dialog, Skeleton, Tabs } from "@app/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Button, Chip, Dialog, Icon, Points, Sheet, Skeleton, Tabs, TextField } from "@app/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
+import { ScheduleSheet } from "../components/ComposeExtras.tsx";
 import { PagedList } from "../components/PagedList.tsx";
-import { Empty } from "../components/States.tsx";
-import { QueueCard, QueueEditor, QueueLine } from "../components/Studio.tsx";
+import { Empty, ErrorView } from "../components/States.tsx";
+import { QueueCard, QueueLine, QueueThumb, SaveError, ToggleRow } from "../components/Studio.tsx";
 import { api, ApiError } from "../lib/api.ts";
+import { queueDay } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
@@ -32,10 +34,10 @@ function QueueSkeleton() {
 export default function Queue() {
   const t = useT();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const character = params.get("c");
   const [tab, setTab] = useState<QueueTab>("pending");
-  const [editing, setEditing] = useState<QueueItem | null>(null);
   const [discarding, setDiscarding] = useState<QueueItem | null>(null);
   const chars = useApi<{ items: StudioCharacter[] }>(["me", "characters"], "/me/characters");
   const refresh = () => {
@@ -80,7 +82,7 @@ export default function Queue() {
       >
         {(item) =>
           tab === "scheduled" ? (
-            <QueueLine key={item.id} item={item} showAuthor={!character} onOpen={() => setEditing(item)} />
+            <QueueLine key={item.id} item={item} showAuthor={!character} onOpen={() => navigate(`/studio/queue/${item.id}/edit`)} />
           ) : (
           <QueueCard key={item.id} item={item} showAuthor={!character}>
             {item.status === "draft" && item.ai?.status !== "pending" ? (
@@ -91,7 +93,7 @@ export default function Queue() {
             {item.status === "scheduled" ? <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ id: item.id, action: "publish" })}>{t("studio.queue.publishNow")}</Button> : null}
             {item.status !== "published" && item.ai?.status !== "pending" ? (
               <>
-                <Button size="sm" variant="secondary" onClick={() => setEditing(item)}>{t("studio.queue.edit")}</Button>
+                <Button size="sm" variant="secondary" onClick={() => navigate(`/studio/queue/${item.id}/edit`)}>{t("studio.queue.edit")}</Button>
                 <Button size="sm" variant="secondary" onClick={() => setDiscarding(item)}>{t("studio.queue.discard")}</Button>
               </>
             ) : null}
@@ -99,7 +101,6 @@ export default function Queue() {
           )
         }
       </PagedList>
-      {editing ? <QueueEditor item={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} /> : null}
       {discarding ? (
         <Dialog title={t("studio.queue.discardConfirm")} onClose={() => setDiscarding(null)}>
           <Button disabled={act.isPending} onClick={() => act.mutate({ id: discarding.id, action: "discard" })}>{t("studio.queue.discard")}</Button>
@@ -107,5 +108,133 @@ export default function Queue() {
         </Dialog>
       ) : null}
     </>
+  );
+}
+
+const POLL_MS = 3000;
+
+/**
+ * /studio/queue/:postId/edit (board QueueEdit): text, a Character's picture (swap for one of its unused pictures, or
+ * regenerate from the text, paid by the owner like any picture of the Character), planned time and NSFW flag.
+ */
+export function QueueEdit() {
+  const t = useT();
+  const { postId = "" } = useParams();
+  const q = useQuery({
+    queryKey: ["queue", "item", postId],
+    queryFn: ({ signal }) => api<QueueItem>(`/characters/queue/${postId}`, { signal }),
+    refetchInterval: (x) => (x.state.data?.picture === "generating" ? POLL_MS : false),
+  });
+  if (q.isPending) return <QueueEditSkeleton />;
+  if (!q.data) return <><PageHeader back title={t("studio.queue.edit")} /><ErrorView error={q.error} onRetry={() => void q.refetch()} /></>;
+  return <QueueEditForm key={q.data.id} item={q.data} />;
+}
+
+function QueueEditSkeleton() {
+  return (
+    <div className="wizard" aria-hidden>
+      <header className="wizard-top"><Skeleton width={40} height={12} /><Skeleton width={60} height={14} /><span /></header>
+      <div className="wizard-field"><Skeleton height={96} /></div>
+      <div className="wizard-label"><Skeleton width={40} height={10} /></div>
+      <div style={{ padding: "0 16px" }}><Skeleton width={120} height={120} /></div>
+    </div>
+  );
+}
+
+function QueueEditForm({ item }: { item: QueueItem }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [text, setText] = useState(item.text);
+  const [when, setWhen] = useState<number | null>(item.publishAt ? Date.parse(item.publishAt) : null);
+  const [nsfw, setNsfw] = useState(item.nsfw);
+  const [swap, setSwap] = useState<AiSourceView | null>(null);
+  const [sheet, setSheet] = useState<"schedule" | "library" | null>(null);
+  const character = item.author.kind === "character";
+  const price = useApi<AiLookInfo>(["ai", "looks", item.author.id, "info"], `/ai/looks/${item.author.id}/info`, character);
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: ["queue"] });
+    navigate(-1);
+  };
+  const save = useMutation({
+    mutationFn: () => api(`/characters/queue/${item.id}`, { method: "PATCH", body: { text, nsfw, publishAt: when ? new Date(when).toISOString() : null, ...(swap ? { pictureKey: swap.key } : {}) } }),
+    onSuccess: done,
+  });
+  const regenerate = useMutation({
+    mutationFn: () => api(`/characters/queue/${item.id}/picture`, { method: "POST" }),
+    onSuccess: () => {
+      setSwap(null);
+      void qc.invalidateQueries({ queryKey: ["queue", "item", item.id] });
+    },
+  });
+  const generating = item.picture === "generating" || regenerate.isPending;
+  const hasMedia = !!item.media.length || !!swap;
+  const at = when ? queueDay(when, t).join(" ") : t("studio.queue.noTime");
+  return (
+    <form className="wizard" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+      <header className="wizard-top">
+        <button type="button" className="wizard-top__side" onClick={() => navigate(-1)}>{t("common.cancel")}</button>
+        <h1>{t("studio.queue.edit")}</h1>
+        <span style={{ display: "flex", justifyContent: "flex-end" }}>
+          <Button type="submit" size="sm" disabled={save.isPending || generating || (!text.trim() && !hasMedia)}>{t("common.save")}</Button>
+        </span>
+      </header>
+      <div className="wizard-field"><TextField label={t("studio.queue.text")} hint={`${text.length} / 2000`} value={text} onChange={(v) => setText(v.slice(0, 2000))} multiline /></div>
+      {character ? (
+        <>
+          <div className="wizard-label">{t("studio.queue.image")}</div>
+          <div className="queue-edit__picture">
+            {swap ? (
+              <span className="queue-thumb" style={{ width: 120, height: 120, borderRadius: 16 }}><img src={swap.url} alt="" /></span>
+            ) : item.media[0]?.kind === "image" ? (
+              <QueueThumb item={item} size={120} />
+            ) : (
+              <span className="queue-thumb" role="img" aria-label={t("studio.queue.noImage")} style={{ width: 120, height: 120, borderRadius: 16 }} />
+            )}
+          </div>
+          {generating ? <div className="wizard-hint" role="status">{t("studio.queue.generating")}</div> : item.picture === "failed" ? <div className="wizard-hint" role="status">{t("studio.queue.generateFailed")}</div> : null}
+          <div className="queue-edit__actions">
+            <Button variant="secondary" disabled={generating} onClick={() => setSheet("library")}>{t("studio.queue.swap")}</Button>
+            <Button variant="secondary" disabled={generating || !text.trim()} onClick={() => regenerate.mutate()}>
+              {t("studio.queue.regenerate")} · {price.data ? <Points value={price.data.pointsPerImage} size={14} /> : null}
+            </Button>
+          </div>
+          <SaveError error={regenerate.error} />
+        </>
+      ) : null}
+      <button type="button" className="set-row queue-edit__when" onClick={() => setSheet("schedule")}>
+        <span className="set-row__icon"><Icon name="calendar" size={18} /></span>
+        <span className="set-row__label">{t("studio.queue.publishAt")}</span>
+        <span className="set-row__value">{at}</span>
+        <Icon name="back" size={18} className="flip set-row__chev" />
+      </button>
+      <ToggleRow icon="eye-off" label={t("compose.nsfw")} hint={t("studio.queue.nsfwHint")} checked={nsfw} onChange={setNsfw} />
+      {save.error instanceof ApiError ? <div className="wizard-error" role="alert">{t(save.error.messageKey)}</div> : null}
+      {sheet === "schedule" ? <ScheduleSheet value={when} onChange={setWhen} onClose={() => setSheet(null)} /> : null}
+      {sheet === "library" ? <PictureLibrary characterId={item.author.id} onPick={(p) => { setSwap(p); setSheet(null); }} onClose={() => setSheet(null)} /> : null}
+    </form>
+  );
+}
+
+/** The Character's unused pictures that passed the scan, to swap a queued post's picture for */
+function PictureLibrary({ characterId, onPick, onClose }: { characterId: string; onPick: (p: AiSourceView) => void; onClose: () => void }) {
+  const t = useT();
+  return (
+    <Sheet title={t("studio.queue.library")} onClose={onClose}>
+      <div className="ai-library" style={{ padding: "0 16px 16px" }}>
+        <PagedList<AiSourceView>
+          queryKey={["character", characterId, "pictures"]}
+          path={`/characters/${characterId}/pictures`}
+          skeleton={[0, 1, 2].map((i) => <span key={`s${i}`} className="ai-library__item"><Skeleton height={120} /></span>)}
+          empty={<Empty icon="images" title="studio.queue.libraryEmpty" />}
+        >
+          {(p) => (
+            <button key={p.key} type="button" className="ai-library__item" onClick={() => onPick(p)}>
+              <img src={p.url} alt="" loading="lazy" />
+            </button>
+          )}
+        </PagedList>
+      </div>
+    </Sheet>
   );
 }

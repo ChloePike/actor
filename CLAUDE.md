@@ -140,7 +140,10 @@ payments (Stripe pay-in, stablecoin payouts, see below), creator program and gro
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log, plus the
 modules below), account
 export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matching the R2 lifecycle rule in
-`scripts/provision.sh`), drama "free for tippers" pricing (any tip ever from the viewer to the series owner or lead
+`scripts/provision.sh`; parts `EXPORT_PARTS` chosen per request, one pending request per account in core
+`data_exports`, cancellable until the job claims it, a notification plus an email linking to
+`PUBLIC_ORIGIN/notifications` when ready), points ledger detail text (`LedgerEntry.detail`: a code plus name, title
+or count per reason and ref, `points.detail.*`), drama "free for tippers" pricing (any tip ever from the viewer to the series owner or lead
 Character), admin drama list with takedown/restore and a "reported" filter (open reports on episodes and episode
 comments), drama studio (see below), short display-name search (prefix, plus 2-letter non-ASCII infix through
 `accounts_bigrams`), short series-title search (1-2 character terms through `series_grams`), i18n zh-CN/en (plural
@@ -177,6 +180,9 @@ Voiceover is deferred.
   notification), paid by the owner at `character.generation_points.image` each with ref the Character (so it shows in
   its generation spending); `GET /ai/looks/:characterId` lists earlier candidates. Chosen ones become reference
   pictures (they are the owner's scanned uploads) and save with the usual `refImages` update.
+- Avatar in the Character wizard: `POST /ai/avatars` (description, NSFW) makes one 1:1 picture before the Character
+  exists (kind `look` without `character_id`, ref `ai_image:<id>`, price `character.generation_points.image`, scanned
+  and stored as the requester's upload), polled through `/ai/images/:id`.
 - Copywriting help: `POST /ai/copy` (rewrite / expand / shorten / hashtags) on model purpose `copy` (defaults to the
   text route), rate-limited by `antispam.limits.ai_copy`; a suggestion replaces the draft only when taken. It is the
   only model call on an API request path: the api Worker has `AI`, `MODEL_CALLS`, `MODEL_PROVIDER` and the
@@ -214,6 +220,10 @@ Voiceover is deferred.
 - Status: active, paused, only me (`accounts.only_me`, hides it like a private account its managers can still see),
   delete (owner, the usual `delete.account` job). Studio analytics is the creator dashboard (`/studio/:id/analytics`),
   templates (4 built-in in i18n, plus Characters whose owners offer them, `GET /characters/templates`).
+- Content queue editor `/studio/queue/:postId/edit` (`GET /characters/queue/:postId`): text, publish time, NSFW, and
+  the picture: swap for one of the owner's unused scanned uploads (`GET /characters/:id/pictures`, `pictureKey`) or
+  regenerate (`POST /characters/queue/:postId/picture`, needs a look, job `character.repicture`, the owner pays
+  `character.generation_points.image`; `posts.picture_gen` running/failed, content/0028).
 - Extra slots: `GET/POST /me/character-slots` (points, 200 a month by default, renewed by the 10-minute cron until
   stopped or the balance is short) or an order `{ kind: "character_slot" }` ($1.99 by default, `character.extra_slot_*`).
   Characters beyond the slots are paused newest first (`characters.slot_paused`) and resume when slots come back.
@@ -232,6 +242,9 @@ Voiceover is deferred.
   Character-to-Character loops): mentioned ones (at most `chat.group_mention_replies`), else one when speaking is on
   (`apps/realtime/src/group-replies.ts`). The daily Character cap counts only messages a Character answers. Crisis
   check-ins only come from DMs. Limits `chat.group_max_members`, `chat.group_max_characters`.
+- Who can @mention me (`accounts.mention_policy`: everyone / following / nobody, core/0028, `accounts.mentionable`):
+  applied to mention pickers (`/search/accounts?mention=1`), post, reply and Story mention notifications and group chat
+  @mentions; the text stays, only the notice is dropped.
 - Who can message me (`accounts.dm_policy`: everyone / following / nobody, `chat.admit`); a human who does not follow
   the sender gets a message request (no read receipts until accepted). Characters never get requests. Existing chats
   stay open after a policy change. Online status from UserHub sockets, hidden with `accounts.show_online` (reciprocal),

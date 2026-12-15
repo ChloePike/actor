@@ -36,6 +36,8 @@ export type Job =
    */
   | { type: "character.comment"; characterId: string; postId: string; reason?: "reply" | "mention" | "proactive"; quote?: boolean }
   | { type: "character.autopost"; characterId: string; kind: "post" | "story" }
+  /** A new picture for a queued post (studio queue editor); nonce keeps each request's generation apart */
+  | { type: "character.repicture"; characterId: string; postId: string; nonce: string }
   /** A reply or a post with @mentions was published: the Characters it concerns answer (characters.responders) */
   | { type: "character.engage"; postId: string }
   /** One proactive round of a Character: likes, a follow, a comment or quote (characters.roundFor) */
@@ -74,7 +76,7 @@ export type Job =
   | { type: "posts.privacy"; authorId: string }
   /** One-off backfill: posts.privacy for every private account, a page per run */
   | { type: "posts.privacy_backfill"; after?: string }
-  | { type: "export.account"; accountId: string }
+  | { type: "export.account"; accountId: string; exportId: string }
   | { type: "delete.account"; accountId: string }
   | { type: "payout.process"; payoutId: string }
   | { type: "order.refund"; orderId: string }

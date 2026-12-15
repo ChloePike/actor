@@ -1,3 +1,5 @@
+import type { Translate } from "@app/i18n";
+
 /** Locale-aware relative time using Intl (no copy in code). */
 export function relativeTime(iso: string | number, locale = document.documentElement.lang || undefined): string {
   const t = typeof iso === "number" ? iso : Date.parse(iso);
@@ -76,4 +78,18 @@ export function plannedTime(ms: number, locale = document.documentElement.lang |
 export function localInputValue(ms: number): string {
   const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
   return d.toISOString().slice(0, 16);
+}
+
+/** "Today 21:00", "Tomorrow 08:30", else a short weekday or date with the time */
+export function queueDay(ms: number, t: Translate): [string, string] {
+  const day = (x: number) => Math.floor((x - new Date(x).getTimezoneOffset() * 60_000) / 86_400_000);
+  const diff = day(ms) - day(Date.now());
+  const locale = document.documentElement.lang || undefined;
+  const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms);
+  const date =
+    diff === 0 ? t("studio.queue.day.today")
+    : diff === 1 ? t("studio.queue.day.tomorrow")
+    : diff > 1 && diff < 7 ? new Intl.DateTimeFormat(locale, { weekday: "short" }).format(ms)
+    : new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric" }).format(ms);
+  return [date, time];
 }

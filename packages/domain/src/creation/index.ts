@@ -5,7 +5,8 @@
  *
  * Every generation is paid up front by the requester (ledger reason `generation`): pictures `creation.image_points`
  * each (ref `ai_image:<id>`), a video `creation.video_points` (ref `ai_video:<id>`), a look candidate the Character's
- * `character.generation_points.image` (ref the Character, so it counts as the owner's spending on it). The
+ * `character.generation_points.image` (ref the Character, so it counts as the owner's spending on it; an avatar made
+ * in the creation wizard, before the Character exists, is a look without one, ref `ai_image:<id>`). The
  * `creation.image` / `creation.video` jobs generate, scan and store the results as the requester's own uploads and
  * refund what failed (or everything on cancel before the job started).
  */
@@ -69,8 +70,9 @@ export async function lookPoints(ctx: Ctx): Promise<number> {
   return Math.max(0, points.image);
 }
 
+// A look without a Character is an avatar for one still being created: no Character to count it against yet.
 const refOf = (r: Pick<GenerationRow, "id" | "kind" | "character_id">) =>
-  r.kind === "look" ? { type: "character", id: r.character_id! } : { type: r.kind === "video" ? "ai_video" : "ai_image", id: r.id };
+  r.kind === "look" && r.character_id ? { type: "character", id: r.character_id } : { type: r.kind === "video" ? "ai_video" : "ai_image", id: r.id };
 
 async function views(ctx: Ctx, rows: GenerationRow[]): Promise<AiGenerationView[]> {
   const stored = rows.flatMap((r) => JSON.parse(r.items) as StoredItem[]);
@@ -210,6 +212,25 @@ export async function startLook(ctx: Ctx, ownerId: string, characterId: string, 
     count: input.count,
     nsfw: c.nsfw,
     points: (await lookPoints(ctx)) * input.count,
+    source_key: null,
+  });
+}
+
+/**
+ * An avatar for a Character that does not exist yet (the creation wizard): one square picture from a description,
+ * stored as a look generation without a Character and paid like a look candidate. The picture is the requester's own
+ * scanned upload, so it goes in as the new Character's avatarKey.
+ */
+export async function startAvatar(ctx: Ctx, accountId: string, input: { description: string; nsfw: boolean }): Promise<AiGenerationView> {
+  return start(ctx, {
+    kind: "look",
+    account_id: accountId,
+    character_id: null,
+    prompt: input.description,
+    aspect: "1:1",
+    count: 1,
+    nsfw: input.nsfw ? 1 : 0,
+    points: await lookPoints(ctx),
     source_key: null,
   });
 }
@@ -364,13 +385,13 @@ async function listed(ctx: Ctx, where: string[], args: unknown[], cursor: string
   return { items: await views(ctx, rows), next: rows.length === limit ? encodeCursor([rows.at(-1)!.id]) : null };
 }
 
-/** The requester's own pictures that passed the scan, newest first: what a generation can start from */
-export async function sources(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<Page<AiSourceView>> {
+/** The requester's own pictures that passed the scan, newest first: what a generation can start from; `unused`: only those nothing holds */
+export async function sources(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number, opts: { unused?: boolean } = {}): Promise<Page<AiSourceView>> {
   const c = decodeCursor(cursor);
   const rows = await many<{ key: string; width: number | null; height: number | null; created_at: number }>(
     ctx.db.get("content"),
     `SELECT key, width, height, created_at FROM media INDEXED BY media_owner_recent
-      WHERE owner_id = ? AND kind = 'image' AND status = 'ready' AND moderation = 'ok' AND key LIKE 'u/%'
+      WHERE owner_id = ? AND kind = 'image' AND status = 'ready' AND moderation = 'ok' AND key LIKE 'u/%' ${opts.unused ? "AND ref IS NULL" : ""}
         ${c ? "AND (created_at, key) < (?, ?)" : ""}
       ORDER BY created_at DESC, key DESC LIMIT ?`,
     accountId,

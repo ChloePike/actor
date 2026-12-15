@@ -166,6 +166,14 @@ export interface NotificationView {
   decision?: DecisionSummary;
 }
 
+/** What a data export can hold; each is a switch on the export screen */
+export const EXPORT_PARTS = ["content", "messages", "characters", "money"] as const;
+export type ExportPart = (typeof EXPORT_PARTS)[number];
+/** POST /me/export */
+export const DataExportRequest = v.object({ parts: v.pipe(v.array(v.picklist(EXPORT_PARTS)), v.minLength(1), v.maxLength(EXPORT_PARTS.length)) });
+/** GET /me/export: the export being packed, if any; `email` is where the link is sent when it is done */
+export interface DataExportView { id: string; parts: ExportPart[]; status: "pending" | "running"; createdAt: number; email: string | null }
+
 /** GET /me/exports/:id/url: a short-lived link to a data export (subjectId of its export_ready notification) */
 export interface ExportDownloadView { url: string; expiresAt: number }
 
