@@ -8,4 +8,5 @@ export { Tabs, BottomNav, type BottomNavKey } from "./components/Navigation.tsx"
 export { NsfwMask, Skeleton, EmptyState, Points, StoryProgress } from "./components/Media.tsx";
 export { MessageBubble, MessageMeta, Composer, type MessageStatus } from "./components/Chat.tsx";
 export { Sheet, MenuRow, Dialog } from "./components/Overlay.tsx";
+export { DataTable, Tag, SideNav, type Column, type SideNavItem } from "./components/Table.tsx";
 export { cx } from "./components/cx.ts";

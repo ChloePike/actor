@@ -14,6 +14,7 @@ async function partner(c: Context<AppEnv>, scope: string) {
   const tok = c.req.header("authorization")?.replace(/^Bearer /, "") ?? "";
   const claims = await oidc.verifyAccessToken(oidcKeys(c), tok);
   if (!claims || !claims.scopes.has(scope)) throw new AppError("unauthorized");
+  await oidc.assertClientActive(c.get("ctx"), claims.clientId);
   return claims;
 }
 

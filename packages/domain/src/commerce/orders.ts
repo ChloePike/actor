@@ -3,7 +3,7 @@
  * Prices are resolved on the server; the client only names a SKU. Fulfillment runs from the
  * provider webhook and is idempotent at every step, so the provider may redeliver freely.
  */
-import type { Catalog, CheckoutView, OrderItem, OrderView, Plan, PointsPack, SubscriptionView } from "@app/contracts";
+import type { AdminOrderView, AdminPlanView, Catalog, CheckoutView, OrderItem, OrderView, Plan, PlanInput, PointsPack, SubscriptionView } from "@app/contracts";
 import { AppError, newId, type PaymentEvent } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import type { TierEntitlements } from "../config/index.ts";
@@ -317,4 +317,44 @@ export async function subscriptionsOf(ctx: Ctx, accountId: string): Promise<Subs
     accountId, ctx.now,
   );
   return rows.map((r) => ({ id: r.id, planId: r.plan_id, tier: r.tier, start: r.current_start, end: r.current_end }));
+}
+
+// ---------- Admin ----------
+
+/** Newest first; cursor = the last order id seen. */
+export async function adminOrders(ctx: Ctx, f: { accountId?: string; before?: string }, limit: number): Promise<Array<Omit<AdminOrderView, "username">>> {
+  const where = [f.accountId ? "account_id = ?" : null, f.before ? "id < ?" : null].filter(Boolean).join(" AND ");
+  const params = [f.accountId, f.before].filter((x): x is string => !!x);
+  const rows = await many<OrderRow>(ctx.db.get("commerce"), `SELECT * FROM orders ${where ? `WHERE ${where}` : ""} ORDER BY id DESC LIMIT ?`, ...params, limit);
+  return rows.map((o) => ({
+    id: o.id,
+    kind: o.kind,
+    sku: o.sku,
+    quantity: o.quantity,
+    amountMinor: o.amount_minor,
+    currency: o.currency,
+    status: o.status,
+    createdAt: o.created_at,
+    paidAt: o.paid_at,
+    accountId: o.account_id,
+    provider: o.provider,
+  }));
+}
+
+/** Every plan, inactive ones included. Primary, so an edit shows up on the next read. */
+export async function adminPlans(ctx: Ctx): Promise<AdminPlanView[]> {
+  const rows = await many<{ id: string; tier: number; period: "month" | "year"; period_days: number; price_minor: number; currency: string; active: number }>(
+    ctx.db.primary("commerce"),
+    "SELECT id, tier, period, period_days, price_minor, currency, active FROM plans ORDER BY tier, period_days",
+  );
+  return rows.map((p) => ({ id: p.id, tier: p.tier, period: p.period, periodDays: p.period_days, priceMinor: p.price_minor, currency: p.currency, active: !!p.active }));
+}
+
+export async function savePlan(ctx: Ctx, id: string, plan: PlanInput): Promise<void> {
+  await run(
+    ctx.db.primary("commerce"),
+    `INSERT INTO plans (id, tier, period, period_days, price_minor, currency, active) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET tier = excluded.tier, period = excluded.period, period_days = excluded.period_days, price_minor = excluded.price_minor, currency = excluded.currency, active = excluded.active`,
+    id, plan.tier, plan.period, plan.periodDays, plan.priceMinor, plan.currency, plan.active ? 1 : 0,
+  );
 }

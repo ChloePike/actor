@@ -1,4 +1,5 @@
-import type { Job } from "@app/core";
+import { newId, type Job } from "@app/core";
+import { SYSTEM_REPORTER } from "@app/domain/moderation";
 import { one } from "@app/db";
 import { blockingLabels, logBlock, markMediaClean, scanSource, takeDownMedia } from "@app/domain/moderation";
 import { workersAiImageModerator, workersAiModerator } from "../adapters/ai.ts";
@@ -49,7 +50,12 @@ export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan"
     if (!p?.text) return;
     const blocked = await blockingLabels(ctx, await mod.check({ kind: "text", content: p.text }));
     if (!blocked.length) return;
-    await env.DB_CONTENT.prepare("UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ?").bind(Date.now(), job.id).run();
+    // The block is also filed as a report so staff can review it in the moderation queue and restore false positives.
+    const now = Date.now();
+    await env.DB_CONTENT.batch([
+      env.DB_CONTENT.prepare("UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ?").bind(now, job.id),
+      env.DB_CONTENT.prepare("INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, 'post', ?, ?, ?)").bind(newId(now), SYSTEM_REPORTER, job.id, `ai: ${blocked.join(", ")}`.slice(0, 500), now),
+    ]);
     await logBlock(ctx, "post", job.id, p.author_id, blocked);
   }
   // Message scanning plugs in here.

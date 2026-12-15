@@ -1,0 +1,107 @@
+/** Admin console lookups. Staff-only, so they read from the primary: a moderator acting on stale data is worse than a slower page. */
+import type { AdminAccountDetail, AdminAccountRow, Page } from "@app/contracts";
+import { decodeCursor, encodeCursor } from "@app/core";
+import { many, one, placeholders } from "@app/db";
+import type { Ctx } from "../context.ts";
+import type { AccountRow } from "./index.ts";
+
+type ListRow = Pick<AccountRow, "id" | "kind" | "username" | "display_name" | "verified" | "tier" | "status" | "role" | "followers" | "created_at">;
+const LIST_COLS = "id, kind, username, display_name, verified, tier, status, role, followers, created_at";
+
+function toRow(r: ListRow): AdminAccountRow {
+  return { id: r.id, kind: r.kind, username: r.username, displayName: r.display_name, verified: r.verified, tier: r.tier, status: r.status, role: r.role, followers: r.followers, createdAt: r.created_at };
+}
+
+export interface AdminAccountFilter {
+  q?: string;
+  kind?: AccountRow["kind"];
+  status?: AccountRow["status"];
+  cursor?: string;
+}
+
+/**
+ * - email: exact match on identities (one page, an email maps to few accounts)
+ * - text: exact account ID or username prefix on the unique index, cursor = username
+ * - none: newest first, cursor = id
+ */
+export async function adminSearch(ctx: Ctx, f: AdminAccountFilter, limit: number): Promise<Page<AdminAccountRow>> {
+  const db = ctx.db.primary("core");
+  const where: string[] = [];
+  const args: unknown[] = [];
+  if (f.kind) {
+    where.push("kind = ?");
+    args.push(f.kind);
+  }
+  if (f.status) {
+    where.push("status = ?");
+    args.push(f.status);
+  }
+  const q = f.q?.trim().toLowerCase();
+
+  if (q && q.includes("@") && !q.startsWith("@")) {
+    const ids = await many<{ account_id: string }>(db, "SELECT DISTINCT account_id FROM identities WHERE email = ? LIMIT 20", q);
+    if (!ids.length) return { items: [], next: null };
+    const rows = await many<ListRow>(db, `SELECT ${LIST_COLS} FROM accounts WHERE id IN (${placeholders(ids.length)}) ${where.length ? `AND ${where.join(" AND ")}` : ""}`, ...ids.map((i) => i.account_id), ...args);
+    return { items: rows.map(toRow), next: null };
+  }
+
+  const c = decodeCursor(f.cursor);
+  if (q) {
+    const handle = q.replace(/^@/, "");
+    // Usernames are [a-z0-9_], all of which sort below "~".
+    where.push("(id = ? OR (username >= ? AND username < ?))");
+    args.push(handle, handle, `${handle}~`);
+    if (c) {
+      where.push("username > ?");
+      args.push(c[0]);
+    }
+    const rows = await many<ListRow>(db, `SELECT ${LIST_COLS} FROM accounts WHERE ${where.join(" AND ")} ORDER BY username LIMIT ?`, ...args, limit + 1);
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    return { items: page.map(toRow), next: rows.length > limit && last?.username ? encodeCursor([last.username]) : null };
+  }
+
+  if (c) {
+    where.push("id < ?");
+    args.push(c[0]);
+  }
+  const rows = await many<ListRow>(db, `SELECT ${LIST_COLS} FROM accounts ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`, ...args, limit + 1);
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return { items: page.map(toRow), next: rows.length > limit && last ? encodeCursor([last.id]) : null };
+}
+
+/** Core-database part of the account detail; the route adds points, creator status and report count from their modules. */
+export async function adminDetail(ctx: Ctx, id: string): Promise<Omit<AdminAccountDetail, "points" | "creator" | "openReports"> | null> {
+  const db = ctx.db.primary("core");
+  const a = await one<ListRow & { birthday: string | null; owner_id: string | null }>(db, `SELECT ${LIST_COLS}, birthday, owner_id FROM accounts WHERE id = ?`, id);
+  if (!a) return null;
+  const [emails, owned, ch, owner] = await Promise.all([
+    many<{ email: string }>(db, "SELECT DISTINCT email FROM identities WHERE account_id = ? AND email IS NOT NULL", id),
+    one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM accounts WHERE owner_id = ?", id),
+    a.kind === "character"
+      ? one<{ review_status: "pending" | "approved" | "rejected"; review_note: string | null; nsfw: number }>(db, "SELECT review_status, review_note, nsfw FROM characters WHERE account_id = ?", id)
+      : Promise.resolve(null),
+    a.owner_id ? one<{ id: string; username: string | null }>(db, "SELECT id, username FROM accounts WHERE id = ?", a.owner_id) : Promise.resolve(null),
+  ]);
+  return {
+    ...toRow(a),
+    emails: emails.map((e) => e.email),
+    birthday: a.birthday,
+    characters: owned?.n ?? 0,
+    character: ch ? { owner, reviewStatus: ch.review_status, reviewNote: ch.review_note, nsfw: !!ch.nsfw } : null,
+  };
+}
+
+/** Usernames for a set of account IDs (admin tables show handles, not IDs) */
+export async function usernames(ctx: Ctx, ids: string[]): Promise<Map<string, string | null>> {
+  const uniq = [...new Set(ids)];
+  const out = new Map<string, string | null>();
+  // D1 binds at most 100 parameters per statement
+  for (let i = 0; i < uniq.length; i += 100) {
+    const chunk = uniq.slice(i, i + 100);
+    const rows = await many<{ id: string; username: string | null }>(ctx.db.get("core"), `SELECT id, username FROM accounts WHERE id IN (${placeholders(chunk.length)})`, ...chunk);
+    for (const r of rows) out.set(r.id, r.username);
+  }
+  return out;
+}

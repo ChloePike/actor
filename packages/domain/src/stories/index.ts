@@ -73,7 +73,7 @@ export async function rings(ctx: Ctx, followeeIds: string[]): Promise<StoryRingV
     db,
     `SELECT s.author_id, COUNT(*) AS total, COUNT(v.viewer_id) AS seen
        FROM stories s LEFT JOIN story_views v ON v.story_id = s.id AND v.viewer_id = ?
-      WHERE s.author_id IN (${placeholders(ids.length)}) AND s.expires_at > ?
+      WHERE s.author_id IN (${placeholders(ids.length)}) AND s.expires_at > ? AND s.removed_at IS NULL
       GROUP BY s.author_id`,
     viewer,
     ...ids,
@@ -128,7 +128,7 @@ export async function reel(ctx: Ctx, username: string): Promise<StoryReelView> {
       ctx.db.get("content"),
       `SELECT s.id, s.media, s.nsfw, s.views, s.created_at, v.viewer_id IS NOT NULL AS seen
          FROM stories s LEFT JOIN story_views v ON v.story_id = s.id AND v.viewer_id = ?
-        WHERE s.author_id = ? AND s.expires_at > ?
+        WHERE s.author_id = ? AND s.expires_at > ? AND s.removed_at IS NULL
         ORDER BY s.id LIMIT 100`,
       viewer,
       author.id,
@@ -166,7 +166,7 @@ function mediaView(ctx: Ctx, m: StoredMedia): MediaView {
 export async function markSeen(ctx: Ctx, viewerId: string, storyId: string): Promise<void> {
   const db = ctx.db.get("content");
   await batch(db, [
-    stmt(db, "INSERT OR IGNORE INTO story_views (story_id, viewer_id, created_at) SELECT id, ?, ? FROM stories WHERE id = ? AND expires_at > ?", viewerId, ctx.now, storyId, ctx.now),
+    stmt(db, "INSERT OR IGNORE INTO story_views (story_id, viewer_id, created_at) SELECT id, ?, ? FROM stories WHERE id = ? AND expires_at > ? AND removed_at IS NULL", viewerId, ctx.now, storyId, ctx.now),
     stmt(db, "UPDATE stories SET views = views + 1 WHERE id = ? AND author_id <> ? AND changes() = 1", storyId, viewerId),
   ]);
 }

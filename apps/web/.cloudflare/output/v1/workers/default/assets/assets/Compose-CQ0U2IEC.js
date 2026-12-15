@@ -1,1 +1,0 @@
-import{P as e,o as t}from"./index-C4skUffG.js";import{l as n}from"./react-Bb8fVaev.js";import{t as r}from"./ComposeBox-CRg-ooFF.js";import{s as i}from"./query-CNi-Rgbb.js";var a=i();function o(){let i=e(),o=n();return(0,a.jsxs)(a.Fragment,{children:[(0,a.jsx)(t,{back:!0,title:i(`nav.compose`)}),(0,a.jsx)(r,{onDone:()=>o(`/`)})]})}export{o as default};

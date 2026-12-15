@@ -211,3 +211,4 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
   if (patch.isPrivate === false) await graph.acceptAllFollowRequests(ctx, targetId);
   await ctx.jobs.dispatch({ type: "search.index", postId: `account:${targetId}` });
 }
+export * from "./admin.ts";

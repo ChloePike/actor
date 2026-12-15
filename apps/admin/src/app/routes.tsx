@@ -1,0 +1,35 @@
+import { createBrowserRouter, useRouteError } from "react-router";
+import { Shell } from "../components/Shell.tsx";
+import { ErrorView } from "../components/States.tsx";
+import { RequireStaff } from "./guards.tsx";
+
+const screen = (load: () => Promise<{ default: React.ComponentType }>) => async () => ({ Component: (await load()).default });
+
+function RouteError() {
+  return <ErrorView error={useRouteError()} onRetry={() => location.reload()} />;
+}
+
+export const router = createBrowserRouter([
+  { path: "/login", lazy: screen(() => import("../screens/Login.tsx")) },
+  { path: "/auth/google", lazy: screen(() => import("../screens/GoogleCallback.tsx")) },
+  {
+    element: <RequireStaff />,
+    errorElement: <RouteError />,
+    children: [
+      {
+        element: <Shell />,
+        children: [
+          { path: "/accounts", lazy: screen(() => import("../screens/Accounts.tsx")) },
+          { path: "/moderation", lazy: screen(() => import("../screens/Moderation.tsx")) },
+          { path: "/orders", lazy: screen(() => import("../screens/Orders.tsx")) },
+          { path: "/plans", lazy: screen(() => import("../screens/Plans.tsx")) },
+          { path: "/payouts", lazy: screen(() => import("../screens/Payouts.tsx")) },
+          { path: "/creators", lazy: screen(() => import("../screens/Creators.tsx")) },
+          { path: "/oidc", lazy: screen(() => import("../screens/OidcClients.tsx")) },
+          { path: "/config", lazy: screen(() => import("../screens/Config.tsx")) },
+          { path: "*", element: null },
+        ],
+      },
+    ],
+  },
+]);

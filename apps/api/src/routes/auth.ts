@@ -1,4 +1,4 @@
-import { CompleteSignup, EmailOtpStart, EmailOtpVerify } from "@app/contracts";
+import { AdminGoogleSignIn, CompleteSignup, EmailOtpStart, EmailOtpVerify, type AdminAuthConfig, type AdminTokenResponse } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as auth from "@app/domain/auth";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -73,4 +73,66 @@ export const authRoutes = router()
   .post("/realtime-ticket", async (c) => {
     const me = viewerOf(c);
     return c.json({ ticket: await auth.realtimeTicket(me.id, c.get("sessionId") ?? "", c.env.TOKEN_SECRET, Date.now()) });
+  });
+
+/**
+ * Admin console sign-in, under /api/v1/admin/auth so it shares the admin CORS policy.
+ * Same OTP and Google flows, but unknown identities are refused instead of creating an account, and only
+ * active admin / moderator accounts get a session. The refresh cookie is separate from the app's (own name,
+ * path limited to these routes), so signing out of one never signs out of the other. The console must be
+ * same-site with the API (admin.<host>) for the SameSite=Strict cookie to be sent.
+ */
+const ADMIN_REFRESH_COOKIE = "sp_admin_rt";
+const ADMIN_COOKIE_PATH = "/api/v1/admin/auth";
+
+async function staffSignIn(c: Context<AppEnv>, accountId: string) {
+  const ctx = c.get("ctx");
+  const staff = await auth.staffAccount(ctx, accountId);
+  const s = await auth.issueSession(ctx, accountId, c.env.TOKEN_SECRET, { userAgent: c.req.header("user-agent"), country: c.req.raw.cf?.country as string | undefined });
+  setCookie(c, ADMIN_REFRESH_COOKIE, s.refreshToken, { httpOnly: true, secure: true, sameSite: "Strict", path: ADMIN_COOKIE_PATH, maxAge: auth.REFRESH_TTL_SEC });
+  return c.json<AdminTokenResponse>({ accessToken: s.accessToken, expiresIn: s.expiresIn, account: staff });
+}
+
+export const adminAuthRoutes = router()
+  .get("/config", (c) => c.json<AdminAuthConfig>({ googleClientId: c.env.GOOGLE_CLIENT_ID, turnstileSiteKey: c.env.TURNSTILE_SITE_KEY }))
+  .post("/email/start", async (c) => {
+    await limit(c, c.env.RL_AUTH);
+    const input = await body(c, EmailOtpStart);
+    await turnstile(c, input.turnstileToken);
+    await auth.startEmailOtp(c.get("ctx"), input.email, c.req.header("accept-language")?.split(",")[0] ?? "zh-CN");
+    return c.body(null, 204);
+  })
+  .post("/email/verify", async (c) => {
+    await limit(c, c.env.RL_AUTH);
+    const input = await body(c, EmailOtpVerify);
+    return staffSignIn(c, await auth.verifyEmailOtp(c.get("ctx"), input.email, input.code, false));
+  })
+  .post("/google", async (c) => {
+    await limit(c, c.env.RL_AUTH);
+    const input = await body(c, AdminGoogleSignIn);
+    if (!input.redirectUri.startsWith(c.env.ADMIN_ORIGIN)) throw new AppError("bad_request");
+    const id = await auth.signInWithGoogle(c.get("ctx"), { code: input.code, redirectUri: input.redirectUri, clientId: c.env.GOOGLE_CLIENT_ID, clientSecret: c.env.GOOGLE_CLIENT_SECRET }, false);
+    return staffSignIn(c, id);
+  })
+  .post("/refresh", async (c) => {
+    const token = getCookie(c, ADMIN_REFRESH_COOKIE);
+    if (!token) throw new AppError("unauthorized");
+    const ctx = c.get("ctx");
+    const s = await auth.refreshSession(ctx, token, c.env.TOKEN_SECRET);
+    // A role revoked since sign-in ends the console session
+    if (!s.role) {
+      await auth.revokeSession(ctx, s.accountId, s.sessionId);
+      deleteCookie(c, ADMIN_REFRESH_COOKIE, { path: ADMIN_COOKIE_PATH });
+      throw new AppError("unauthorized");
+    }
+    setCookie(c, ADMIN_REFRESH_COOKIE, s.refreshToken, { httpOnly: true, secure: true, sameSite: "Strict", path: ADMIN_COOKIE_PATH, maxAge: auth.REFRESH_TTL_SEC });
+    const staff = await auth.staffAccount(ctx, s.accountId);
+    return c.json<AdminTokenResponse>({ accessToken: s.accessToken, expiresIn: s.expiresIn, account: staff });
+  })
+  .post("/logout", async (c) => {
+    const me = viewerOf(c);
+    const sid = c.get("sessionId");
+    if (sid) await auth.revokeSession(c.get("ctx"), me.id, sid);
+    deleteCookie(c, ADMIN_REFRESH_COOKIE, { path: ADMIN_COOKIE_PATH });
+    return c.body(null, 204);
   });
