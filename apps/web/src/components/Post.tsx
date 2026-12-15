@@ -1,11 +1,13 @@
-import type { PostView } from "@app/contracts";
+import { effectiveTier, type PostView, type PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Icon, NameLine, NsfwMask, Skeleton, type IconName } from "@app/ui";
+import { Avatar, Button, Icon, NameLine, NsfwMask, Skeleton, TextField, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
-import { api } from "../lib/api.ts";
+import { api, ApiError } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";
+import { useApi } from "../lib/hooks.ts";
+import { useSession } from "../lib/session.tsx";
 import type { MessageKey } from "@app/i18n";
 
 function Action({ icon, label, count, pressed, like, onClick }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; like?: boolean; onClick?: () => void }) {
@@ -34,6 +36,39 @@ function Media({ post }: { post: PostView }) {
   );
 }
 
+/**
+ * Whether the viewer may edit this post: they post as its author (themselves or a Character they created) and their
+ * tier has the edit entitlement. Agency members are not detected here; the server is the authority either way.
+ */
+function useCanEdit(post: PostView): boolean {
+  const { me } = useSession();
+  const cfg = useApi<PublicConfig>(["config"], "/config", !!me);
+  if (!me || (post.author.id !== me.id && post.author.creator?.id !== me.id)) return false;
+  return !!cfg.data?.tiers[String(effectiveTier(me.tier, me.verified))]?.editContent;
+}
+
+function PostEditor({ post, onDone }: { post: PostView; onDone: (text: string | null) => void }) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [text, setText] = useState(post.text);
+  const save = useMutation({
+    mutationFn: () => api(`/posts/${post.id}`, { method: "PATCH", body: { text } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["post", post.id] });
+      onDone(text);
+    },
+  });
+  return (
+    <div className="post__text stack" style={{ gap: 8 }}>
+      <TextField label={t("post.edit")} multiline value={text} onChange={setText} error={save.error ? t(save.error instanceof ApiError ? save.error.messageKey : "common.error.title") : undefined} />
+      <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+        <Button variant="secondary" size="sm" onClick={() => onDone(null)}>{t("common.cancel")}</Button>
+        <Button size="sm" disabled={save.isPending || text === post.text} onClick={() => save.mutate()}>{t("common.save")}</Button>
+      </div>
+    </div>
+  );
+}
+
 /** A feed item. Likes are optimistic; the server merges counts through CounterShard. */
 export function PostCard({ post }: { post: PostView }) {
   const t = useT();
@@ -41,6 +76,9 @@ export function PostCard({ post }: { post: PostView }) {
   const [liked, setLiked] = useState(post.viewer.liked);
   const [likes, setLikes] = useState(post.counts.likes);
   const [saved, setSaved] = useState(post.viewer.bookmarked);
+  const [text, setText] = useState(post.text);
+  const [editing, setEditing] = useState(false);
+  const canEdit = useCanEdit(post);
   const like = useMutation({
     mutationFn: (on: boolean) => api(`/posts/${post.id}/like`, { method: on ? "PUT" : "DELETE" }),
     onMutate: (on) => {
@@ -76,9 +114,17 @@ export function PostCard({ post }: { post: PostView }) {
           </span>
         </Link>
       </div>
-      {post.text ? (
+      {editing ? (
+        <PostEditor
+          post={{ ...post, text }}
+          onDone={(next) => {
+            if (next !== null) setText(next);
+            setEditing(false);
+          }}
+        />
+      ) : text ? (
         <Link to={`/p/${post.id}`} className="post__text" style={{ display: "block" }} dir="auto">
-          {post.text}
+          {text}
         </Link>
       ) : null}
       <Media post={post} />
@@ -91,6 +137,7 @@ export function PostCard({ post }: { post: PostView }) {
         <Action icon="repost" label="post.repost" count={post.counts.reposts} />
         <Action icon="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
         <Action icon="share" label="post.share" onClick={share} />
+        {canEdit && !editing ? <Action icon="edit" label="post.edit" onClick={() => setEditing(true)} /> : null}
       </div>
     </article>
   );

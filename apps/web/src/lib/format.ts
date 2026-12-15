@@ -29,3 +29,25 @@ export function shortDate(ms: number, locale = document.documentElement.lang || 
 export function compactNumber(n: number, locale = document.documentElement.lang || undefined): string {
   return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
+
+const BROWSERS: Array<[RegExp, string]> = [[/Edg\//, "Edge"], [/OPR\//, "Opera"], [/Firefox\//, "Firefox"], [/Chrome\//, "Chrome"], [/Safari\//, "Safari"]];
+const SYSTEMS: Array<[RegExp, string]> = [[/iPhone|iPad|iPod/, "iOS"], [/Android/, "Android"], [/Mac OS X/, "macOS"], [/Windows/, "Windows"], [/CrOS/, "ChromeOS"], [/Linux/, "Linux"]];
+
+/** "Chrome · macOS" from a User-Agent; null when neither part is recognised. Product names are not translated. */
+export function deviceName(userAgent: string | null): string | null {
+  if (!userAgent) return null;
+  const browser = BROWSERS.find(([re]) => re.test(userAgent))?.[1];
+  const system = SYSTEMS.find(([re]) => re.test(userAgent))?.[1];
+  return [browser, system].filter(Boolean).join(" · ") || null;
+}
+
+/** Planned publish time in the content queue ("Wed, Dec 16, 21:00") */
+export function plannedTime(ms: number, locale = document.documentElement.lang || undefined): string {
+  return new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(ms);
+}
+
+/** Value for <input type="datetime-local"> in the viewer's time zone */
+export function localInputValue(ms: number): string {
+  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
+  return d.toISOString().slice(0, 16);
+}

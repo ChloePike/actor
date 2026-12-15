@@ -315,7 +315,15 @@ function withHistory(system: string, recent: ChatLine[], name: string, timeZone:
 
 /** The card: the Character's names and the persona its owner wrote. */
 export function characterCard(c: CharacterProfile): string {
-  return [`## You are ${c.displayName} (@${c.username})`, c.persona.trim()].filter(Boolean).join("\n");
+  return [
+    `## You are ${c.displayName} (@${c.username})`,
+    c.persona.trim(),
+    c.style?.length ? `Speaking style: ${c.style.join(", ")}.` : "",
+    c.topics?.length ? `You like to talk about: ${c.topics.join(", ")}.` : "",
+    c.appearance?.trim() ? `Your appearance: ${c.appearance.trim()}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /**

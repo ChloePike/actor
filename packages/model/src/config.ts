@@ -17,6 +17,7 @@ export const DEFAULT_ROUTES: Record<Purpose, Route> = {
   comment: { provider: "workers-ai", model: WORKERS_AI_TEXT },
   post: { provider: "workers-ai", model: WORKERS_AI_TEXT },
   moderation: { provider: "workers-ai", model: "@cf/meta/llama-guard-3-8b" },
+  moderation_image: { provider: "workers-ai", model: "@cf/meta/llama-4-scout-17b-16e-instruct" },
 };
 
 /**

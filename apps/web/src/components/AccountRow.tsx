@@ -1,4 +1,4 @@
-import type { AccountSummary } from "@app/contracts";
+import type { AccountSummary, FollowState } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, NameLine } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
@@ -6,17 +6,23 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { api } from "../lib/api.ts";
 
-export function FollowButton({ accountId, initial, size = "sm" }: { accountId: string; initial: boolean; size?: "sm" | "md" }) {
+const FOLLOW_LABEL = { none: "common.follow", requested: "follow.requested", following: "common.following" } as const;
+
+/** Follow / unfollow; on a private account a follow becomes a pending request, and tapping again withdraws it. */
+export function FollowButton({ accountId, initial, size = "sm", onChange }: { accountId: string; initial: FollowState; size?: "sm" | "md"; onChange?: (state: FollowState) => void }) {
   const t = useT();
-  const [on, setOn] = useState(initial);
+  const [state, setState] = useState(initial);
   const m = useMutation({
-    mutationFn: (next: boolean) => api(`/accounts/${accountId}/follow`, { method: next ? "PUT" : "DELETE" }),
-    onMutate: setOn,
-    onError: (_e, next) => setOn(!next),
+    mutationFn: async (follow: boolean): Promise<FollowState> =>
+      follow ? (await api<{ state: FollowState }>(`/accounts/${accountId}/follow`, { method: "PUT" })).state : (await api(`/accounts/${accountId}/follow`, { method: "DELETE" }), "none"),
+    onSuccess: (next) => {
+      setState(next);
+      onChange?.(next);
+    },
   });
   return (
-    <Button size={size} variant={on ? "secondary" : "primary"} onClick={() => m.mutate(!on)}>
-      {t(on ? "common.following" : "common.follow")}
+    <Button size={size} variant={state === "none" ? "primary" : "secondary"} disabled={m.isPending} onClick={() => m.mutate(state === "none")}>
+      {t(FOLLOW_LABEL[state])}
     </Button>
   );
 }

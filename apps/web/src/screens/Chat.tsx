@@ -1,7 +1,7 @@
 import { useT } from "@app/i18n/react";
 import { Composer, MessageBubble, MessageMeta, type MessageStatus } from "@app/ui";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { ErrorCode } from "@app/contracts/realtime";
 import { ListSkeleton } from "../components/States.tsx";
 import { clockTime } from "../lib/format.ts";
@@ -20,6 +20,7 @@ export default function Chat() {
   const [live, setLive] = useState<Msg[]>([]);
   const [peerRead, setPeerRead] = useState(0);
   const [payment, setPayment] = useState<number | null>(null);
+  const [chatLimit, setChatLimit] = useState<number | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -63,6 +64,9 @@ export default function Chat() {
       } else if (f.body.case === "error" && f.body.value.code === ErrorCode.PAYMENT_REQUIRED) {
         setLive((l) => l.filter((m) => m.key !== clientId));
         setPayment(Number(f.body.value.message.split(":")[1] ?? 0));
+      } else if (f.body.case === "error" && f.body.value.code === ErrorCode.CHAT_LIMIT) {
+        setLive((l) => l.filter((m) => m.key !== clientId));
+        setChatLimit(Number(f.body.value.message.split(":")[1] ?? 0));
       } else throw new Error("rejected");
     } catch {
       setLive((l) => l.map((m) => (m.key === clientId ? { ...m, status: "failed" } : m)));
@@ -87,6 +91,13 @@ export default function Chat() {
       </div>
       {payment !== null ? (
         <div className="page-section muted">{t("chat.paymentRequired", { n: payment })}</div>
+      ) : null}
+      {chatLimit !== null ? (
+        <div className="page-section stack" role="alert" style={{ gap: 4 }}>
+          <b>{t("error.chat_limit")}</b>
+          <span className="muted">{t("chat.limitText", { n: chatLimit })}</span>
+          <Link to="/membership">{t("membership.title")}</Link>
+        </div>
       ) : null}
       <div style={{ position: "sticky", bottom: 0, background: "var(--bg)" }}>
         <Composer onSend={(text) => void send(text, payment ?? 0)} />

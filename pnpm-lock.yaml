@@ -17,6 +17,9 @@ importers:
 
   apps/admin:
     dependencies:
+      '@app/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@app/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n

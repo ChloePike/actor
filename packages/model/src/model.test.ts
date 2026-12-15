@@ -139,6 +139,16 @@ describe("Workers AI backend", () => {
     expect(JSON.parse((await b.complete({ purpose: "moderation", messages: [] }, "@cf/guard")).text)).toEqual({ safe: false, categories: ["S1"] });
     expect(await b.embed(["a", "b"], "@cf/e")).toEqual([[1, 2], [3, 4]]);
   });
+  it("puts images with the last user message and asks for the schema", async () => {
+    let input: Record<string, unknown> = {};
+    const b = new WorkersAiBackend({ run: async (_model, i) => ((input = i), { response: { labels: [] } }) });
+    const schema = { type: "object" };
+    await b.complete({ purpose: "moderation_image", messages: [{ role: "user", content: "look" }], images: ["data:image/jpeg;base64,AA"], schema }, "@cf/v");
+    expect(input).toMatchObject({
+      messages: [{ role: "user", content: [{ type: "text", text: "look" }, { type: "image_url", image_url: { url: "data:image/jpeg;base64,AA" } }] }],
+      response_format: { type: "json_schema", json_schema: schema },
+    });
+  });
 });
 
 describe("scripted provider", () => {

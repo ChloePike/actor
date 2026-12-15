@@ -22,7 +22,14 @@ export function StoriesViewer() {
   const reel = useApi<StoryReelView>(key, `/stories/u/${encodeURIComponent(username)}`);
   // Snapshot the bar's order on open: refreshed rings re-sort (unseen first) and would reshuffle "next".
   const [order] = useState(() => ringOrder(qc.getQueryData<{ items: StoryRingView[] }>(["stories", "rings"])?.items ?? [], me?.id).map((r) => r.account.username));
-  useEffect(() => () => void qc.invalidateQueries({ queryKey: ["stories", "rings"] }), [qc]);
+  // Seen state changes while watching: refresh the bar and the profile ring on the way out.
+  useEffect(
+    () => () => {
+      void qc.invalidateQueries({ queryKey: ["stories", "rings"] });
+      void qc.invalidateQueries({ queryKey: ["profile"], predicate: (q) => q.queryKey.length === 2 });
+    },
+    [qc],
+  );
 
   const close = useCallback(() => (location.key === "default" ? navigate("/") : navigate(-1)), [location.key, navigate]);
   const step = (d: 1 | -1) => {

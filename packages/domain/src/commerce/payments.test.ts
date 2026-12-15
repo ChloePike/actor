@@ -2,9 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { sandboxPaymentProvider, type Job } from "@app/core";
 import { beforeEach, describe, expect, it } from "vitest";
-import { CONFIG_DEFAULTS } from "../config/index.ts";
+import { CONFIG_DEFAULTS, entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
-import { applyPaymentEvent, balance, createOrder, processPayout, requestPayout, reviewPayout, refreshPayoutMethod, settlePayout, startPayoutSetup, subscriptionTick, subscriptionsOf, transfer } from "./index.ts";
+import { applyPaymentEvent, balance, createOrder, processPayout, processRefund, requestPayout, requestRefund, reviewPayout, refreshPayoutMethod, settlePayout, spend, startPayoutSetup, subscriptionTick, subscriptionsOf, transfer } from "./index.ts";
 
 const DAY = 86_400_000;
 const opts = { returnUrl: (id: string) => `https://app.test/points?order=${id}`, describe: () => "item" };
@@ -78,6 +78,7 @@ beforeEach(() => {
 const tier = () => (core.raw.prepare("SELECT tier FROM accounts WHERE id = 'u1'").get() as { tier: number }).tier;
 const verified = () => (core.raw.prepare("SELECT verified FROM accounts WHERE id = 'u1'").get() as { verified: string | null }).verified;
 const orderStatus = (id: string) => (commerce.raw.prepare("SELECT status FROM orders WHERE id = ?").get(id) as { status: string }).status;
+const ledger = (reason: string) => commerce.raw.prepare("SELECT delta FROM points_ledger WHERE account_id = 'u1' AND reason = ? ORDER BY id").all(reason).map((r) => (r as { delta: number }).delta);
 const paid = (orderId: string, amountMinor: number, eventId = `e_${orderId}`) => ({ kind: "order" as const, eventId, orderId, status: "paid" as const, amountMinor, currency: "USD" });
 
 describe("orders", () => {
@@ -130,11 +131,12 @@ describe("subscriptions", () => {
     subs = await subscriptionsOf(ctx, "u1");
     expect(subs.find((s) => s.planId === "blue_year")?.start).toBe(ctx.now);
 
-    // 31 days on: second basic period and the blue year's second month both grant
+    // 31 days on: the first grants expire, then the second basic period and the blue year's second month both grant
     await subscriptionTick(at(ctx.now + 31 * DAY));
-    expect((await balance(ctx, "u1")).balance).toBe(300 + 1000 + 300 + 1000);
+    expect((await balance(ctx, "u1")).balance).toBe(300 + 1000);
+    expect(ledger("grant_expired").sort((a, b) => a - b)).toEqual([-1000, -300]);
     await subscriptionTick(at(ctx.now + 31 * DAY));
-    expect((await balance(ctx, "u1")).balance).toBe(2600);
+    expect((await balance(ctx, "u1")).balance).toBe(1300);
 
     await subscriptionTick(at(ctx.now + 366 * DAY));
     expect(tier()).toBe(0);
@@ -145,7 +147,11 @@ describe("subscriptions", () => {
     const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "blue_year" }, opts);
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 7999));
     for (let day = 1; day < 365; day++) await subscriptionTick(at(ctx.now + day * DAY));
-    expect((await balance(ctx, "u1")).balance).toBe(12 * 1000);
+    expect(ledger("subscription_grant")).toEqual(Array(12).fill(1000));
+    // The last grant covers the 5 days left after the twelfth 30-day window and expires with the period
+    expect(await balance(at(ctx.now + 364 * DAY), "u1")).toMatchObject({ balance: 1000, granted: 1000, nextExpiry: { points: 1000, at: ctx.now + 365 * DAY } });
+    await subscriptionTick(at(ctx.now + 365 * DAY));
+    expect((await balance(ctx, "u1")).balance).toBe(0);
   });
 
   it("a refunded period pulls the queued one forward", async () => {
@@ -226,7 +232,106 @@ describe("transfer", () => {
     const input = { payerId: "u1", payeeId: "u2", points: 60, paidReason: "tip_sent" as const, earnedReason: "tip_received" as const, ref: { type: "tip", id: "t1" }, idemKey: "tip1" };
     await transfer(ctx, input);
     await expect(transfer(ctx, input)).resolves.toEqual({ fee: 12, net: 48 });
-    expect(await balance(ctx, "u1")).toEqual({ balance: 40, earnings: 0 });
+    expect(await balance(ctx, "u1")).toEqual({ balance: 40, earnings: 0, granted: 0, nextExpiry: null });
     expect((await balance(ctx, "u2")).earnings).toBe(48);
+  });
+});
+
+describe("granted points", () => {
+  const buy = async (c: Ctx, item: { kind: "points"; sku: string } | { kind: "subscription"; planId: string }, price: number) => {
+    const { orderId } = await createOrder(c, "u1", item, opts);
+    await applyPaymentEvent(c, "sandbox", paid(orderId, price));
+    return orderId;
+  };
+
+  it("expire at the end of their 30-day window and only what is left of them", async () => {
+    await buy(ctx, { kind: "points", sku: "p500" }, 499);
+    await buy(ctx, { kind: "subscription", planId: "basic_month" }, 299);
+    expect(await balance(ctx, "u1")).toEqual({ balance: 800, earnings: 0, granted: 300, nextExpiry: { points: 300, at: ctx.now + 30 * DAY } });
+    await spend(ctx, "u1", 100, "boost", { type: "post", id: "p1" }, "b1");
+    expect(await balance(ctx, "u1")).toMatchObject({ balance: 700, granted: 200 });
+    await subscriptionTick(at(ctx.now + 30 * DAY - 1));
+    expect((await balance(ctx, "u1")).granted).toBe(200);
+    await subscriptionTick(at(ctx.now + 30 * DAY));
+    await subscriptionTick(at(ctx.now + 30 * DAY));
+    expect(await balance(ctx, "u1")).toEqual({ balance: 500, earnings: 0, granted: 0, nextExpiry: null });
+    expect(ledger("grant_expired")).toEqual([-200]);
+  });
+
+  it("are spent first, earliest expiry first, by spend and by transfer", async () => {
+    await buy(ctx, { kind: "points", sku: "p500" }, 499);
+    await buy(ctx, { kind: "subscription", planId: "basic_month" }, 299);
+    // An upgrade 10 days later starts now and grants with a later expiry
+    const later = at(ctx.now + 10 * DAY);
+    await buy(later, { kind: "subscription", planId: "blue_month" }, 799);
+    expect(await balance(later, "u1")).toMatchObject({ balance: 1800, granted: 1300, nextExpiry: { points: 300, at: ctx.now + 30 * DAY } });
+    await spend(later, "u1", 200, "boost", { type: "post", id: "p1" }, "b1");
+    expect(await balance(later, "u1")).toMatchObject({ granted: 1100, nextExpiry: { points: 100 } });
+    await transfer(later, { payerId: "u1", payeeId: "u2", points: 600, paidReason: "tip_sent", earnedReason: "tip_received", ref: { type: "tip", id: "t1" }, idemKey: "t1" });
+    expect(await balance(later, "u1")).toMatchObject({ balance: 1000, granted: 500, nextExpiry: { points: 500, at: later.now + 30 * DAY } });
+    // Past the granted part, bought points pay; nothing is left to expire
+    await spend(later, "u1", 700, "boost", { type: "post", id: "p2" }, "b2");
+    expect(await balance(later, "u1")).toMatchObject({ balance: 300, granted: 0 });
+    await subscriptionTick(at(ctx.now + 41 * DAY));
+    expect((await balance(ctx, "u1")).balance).toBe(300);
+  });
+
+  it("a failed or replayed debit consumes no grant", async () => {
+    await buy(ctx, { kind: "subscription", planId: "basic_month" }, 299);
+    await spend(ctx, "u1", 100, "boost", { type: "post", id: "p1" }, "b1");
+    await expect(spend(ctx, "u1", 100, "boost", { type: "post", id: "p1" }, "b1")).rejects.toThrow();
+    await expect(spend(ctx, "u1", 1000, "boost", { type: "post", id: "p2" }, "b2")).rejects.toMatchObject({ code: "payment_required" });
+    expect(await balance(ctx, "u1")).toMatchObject({ balance: 200, granted: 200 });
+  });
+
+  it("a refunded top-up never takes granted points", async () => {
+    const topup = await buy(ctx, { kind: "points", sku: "p500" }, 499);
+    commerce.raw.exec("UPDATE points_balance SET balance = 200 WHERE account_id = 'u1'");
+    await buy(ctx, { kind: "subscription", planId: "basic_month" }, 299);
+    await applyPaymentEvent(ctx, "sandbox", { ...paid(topup, 499, "r1"), status: "refunded" });
+    expect(await balance(ctx, "u1")).toMatchObject({ balance: 300, granted: 300 });
+  });
+
+  it("a refunded period takes back what is left of its grant", async () => {
+    const sub = await buy(ctx, { kind: "subscription", planId: "blue_month" }, 799);
+    await spend(ctx, "u1", 400, "boost", { type: "post", id: "p1" }, "b1");
+    await applyPaymentEvent(at(ctx.now + DAY), "sandbox", { ...paid(sub, 799, "r1"), status: "refunded" });
+    expect(await balance(ctx, "u1")).toEqual({ balance: 0, earnings: 0, granted: 0, nextExpiry: null });
+    expect(ledger("grant_expired")).toEqual([-600]);
+  });
+});
+
+describe("admin refunds", () => {
+  it("refunds through the provider once and revokes the order", async () => {
+    const { orderId } = await createOrder(ctx, "u1", { kind: "points", sku: "p500" }, opts);
+    await applyPaymentEvent(ctx, "sandbox", paid(orderId, 499));
+    await requestRefund(ctx, orderId);
+    expect(jobs).toEqual([{ type: "order.refund", orderId }]);
+    await processRefund(ctx, orderId);
+    await processRefund(ctx, orderId);
+    expect(orderStatus(orderId)).toBe("refunded");
+    expect((await balance(ctx, "u1")).balance).toBe(0);
+    expect(ledger("refund")).toEqual([-500]);
+    // Retried admin action: no new job
+    await requestRefund(ctx, orderId);
+    expect(jobs).toHaveLength(1);
+  });
+
+  it("refuses orders that were never paid and unknown orders", async () => {
+    const { orderId } = await createOrder(ctx, "u1", { kind: "points", sku: "p500" }, opts);
+    await expect(requestRefund(ctx, orderId)).rejects.toMatchObject({ code: "conflict" });
+    await expect(requestRefund(ctx, "nope")).rejects.toMatchObject({ code: "not_found" });
+    expect(jobs).toEqual([]);
+  });
+});
+
+describe("chat limit", () => {
+  it("follows the sender's current tier; Blue and gold check are unlimited", async () => {
+    expect((await entitlementsOf(ctx, "u1"))?.chatPerDay).toBe(50);
+    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    await applyPaymentEvent(ctx, "sandbox", paid(orderId, 299));
+    expect((await entitlementsOf(ctx, "u1"))?.chatPerDay).toBe(300);
+    core.raw.exec("UPDATE accounts SET verified = 'gold' WHERE id = 'u1'");
+    expect((await entitlementsOf(ctx, "u1"))?.chatPerDay).toBeNull();
   });
 });

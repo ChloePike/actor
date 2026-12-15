@@ -15,6 +15,14 @@ export interface TierEntitlements {
   blueCheck: boolean;
 }
 
+/** The tier that carries the blue check; gold check accounts get its entitlements */
+export const BLUE_TIER = 2;
+
+/** Tier used for entitlements (and carried in access tokens) */
+export function effectiveTier(tier: number, verified: string | null): number {
+  return verified === "gold" ? Math.max(tier, BLUE_TIER) : tier;
+}
+
 export interface PointsPack { sku: string; points: number; priceMinor: number; currency: string }
 export interface Plan { id: string; tier: number; period: "month" | "year"; periodDays: number; priceMinor: number; currency: string }
 export interface Catalog { packs: PointsPack[]; plans: Plan[] }
@@ -44,7 +52,11 @@ export interface OrderView {
 
 export interface SubscriptionView { id: string; planId: string; tier: number; start: number; end: number }
 
-export interface PointsBalance { balance: number; earnings: number }
+/**
+ * balance is everything spendable. granted is the part of it from monthly membership grants, spent first;
+ * the rest was bought. nextExpiry is the earliest date granted points expire and how many expire then.
+ */
+export interface PointsBalance { balance: number; earnings: number; granted: number; nextExpiry: { points: number; at: number } | null }
 export interface LedgerEntry { id: string; delta: number; bucket: "balance" | "earnings"; reason: string; refType: string | null; refId: string | null; createdAt: number }
 
 export type CreatorStatus = "none" | "applied" | "approved" | "rejected" | "suspended";

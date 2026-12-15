@@ -7,6 +7,8 @@ export type Job =
   | { type: "notify"; accountId: string; kind: string; actorId: string; subjectId: string }
   | { type: "media.transcode"; key: string; ownerId: string; target: "post" | "story" | "episode"; refId: string }
   | { type: "media.image"; key: string; ownerId: string }
+  /** R2 objects of removed content: exact keys, and prefixes (HLS output) to list and delete */
+  | { type: "media.delete"; keys: string[]; prefixes: string[] }
   | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message"; id: string }
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }
   | { type: "character.comment"; characterId: string; postId: string }
@@ -17,9 +19,14 @@ export type Job =
   | { type: "memory.extract"; characterId: string; userId: string; conversationId: string; messageIds: string[]; replies: string[] }
   | { type: "email.otp"; email: string; code: string; locale: string }
   | { type: "search.index"; postId: string }
+  /** Copy the author's current privacy onto their posts (posts.author_private); re-enqueued while rows remain */
+  | { type: "posts.privacy"; authorId: string }
+  /** One-off backfill: posts.privacy for every private account, a page per run */
+  | { type: "posts.privacy_backfill"; after?: string }
   | { type: "export.account"; accountId: string }
   | { type: "delete.account"; accountId: string }
-  | { type: "payout.process"; payoutId: string };
+  | { type: "payout.process"; payoutId: string }
+  | { type: "order.refund"; orderId: string };
 
 export type JobType = Job["type"];
 

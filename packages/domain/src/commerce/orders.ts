@@ -3,7 +3,7 @@
  * Prices are resolved on the server; the client only names a SKU. Fulfillment runs from the
  * provider webhook and is idempotent at every step, so the provider may redeliver freely.
  */
-import type { Catalog, CheckoutView, OrderItem, OrderView, Plan, PointsPack, SubscriptionView } from "@app/contracts";
+import type { AdminOrderView, AdminPlanView, Catalog, CheckoutView, OrderItem, OrderView, Plan, PlanInput, PointsPack, SubscriptionView } from "@app/contracts";
 import { AppError, newId, type PaymentEvent } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import type { TierEntitlements } from "../config/index.ts";
@@ -97,6 +97,34 @@ async function applyOrderEvent(ctx: Ctx, provider: string, evt: Extract<PaymentE
   }
 }
 
+/**
+ * Admin refund: checks the order can be refunded, then hands the provider call to the order.refund job.
+ * Refunding an already refunded order is a no-op, so the admin action can be retried.
+ */
+export async function requestRefund(ctx: Ctx, orderId: string): Promise<void> {
+  const order = await one<OrderRow>(ctx.db.primary("commerce"), "SELECT * FROM orders WHERE id = ?", orderId);
+  if (!order) throw new AppError("not_found");
+  if (order.status === "refunded") return;
+  if (order.status !== "paid" || order.provider !== ctx.payments.id || !order.provider_ref) throw new AppError("conflict");
+  await ctx.jobs.dispatch({ type: "order.refund", orderId });
+}
+
+/**
+ * order.refund job. The provider refunds the full amount with orderId as idempotency key, so a retried job never
+ * refunds twice. Revocation runs through applyPaymentEvent: from the webhook (Stripe) or from the event the
+ * provider returns when it settles at once (sandbox).
+ */
+export async function processRefund(ctx: Ctx, orderId: string): Promise<void> {
+  const order = await one<OrderRow>(ctx.db.primary("commerce"), "SELECT * FROM orders WHERE id = ?", orderId);
+  if (!order || order.status !== "paid" || !order.provider_ref) return;
+  if (order.provider !== ctx.payments.id) {
+    ctx.log.error("refund.provider_mismatch", { orderId, provider: order.provider });
+    return;
+  }
+  const evt = await ctx.payments.refund({ orderId, providerRef: order.provider_ref, amountMinor: order.amount_minor, currency: order.currency });
+  if (evt) await applyPaymentEvent(ctx, ctx.payments.id, evt);
+}
+
 async function fulfill(ctx: Ctx, order: OrderRow): Promise<void> {
   if (order.kind === "points") {
     await credit(ctx, order.account_id, order.quantity, "topup", { type: "order", id: order.id }, `order:${order.id}`);
@@ -136,16 +164,21 @@ async function revoke(ctx: Ctx, order: OrderRow): Promise<void> {
         "UPDATE subscriptions SET current_start = current_start - ?1, current_end = current_end - ?1 WHERE account_id = ?2 AND status = 'active' AND id <> ?3 AND current_start >= ?4",
         removed, order.account_id, order.id, sub.current_end,
       ),
+      // The period's grant window ends with it
+      stmt(db, "UPDATE point_grants SET expires_at = MIN(expires_at, ?) WHERE account_id = ? AND subscription_id = ? AND remaining > 0", ctx.now, order.account_id, order.id),
     ]);
+    await expireGrants(ctx, order.account_id);
     await syncTier(ctx, order.account_id);
     return;
   }
   const key = `refund:${order.id}`;
+  // Only bought points can be taken back; the granted part of the balance belongs to the membership
   await batch(db, [
     stmt(
       db,
       `INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at)
-       SELECT ?, account_id, -MIN(balance, ?), 'balance', 'refund', 'order', ?, ?, ? FROM points_balance WHERE account_id = ?`,
+       SELECT ?1, account_id, -MAX(0, MIN(balance - (SELECT COALESCE(SUM(remaining), 0) FROM point_grants WHERE account_id = ?6), ?2)), 'balance', 'refund', 'order', ?3, ?4, ?5
+       FROM points_balance WHERE account_id = ?6`,
       newId(ctx.now), order.quantity, order.id, key, ctx.now, order.account_id,
     ),
     stmt(db, "UPDATE points_balance SET balance = balance + (SELECT delta FROM points_ledger WHERE idem_key = ?), updated_at = ? WHERE account_id = ? AND changes() = 1", key, ctx.now, order.account_id),
@@ -175,13 +208,20 @@ export async function syncTier(ctx: Ctx, accountId: string): Promise<number> {
   return tier;
 }
 
-/** Monthly points for running periods: yearly plans get one grant per 30 days */
+/**
+ * Monthly points for running periods: yearly plans get one grant per 30 days.
+ *
+ * The spec makes granted points "valid for that month only". Grants follow the subscription's 30-day windows, not
+ * calendar months, so "that month" is the window the grant was issued for: grant n expires at
+ * current_start + (n + 1) * 30 days, and the period's last grant at current_end, so the days left over after the
+ * last full window (5 in a 365-day year) are still covered.
+ */
 async function grantDue(ctx: Ctx, ids: string[] | null): Promise<void> {
   const db = ctx.db.primary("commerce");
   // The last condition caps a period at one grant per full 30 days; CAST because bound numbers may arrive as REAL.
-  const due = await many<{ id: string; account_id: string; tier: number; grants: number }>(
+  const due = await many<{ id: string; account_id: string; tier: number; grants: number; current_start: number; current_end: number }>(
     db,
-    `SELECT s.id, s.account_id, p.tier, s.grants FROM subscriptions s JOIN plans p ON p.id = s.plan_id
+    `SELECT s.id, s.account_id, p.tier, s.grants, s.current_start, s.current_end FROM subscriptions s JOIN plans p ON p.id = s.plan_id
      WHERE s.status = 'active' AND s.current_start <= ?1 AND s.current_end > ?1 AND s.current_start + s.grants * ?2 <= ?1
        AND s.grants < MAX(1, CAST((s.current_end - s.current_start) / ?2 AS INTEGER))
      ${ids ? `AND s.id IN (${ids.map(() => "?").join(", ")})` : ""} LIMIT 500`,
@@ -191,13 +231,74 @@ async function grantDue(ctx: Ctx, ids: string[] | null): Promise<void> {
   const tiers = await ctx.config.get<Record<string, TierEntitlements>>("tiers", {});
   for (const s of due) {
     const points = tiers[String(s.tier)]?.monthlyPoints ?? 0;
-    if (points > 0) await credit(ctx, s.account_id, points, "subscription_grant", { type: "subscription", id: s.id }, `grant:${s.id}:${s.grants}`);
+    const windows = Math.max(1, Math.floor((s.current_end - s.current_start) / GRANT_EVERY_MS));
+    const expiresAt = s.grants + 1 >= windows ? s.current_end : s.current_start + (s.grants + 1) * GRANT_EVERY_MS;
+    if (points > 0) await grant(ctx, s.account_id, s.id, s.grants, points, expiresAt);
     await run(db, "UPDATE subscriptions SET grants = grants + 1 WHERE id = ? AND grants = ?", s.id, s.grants);
   }
 }
 
-/** Cron: expire finished periods, refresh cached tiers, issue monthly grants */
+/** Credits a grant and records it for spend order and expiry, in one transaction */
+async function grant(ctx: Ctx, accountId: string, subscriptionId: string, n: number, points: number, expiresAt: number): Promise<void> {
+  const db = ctx.db.primary("commerce");
+  await batch(db, [
+    stmt(
+      db,
+      "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) VALUES (?, ?, ?, 'balance', 'subscription_grant', 'subscription', ?, ?, ?)",
+      newId(ctx.now), accountId, points, subscriptionId, `grant:${subscriptionId}:${n}`, ctx.now,
+    ),
+    stmt(
+      db,
+      `INSERT INTO points_balance (account_id, balance, updated_at) VALUES (?, ?, ?)
+       ON CONFLICT(account_id) DO UPDATE SET balance = balance + excluded.balance, updated_at = excluded.updated_at`,
+      accountId, points, ctx.now,
+    ),
+    stmt(
+      db,
+      "INSERT INTO point_grants (id, account_id, subscription_id, points, remaining, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      `${subscriptionId}:${n}`, accountId, subscriptionId, points, points, expiresAt, ctx.now,
+    ),
+  ]).catch((e: unknown) => {
+    if (!String(e).includes("UNIQUE")) throw e; // retried: already granted
+  });
+}
+
+/**
+ * Takes back what is left of grants whose window has ended. Each grant is one ledger row, one balance update and
+ * the grant zeroed, in the same transaction; the debit is capped by the balance so it can never fail the CHECK.
+ */
+export async function expireGrants(ctx: Ctx, accountId?: string): Promise<number> {
+  const db = ctx.db.primary("commerce");
+  const due = await many<{ id: string; account_id: string }>(
+    db,
+    `SELECT id, account_id FROM point_grants WHERE expires_at <= ? AND remaining > 0 ${accountId ? "AND account_id = ?" : ""} ORDER BY expires_at LIMIT 500`,
+    ...(accountId ? [ctx.now, accountId] : [ctx.now]),
+  );
+  for (let i = 0; i < due.length; i += 50) {
+    await batch(
+      db,
+      due.slice(i, i + 50).flatMap((g) => {
+        const key = `grant_expired:${g.id}`;
+        return [
+          stmt(
+            db,
+            `INSERT OR IGNORE INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at)
+             SELECT ?, g.account_id, -MIN(g.remaining, b.balance), 'balance', 'grant_expired', 'grant', g.id, ?, ?
+             FROM point_grants g JOIN points_balance b ON b.account_id = g.account_id WHERE g.id = ? AND g.remaining > 0`,
+            newId(ctx.now), key, ctx.now, g.id,
+          ),
+          stmt(db, "UPDATE points_balance SET balance = balance + (SELECT delta FROM points_ledger WHERE idem_key = ?), updated_at = ? WHERE account_id = ? AND changes() = 1", key, ctx.now, g.account_id),
+          stmt(db, "UPDATE point_grants SET remaining = 0 WHERE id = ?", g.id),
+        ];
+      }),
+    );
+  }
+  return due.length;
+}
+
+/** Cron: expire finished periods and granted points, refresh cached tiers, issue monthly grants */
 export async function subscriptionTick(ctx: Ctx): Promise<void> {
+  await expireGrants(ctx);
   const expired = await many<{ account_id: string }>(
     ctx.db.primary("commerce"),
     "UPDATE subscriptions SET status = 'expired' WHERE status IN ('active', 'past_due') AND current_end <= ? RETURNING account_id",
@@ -216,4 +317,44 @@ export async function subscriptionsOf(ctx: Ctx, accountId: string): Promise<Subs
     accountId, ctx.now,
   );
   return rows.map((r) => ({ id: r.id, planId: r.plan_id, tier: r.tier, start: r.current_start, end: r.current_end }));
+}
+
+// ---------- Admin ----------
+
+/** Newest first; cursor = the last order id seen. */
+export async function adminOrders(ctx: Ctx, f: { accountId?: string; before?: string }, limit: number): Promise<Array<Omit<AdminOrderView, "username">>> {
+  const where = [f.accountId ? "account_id = ?" : null, f.before ? "id < ?" : null].filter(Boolean).join(" AND ");
+  const params = [f.accountId, f.before].filter((x): x is string => !!x);
+  const rows = await many<OrderRow>(ctx.db.get("commerce"), `SELECT * FROM orders ${where ? `WHERE ${where}` : ""} ORDER BY id DESC LIMIT ?`, ...params, limit);
+  return rows.map((o) => ({
+    id: o.id,
+    kind: o.kind,
+    sku: o.sku,
+    quantity: o.quantity,
+    amountMinor: o.amount_minor,
+    currency: o.currency,
+    status: o.status,
+    createdAt: o.created_at,
+    paidAt: o.paid_at,
+    accountId: o.account_id,
+    provider: o.provider,
+  }));
+}
+
+/** Every plan, inactive ones included. Primary, so an edit shows up on the next read. */
+export async function adminPlans(ctx: Ctx): Promise<AdminPlanView[]> {
+  const rows = await many<{ id: string; tier: number; period: "month" | "year"; period_days: number; price_minor: number; currency: string; active: number }>(
+    ctx.db.primary("commerce"),
+    "SELECT id, tier, period, period_days, price_minor, currency, active FROM plans ORDER BY tier, period_days",
+  );
+  return rows.map((p) => ({ id: p.id, tier: p.tier, period: p.period, periodDays: p.period_days, priceMinor: p.price_minor, currency: p.currency, active: !!p.active }));
+}
+
+export async function savePlan(ctx: Ctx, id: string, plan: PlanInput): Promise<void> {
+  await run(
+    ctx.db.primary("commerce"),
+    `INSERT INTO plans (id, tier, period, period_days, price_minor, currency, active) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET tier = excluded.tier, period = excluded.period, period_days = excluded.period_days, price_minor = excluded.price_minor, currency = excluded.currency, active = excluded.active`,
+    id, plan.tier, plan.period, plan.periodDays, plan.priceMinor, plan.currency, plan.active ? 1 : 0,
+  );
 }

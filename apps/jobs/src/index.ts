@@ -1,14 +1,14 @@
 import { createLogger, type Job } from "@app/core";
-import { deleteAccount, exportAccount } from "./handlers/account.ts";
+import { deleteAccount, exportAccount, postPrivacy, postPrivacyBackfill } from "./handlers/account.ts";
 import * as character from "./handlers/character.ts";
 import { sendOtp } from "./handlers/email.ts";
 import { fanoutPost } from "./handlers/fanout.ts";
-import { transcode } from "./handlers/media.ts";
+import { deleteObjects, image, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
 import { extract, syncVectors } from "./handlers/memory.ts";
 import { indexForSearch } from "./handlers/search.ts";
-import { processPayout } from "@app/domain/commerce";
+import { processPayout, processRefund } from "@app/domain/commerce";
 import { jobCtx } from "./ctx.ts";
 import { everyMinute, everyTenMinutes } from "./scheduled.ts";
 
@@ -25,7 +25,8 @@ const handlers: Handlers = {
   "search.index": indexForSearch,
   "moderation.scan": scan,
   "media.transcode": transcode,
-  "media.image": async () => {},
+  "media.image": image,
+  "media.delete": deleteObjects,
   "character.reply": character.reply,
   "character.comment": character.comment,
   "character.autopost": character.autopost,
@@ -33,7 +34,10 @@ const handlers: Handlers = {
   "memory.extract": extract,
   "export.account": exportAccount,
   "delete.account": deleteAccount,
+  "posts.privacy": postPrivacy,
+  "posts.privacy_backfill": postPrivacyBackfill,
   "payout.process": (env, job) => processPayout(jobCtx(env), job.payoutId),
+  "order.refund": (env, job) => processRefund(jobCtx(env), job.orderId),
 };
 
 export default {

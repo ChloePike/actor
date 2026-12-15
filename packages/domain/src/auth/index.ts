@@ -2,8 +2,9 @@
  * Sign-in: Google or email OTP; there are no passwords.
  * A new identity creates a pending account, which becomes active after birthday (age check) and username are set.
  */
-import { AppError, ageOn, newId, numericCode, randomToken, safeEqual, sha256Hex, signToken } from "@app/core";
-import { batch, one, run, stmt } from "@app/db";
+import type { Page, SessionView, StaffRole } from "@app/contracts";
+import { AppError, ageOn, decodeCursor, encodeCursor, newId, numericCode, randomToken, safeEqual, sha256Hex, signToken } from "@app/core";
+import { batch, many, one, run, stmt } from "@app/db";
 import { effectiveTier } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
@@ -31,8 +32,11 @@ export async function startEmailOtp(ctx: Ctx, email: string, locale: string): Pr
   await ctx.jobs.dispatch({ type: "email.otp", email, code, locale });
 }
 
-/** Verify an OTP and return the account ID (a new email creates a pending account) */
-export async function verifyEmailOtp(ctx: Ctx, email: string, code: string): Promise<string> {
+/**
+ * Verify an OTP and return the account ID. A new email creates a pending account unless `create` is false
+ * (admin console sign-in), in which case an unknown email is refused.
+ */
+export async function verifyEmailOtp(ctx: Ctx, email: string, code: string, create = true): Promise<string> {
   const db = ctx.db.get("core");
   const row = await one<{ code_hash: string; attempts: number; expires_at: number }>(db, "SELECT code_hash, attempts, expires_at FROM email_otps WHERE email = ?", email);
   if (!row || row.expires_at < ctx.now) throw new AppError("bad_request", "code expired");
@@ -43,11 +47,11 @@ export async function verifyEmailOtp(ctx: Ctx, email: string, code: string): Pro
     throw new AppError("bad_request", "wrong code");
   }
   await run(db, "DELETE FROM email_otps WHERE email = ?", email);
-  return linkIdentity(ctx, "email", email, email);
+  return linkIdentity(ctx, "email", email, email, create);
 }
 
 /** Google: exchange the authorization code from the client for an id_token and validate it */
-export async function signInWithGoogle(ctx: Ctx, input: { code: string; redirectUri: string; clientId: string; clientSecret: string }): Promise<string> {
+export async function signInWithGoogle(ctx: Ctx, input: { code: string; redirectUri: string; clientId: string; clientSecret: string }, create = true): Promise<string> {
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -59,13 +63,14 @@ export async function signInWithGoogle(ctx: Ctx, input: { code: string; redirect
   // The id_token comes straight from Google's TLS response, so only aud/iss/exp are checked
   const payload = JSON.parse(atob(tok.id_token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { sub: string; email?: string; aud: string; iss: string; exp: number; email_verified?: boolean };
   if (payload.aud !== input.clientId || !payload.iss.endsWith("accounts.google.com") || payload.exp * 1000 < ctx.now) throw new AppError("unauthorized");
-  return linkIdentity(ctx, "google", payload.sub, payload.email_verified ? payload.email ?? null : null);
+  return linkIdentity(ctx, "google", payload.sub, payload.email_verified ? payload.email ?? null : null, create);
 }
 
-async function linkIdentity(ctx: Ctx, provider: "google" | "email", subject: string, email: string | null): Promise<string> {
+async function linkIdentity(ctx: Ctx, provider: "google" | "email", subject: string, email: string | null, create: boolean): Promise<string> {
   const db = ctx.db.get("core");
   const existing = await one<{ account_id: string }>(db, "SELECT account_id FROM identities WHERE provider = ? AND subject = ?", provider, subject);
   if (existing) return existing.account_id;
+  if (!create) throw new AppError("forbidden");
   const id = newId(ctx.now);
   await batch(db, [
     stmt(db, "INSERT INTO accounts (id, kind, status, created_at, updated_at) VALUES (?, 'human', 'pending', ?, ?)", id, ctx.now, ctx.now),
@@ -134,7 +139,7 @@ export async function issueSession(ctx: Ctx, accountId: string, secret: string, 
 }
 
 /** Refresh with rotation: the old refresh token dies immediately, limiting the value of a stolen one */
-export async function refreshSession(ctx: Ctx, refreshToken: string, secret: string): Promise<IssuedSession & { accountId: string }> {
+export async function refreshSession(ctx: Ctx, refreshToken: string, secret: string): Promise<IssuedSession & { accountId: string; role: StaffRole | null }> {
   const sid = refreshToken.split(".")[0] ?? "";
   const db = ctx.db.primary("core");
   const row = await one<{ account_id: string; token_hash: string; expires_at: number; revoked_at: number | null }>(db, "SELECT account_id, token_hash, expires_at, revoked_at FROM sessions WHERE id = ?", sid);
@@ -152,15 +157,69 @@ export async function refreshSession(ctx: Ctx, refreshToken: string, secret: str
     { sub: row.account_id, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: effectiveTier(acct.tier, acct.verified), role: acct.role ?? undefined },
     secret,
   );
-  return { accessToken, refreshToken: next, sessionId: sid, expiresIn: ACCESS_TTL_SEC, accountId: row.account_id };
+  return { accessToken, refreshToken: next, sessionId: sid, expiresIn: ACCESS_TTL_SEC, accountId: row.account_id, role: acct.role };
 }
 
-export async function revokeSession(ctx: Ctx, accountId: string, sessionId: string): Promise<void> {
-  await run(ctx.db.get("core"), "UPDATE sessions SET revoked_at = ? WHERE id = ? AND account_id = ?", ctx.now, sessionId, accountId);
+/** Admin console gate: only active admin and moderator accounts may sign in there. Read from the primary so a revoked role takes effect at once. */
+export async function staffAccount(ctx: Ctx, accountId: string): Promise<{ id: string; username: string | null; role: StaffRole }> {
+  const a = await one<{ username: string | null; role: StaffRole | null; status: string }>(ctx.db.primary("core"), "SELECT username, role, status FROM accounts WHERE id = ?", accountId);
+  if (!a?.role || a.status !== "active") throw new AppError("forbidden");
+  return { id: accountId, username: a.username, role: a.role };
 }
 
-export async function revokeOtherSessions(ctx: Ctx, accountId: string, keepSessionId: string): Promise<void> {
-  await run(ctx.db.get("core"), "UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND id <> ? AND revoked_at IS NULL", ctx.now, accountId, keepSessionId);
+/** Sign an account out everywhere (suspension): refresh fails at once, access tokens lapse within ACCESS_TTL_SEC. */
+export async function revokeAllSessions(ctx: Ctx, accountId: string): Promise<string[]> {
+  const db = ctx.db.primary("core");
+  const live = await many<{ id: string }>(db, "SELECT id FROM sessions WHERE account_id = ? AND revoked_at IS NULL AND expires_at > ?", accountId, ctx.now);
+  await run(db, "UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL", ctx.now, accountId);
+  return live.map((s) => s.id);
+}
+
+/**
+ * Signed-in devices: live (not revoked, not expired) sessions, most recently used first. last_used_at moves on every
+ * refresh, i.e. at most every ACCESS_TTL_SEC while the app is open. Cursor = (last_used_at, id)
+ */
+export async function sessions(ctx: Ctx, accountId: string, currentSessionId: string | null, cursor: string | undefined, limit: number): Promise<Page<SessionView>> {
+  const c = decodeCursor(cursor);
+  const rows = await many<{ id: string; user_agent: string | null; country: string | null; created_at: number; last_used_at: number }>(
+    ctx.db.get("core"),
+    `SELECT id, user_agent, country, created_at, last_used_at FROM sessions INDEXED BY sessions_account
+      WHERE account_id = ? AND revoked_at IS NULL AND expires_at > ? ${c ? "AND (last_used_at, id) < (?, ?)" : ""}
+      ORDER BY last_used_at DESC, id DESC LIMIT ?`,
+    ...(c ? [accountId, ctx.now, Number(c[0]), c[1], limit + 1] : [accountId, ctx.now, limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({
+      id: r.id,
+      userAgent: r.user_agent,
+      country: r.country,
+      createdAt: new Date(r.created_at).toISOString(),
+      lastUsedAt: new Date(r.last_used_at).toISOString(),
+      current: r.id === currentSessionId,
+    })),
+    next: rows.length > limit && last ? encodeCursor([last.last_used_at, last.id]) : null,
+  };
+}
+
+/** Revokes one session; false when it was not a live session of this account. */
+export async function revokeSession(ctx: Ctx, accountId: string, sessionId: string): Promise<boolean> {
+  const r = await run(ctx.db.get("core"), "UPDATE sessions SET revoked_at = ? WHERE id = ? AND account_id = ? AND revoked_at IS NULL", ctx.now, sessionId, accountId);
+  return !!r.meta.changes;
+}
+
+/** Revokes every other live session and returns their IDs (so their realtime connections can be closed). */
+export async function revokeOtherSessions(ctx: Ctx, accountId: string, keepSessionId: string): Promise<string[]> {
+  const rows = await many<{ id: string }>(
+    ctx.db.get("core"),
+    "UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND id <> ? AND revoked_at IS NULL AND expires_at > ? RETURNING id",
+    ctx.now,
+    accountId,
+    keepSessionId,
+    ctx.now,
+  );
+  return rows.map((r) => r.id);
 }
 
 /** Realtime ticket: valid 60 s, only usable to open a WebSocket */

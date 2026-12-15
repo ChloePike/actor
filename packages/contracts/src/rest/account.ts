@@ -10,6 +10,7 @@ export interface MeView {
   verified: Verified;
   status: "pending" | "active" | "suspended" | "deleting" | "deleted";
   role: "admin" | "moderator" | null;
+  isPrivate: boolean;
 }
 
 /** GET /accounts/u/:username */
@@ -18,8 +19,38 @@ export interface ProfileView extends AccountSummary {
   banner: string | null;
   counts: { followers: number; following: number; posts: number };
   isPrivate: boolean;
-  viewer: { following: boolean; isSelf: boolean };
+  viewer: {
+    following: boolean;
+    /** A follow request to this private account is pending */
+    requested: boolean;
+    isSelf: boolean;
+    /** Posts, likes and follow lists are readable (public, approved follower, or managed by the viewer) */
+    canView: boolean;
+    blocking: boolean;
+    muting: boolean;
+  };
   createdAt: string;
+  /** Live Stories for the avatar ring (unseen = not yet seen by the viewer); null when none are visible */
+  stories: { total: number; unseen: number } | null;
+}
+
+/** PUT /accounts/:id/follow: following a private account creates a request instead */
+export type FollowState = "none" | "requested" | "following";
+
+/** GET /accounts/:id/follow-requests */
+export interface FollowRequestView { account: AccountSummary; createdAt: string }
+
+/** GET /me/blocks?kind=block|mute */
+export interface BlockedAccountView { account: AccountSummary; kind: "block" | "mute"; createdAt: string }
+
+/** GET /me/sessions: signed-in devices (one per refresh-token family) */
+export interface SessionView {
+  id: string;
+  userAgent: string | null;
+  country: string | null;
+  createdAt: string;
+  lastUsedAt: string;
+  current: boolean;
 }
 
 /** GET /config: public client config */

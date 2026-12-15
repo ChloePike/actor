@@ -1,5 +1,8 @@
+import { dueAutoposts } from "@app/domain/characters";
 import { subscriptionTick } from "@app/domain/commerce";
-import { afterPublish } from "@app/domain/posts";
+import { refreshGrowth } from "@app/domain/graph";
+import { publishDue } from "@app/domain/posts";
+import { sweepExpired } from "@app/domain/stories";
 import { refreshScores as refreshTopicScores } from "@app/domain/topics";
 import { jobCtx } from "./ctx.ts";
 import { refreshSeries } from "./handlers/media.ts";
@@ -7,12 +10,7 @@ import { refreshSeries } from "./handlers/media.ts";
 /** Every minute: publish due posts and episodes. */
 export async function everyMinute(env: Env): Promise<void> {
   const now = Date.now();
-  const due = await env.DB_CONTENT.prepare("SELECT id, author_id, reply_to FROM posts WHERE status = 'scheduled' AND publish_at <= ? LIMIT 200").bind(now).all<{ id: string; author_id: string; reply_to: string | null }>();
-  if (due.results.length) {
-    await env.DB_CONTENT.batch(due.results.map((p) => env.DB_CONTENT.prepare("UPDATE posts SET status = 'published', created_at = ?, updated_at = ? WHERE id = ?").bind(now, now, p.id)));
-    const ctx = jobCtx(env);
-    for (const p of due.results) await afterPublish(ctx, p.id, p.author_id, p.reply_to);
-  }
+  await publishDue(jobCtx(env));
   const episodes = await env.DB_CONTENT.prepare("SELECT id FROM episodes WHERE status = 'ready' AND publish_at <= ? LIMIT 100").bind(now).all<{ id: string }>();
   for (const e of episodes.results) {
     await env.DB_CONTENT.prepare("UPDATE episodes SET status = 'published' WHERE id = ?").bind(e.id).run();
@@ -20,7 +18,10 @@ export async function everyMinute(env: Env): Promise<void> {
   }
 }
 
-/** Every 10 minutes: trending scores (posts, series, topics), story and subscription expiry, Character auto-post scheduling. */
+/**
+ * Every 10 minutes: trending scores (posts, series, topics), story and subscription expiry, Character auto-post
+ * scheduling; once an hour (the run in the first 10 minutes) the Characters growth ranking.
+ */
 export async function everyTenMinutes(env: Env): Promise<void> {
   const now = Date.now();
   const since = now - 48 * 3600_000;
@@ -40,22 +41,22 @@ export async function everyTenMinutes(env: Env): Promise<void> {
     .bind(now)
     .run();
   await refreshTopicScores(jobCtx(env));
-  await env.DB_CONTENT.prepare("DELETE FROM stories WHERE expires_at < ?").bind(now - 24 * 3600_000).run();
+  if (new Date(now).getUTCMinutes() < 10) await refreshGrowth(jobCtx(env));
+  await sweepStories(env);
   await subscriptionTick(jobCtx(env));
 
-  const chars = await env.DB_CORE.prepare("SELECT account_id, autopost FROM characters WHERE review_status = 'approved' AND autopost <> '{}' LIMIT 500").all<{ account_id: string; autopost: string }>();
-  const jobs = [];
-  for (const c of chars.results) {
-    const plan = JSON.parse(c.autopost) as { postsPerDay?: number };
-    const perDay = Math.min(plan.postsPerDay ?? 0, 24);
-    // 144 ten-minute slots per day; spread posts evenly per Character.
-    if (perDay > 0 && hashSlot(c.account_id, now) % Math.floor(144 / perDay) === 0) jobs.push({ body: { type: "character.autopost" as const, characterId: c.account_id, kind: "post" as const }, contentType: "json" as const });
-  }
+  const jobs = (await dueAutoposts(jobCtx(env))).map((characterId) => ({ body: { type: "character.autopost" as const, characterId, kind: "post" as const }, contentType: "json" as const }));
   for (let i = 0; i < jobs.length; i += 100) await env.JOBS.sendBatch(jobs.slice(i, i + 100));
 }
 
-function hashSlot(id: string, now: number): number {
-  let h = 0;
-  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
-  return Math.abs(h + Math.floor(now / 600_000));
+/**
+ * Purge expired Stories with their views and media, a bounded batch at a time so one run stays well inside the cron's
+ * CPU and D1 limits; whatever is left is picked up by the next run.
+ */
+async function sweepStories(env: Env): Promise<void> {
+  const ctx = jobCtx(env);
+  for (let i = 0; i < 10; i++) {
+    const r = await sweepExpired(ctx);
+    if (!r.more) return;
+  }
 }

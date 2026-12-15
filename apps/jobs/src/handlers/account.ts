@@ -1,4 +1,7 @@
 import type { Job } from "@app/core";
+import { privateIdsPage } from "@app/domain/accounts";
+import { syncAuthorPrivacy } from "@app/domain/posts";
+import { jobCtx } from "../ctx.ts";
 
 /** Account deletion: anonymise the account row, remove content and identities, wipe the UserHub. */
 export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.account" }>): Promise<void> {
@@ -31,4 +34,23 @@ export async function exportAccount(env: Env, job: Extract<Job, { type: "export.
   const key = `exports/${job.accountId}/${Date.now()}.json`;
   await env.MEDIA.put(key, JSON.stringify({ account, posts: posts.results, points: ledger.results }), { httpMetadata: { contentType: "application/json" } });
   await env.JOBS.send({ type: "notify", accountId: job.accountId, kind: "system", actorId: job.accountId, subjectId: key }, { contentType: "json" });
+}
+
+/** Privacy toggle: rewrite posts.author_private in bounded chunks, re-enqueueing until none differ */
+export async function postPrivacy(env: Env, job: Extract<Job, { type: "posts.privacy" }>): Promise<void> {
+  const ctx = jobCtx(env);
+  if (await syncAuthorPrivacy(ctx, job.authorId)) await ctx.jobs.dispatch(job);
+}
+
+const BACKFILL_PAGE = 100;
+
+/** One-off backfill of posts.author_private: a page of private accounts per run, then the next page as a new job */
+export async function postPrivacyBackfill(env: Env, job: Extract<Job, { type: "posts.privacy_backfill" }>): Promise<void> {
+  const ctx = jobCtx(env);
+  const ids = await privateIdsPage(ctx, job.after ?? null, BACKFILL_PAGE);
+  const last = ids[ids.length - 1];
+  await ctx.jobs.dispatchMany([
+    ...ids.map((authorId) => ({ type: "posts.privacy" as const, authorId })),
+    ...(ids.length === BACKFILL_PAGE && last ? [{ type: "posts.privacy_backfill" as const, after: last }] : []),
+  ]);
 }

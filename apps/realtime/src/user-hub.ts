@@ -16,6 +16,7 @@ import { createLogger } from "@app/core";
 import { frame } from "./frames.ts";
 
 const TIMELINE_CAP = 1000;
+const DAY_MS = 86_400_000;
 const NOTIF_CAP = 500;
 const log = createLogger({ do: "UserHub" });
 
@@ -63,6 +64,8 @@ export class UserHub extends DurableObject<RealtimeEnv> {
         CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, kind TEXT NOT NULL, actor_id TEXT NOT NULL, subject_id TEXT NOT NULL, created_at INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS conversations (conversation_id TEXT PRIMARY KEY, last_seq INTEGER NOT NULL, last_read_seq INTEGER NOT NULL DEFAULT 0, preview TEXT NOT NULL DEFAULT '', peer_id TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS conversations_time ON conversations (updated_at DESC);
+        CREATE TABLE IF NOT EXISTS chat_sends (at INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS chat_sends_at ON chat_sends (at);
       `);
     });
     // Auto-answer text heartbeats without waking the object
@@ -251,6 +254,18 @@ export class UserHub extends DurableObject<RealtimeEnv> {
       peerId: r.peer_id as string,
       updatedAt: r.updated_at as number,
     }));
+  }
+
+  /**
+   * Daily cap on messages this account sends to Characters, over the last 24 hours (like the Story cap).
+   * Counts and records in one call; the object is single-threaded, so concurrent sends cannot both take the last slot.
+   */
+  useChatQuota(limit: number, now: number): boolean {
+    this.sql.exec("DELETE FROM chat_sends WHERE at <= ?", now - DAY_MS);
+    const used = this.sql.exec("SELECT COUNT(*) AS n FROM chat_sends").one().n as number;
+    if (used >= limit) return false;
+    this.sql.exec("INSERT INTO chat_sends (at) VALUES (?)", now);
+    return true;
   }
 
   configChanged(version: number): void {

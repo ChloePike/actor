@@ -1,6 +1,10 @@
-import { CreateOrder, type LedgerEntry, type NotificationView, type PayoutList } from "@app/contracts";
+import { CreateOrder, InviteMember, type LedgerEntry, type NotificationView, type PayoutList } from "@app/contracts";
+import { AppError } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
+import * as auth from "@app/domain/auth";
+import * as characters from "@app/domain/characters";
+import * as graph from "@app/domain/graph";
 import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as media from "@app/domain/media";
@@ -8,7 +12,7 @@ import { many, run } from "@app/db";
 import { createT, resolveLocale, type MessageKey } from "@app/i18n";
 import { router } from "../lib/app.ts";
 import { viewerOf } from "../lib/guards.ts";
-import { body, limitOf } from "../lib/validate.ts";
+import { body, limitOf, query } from "../lib/validate.ts";
 
 export const meRoutes = router()
   .get("/notifications", async (c) => {
@@ -19,6 +23,27 @@ export const meRoutes = router()
   })
   .post("/notifications/read", async (c) => {
     await c.env.USER_HUB.getByName(viewerOf(c).id).markNotificationsRead();
+    return c.body(null, 204);
+  })
+  .get("/blocks", async (c) => {
+    const { kind } = query(c, v.object({ kind: v.optional(v.picklist(["block", "mute"]), "block") }));
+    return c.json(await graph.blocked(c.get("ctx"), viewerOf(c).id, kind, c.req.query("cursor"), limitOf(c)));
+  })
+  .get("/sessions", async (c) => c.json(await auth.sessions(c.get("ctx"), viewerOf(c).id, c.get("sessionId"), c.req.query("cursor"), limitOf(c))))
+  // Revoking stops the refresh token at once; the device's access token lapses within ACCESS_TTL_SEC.
+  .delete("/sessions/:id", async (c) => {
+    const me = viewerOf(c);
+    const sid = c.req.param("id");
+    if (await auth.revokeSession(c.get("ctx"), me.id, sid)) await c.env.USER_HUB.getByName(me.id).disconnectSession(sid);
+    return c.body(null, 204);
+  })
+  .post("/sessions/revoke-others", async (c) => {
+    const me = viewerOf(c);
+    const current = c.get("sessionId");
+    if (!current) throw new AppError("unauthorized");
+    const revoked = await auth.revokeOtherSessions(c.get("ctx"), me.id, current);
+    const hub = c.env.USER_HUB.getByName(me.id);
+    await Promise.all(revoked.map((sid) => hub.disconnectSession(sid)));
     return c.body(null, 204);
   })
   .get("/points", async (c) => c.json(await commerce.balance(c.get("ctx"), viewerOf(c).id)))
@@ -88,7 +113,7 @@ export const meRoutes = router()
     const me = viewerOf(c);
     const input = await body(c, v.object({ accountId: v.string(), startPrice: v.pipe(v.number(), v.integer(), v.minValue(0)), perMessage: v.pipe(v.number(), v.integer(), v.minValue(0)), exemptFollowed: v.boolean() }));
     const ctx = c.get("ctx");
-    if (!(await accounts.canManage(ctx, me.id, input.accountId))) return c.json({ error: { code: "forbidden", message: "forbidden" } }, 403);
+    if (!(await accounts.canConfigure(ctx, me.id, input.accountId))) return c.json({ error: { code: "forbidden", message: "forbidden" } }, 403);
     if (input.startPrice > 0 || input.perMessage > 0) await creator.requireCreator(ctx, me.id);
     await run(
       ctx.db.get("core"),
@@ -113,11 +138,25 @@ export const meRoutes = router()
     await media.complete(c.get("ctx"), me.id, input.key, input.kind, input.target ?? null);
     return c.body(null, 204);
   })
-  .get("/characters", async (c) => {
-    const me = viewerOf(c);
-    const ids = await many<{ id: string }>(c.get("ctx").db.get("core"), "SELECT id FROM accounts WHERE owner_id = ? AND status <> 'deleted' ORDER BY id", me.id);
-    const s = await accounts.summaries(c.get("ctx"), ids.map((r) => r.id));
-    return c.json({ items: ids.map((r) => s.get(r.id)).filter(Boolean) });
+  .get("/characters", async (c) => c.json({ items: await characters.studio(c.get("ctx"), viewerOf(c).id) }))
+  .get("/agency/members", async (c) => c.json({ items: await characters.members(c.get("ctx"), viewerOf(c).id) }))
+  .post("/agency/members", async (c) => {
+    const input = await body(c, InviteMember);
+    await characters.invite(c.get("ctx"), viewerOf(c).id, input.username, input.role);
+    return c.body(null, 204);
+  })
+  .delete("/agency/members/:memberId", async (c) => {
+    await characters.removeMember(c.get("ctx"), viewerOf(c).id, c.req.param("memberId"));
+    return c.body(null, 204);
+  })
+  .get("/agency/invites", async (c) => c.json({ items: await characters.invites(c.get("ctx"), viewerOf(c).id) }))
+  .post("/agency/invites/:agencyId/accept", async (c) => {
+    await characters.accept(c.get("ctx"), viewerOf(c).id, c.req.param("agencyId"));
+    return c.body(null, 204);
+  })
+  .delete("/agency/invites/:agencyId", async (c) => {
+    await characters.leave(c.get("ctx"), viewerOf(c).id, c.req.param("agencyId"));
+    return c.body(null, 204);
   })
   .post("/export", async (c) => {
     await c.get("ctx").jobs.dispatch({ type: "export.account", accountId: viewerOf(c).id });

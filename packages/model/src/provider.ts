@@ -18,9 +18,10 @@ export interface ChatMessage {
  *   memory      memory extraction and rewriting summaries without a deleted note
  *   comment     a Character's comment under a post
  *   post        a Character's own post
- *   moderation  text moderation of personas and posts
+ *   moderation        text moderation of personas and posts
+ *   moderation_image  image moderation (a vision model; the image goes in `images`)
  */
-export const PURPOSES = ["reply", "classify", "check", "owncheck", "locate", "memory", "comment", "post", "moderation"] as const;
+export const PURPOSES = ["reply", "classify", "check", "owncheck", "locate", "memory", "comment", "post", "moderation", "moderation_image"] as const;
 export type Purpose = (typeof PURPOSES)[number];
 
 /** What an embedding is for: `memory` is recall by meaning of a relationship's notes. */
@@ -34,6 +35,10 @@ export interface CompletionRequest {
   temperature?: number;
   /** Ask for a JSON object response. */
   json?: boolean;
+  /** Ask for JSON matching this JSON Schema (implies `json`). */
+  schema?: Record<string, unknown>;
+  /** Images (data: URLs) shown with the last user message, for vision models. */
+  images?: string[];
   /**
    * No answer this many ms after asking: the model is asked once more over the purpose's hedge route, and the first
    * answer wins (the other is cancelled). For the small calls a reply waits on.
@@ -90,4 +95,11 @@ export class ModelError extends Error {
 /** A model's JSON answer without the Markdown fences some models put around it. */
 export function stripFences(s: string): string {
   return s.trim().replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
+}
+
+/** The messages as the chat APIs take them: images, if any, go with the last user message as content parts. */
+export function withImages(messages: ChatMessage[], images: string[] | undefined): Array<{ role: ChatRole; content: unknown }> {
+  if (!images?.length) return messages;
+  const last = messages.findLastIndex((m) => m.role === "user");
+  return messages.map((m, i) => (i === last ? { role: m.role, content: [{ type: "text", text: m.content }, ...images.map((url) => ({ type: "image_url", image_url: { url } }))] } : m));
 }

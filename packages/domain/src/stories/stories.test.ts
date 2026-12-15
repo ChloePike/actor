@@ -1,70 +1,30 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { AppError, type ConfigCache, type DbSessions, type JobBus, type Logger, type MediaStore, type PaymentProvider } from "@app/core";
-import { MIGRATION_DIRS } from "@app/db";
+import { AppError, type Job } from "@app/core";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { Ctx, RealtimePort } from "../context.ts";
-import { create, markSeen, quota, reel, remove } from "./index.ts";
-
-const migrations = new URL("../../../db/", import.meta.url).pathname;
-
-/** Minimal D1 surface over node:sqlite; batch() runs in one transaction on one connection, like D1. */
-function d1(db: DatabaseSync) {
-  const prepare = (sql: string) => {
-    let params: SQLInputValue[] = [];
-    const s = {
-      bind: (...p: unknown[]) => ((params = p as SQLInputValue[]), s),
-      first: async () => (db.prepare(sql).get(...params) as unknown) ?? null,
-      all: async () => ({ results: db.prepare(sql).all(...params) }),
-      run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...params).changes) } }),
-    };
-    return s;
-  };
-  return {
-    prepare,
-    batch: async (stmts: Array<{ run: () => Promise<unknown> }>) => {
-      db.exec("BEGIN");
-      const out = [];
-      for (const st of stmts) out.push(await st.run());
-      db.exec("COMMIT");
-      return out;
-    },
-  };
-}
-
-function open(name: keyof typeof MIGRATION_DIRS) {
-  const db = new DatabaseSync(":memory:");
-  const dir = migrations + MIGRATION_DIRS[name];
-  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(`${dir}/${f}`, "utf8"));
-  return db;
-}
+import type { Ctx } from "../context.ts";
+import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
+import { create, enforceVideoCap, markSeen, quota, reel, remove, ringOf, sweepExpired, viewers } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 const HOUR = 3600_000;
-let core: DatabaseSync;
-let content: DatabaseSync;
+let env: TestEnv;
+let core: TestEnv["core"];
+let content: TestEnv["content"];
 
-function ctx(viewer: Ctx["viewer"], now = NOW): Ctx {
-  const dbs = { core: d1(core), content: d1(content) };
-  const config: Record<string, unknown> = { tiers: { "0": { storiesPerDay: 1 }, "1": { storiesPerDay: 3 } } };
-  return {
-    db: { get: (n: "core" | "content") => dbs[n], primary: (n: "core" | "content") => dbs[n] } as unknown as DbSessions,
-    config: { get: async (k: string, fb: unknown) => config[k] ?? fb } as unknown as ConfigCache,
-    media: { publicUrl: (k: string) => `https://m.test/${k}` } as MediaStore,
-    jobs: {} as JobBus,
-    realtime: {} as RealtimePort,
-    payments: {} as PaymentProvider,
-    log: {} as Logger,
-    now,
-    viewer,
-  };
+const ctx = (viewer: Ctx["viewer"], now = NOW) => testCtx(env, viewer, now);
+
+/** Registers an upload as media.requestUpload does and returns the Story media input for it */
+function upload(owner: string, n = 1, kind: "image" | "video" = "image", durationMs?: number) {
+  const key = `u/${owner}/${n}.${kind === "image" ? "jpg" : "mp4"}`;
+  content.prepare("INSERT OR IGNORE INTO media (key, owner_id, kind, created_at) VALUES (?, ?, ?, 0)").run(key, owner, kind);
+  return { key, kind, width: 1080, height: 1920, durationMs };
 }
-
-const image = (owner: string, n = 1) => ({ key: `u/${owner}/${n}.jpg`, kind: "image" as const, width: 1080, height: 1920 });
+const image = (owner: string, n = 1) => upload(owner, n);
+const count = (sql: string) => (content.prepare(sql).get() as { n: number }).n;
 
 beforeEach(() => {
-  core = open("core");
-  content = open("content");
+  env = testEnv({ tiers: { "0": { storiesPerDay: 1 }, "1": { storiesPerDay: 3 } } });
+  core = env.core;
+  content = env.content;
   const add = core.prepare("INSERT INTO accounts (id, kind, username, display_name, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0)");
   add.run("alice", "human", "alice", "Alice", null);
   add.run("bob", "human", "bob", "Bob", null);
@@ -147,5 +107,113 @@ describe("stories", () => {
     await remove(ctx({ id: "alice", tier: 0 }), "alice", id);
     expect(content.prepare("SELECT COUNT(*) AS n FROM stories").get()).toEqual({ n: 0 });
     expect(content.prepare("SELECT COUNT(*) AS n FROM story_views").get()).toEqual({ n: 0 });
+  });
+
+  it("claims the upload: unknown keys and keys used by another Story are refused", async () => {
+    const c = ctx({ id: "alice", tier: 1 });
+    const media = image("alice");
+    await create(c, "alice", { authorId: "alice", media, nsfw: false });
+    await expect(create(c, "alice", { authorId: "alice", media, nsfw: false })).rejects.toMatchObject({ code: "media_in_use" });
+    const never = { key: "u/alice/never-issued.jpg", kind: "image" as const, width: 1, height: 1 };
+    await expect(create(c, "alice", { authorId: "alice", media: never, nsfw: false })).rejects.toMatchObject({ code: "media_in_use" });
+    expect(count("SELECT COUNT(*) AS n FROM stories")).toBe(1);
+  });
+
+  it("refuses videos whose declared duration is over the cap", async () => {
+    const c = ctx({ id: "alice", tier: 0 });
+    await expect(create(c, "alice", { authorId: "alice", media: upload("alice", 1, "video", 61_000), nsfw: false })).rejects.toMatchObject({
+      code: "story_video_too_long",
+      details: { seconds: 60 },
+    });
+    await create(c, "alice", { authorId: "alice", media: upload("alice", 2, "video", 59_000), nsfw: false });
+  });
+});
+
+describe("story viewers", () => {
+  it("lists viewers most recent first for managers, without the author, page by page", async () => {
+    const id = await create(ctx({ id: "alice", tier: 0 }), "alice", { authorId: "mira", media: image("alice"), nsfw: false });
+    const add = core.prepare("INSERT INTO accounts (id, kind, username, display_name, created_at, updated_at) VALUES (?, 'human', ?, ?, 0, 0)");
+    for (const v of ["v1", "v2", "v3"]) add.run(v, v, v);
+    await markSeen(ctx({ id: "v1", tier: 0 }, NOW + 1), "v1", id);
+    await markSeen(ctx({ id: "mira", tier: 0 }, NOW + 2), "mira", id);
+    await markSeen(ctx({ id: "v2", tier: 0 }, NOW + 3), "v2", id);
+    await markSeen(ctx({ id: "v3", tier: 0 }, NOW + 3), "v3", id);
+
+    const owner = ctx({ id: "alice", tier: 0 }, NOW + 10);
+    const first = await viewers(owner, "alice", id, undefined, 2);
+    expect(first.items.map((v) => v.account.id)).toEqual(["v3", "v2"]);
+    expect(first.items[0]!.viewedAt).toBe(new Date(NOW + 3).toISOString());
+    const second = await viewers(owner, "alice", id, first.next!, 2);
+    expect(second).toMatchObject({ items: [{ account: { id: "v1" } }], next: null });
+
+    await expect(viewers(ctx({ id: "bob", tier: 0 }), "bob", id, undefined, 20)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(viewers(owner, "alice", "missing", undefined, 20)).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("profile ring", () => {
+  it("counts live Stories and the viewer's unseen ones, hidden from blocked viewers and non-followers of private accounts", async () => {
+    const c = ctx({ id: "alice", tier: 1 });
+    const first = await create(c, "alice", { authorId: "alice", media: image("alice", 1), nsfw: false });
+    await create(c, "alice", { authorId: "alice", media: image("alice", 2), nsfw: false });
+    await markSeen(ctx({ id: "bob", tier: 0 }), "bob", first);
+    const alice = { id: "alice", is_private: 0 };
+
+    expect(await ringOf(ctx({ id: "bob", tier: 0 }), alice)).toEqual({ total: 2, unseen: 1 });
+    expect(await ringOf(ctx(null), alice)).toEqual({ total: 2, unseen: 2 });
+    expect(await ringOf(ctx({ id: "bob", tier: 0 }, NOW + 25 * HOUR), alice)).toBeNull();
+    core.prepare("UPDATE accounts SET is_private = 1 WHERE id = 'alice'").run();
+    expect(await ringOf(ctx({ id: "bob", tier: 0 }), { id: "alice", is_private: 1 })).toBeNull();
+    expect(await ringOf(ctx({ id: "alice", tier: 0 }), { id: "alice", is_private: 1 })).toEqual({ total: 2, unseen: 2 });
+    core.prepare("UPDATE accounts SET is_private = 0 WHERE id = 'alice'").run();
+    core.prepare("INSERT INTO blocks (account_id, target_id, kind, created_at) VALUES ('alice', 'bob', 'block', 0)").run();
+    expect(await ringOf(ctx({ id: "bob", tier: 0 }), alice)).toBeNull();
+  });
+});
+
+describe("story cleanup", () => {
+  const deletes = () => env.jobs.filter((j): j is Extract<Job, { type: "media.delete" }> => j.type === "media.delete");
+
+  it("purges Stories a day after expiry with their views and media, in batches bounded by view counts", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) ids.push(await create(ctx({ id: "alice", tier: 1 }, NOW + i), "alice", { authorId: "alice", media: upload("alice", i, i === 1 ? "video" : "image"), nsfw: false }));
+    for (const v of ["bob", "mira"]) for (const id of ids) await markSeen(ctx({ id: v, tier: 0 }, NOW + 10), v, id);
+    const live = await create(ctx({ id: "bob", tier: 0 }, NOW + 30 * HOUR), "bob", { authorId: "bob", media: image("bob"), nsfw: false });
+
+    // Expired but inside the one-day grace: nothing happens.
+    expect(await sweepExpired(ctx(null, NOW + 40 * HOUR))).toEqual({ purged: 0, more: false });
+
+    const later = ctx(null, NOW + 49 * HOUR);
+    expect(await sweepExpired(later, { maxViews: 3 })).toEqual({ purged: 1, more: true });
+    expect(await sweepExpired(later, { maxViews: 3 })).toEqual({ purged: 1, more: true });
+    expect(await sweepExpired(later, { maxViews: 3 })).toEqual({ purged: 1, more: false });
+
+    expect(content.prepare("SELECT id FROM stories").all()).toEqual([{ id: live }]);
+    expect(count("SELECT COUNT(*) AS n FROM story_views")).toBe(0);
+    expect(content.prepare("SELECT key FROM media").all()).toEqual([{ key: "u/bob/1.jpg" }]);
+    expect(deletes()).toEqual([
+      { type: "media.delete", keys: ["u/alice/0.jpg"], prefixes: [] },
+      { type: "media.delete", keys: ["u/alice/1.mp4"], prefixes: ["u/alice/1/hls/"] },
+      { type: "media.delete", keys: ["u/alice/2.jpg"], prefixes: [] },
+    ]);
+  });
+
+  it("removes a Story whose transcoded video is over the cap and notifies the poster", async () => {
+    const id = await create(ctx({ id: "alice", tier: 0 }), "alice", { authorId: "mira", media: upload("alice", 1, "video", 30_000), nsfw: false });
+    const c = ctx(null, NOW + 1);
+    expect(await enforceVideoCap(c, id, 60_900)).toBe(false);
+    expect(await enforceVideoCap(c, id, 75_000)).toBe(true);
+    expect(count("SELECT COUNT(*) AS n FROM stories")).toBe(0);
+    expect(env.jobs).toEqual([
+      { type: "media.delete", keys: ["u/alice/1.mp4"], prefixes: ["u/alice/1/hls/"] },
+      { type: "notify", accountId: "alice", kind: "story_too_long", actorId: "", subjectId: id },
+    ]);
+    expect(await enforceVideoCap(c, id, 75_000)).toBe(false);
+  });
+
+  it("deletes the media of a Story its owner removes", async () => {
+    const id = await create(ctx({ id: "alice", tier: 0 }), "alice", { authorId: "alice", media: image("alice"), nsfw: false });
+    await remove(ctx({ id: "alice", tier: 0 }), "alice", id);
+    expect(deletes()).toEqual([{ type: "media.delete", keys: ["u/alice/1.jpg"], prefixes: [] }]);
   });
 });

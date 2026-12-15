@@ -1,4 +1,5 @@
 import type { Job } from "@app/core";
+import * as characters from "@app/domain/characters";
 import * as posts from "@app/domain/posts";
 import { one, run } from "@app/db";
 import {
@@ -49,20 +50,32 @@ interface Persona {
   display_name: string;
   persona: string;
   nsfw: number;
+  /** Comment level: 0 off, 1 passive, 2 proactive */
   proactive: number;
   review_status: string;
   owner_id: string;
+  style: string;
+  topics: string;
+  appearance: string;
 }
 
 async function persona(env: Env, characterId: string): Promise<Persona | null> {
   return one<Persona>(
     env.DB_CORE,
-    "SELECT a.username, a.display_name, a.owner_id, c.persona, c.nsfw, c.proactive, c.review_status FROM accounts a JOIN characters c ON c.account_id = a.id WHERE a.id = ? AND a.status = 'active'",
+    "SELECT a.username, a.display_name, a.owner_id, c.persona, c.nsfw, c.proactive, c.review_status, c.style, c.topics, c.appearance FROM accounts a JOIN characters c ON c.account_id = a.id WHERE a.id = ? AND a.status = 'active'",
     characterId,
   );
 }
 
-const profile = (id: string, p: Persona): CharacterProfile => ({ id, username: p.username ?? "", displayName: p.display_name, persona: p.persona });
+const profile = (id: string, p: Persona): CharacterProfile => ({
+  id,
+  username: p.username ?? "",
+  displayName: p.display_name,
+  persona: p.persona,
+  style: JSON.parse(p.style) as string[],
+  topics: JSON.parse(p.topics) as string[],
+  appearance: p.appearance,
+});
 
 interface Person {
   id: string;
@@ -352,7 +365,7 @@ const plainPost = (text: string) => plainText(parseReply(text).text).trim();
 /** Proactive comment under someone's post (rate bounded by admin config). */
 export async function comment(env: Env, job: Extract<Job, { type: "character.comment" }>): Promise<void> {
   const p = await persona(env, job.characterId);
-  if (!p || p.review_status !== "approved" || !p.proactive) return;
+  if (!p || p.review_status !== "approved" || p.proactive < 2) return;
   const ctx = jobCtx(env);
   const [post] = await posts.hydrate(ctx, [job.postId]);
   if (!post) return;
@@ -371,7 +384,8 @@ export async function comment(env: Env, job: Extract<Job, { type: "character.com
   const text = plainPost(out.text);
   // An unasked text never pressures anyone; an unread one never goes.
   if (!text || (await unsendable(model, [text]))[0]) return;
-  await posts.create(ctx, p.owner_id, { authorId: job.characterId, text: text.slice(0, 500), media: [], nsfw: !!p.nsfw, replyTo: job.postId });
+  // Same gate as its own posts: publish mode, the owner's review setting, and the AI check before anyone sees it.
+  await characters.publishGenerated(ctx, job.characterId, text.slice(0, 500), { replyTo: job.postId });
 }
 
 /** Scheduled auto-post. Stories need media generation, which is not part of this platform; only text posts are produced here. */
@@ -391,6 +405,7 @@ export async function autopost(env: Env, job: Extract<Job, { type: "character.au
     ],
   });
   const text = plainPost(out.text);
-  if (text) await posts.create(ctx, p.owner_id, { authorId: job.characterId, text: text.slice(0, 1000), media: [], nsfw: !!p.nsfw });
+  // Publishes directly or lands in the content queue, depending on the Character's publish settings.
+  if (text) await characters.publishGenerated(ctx, job.characterId, text.slice(0, 1000));
 }
 

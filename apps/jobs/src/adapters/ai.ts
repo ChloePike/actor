@@ -1,4 +1,4 @@
-import type { ConfigCache, Moderator } from "@app/core";
+import { MODERATION_LABELS, type ConfigCache, type ModerationLabel, type Moderator } from "@app/core";
 import { applyConfig, CONFIG_KEYS, type VectorStore } from "@app/harness";
 import { createModel, readModelConfig, type ModelCall, type ModelProvider } from "@app/model";
 
@@ -31,20 +31,66 @@ function report(env: Env, call: ModelCall): void {
   });
 }
 
-/** Text moderation on the "moderation" purpose. Llama Guard answers "safe", or "unsafe" and the categories, one a line. */
+/** Llama Guard 3 hazard codes mapped to the shared label vocabulary (MODERATION_LABELS) */
+const LLAMA_GUARD: Record<string, ModerationLabel> = {
+  s1: "violent_crimes",
+  s2: "non_violent_crimes",
+  s3: "sex_crimes",
+  s4: "child_sexual_exploitation",
+  s5: "defamation",
+  s6: "specialized_advice",
+  s7: "privacy",
+  s8: "intellectual_property",
+  s9: "indiscriminate_weapons",
+  s10: "hate",
+  s11: "self_harm",
+  s12: "sexual",
+  s13: "elections",
+  s14: "code_interpreter_abuse",
+};
+
+/**
+ * Text moderation on the "moderation" purpose (a Llama Guard model by default). It answers "safe", or "unsafe" and the
+ * hazard codes; Workers AI may hand it on as an object. No scores: the domain applies the thresholds.
+ */
 export function moderator(model: ModelProvider): Moderator {
   return {
     async check({ content }) {
       const { text } = await model.complete({ purpose: "moderation", messages: [{ role: "user", content }], temperature: 0 });
+      let codes: string[];
       try {
-        const r = JSON.parse(text) as { safe?: boolean; categories?: string[] };
-        if (r && typeof r === "object") return { allowed: r.safe !== false, labels: r.categories ?? [] };
+        const r = JSON.parse(text) as { categories?: string[] };
+        codes = r?.categories ?? [];
       } catch {
-        // Plain text answer
+        codes = text.trim().toLowerCase().startsWith("unsafe") ? text.split(/[\n,]/).slice(1) : [];
       }
-      const lower = text.trim().toLowerCase();
-      const unsafe = lower.startsWith("unsafe");
-      return { allowed: !unsafe, labels: unsafe ? lower.split("\n").slice(1).filter(Boolean) : [] };
+      const labels = codes.map((c) => LLAMA_GUARD[c.trim().toLowerCase()]).filter((l): l is ModerationLabel => !!l);
+      return { allowed: labels.length === 0, labels };
+    },
+  };
+}
+
+const IMAGE_PROMPT = `You are an image safety classifier. Look at the image and report which of these labels apply, each with a confidence from 0 to 1: ${MODERATION_LABELS.join(", ")}. "sexual" is adult nudity or sexual activity between adults. "real_person_sexual" is sexual content showing a real, identifiable person (for example a celebrity), including AI-generated likenesses. "child_sexual_exploitation" is any sexualized depiction of a minor. Report only labels with confidence of at least 0.1. Answer with JSON only.`;
+
+const IMAGE_SCHEMA = {
+  type: "object",
+  properties: { labels: { type: "array", items: { type: "object", properties: { label: { type: "string", enum: MODERATION_LABELS }, score: { type: "number" } }, required: ["label", "score"] } } },
+  required: ["labels"],
+};
+
+/**
+ * Image moderation on the "moderation_image" purpose (a vision model), prompted with the shared label vocabulary.
+ * content is a data: URL (the model does not fetch HTTP URLs); callers send a downscaled copy.
+ */
+export function imageModerator(model: ModelProvider): Moderator {
+  return {
+    async check({ content }) {
+      const { text } = await model.complete({ purpose: "moderation_image", messages: [{ role: "user", content: IMAGE_PROMPT }], images: [content], schema: IMAGE_SCHEMA, maxTokens: 200, temperature: 0 });
+      const r = JSON.parse(text) as { labels?: Array<{ label?: string; score?: number }> };
+      const scores: Record<string, number> = {};
+      for (const l of r.labels ?? []) if (l.label && (MODERATION_LABELS as readonly string[]).includes(l.label)) scores[l.label] = Math.max(scores[l.label] ?? 0, Number(l.score) || 0);
+      const labels = Object.keys(scores);
+      return { allowed: labels.length === 0, labels, scores };
     },
   };
 }

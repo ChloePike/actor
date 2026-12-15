@@ -5,3 +5,5 @@ export * from "./drama.ts";
 export * from "./explore.ts";
 export * from "./account.ts";
 export * from "./commerce.ts";
+export * from "./studio.ts";
+export * from "./admin.ts";

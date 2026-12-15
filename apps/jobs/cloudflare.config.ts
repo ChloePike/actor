@@ -49,6 +49,8 @@ export const worker = defineWorker({
     MEMORY_VECTORS: bindings.vectorize({ name: VECTORIZE.memory }),
     // One row per model call (packages/model onCall)
     MODEL_CALLS: bindings.analyticsEngineDataset({ name: ANALYTICS.modelCalls }),
+    // Image metadata and the downscaled copy sent to the image classifier
+    IMAGES: bindings.images(),
     EMAIL: bindings.sendEmail(),
     MAIL_FROM: bindings.text(process.env.MAIL_FROM ?? "no-reply@example.com"),
     // "sandbox" settles instantly (local dev only); unset disables payments

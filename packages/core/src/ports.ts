@@ -25,12 +25,42 @@ export interface PaymentProvider {
   /** Whether the destination can receive payouts yet, with a label for the UI (masked may be empty) */
   payoutDestination(providerRef: string): Promise<{ ready: boolean; method: "bank_account" | "card"; masked: string }>;
   payout(input: { payoutId: string; amountMinor: number; currency: string; destinationRef: string }): Promise<{ providerRef: string; status: "paid" | "processing" }>;
+  /**
+   * Full refund of a paid order (providerRef as returned by createCheckout). Returns the "refunded" event when
+   * the provider settles synchronously and sends no webhook (sandbox); otherwise null, and the webhook revokes the order.
+   */
+  refund(input: { orderId: string; providerRef: string; amountMinor: number; currency: string }): Promise<PaymentEvent | null>;
 }
 
-/** Moderation for Character personas, posts and media */
+/**
+ * Moderation for Character personas, posts and media. For images, content is a data: URL of a downscaled copy.
+ * Labels use the MODERATION_LABELS vocabulary; scores (0-1) are optional and default to 1. Whether a label blocks is
+ * decided by the domain against admin config (moderation.thresholds), not by the adapter: `allowed` is only the
+ * model's own verdict.
+ */
 export interface Moderator {
-  check(input: { kind: "text" | "image"; content: string }): Promise<{ allowed: boolean; labels: string[] }>;
+  check(input: { kind: "text" | "image"; content: string }): Promise<{ allowed: boolean; labels: string[]; scores?: Record<string, number> }>;
 }
+
+/** Shared label vocabulary for text and image moderation (Llama Guard hazard categories plus the spec's real-person rule) */
+export const MODERATION_LABELS = [
+  "violent_crimes",
+  "non_violent_crimes",
+  "sex_crimes",
+  "child_sexual_exploitation",
+  "defamation",
+  "specialized_advice",
+  "privacy",
+  "intellectual_property",
+  "indiscriminate_weapons",
+  "hate",
+  "self_harm",
+  "sexual",
+  "elections",
+  "code_interpreter_abuse",
+  "real_person_sexual",
+] as const;
+export type ModerationLabel = (typeof MODERATION_LABELS)[number];
 
 export interface Mailer {
   send(input: { to: string; subject: string; text: string; html?: string }): Promise<void>;
@@ -38,7 +68,8 @@ export interface Mailer {
 
 /** Media storage: issues direct-upload URLs so bytes never pass through a Worker */
 export interface MediaStore {
-  presignPut(input: { key: string; contentType: string; maxBytes: number }): Promise<{ url: string; headers: Record<string, string> }>;
+  /** bucket defaults to the public media bucket; "episodes" is the private one (studio sources) */
+  presignPut(input: { key: string; contentType: string; maxBytes: number; bucket?: "media" | "episodes" }): Promise<{ url: string; headers: Record<string, string> }>;
   publicUrl(key: string): string;
   /** Short-lived signed URL of an episode's HLS playlist; episodes live in a private bucket (see playback.ts) */
   episodePlaybackUrl(episodeId: string): Promise<string>;

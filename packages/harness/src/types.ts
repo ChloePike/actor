@@ -7,6 +7,10 @@ export interface CharacterProfile {
   displayName: string;
   /** The owner's description, in their words (`characters.persona`). */
   persona: string;
+  /** Speaking style keys, topics and appearance from the Character studio, when set. */
+  style?: string[];
+  topics?: string[];
+  appearance?: string;
 }
 
 export interface Memory {

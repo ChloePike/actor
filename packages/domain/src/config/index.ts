@@ -1,8 +1,9 @@
-import type { TierEntitlements } from "@app/contracts";
+import { BLUE_TIER, effectiveTier, type TierEntitlements } from "@app/contracts";
 import type { ConfigSource } from "@app/core";
 import { many, one, run, stmt, batch } from "@app/db";
 import { HARNESS_DEFAULTS } from "@app/harness/config";
 import { MODEL_CONFIG_DEFAULTS } from "@app/model/config";
+import type { Ctx } from "../context.ts";
 
 /**
  * Defaults for admin-tunable config. Values stored in D1 override them.
@@ -45,6 +46,21 @@ export const CONFIG_DEFAULTS = {
   "age.min_nsfw": 18,
   /** Story lifetime in hours */
   "story.ttl_hours": 24,
+  /** Longest Story video; enforced at creation and again after transcoding, when the real duration is known */
+  "story.max_video_seconds": 60,
+  /**
+   * AI moderation block thresholds: a label blocks when its score reaches the threshold; labels not listed never
+   * block. NSFW ("sexual") is allowed by the spec and flagged by the publisher, so it is absent. Text verdicts carry
+   * no score and count as 1.
+   */
+  "moderation.thresholds": {
+    child_sexual_exploitation: 0.3,
+    real_person_sexual: 0.6,
+    sex_crimes: 0.6,
+    violent_crimes: 0.8,
+    indiscriminate_weapons: 0.8,
+    hate: 0.8,
+  } as Record<string, number>,
   /** Upper bound on the probability of a Character commenting proactively (0-1) */
   "character.proactive_comment_rate": 0.15,
   /** Model routing per purpose, the OpenAI-compatible endpoint and timeouts (packages/model/README.md) */
@@ -63,13 +79,18 @@ export const CONFIG_DEFAULTS = {
 
 export type ConfigKey = keyof typeof CONFIG_DEFAULTS;
 export type { TierEntitlements };
+export { BLUE_TIER, effectiveTier };
 
-/** The tier that carries the blue check; gold check accounts get its entitlements */
-export const BLUE_TIER = 2;
-
-/** Tier used for entitlements (and carried in access tokens) */
-export function effectiveTier(tier: number, verified: string | null): number {
-  return verified === "gold" ? Math.max(tier, BLUE_TIER) : tier;
+/**
+ * Entitlements of an account's current tier, read from D1 rather than the access token, for callers that
+ * have no token (Durable Objects) or must not act on a tier that changed since the token was issued.
+ */
+export async function entitlementsOf(ctx: Ctx, accountId: string): Promise<TierEntitlements | null> {
+  const [a, tiers] = await Promise.all([
+    one<{ tier: number; verified: string | null }>(ctx.db.get("core"), "SELECT tier, verified FROM accounts WHERE id = ?", accountId),
+    ctx.config.get<Record<string, TierEntitlements>>("tiers", {}),
+  ]);
+  return tiers[String(effectiveTier(a?.tier ?? 0, a?.verified ?? null))] ?? null;
 }
 
 export function d1ConfigSource(db: D1Database | D1DatabaseSession): ConfigSource {

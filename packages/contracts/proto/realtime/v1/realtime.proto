@@ -56,6 +56,8 @@ enum ErrorCode {
   ERROR_CODE_PAYMENT_REQUIRED = 5;
   ERROR_CODE_NOT_FOUND = 6;
   ERROR_CODE_INTERNAL = 7;
+  // Daily limit for messages to Characters reached; message = "limit:<n>"
+  ERROR_CODE_CHAT_LIMIT = 8;
 }
 
 // First frame after the connection opens

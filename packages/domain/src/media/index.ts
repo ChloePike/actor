@@ -2,7 +2,7 @@
  * Uploads: the client gets a presigned URL and uploads straight to R2; bytes never pass through a Worker.
  * Videos are then queued for transcoding: a container (ffmpeg) writes HLS back to R2.
  */
-import { AppError, newId } from "@app/core";
+import { AppError, episodeSourcePrefix, newId } from "@app/core";
 import { one, run } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
@@ -13,19 +13,32 @@ const LIMITS = {
   audio: { maxBytes: 50 * 1024 * 1024, types: ["audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg"] },
 } as const;
 
-export async function requestUpload(ctx: Ctx, ownerId: string, kind: keyof typeof LIMITS, contentType: string, bytes: number) {
+async function presign(ctx: Ctx, ownerId: string, kind: keyof typeof LIMITS, contentType: string, bytes: number, prefix: string, bucket: "media" | "episodes") {
   const lim = LIMITS[kind];
   if (!(lim.types as readonly string[]).includes(contentType)) throw new AppError("bad_request", "unsupported file type");
   if (bytes > lim.maxBytes) throw new AppError("bad_request", "file too large");
   const ext = contentType.split("/")[1]!.replace("quicktime", "mov").replace("mpeg", "mp3");
-  const key = `u/${ownerId}/${newId(ctx.now)}.${ext}`;
+  const key = `${prefix}${newId(ctx.now)}.${ext}`;
   await run(ctx.db.get("content"), "INSERT INTO media (key, owner_id, kind, bytes, created_at) VALUES (?, ?, ?, ?, ?)", key, ownerId, kind, bytes, ctx.now);
-  const put = await ctx.media.presignPut({ key, contentType, maxBytes: lim.maxBytes });
+  const put = await ctx.media.presignPut({ key, contentType, maxBytes: lim.maxBytes, bucket });
   return { key, ...put };
 }
 
+/** User uploads (posts, Stories, avatars) go to the public media bucket under u/<ownerId>/. */
+export function requestUpload(ctx: Ctx, ownerId: string, kind: keyof typeof LIMITS, contentType: string, bytes: number) {
+  return presign(ctx, ownerId, kind, contentType, bytes, `u/${ownerId}/`, "media");
+}
+
 /**
- * Called after upload: videos get transcoded, images get processed and scanned.
+ * Drama sources from the external studio go straight to the private episodes bucket: a paid episode's source must
+ * never be publicly readable, not even while it is being transcoded or after a failed transcode.
+ */
+export function requestEpisodeSourceUpload(ctx: Ctx, ownerId: string, contentType: string, bytes: number) {
+  return presign(ctx, ownerId, "video", contentType, bytes, episodeSourcePrefix(ownerId), "episodes");
+}
+
+/**
+ * Called after upload: videos get transcoded, images get measured and scanned.
  * The transcode result is written over the target's media, so the target must already reference this key and be
  * manageable by the uploader. Episodes are attached only through partner ingest, never here.
  */
@@ -38,7 +51,16 @@ export async function complete(ctx: Ctx, ownerId: string, key: string, kind: "im
         : await one<{ author_id: string }>(ctx.db.get("content"), "SELECT author_id FROM posts WHERE id = ? AND instr(media, ?) > 0", target.id, JSON.stringify(key));
     if (!row || !(await accounts.canManage(ctx, ownerId, row.author_id))) throw new AppError("forbidden");
   }
+  // Videos are scanned by their poster frame once transcoding has produced it (see the transcode job).
   if (kind === "video" && target) await ctx.jobs.dispatch({ type: "media.transcode", key, ownerId, target: target.type, refId: target.id });
-  else await ctx.jobs.dispatch({ type: "media.image", key, ownerId });
-  await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: key });
+  else if (kind === "image") {
+    await ctx.jobs.dispatch({ type: "media.image", key, ownerId });
+    await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: key });
+  }
+}
+
+/** Result of the media.image job: pixel size read by the Images binding, or null when the file is not a readable image */
+export async function recordImage(ctx: Ctx, key: string, info: { width: number; height: number } | null): Promise<void> {
+  if (info) await run(ctx.db.get("content"), "UPDATE media SET status = 'ready', width = ?, height = ? WHERE key = ?", info.width, info.height, key);
+  else await run(ctx.db.get("content"), "UPDATE media SET status = 'failed' WHERE key = ?", key);
 }

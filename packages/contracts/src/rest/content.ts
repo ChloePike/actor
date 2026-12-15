@@ -18,7 +18,12 @@ export const CreatePost = v.object({
   /** Publish as: yourself or a Character you manage */
   asAccountId: v.optional(v.string()),
   scheduledAt: v.optional(v.pipe(v.string(), v.isoTimestamp())),
+  /** Save to the content queue's drafts instead of publishing */
+  draft: v.optional(v.boolean(), false),
 });
+
+/** PATCH /posts/:id: only the text can change */
+export const EditPost = v.object({ text: v.pipe(v.string(), v.maxLength(2000)) });
 
 export const CreateStory = v.object({
   media: MediaInput,
@@ -70,6 +75,12 @@ export interface StoryReelView {
   account: AccountSummary;
   items: StoryView[];
   canManage: boolean;
+}
+
+/** GET /stories/:id/viewers (managers of the author only), most recent first */
+export interface StoryViewerView {
+  account: AccountSummary;
+  viewedAt: string;
 }
 
 /** Stories posted in the last 24 hours against the tier's daily cap */
