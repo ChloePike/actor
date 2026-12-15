@@ -169,7 +169,8 @@ export default function Chat() {
       outgoing.current.delete(clientId);
       if (f.body.case === "messageAccepted") {
         const a = f.body.value;
-        setLive((l) => l.map((m) => (m.key === clientId ? { ...m, key: a.messageId, id: a.messageId, seq: Number(a.seq), status: undefined, charged: a.chargedPoints } : m)));
+        // The fan-out frame may have replaced the optimistic copy already; the charge only comes with the ack.
+        setLive((l) => l.map((m) => (m.key === clientId || m.key === a.messageId ? { ...m, key: a.messageId, id: a.messageId, seq: Number(a.seq), status: undefined, charged: a.chargedPoints } : m)));
         if (a.chargedPoints) {
           void refetchInfo();
           void qc.invalidateQueries({ queryKey: ["points"] });

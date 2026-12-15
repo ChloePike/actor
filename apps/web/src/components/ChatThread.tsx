@@ -75,6 +75,7 @@ export function fromFrame(m: ChatMessage, keep?: ChatMsg): ChatMsg {
     system: c?.system ? { kind: c.system.kind, actorId: c.system.actorId, targetIds: c.system.targetIds, text: c.system.text } : null,
     unsent: c?.unsent,
     forwarded: c?.forwarded,
+    charged: keep?.charged,
   };
 }
 
