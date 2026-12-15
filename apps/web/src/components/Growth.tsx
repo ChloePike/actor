@@ -1,4 +1,5 @@
 import type { PostView } from "@app/contracts";
+import { useT } from "@app/i18n/react";
 import { NameLine } from "@app/ui";
 
 export function Stat({ label, value, hint }: { label: string; value: React.ReactNode; hint?: React.ReactNode }) {
@@ -11,22 +12,32 @@ export function Stat({ label, value, hint }: { label: string; value: React.React
   );
 }
 
-/** One series per day; each column carries its value as a tooltip and in the accessible label */
+/** One series per day; each column carries its value as a tooltip and in the accessible label. A week is labelled
+ * per column (weekday, the last one "today"); longer ranges only at both ends. */
 export function DailyBars({ label, items }: { label: string; items: Array<{ day: string; value: number }> }) {
+  const t = useT();
   const max = Math.max(1, ...items.map((i) => i.value));
   const first = items[0];
   const last = items[items.length - 1];
+  const week = items.length <= 7;
+  const weekday = new Intl.DateTimeFormat(document.documentElement.lang || undefined, { weekday: "short", timeZone: "UTC" });
   return (
     <>
       <div className="page-section muted" style={{ fontSize: 12, paddingBottom: 0 }}>{label}</div>
-      <div className="bars" role="list" aria-label={label}>
+      <div className={week ? "bars bars--week" : "bars"} role="list" aria-label={label}>
         {items.map((i) => (
           <div key={i.day} className="bars__col" role="listitem" title={`${i.day}: ${i.value.toLocaleString()}`} aria-label={`${i.day}: ${i.value}`}>
             <div className="bars__bar" style={{ height: `${(i.value / max) * 100}%` }} />
           </div>
         ))}
       </div>
-      {first && last ? <div className="bars__axis"><span>{first.day.slice(5)}</span>{last !== first ? <span>{last.day.slice(5)}</span> : null}</div> : null}
+      {week ? (
+        <div className="bars__axis bars__axis--week">
+          {items.map((i) => <span key={i.day}>{i === last ? t("common.today") : weekday.format(Date.parse(i.day))}</span>)}
+        </div>
+      ) : first && last ? (
+        <div className="bars__axis"><span>{first.day.slice(5)}</span>{last !== first ? <span>{last.day.slice(5)}</span> : null}</div>
+      ) : null}
     </>
   );
 }

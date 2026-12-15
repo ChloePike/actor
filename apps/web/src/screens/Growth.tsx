@@ -1,8 +1,8 @@
 import { ANALYTICS_RANGES, REPORT_REASONS, type AccountStanding, type CreatorAnalytics, type InviteView, type PenaltyView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, MenuRow, NameLine, Points, Tabs } from "@app/ui";
+import { Avatar, Button, Chip, MenuRow, NameLine, Points, Tabs } from "@app/ui";
 import { useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { DailyBars, fillDays, Stat } from "../components/Growth.tsx";
 import { SetCaption, SetGroup } from "../components/SettingsRows.tsx";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
@@ -24,7 +24,9 @@ export function Analytics() {
   return (
     <>
       <PageHeader back title={t("analytics.title")} />
-      <Tabs items={ANALYTICS_RANGES.map((n) => t("analytics.days", { n }))} active={range} onChange={setRange} />
+      <div className="chip-row">
+        {ANALYTICS_RANGES.map((n, i) => <Chip key={n} selected={range === i} onClick={() => setRange(i)}>{t("analytics.days", { n })}</Chip>)}
+      </div>
       <QueryView
         query={q}
         skeleton={<ListSkeleton rows={4} lines={2} avatar={0} />}
@@ -35,22 +37,22 @@ export function Analytics() {
             <div className="stat-grid">
               <Stat label={t("analytics.followers")} value={compactNumber(a.followers.total)} hint={`+${a.followers.gained.toLocaleString()}`} />
               <Stat label={t("analytics.interactions")} value={compactNumber(a.interactions.likes + a.interactions.replies + a.interactions.reposts)} hint={t("analytics.interactionsHint")} />
+              {a.chats !== null ? <Stat label={t("analytics.chats")} value={compactNumber(a.chats)} hint={a.paidChats !== null ? t("analytics.paidChats", { n: a.paidChats.toLocaleString() }) : undefined} /> : null}
               {a.revenue ? (
                 <Stat
                   label={t("analytics.revenue")}
-                  value={(a.revenue.tips + a.revenue.messages + a.revenue.drama).toLocaleString()}
+                  value={<Points value={a.revenue.tips + a.revenue.messages + a.revenue.drama} size={20} />}
                   hint={t("analytics.revenueHint", { tips: a.revenue.tips.toLocaleString(), messages: a.revenue.messages.toLocaleString(), drama: a.revenue.drama.toLocaleString() })}
                 />
               ) : null}
-              <Stat label={t("analytics.spent")} value={a.spent.toLocaleString()} hint={t("analytics.spentHint")} />
-              {a.chats !== null ? <Stat label={t("analytics.chats")} value={compactNumber(a.chats)} hint={a.paidChats !== null ? t("analytics.paidChats", { n: a.paidChats.toLocaleString() }) : undefined} /> : null}
+              <Stat label={t("analytics.spent")} value={<Points value={a.spent} size={20} />} hint={t("analytics.spentHint")} />
             </div>
             <DailyBars label={t("analytics.daily")} items={fillDays(a.daily, now - (days - 1) * DAY, now, (d) => d.followers)} />
             <DailyBars label={t("analytics.interactionsDaily")} items={fillDays(a.daily, now - (days - 1) * DAY, now, (d) => d.interactions)} />
             {a.generation ? <GenerationCost cost={a.generation} days={days} /> : null}
             {a.topPosts.length ? (
               <>
-                <div className="page-section muted" style={{ fontSize: 12 }}>{t("analytics.topPosts")}</div>
+                <SetCaption>{t("analytics.topPosts")}</SetCaption>
                 {a.topPosts.map((p) => (
                   <PostRow key={p.id} id={p.id} text={p.text} views={p.views} />
                 ))}
@@ -84,11 +86,11 @@ function GenerationCost({ cost, days }: { cost: NonNullable<CreatorAnalytics["ge
 
 function PostRow({ id, text, views }: { id: string; text: string; views: number }) {
   const t = useT();
-  const navigate = useNavigate();
   return (
-    <MenuRow onClick={() => navigate(`/p/${id}`)} description={t("analytics.views", { n: compactNumber(views) })}>
-      <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{text}</span>
-    </MenuRow>
+    <Link to={`/p/${id}`} className="top-post">
+      <span className="top-post__text">{text}</span>
+      <span className="top-post__views">{t("analytics.views", { n: compactNumber(views) })}</span>
+    </Link>
   );
 }
 

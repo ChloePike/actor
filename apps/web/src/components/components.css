@@ -225,6 +225,7 @@ span.story-ov__option { cursor: default; }
 .sound-head__icon { flex: none; width: 64px; height: 64px; border-radius: 12px; background: var(--placeholder); display: flex; align-items: center; justify-content: center; }
 
 /* Boost and dashboard (boards BoostRunning, Dashboard) */
+.chip-row { flex: none; display: flex; gap: 8px; padding: 12px 16px 4px; overflow-x: auto; scrollbar-width: none; }
 .stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 12px 16px 0; }
 .stat { padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; }
 .stat__label, .stat__hint { font-size: 12px; line-height: 16px; color: var(--text-muted); }
@@ -234,6 +235,14 @@ span.story-ov__option { cursor: default; }
 .bars__bar { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--border); }
 .bars__col:last-child .bars__bar, .bars__col:hover .bars__bar { background: var(--text); }
 .bars__axis { display: flex; justify-content: space-between; padding: 6px 16px 0; font-size: 11px; line-height: 16px; color: var(--text-muted); }
+.top-post { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 16px; }
+.top-post:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.top-post__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-post__views { flex: none; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.bars--week { gap: 8px; }
+.bars--week .bars__bar { border-radius: 4px; }
+.bars__axis--week { gap: 8px; }
+.bars__axis--week span { flex: 1; text-align: center; }
 
 .drama-row { padding: 12px 0 0; }
 .drama-row__title { font-size: 17px; font-weight: 700; margin: 0; padding: 0 16px 8px; }

@@ -1,7 +1,6 @@
 /* Points, membership, wallet and creator program (boards Points*, Subscribe*, Wallet*, Withdraw*, Creator*) */
 .tnum { font-variant-numeric: tabular-nums; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-.chip-row { flex: none; display: flex; gap: 8px; padding: 12px 16px 4px; overflow-x: auto; scrollbar-width: none; }
 
 .points-head { flex: none; padding: 20px 16px 8px; }
 .points-head__label { font-size: 12px; line-height: 16px; color: var(--text-muted); }
