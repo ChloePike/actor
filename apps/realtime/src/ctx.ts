@@ -3,7 +3,7 @@
  * The ConfigCache lives at module scope and is shared by the isolate.
  */
 import type { RealtimeEnv } from "./env.ts";
-import { ConfigCache, DbSessions, createLogger, posterPath, queueJobBus, type MediaStore, unconfiguredPaymentProvider } from "@app/core";
+import { ConfigCache, DbSessions, createLogger, posterPath, queueJobBus, type MediaStore, manualStablecoinPayouts, unconfiguredPaymentProvider } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 import type { RateLimiter } from "@app/domain/moderation";
@@ -34,6 +34,7 @@ export function domainCtx(env: RealtimeEnv, realtime: RealtimePort, viewer: Ctx[
     realtime,
     media: noMedia,
     payments: unconfiguredPaymentProvider,
+    stablecoins: manualStablecoinPayouts,
     log: createLogger({ worker: "realtime" }),
     rate,
     now: Date.now(),

@@ -53,6 +53,7 @@ function ctx(viewer: Ctx["viewer"] = null): Ctx {
     jobs: { dispatch: async (j: Job) => void jobs.push(j) } as unknown as JobBus,
     realtime: {} as RealtimePort,
     payments: {} as PaymentProvider,
+    stablecoins: { mode: "manual", send: async () => null },
     log: {} as Logger,
     now: NOW,
     viewer,
@@ -95,7 +96,7 @@ describe("takedown and restore", () => {
     expect(content.prepare("SELECT status FROM reports").get()).toEqual({ status: "actioned" });
     await setRemoved(ctx(), "post", "p1", false);
     expect(content.prepare("SELECT status FROM posts WHERE id = 'p1'").get()).toEqual({ status: "published" });
-    expect(jobs).toEqual([{ type: "search.index", postId: "p1" }, { type: "search.index", postId: "p1" }]);
+    expect(jobs).toEqual([expect.objectContaining({ type: "notify", kind: "content_removed" }), { type: "search.index", postId: "p1" }, { type: "search.index", postId: "p1" }]);
   });
 
   it("hides a removed Story from the reel until restored", async () => {

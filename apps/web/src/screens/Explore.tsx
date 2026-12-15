@@ -1,8 +1,11 @@
-import type { AccountCard, PostView, RisingCharacterCard, SeriesCard, SeriesView, TopicView } from "@app/contracts";
+import type { AccountCard, Page, PostView, RisingCharacterCard, SeriesCard, SeriesView, TopicView } from "@app/contracts";
+import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, EmptyState, SearchField, Tabs } from "@app/ui";
+import { Avatar, Button, Chip, EmptyState, NameLine, SearchField, Tabs } from "@app/ui";
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
+import { FollowButton } from "../components/AccountRow.tsx";
+import { PostGrid } from "../components/ProfileParts.tsx";
 import { AccountCardRow, SeriesRankRow, SeriesSearchRow, TopicRow } from "../components/Explore.tsx";
 import { FeaturedExplore } from "../components/Featured.tsx";
 import { PagedList } from "../components/PagedList.tsx";
@@ -12,7 +15,8 @@ import { Empty, ErrorView, ListSkeleton } from "../components/States.tsx";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-const BROWSE = ["explore.tabs.trending", "explore.tabs.accounts", "explore.tabs.topics", "explore.tabs.drama"] as const;
+const CHIPS = ["explore.chips.forYou", "explore.tabs.characters", "explore.tabs.topics", "explore.tabs.drama"] as const;
+const TRENDING = ["explore.searchTabs.posts", "explore.tabs.characters", "explore.tabs.topics", "explore.tabs.drama"] as const;
 const SEARCH = ["explore.searchTabs.top", "explore.searchTabs.people", "explore.searchTabs.characters", "explore.searchTabs.posts", "explore.searchTabs.drama", "explore.searchTabs.topics"] as const;
 const TOP = 0;
 const PEOPLE = 1;
@@ -21,12 +25,15 @@ const POSTS = 3;
 const DRAMA = 4;
 const TOPICS = 5;
 
+/** Boards Explore, Trending (?view=trending) and Search*: browsing by chips, the full rankings, and search results. */
 export default function Explore() {
   const t = useT();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
+  const trending = params.get("view") === "trending";
   const [draft, setDraft] = useState(q);
-  const [browseTab, setBrowseTab] = useState(0);
+  const [chip, setChip] = useState(0);
+  const [trendTab, setTrendTab] = useState(0);
   const [searchTab, setSearchTab] = useState(0);
   // q also changes from outside (the right rail search), so the field and the tab follow it.
   useEffect(() => {
@@ -34,44 +41,106 @@ export default function Explore() {
     setSearchTab(0);
   }, [q]);
   const search = (next: string) => setParams(next ? { q: next } : {});
+  if (trending && !q) {
+    return (
+      <>
+        <PageHeader back title={t("explore.trendingTitle")} subtitle={t("explore.trendingHint")}>
+          <Tabs items={TRENDING.map((k) => t(k))} active={trendTab} onChange={setTrendTab} />
+        </PageHeader>
+        <Ranking which={trendTab} />
+      </>
+    );
+  }
   return (
     <>
       <PageHeader>
-        <form className="page-section row" onSubmit={(e) => { e.preventDefault(); search(draft.trim()); }}>
+        <form className="explore-search" onSubmit={(e) => { e.preventDefault(); search(draft.trim()); }}>
           <div className="grow">
-            <SearchField placeholder={t("explore.search")} value={draft} onChange={setDraft} />
+            <SearchField placeholder={t("explore.searchPlaceholder")} value={draft} onChange={setDraft} />
           </div>
-          {q ? <button type="button" className="link-button" onClick={() => { setDraft(""); search(""); }}>{t("common.cancel")}</button> : null}
+          {q ? <button type="button" className="link-button explore-search__cancel" onClick={() => { setDraft(""); search(""); }}>{t("common.cancel")}</button> : null}
         </form>
-        {q ? <Tabs items={SEARCH.map((k) => t(k))} active={searchTab} onChange={setSearchTab} /> : <Tabs items={BROWSE.map((k) => t(k))} active={browseTab} onChange={setBrowseTab} />}
+        {q ? <Tabs items={SEARCH.map((k) => t(k))} active={searchTab} onChange={setSearchTab} /> : null}
       </PageHeader>
-      {q ? <SearchResults key={q} q={q} tab={searchTab} onTab={setSearchTab} /> : <Browse tab={browseTab} />}
+      {q ? (
+        <SearchResults key={q} q={q} tab={searchTab} onTab={setSearchTab} />
+      ) : (
+        <>
+          <div className="explore-chips" role="tablist" aria-label={t("nav.explore")}>
+            {CHIPS.map((k, i) => <Chip key={k} role="tab" aria-selected={chip === i} selected={chip === i} onClick={() => setChip(i)}>{t(k)}</Chip>)}
+          </div>
+          {chip === 0 ? <ForYou onMore={() => setChip(1)} /> : <Ranking which={chip === 1 ? 1 : chip === 2 ? 2 : 3} />}
+        </>
+      )}
     </>
   );
 }
 
-function Browse({ tab }: { tab: number }) {
-  if (tab === 1) return <CharacterRankings />;
-  if (tab === 2) {
+function SectionHead({ title, more }: { title: MessageKey; more?: { label: MessageKey; to?: string; onClick?: () => void } }) {
+  const t = useT();
+  return (
+    <div className="explore-head">
+      <h2>{t(title)}</h2>
+      {more ? (more.to ? <Link to={more.to}>{t(more.label)}</Link> : <button type="button" className="link-button" onClick={more.onClick}>{t(more.label)}</button>) : null}
+    </div>
+  );
+}
+
+/** "For you": staff picks, the top trending topics, Characters worth following, then a grid of trending posts. */
+function ForYou({ onMore }: { onMore: () => void }) {
+  const t = useT();
+  const topics = useApi<Page<TopicView>>(["explore", "topics", "top3"], "/explore/topics?limit=3");
+  const chars = useApi<Page<RisingCharacterCard>>(["explore", "characters", "cards"], "/explore/characters/rising?limit=8");
+  return (
+    <>
+      <FeaturedExplore />
+      {topics.data?.items.length ? (
+        <section>
+          <SectionHead title="explore.trendingTitle" more={{ label: "explore.viewAll", to: "/explore?view=trending" }} />
+          {topics.data.items.map((x, i) => <TopicRow key={x.tag} topic={x} rank={i + 1} kind />)}
+        </section>
+      ) : null}
+      {chars.data?.items.length ? (
+        <section>
+          <SectionHead title="explore.charactersToFollow" more={{ label: "explore.more", onClick: onMore }} />
+          <div className="char-cards">
+            {chars.data.items.map((a) => (
+              <div key={a.id} className="char-card">
+                <Link to={`/u/${a.username}`} className="char-card__who">
+                  <Avatar src={a.avatar} size={62} alt="" />
+                  <NameLine name={a.displayName} verified={a.verified} ai={a.kind === "character"} />
+                </Link>
+                <div className="char-card__bio" dir="auto">{a.bio}</div>
+                {a.following !== null ? <FollowButton accountId={a.id} initial={a.following ? "following" : "none"} /> : null}
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
+      <SectionHead title="explore.discover" />
+      <PostGrid queryKey={["explore", "posts"]} path="/explore/posts" />
+    </>
+  );
+}
+
+/** One ranking list: 0 posts, 1 Characters, 2 topics, 3 drama. */
+function Ranking({ which }: { which: number }) {
+  if (which === 1) return <CharacterRankings />;
+  if (which === 2) {
     return (
       <PagedList<TopicView> queryKey={["explore", "topics"]} path="/explore/topics" skeleton={<ListSkeleton avatar={0} />} empty={<Empty icon="search" title="explore.empty.topics" />}>
         {(topic, i) => <TopicRow key={topic.tag} topic={topic} rank={i + 1} />}
       </PagedList>
     );
   }
-  if (tab === 3) {
+  if (which === 3) {
     return (
       <PagedList<SeriesCard> queryKey={["explore", "drama"]} path="/explore/drama" skeleton={<ListSkeleton lines={3} avatar={72} />} empty={<Empty icon="shorts" title="drama.empty.shelf" />}>
         {(s, i) => <SeriesRankRow key={s.id} series={s} rank={i + 1} />}
       </PagedList>
     );
   }
-  return (
-    <>
-      <FeaturedExplore />
-      <PostList queryKey={["explore", "posts"]} path="/explore/posts" emptyTitle="explore.empty.trending" />
-    </>
-  );
+  return <PostList queryKey={["explore", "posts", "list"]} path="/explore/posts" emptyTitle="explore.empty.trending" />;
 }
 
 const RANKINGS = [
@@ -87,7 +156,7 @@ function CharacterRankings() {
   const r = RANKINGS[which]!;
   return (
     <>
-      <div className="page-section row" style={{ gap: 8, flexWrap: "wrap" }}>
+      <div className="explore-chips" style={{ paddingTop: 12, paddingBottom: 4 }}>
         {RANKINGS.map((x, i) => <Chip key={x.path} selected={which === i} onClick={() => setWhich(i)}>{t(x.key)}</Chip>)}
       </div>
       <PagedList<RisingCharacterCard> key={r.path} queryKey={["explore", r.path]} path={r.path} skeleton={<ListSkeleton lines={3} />} empty={<Empty icon="people" title="explore.empty.characters" />}>
@@ -132,29 +201,29 @@ function SearchResults({ q, tab, onTab }: { q: string; tab: number; onTab: (i: n
   }
   const head = (title: "explore.section.accounts" | "explore.section.drama" | "explore.section.posts" | "explore.section.topics", more: number | null) =>
     tab === TOP ? (
-      <div className="section-head">
-        <h2>{t(title)}</h2>
-        {more !== null ? <button type="button" className="link-button" onClick={() => onTab(more)}>{t("explore.viewAll")}</button> : null}
-      </div>
+      <SectionHead title={title} more={more !== null ? { label: "explore.viewAll", onClick: () => onTab(more) } : undefined} />
     ) : null;
   return (
     <>
       {accounts.length ? (
         <section>
           {head("explore.section.accounts", accounts.length === TOP_ACCOUNTS ? PEOPLE : null)}
-          {accounts.map((a) => <AccountCardRow key={a.id} account={a} />)}
+          {accounts.map((a) => <AccountCardRow key={a.id} account={a} compact />)}
+          {tab === TOP ? <div className="explore-sep" /> : null}
         </section>
       ) : null}
       {tags.length ? (
         <section>
           {head("explore.section.topics", tags.length === TOP_TOPICS ? TOPICS : null)}
           {tags.map((x) => <TopicRow key={x.tag} topic={x} />)}
+          {tab === TOP ? <div className="explore-sep" /> : null}
         </section>
       ) : null}
       {shows.length ? (
         <section>
           {head("explore.section.drama", shows.length === TOP_SERIES ? DRAMA : null)}
           {shows.map((s) => <SeriesSearchRow key={s.id} series={s} />)}
+          {tab === TOP ? <div className="explore-sep" /> : null}
         </section>
       ) : null}
       {found.length ? (

@@ -1,82 +1,64 @@
-import { DM_POLICIES, type BlockedAccountView, type FollowRequestView, type MessagingPrivacy } from "@app/contracts";
+import { DM_POLICIES, type BlockedAccountView, type ContentPrefs, type FollowRequestView, type MessagingPrivacy } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Icon, MenuRow, Sheet, Switch, Tabs } from "@app/ui";
+import { Button, Sheet, Tabs } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate } from "react-router";
 import { AccountRow } from "../components/AccountRow.tsx";
 import { PagedList } from "../components/PagedList.tsx";
+import { SetGroup, SetLink, SetRadio, SetSwitch } from "../components/SettingsRows.tsx";
 import { Empty, ListSkeleton } from "../components/States.tsx";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
+/** Board SetPrivacy: private account and who can reach me, Characters texting first and chat signals, blocked and muted. */
 export function PrivacySettings() {
   const t = useT();
-  const navigate = useNavigate();
   const { me } = useSession();
   const qc = useQueryClient();
   const toggle = useMutation({
-    mutationFn: (patch: { isPrivate: boolean } | { likesPrivate: boolean }) => api(`/accounts/${me?.id}/profile`, { method: "PATCH", body: patch }),
+    mutationFn: (patch: { isPrivate: boolean } | { likesPrivate: boolean } | { textFirst: boolean }) => api(`/accounts/${me?.id}/profile`, { method: "PATCH", body: patch }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
   });
-  const pending = toggle.isPending ? toggle.variables : undefined;
-  const isPrivate = pending && "isPrivate" in pending ? pending.isPrivate : !!me?.isPrivate;
-  const likesPrivate = pending && "likesPrivate" in pending ? pending.likesPrivate : !!me?.likesPrivate;
-  const go = (to: string) => () => navigate(to);
-  return (
-    <>
-      <PageHeader back title={t("settings.privacy")} />
-      <MenuRow description={t("settings.privateHint")} trailing={<Switch checked={isPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate({ isPrivate: v })} label={t("settings.private")} />}>
-        <span className="row"><Icon name="lock" size={20} />{t("settings.private")}</span>
-      </MenuRow>
-      <MessagingPrivacyRows />
-      <MenuRow description={t("settings.likesPrivateHint")} trailing={<Switch checked={likesPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate({ likesPrivate: v })} label={t("settings.likesPrivate")} />}>
-        <span className="row"><Icon name="heart" size={20} />{t("settings.likesPrivate")}</span>
-      </MenuRow>
-      <MenuRow onClick={go("/settings/follow-requests")} trailing={<Icon name="back" size={18} className="flip" />}>
-        <span className="row"><Icon name="people" size={20} />{t("follow.requests")}</span>
-      </MenuRow>
-      <MenuRow onClick={go("/settings/blocked")} trailing={<Icon name="back" size={18} className="flip" />}>
-        <span className="row"><Icon name="shield" size={20} />{t("settings.blockedList")}</span>
-      </MenuRow>
-      <MenuRow onClick={go("/settings/content")} description={t("settings.mutedWords.hint")} trailing={<Icon name="back" size={18} className="flip" />}>
-        <span className="row"><Icon name="eye-off" size={20} />{t("settings.mutedWords")}</span>
-      </MenuRow>
-    </>
-  );
-}
-
-/** Who can message me (strangers land in message requests under "everyone"), whether others see me online and my read receipts. */
-function MessagingPrivacyRows() {
-  const t = useT();
-  const qc = useQueryClient();
   const q = useApi<MessagingPrivacy>(["messaging-privacy"], "/me/messaging-privacy");
+  const prefs = useApi<ContentPrefs>(["content-prefs"], "/me/content-prefs");
   const [picking, setPicking] = useState(false);
   const save = useMutation({
     mutationFn: (patch: Partial<MessagingPrivacy>) => api<MessagingPrivacy>("/me/messaging-privacy", { method: "PUT", body: patch }),
     onSuccess: (next) => qc.setQueryData(["messaging-privacy"], next),
   });
+  const pending = toggle.isPending ? toggle.variables : undefined;
+  const isPrivate = pending && "isPrivate" in pending ? pending.isPrivate : !!me?.isPrivate;
+  const likesPrivate = pending && "likesPrivate" in pending ? pending.likesPrivate : !!me?.likesPrivate;
+  const textFirst = pending && "textFirst" in pending ? pending.textFirst : !!me?.textFirst;
   const p = q.data;
   return (
     <>
-      <MenuRow onClick={() => setPicking(true)} description={p ? t(`privacy.dm.${p.dmPolicy}`) : undefined} trailing={<Icon name="back" size={18} className="flip" />}>
-        <span className="row"><Icon name="message" size={20} />{t("privacy.dm.title")}</span>
-      </MenuRow>
-      <MenuRow description={t("privacy.online.hint")} trailing={<Switch checked={p?.showOnline ?? true} disabled={!p || save.isPending} onChange={(v) => save.mutate({ showOnline: v })} label={t("privacy.online.title")} />}>
-        <span className="row"><Icon name="eye-off" size={20} />{t("privacy.online.title")}</span>
-      </MenuRow>
-      <MenuRow description={t("privacy.receipts.hint")} trailing={<Switch checked={p?.readReceipts ?? true} disabled={!p || save.isPending} onChange={(v) => save.mutate({ readReceipts: v })} label={t("privacy.receipts.title")} />}>
-        <span className="row"><Icon name="read" size={20} />{t("privacy.receipts.title")}</span>
-      </MenuRow>
+      <PageHeader back title={t("settings.privacy")} />
+      <SetGroup>
+        <SetSwitch icon="lock" title={t("settings.private")} sub={t("settings.privateHint")} checked={isPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate({ isPrivate: v })} />
+        {isPrivate ? <SetLink to="/settings/follow-requests" icon="people" title={t("follow.requests")} /> : null}
+        <SetLink icon="message" title={t("privacy.dm.title")} value={p ? t(`privacy.dm.${p.dmPolicy}`) : null} disabled={!p} onClick={() => setPicking(true)} />
+        <SetSwitch icon="heart" title={t("settings.likesPrivate")} sub={t("settings.likesPrivateHint")} checked={likesPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate({ likesPrivate: v })} />
+      </SetGroup>
+      <SetGroup>
+        <SetSwitch icon="character" title={t("settings.textFirst")} sub={t("settings.textFirstHint")} checked={textFirst} disabled={toggle.isPending || !me} onChange={(v) => toggle.mutate({ textFirst: v })} />
+        <SetSwitch icon="read" title={t("privacy.receipts.title")} sub={t("privacy.receipts.hint")} checked={p?.readReceipts ?? true} disabled={!p || save.isPending} onChange={(v) => save.mutate({ readReceipts: v })} />
+        <SetSwitch icon="profile" title={t("privacy.online.title")} sub={t("privacy.online.hint")} checked={p?.showOnline ?? true} disabled={!p || save.isPending} onChange={(v) => save.mutate({ showOnline: v })} />
+      </SetGroup>
+      <SetGroup>
+        <SetLink to="/settings/blocked" icon="people" title={t("settings.blockedList")} />
+        <SetLink to="/settings/content" icon="eye-off" title={t("settings.mutedWords")} value={prefs.data ? prefs.data.mutedWords.length : null} />
+      </SetGroup>
+      <div style={{ height: 24 }} />
       {picking ? (
         <Sheet title={t("privacy.dm.title")} onClose={() => setPicking(false)}>
-          {DM_POLICIES.map((policy) => (
-            <MenuRow key={policy} description={t(`privacy.dm.${policy}Hint`)} trailing={<span className={p?.dmPolicy === policy ? "radio radio--on" : "radio"} />} onClick={() => { save.mutate({ dmPolicy: policy }); setPicking(false); }}>
-              {t(`privacy.dm.${policy}`)}
-            </MenuRow>
-          ))}
+          <div role="radiogroup" aria-label={t("privacy.dm.title")}>
+            {DM_POLICIES.map((policy) => (
+              <SetRadio key={policy} checked={p?.dmPolicy === policy} title={t(`privacy.dm.${policy}`)} sub={t(`privacy.dm.${policy}Hint`)} onSelect={() => { save.mutate({ dmPolicy: policy }); setPicking(false); }} />
+            ))}
+          </div>
         </Sheet>
       ) : null}
     </>

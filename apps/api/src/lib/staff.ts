@@ -38,6 +38,8 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "PUT /content/:kind/:id/nsfw": "moderation",
   "GET /series": "moderation",
   "GET /series/rules": "moderation",
+  "GET /appeals": "moderation",
+  "POST /appeals/:id": "moderation",
 
   "GET /featured": "curation",
   "POST /featured": "curation",
@@ -81,6 +83,9 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
 
   "GET /creator-applications": "creators",
   "POST /creator-applications/:id": "creators",
+  "GET /creators": "creators",
+  "POST /creators/:id/suspend": "creators",
+  "POST /creators/:id/reinstate": "creators",
   "GET /oidc-clients": "oidc",
   "POST /oidc-clients": "oidc",
   "POST /oidc-clients/:id/rotate-secret": "oidc",

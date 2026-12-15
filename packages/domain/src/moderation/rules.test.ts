@@ -62,11 +62,14 @@ describe("rate limits and penalties", () => {
   });
 
   it("restricts an account automatically after repeated spam takedowns in a day", async () => {
-    await recordTakedown(ctx(), "ann", "spam");
-    await recordTakedown(ctx(), "ann", "nsfw");
-    await recordTakedown(ctx(), "ann", "spam");
+    const block = (reason: string, actorId: string | null = null) => recordTakedown(ctx(), "ann", { reason, subject: "post", subjectId: "p", actorId });
+    await block("spam");
+    await block("hate");
+    await block("spam");
+    // Staff takedowns for spam do not count toward the automatic limit
+    await block("spam", "staff");
     expect(restricted.has("ann")).toBe(false);
-    await recordTakedown(ctx(), "ann", "spam");
+    await block("spam");
     expect(restricted.get("ann")).toBe(NOW + 24 * HOUR);
   });
 });

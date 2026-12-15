@@ -11,6 +11,26 @@ export function relativeTime(iso: string | number, locale = document.documentEle
   return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(t);
 }
 
+/** Age of a post or reply as in the feed ("2h"); older than a week falls back to the date */
+export function shortAge(iso: string | number, locale = document.documentElement.lang || undefined): string {
+  const t = typeof iso === "number" ? iso : Date.parse(iso);
+  const s = Math.max(0, Math.round((Date.now() - t) / 1000));
+  const unit = (n: number, u: string) => new Intl.NumberFormat(locale, { style: "unit", unit: u, unitDisplay: "narrow" }).format(n);
+  if (s < 60) return unit(s, "second");
+  if (s < 3600) return unit(Math.floor(s / 60), "minute");
+  if (s < 86400) return unit(Math.floor(s / 3600), "hour");
+  if (s < 7 * 86400) return unit(Math.floor(s / 86400), "day");
+  return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(t);
+}
+
+/** Post page timestamp: "9:14 PM · Dec 12, 2026" */
+export function postTimestamp(iso: string, locale = document.documentElement.lang || undefined): string {
+  const t = Date.parse(iso);
+  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit", hour12: true }).format(t);
+  const date = new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric" }).format(t);
+  return `${time} · ${date}`;
+}
+
 export function clockTime(ms: number, locale = document.documentElement.lang || undefined): string {
   return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(ms);
 }
@@ -18,7 +38,13 @@ export function clockTime(ms: number, locale = document.documentElement.lang || 
 /** Minor units (cents) to a localized price; currencies with other exponents are handled by Intl */
 export function money(minor: number, currency: string, locale = document.documentElement.lang || undefined): string {
   const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  return new Intl.NumberFormat(locale, { style: "currency", currency }).format(minor / 10 ** digits);
+  // "$4.99" rather than "US$4.99" (boards Points, Subscribe, Wallet)
+  return new Intl.NumberFormat(locale, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).format(minor / 10 ** digits);
+}
+
+/** "Sep 2026" (profile join date) */
+export function monthYear(ms: number, locale = document.documentElement.lang || undefined): string {
+  return new Intl.DateTimeFormat(locale, { year: "numeric", month: "long" }).format(ms);
 }
 
 export function shortDate(ms: number, locale = document.documentElement.lang || undefined): string {

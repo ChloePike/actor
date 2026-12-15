@@ -214,7 +214,7 @@ export async function createGenerated(
  * - A gated draft (ai_status 'pending') is published on pass, or scheduled when planned for later; when blocked it
  *   stays a draft flagged with the labels and the Character's owner is notified.
  * - A published post that is blocked is taken down and filed as a report, so staff can restore false positives. The
- *   author (a Character's owner) of a blocked reply is told its comment was removed.
+ *   author (a Character's owner) gets the takedown notice and can appeal.
  * Every write is conditional on the state that was read, so a redelivered job changes nothing.
  */
 export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Promise<"published" | "scheduled" | "flagged" | "removed" | null> {
@@ -255,13 +255,9 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
     ...(p.reply_to ? [stmt(db, "UPDATE posts SET replies = MAX(replies - 1, 0) WHERE id = ? AND changes() = 1", p.reply_to)] : []),
     stmt(db, "INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, 'post', ?, ?, ?)", newId(ctx.now), moderation.SYSTEM_REPORTER, postId, `ai: ${labels.join(", ")}`.slice(0, 500), ctx.now),
   ]);
+  // The takedown record tells the author (a Character's owner) why, and lets them appeal.
   await moderation.logBlock(ctx, "post", postId, p.author_id, labels);
-  const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "recommend.index", subject: "post", id: postId }];
-  if (p.reply_to) {
-    const owner = (await accounts.byId(ctx, p.author_id))?.owner_id ?? p.author_id;
-    jobs.push({ type: "notify", accountId: owner, kind: "comment_flagged", actorId: "", subjectId: postId });
-  }
-  await ctx.jobs.dispatchMany(jobs);
+  await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
   return "removed";
 }
 

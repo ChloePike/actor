@@ -1,6 +1,6 @@
 import { RUN } from "../support/env.ts";
 import { expect, test } from "../support/fixtures.ts";
-import { exact, t } from "../support/i18n.ts";
+import { escape, exact, t } from "../support/i18n.ts";
 import { ensureCharacter, ensureCreator, openDm } from "../support/seed.ts";
 import { sheet } from "../support/ui.ts";
 
@@ -85,13 +85,15 @@ test.describe("chat", () => {
     await maker.api("PUT", "/me/message-pricing", { accountId: character.id, startPrice: 5, perMessage: 2, exemptFollowed: false });
     await page.goto(`/messages/${id}`);
     gate = page.getByRole("region", { name: t("chat.paid.title", { name: character.displayName }) });
-    await gate.getByRole("button", { name: t("chat.paid.payStart", { n: 5 }) }).click();
+    // The price sits in the button as a points icon and a number
+    const [payBefore, payAfter] = t("chat.paid.payStart", { n: "|" }).split("|");
+    await gate.getByRole("button", { name: new RegExp(`^${escape(payBefore!)}.*\\b5${escape(payAfter!)}$`) }).click();
     const input = page.getByRole("textbox", { name: t("chat.placeholder") });
     await input.fill("paid hello");
     await input.press("Enter");
     await expect(page.getByText(t("chat.paidStart", { n: 5 }))).toBeVisible();
     // After the start, each message shows its price above the input
-    await expect(page.locator(".paid-bar")).toContainText(t("chat.paid.perMessage"));
+    await expect(page.getByRole("status").filter({ hasText: t("chat.paid.eachMessage") })).toBeVisible();
     await expect.poll(async () => (await payer.api<{ balance: number }>("GET", "/me/points")).balance).toBe(balance - 5);
   });
 

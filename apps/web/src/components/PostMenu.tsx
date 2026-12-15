@@ -1,6 +1,6 @@
 import type { PostView, PostVisibility } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Dialog, Icon, MenuRow, Sheet } from "@app/ui";
+import { Button, Dialog, Icon, IconButton, MenuRow, Sheet } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -29,6 +29,7 @@ export function PostMenu({
   onEdit,
   onGone,
   onVisibility,
+  inline,
 }: {
   post: PostView;
   own: boolean;
@@ -39,6 +40,8 @@ export function PostMenu({
   onEdit: () => void;
   onGone: (why: PostGone) => void;
   onVisibility: (v: PostVisibility) => void;
+  /** Trigger drawn as one of the reply's action buttons instead of the header's plain icon button */
+  inline?: boolean;
 }) {
   const t = useT();
   const qc = useQueryClient();
@@ -76,9 +79,13 @@ export function PostMenu({
   };
   return (
     <>
-      <button type="button" className="post__action" aria-label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")}>
-        <Icon name="more" size={20} />
-      </button>
+      {inline ? (
+        <button type="button" className="post__action" aria-label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")}>
+          <Icon name="more" size={20} />
+        </button>
+      ) : (
+        <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")} />
+      )}
       {open === "menu"
         ? createPortal(
             <Sheet label={t("post.menu")} onClose={close}>

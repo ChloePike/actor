@@ -1,4 +1,4 @@
-import { CUT_CATEGORIES, REPORT_REASONS, type CutCategory, type PenaltyView } from "@app/contracts";
+import { AI_LABELS, CUT_CATEGORIES, REPORT_REASONS, type CutCategory, type PenaltyView } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
 import { Button, Chip, Sheet, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -25,7 +25,8 @@ export function Penalties({ id }: { id: string }) {
       {q.data && !q.data.items.length ? <div className="muted">{t("admin.penalty.none")}</div> : null}
       {q.data?.items.map((p) => (
         <div key={p.id} className="muted" style={{ fontSize: 13 }}>
-          {dateTime(p.createdAt, locale)} · {t(`admin.penalty.kind.${p.kind}`)} · {REPORT_REASONS.includes(p.reason as never) ? t(`report.reason.${p.reason as (typeof REPORT_REASONS)[number]}`) : p.reason}
+          {dateTime(p.createdAt, locale)} · {t(`admin.penalty.kind.${p.kind}`)} · {REPORT_REASONS.includes(p.reason as never) ? t(`report.reason.${p.reason as (typeof REPORT_REASONS)[number]}`) : AI_LABELS.includes(p.reason as never) ? t(`moderation.label.${p.reason as (typeof AI_LABELS)[number]}`) : p.reason}
+          {p.reversed ? ` · ${t("admin.appeals.status.reversed")}` : p.appeal ? ` · ${t(`admin.appeals.status.${p.appeal.status}`)}` : ""}
           {p.until ? ` · ${t("admin.penalty.until", { time: dateTime(p.until, locale) })}` : ""}
           {p.note ? ` · ${p.note}` : ""}
         </div>

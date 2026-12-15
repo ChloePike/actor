@@ -1,4 +1,4 @@
-import type { ModeratedKind, ModerationTarget, Page, ReportSubject, ReportView } from "@app/contracts";
+import { REPORT_REASONS, type ModeratedKind, type ModerationTarget, type Page, type ReportSubject, type ReportView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, episodeCounterKey, newId, type Moderator } from "@app/core";
 import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -130,33 +130,49 @@ export async function openReportCount(ctx: Ctx, subject: ReportSubject, subjectI
   return r?.n ?? 0;
 }
 
-/**
- * Staff takedown and restore. Removal hides the item everywhere it is read (every read filters on status / removed_at);
- * restore puts it back where it was. Open reports on the item are closed as actioned on removal.
- */
+const REASON_CODES = new Set<string>(REPORT_REASONS);
+
+/** A staff takedown's reason: the one staff gave, else the most common reason of the reports it closed, else "other" */
+function takedownReason(given: string | undefined, closed: Array<{ reason: string }>): string {
+  if (given) return given;
+  const n = new Map<string, number>();
+  for (const r of closed) if (REASON_CODES.has(r.reason)) n.set(r.reason, (n.get(r.reason) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "other";
+}
+
+type ClosedReport = { id: string; reporter_id: string; reason: string };
+
 /**
  * Staff took a group chat down (the Conversation object already refuses it) or restored it. A takedown closes its open
- * reports as actioned, tells the reporters and counts on the owner's record.
+ * reports as actioned, tells the reporters and counts on the owner's record. The staff member is ctx.viewer.
  */
-export async function groupRemoved(ctx: Ctx, groupId: string, ownerId: string | null, removed: boolean): Promise<void> {
+export async function groupRemoved(ctx: Ctx, groupId: string, ownerId: string | null, removed: boolean, reason?: string): Promise<void> {
   if (!removed) return;
-  const closed = await many<{ id: string; reporter_id: string }>(
+  const closed = await many<ClosedReport>(
     ctx.db.primary("content"),
-    "UPDATE reports SET status = 'actioned' WHERE subject = 'group' AND subject_id = ? AND status = 'open' RETURNING id, reporter_id",
+    "UPDATE reports SET status = 'actioned' WHERE subject = 'group' AND subject_id = ? AND status = 'open' RETURNING id, reporter_id, reason",
     groupId,
   );
   await notifyReporters(ctx, closed, "actioned");
-  if (ownerId) await recordTakedown(ctx, ownerId, "group");
+  if (ownerId) await recordTakedown(ctx, ownerId, { reason: takedownReason(reason, closed), subject: "group", subjectId: groupId, actorId: ctx.viewer?.id ?? null });
 }
 
-export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, removed: boolean): Promise<void> {
+/**
+ * Staff takedown and restore (the staff member is ctx.viewer; an appeal's reversal restores the same way). Removal
+ * hides the item everywhere it is read (every read filters on status / removed_at); restore puts it back where it was.
+ * Open reports on the item are closed as actioned on removal.
+ */
+export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, removed: boolean, reason?: string): Promise<void> {
   const db = ctx.db.primary("content");
   // Removal closes the item's open reports as actioned; RETURNING names the reporters to tell (last result of a batch).
-  const closeReports = stmt(db, "UPDATE reports SET status = 'actioned' WHERE subject = ? AND subject_id = ? AND status = 'open' RETURNING id, reporter_id", kind, id);
-  const closed = (results: D1Result[]) => notifyReporters(ctx, removed ? ((results[results.length - 1]?.results ?? []) as Array<{ id: string; reporter_id: string }>) : [], "actioned");
-  // A takedown counts on the owner's record (creator program eligibility)
+  const closeReports = stmt(db, "UPDATE reports SET status = 'actioned' WHERE subject = ? AND subject_id = ? AND status = 'open' RETURNING id, reporter_id, reason", kind, id);
+  const closedOf = (results: D1Result[]) => (removed ? ((results[results.length - 1]?.results ?? []) as ClosedReport[]) : []);
+  const closed = (results: D1Result[]) => notifyReporters(ctx, closedOf(results), "actioned");
+  // A takedown counts on the owner's record (creator program eligibility) and can be appealed
   const strike = async (results: D1Result[], ownerId: string) => {
-    if (removed && results[0]?.meta.changes) await recordTakedown(ctx, ownerId, kind);
+    if (removed && results[0]?.meta.changes) {
+      await recordTakedown(ctx, ownerId, { reason: takedownReason(reason, closedOf(results)), subject: kind, subjectId: id, actorId: ctx.viewer?.id ?? null });
+    }
   };
   if (kind === "post") {
     const p = await one<{ reply_to: string | null; author_id: string }>(db, "SELECT reply_to, author_id FROM posts WHERE id = ?", id);
@@ -199,10 +215,12 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
   if (kind === "sound") {
     // Stories read their sound through a join that skips removed sounds, so they go quiet at once and play it again
     // after a restore.
-    const x = await one(db, "SELECT 1 FROM sounds WHERE id = ?", id);
+    const x = await one<{ owner_id: string }>(db, "SELECT owner_id FROM sounds WHERE id = ?", id);
     if (!x) throw new AppError("not_found");
-    const set = stmt(db, "UPDATE sounds SET removed_at = ? WHERE id = ?", removed ? ctx.now : null, id);
-    await closed(await batch(db, removed ? [set, closeReports] : [set]));
+    const set = stmt(db, `UPDATE sounds SET removed_at = ? WHERE id = ? AND removed_at IS ${removed ? "NULL" : "NOT NULL"}`, removed ? ctx.now : null, id);
+    const results = await batch(db, removed ? [set, closeReports] : [set]);
+    await strike(results, x.owner_id);
+    await closed(results);
     return;
   }
   if (kind === "series") {
@@ -271,8 +289,11 @@ export async function textLabels(ctx: Ctx, mod: Moderator, text: string): Promis
  */
 export async function logBlock(ctx: Ctx, subject: "post" | "character" | "media" | "comment" | "answer", subjectId: string, ownerId: string | null, labels: string[], strike = true): Promise<void> {
   await run(ctx.db.get("content"), "INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(ctx.now), subject, subjectId, ownerId, JSON.stringify(labels), ctx.now);
-  if (strike && ownerId) await recordTakedown(ctx, ownerId, labels.includes("spam") ? "spam" : subject);
+  if (strike && ownerId) await recordTakedown(ctx, ownerId, { reason: blockReason(labels), subject, subjectId, actorId: null });
 }
+
+/** The label a block's statement of reasons names: spam first (it drives the automatic rate limit), else the first */
+export const blockReason = (labels: string[]) => (labels.includes("spam") ? "spam" : (labels[0] ?? "other"));
 
 export async function blocks(ctx: Ctx, cursor: string | undefined, limit: number) {
   const c = decodeCursor(cursor);
@@ -304,7 +325,7 @@ export async function markMediaClean(ctx: Ctx, key: string): Promise<void> {
  * media from the message, which lives in its conversation's Durable Object); or the Character asset library; or the
  * post that claimed it; or else the uploader's (and their
  * Characters') published posts, Stories that reused it from the library, and avatars or banners that use it. The
- * objects are deleted by a media.delete job and the uploader is notified.
+ * objects are deleted by a media.delete job; the uploader gets the takedown notice (logBlock).
  */
 export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Promise<{ message: { conversationId: string; messageId: string } | null }> {
   const content = ctx.db.get("content");
@@ -375,7 +396,6 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
       ...removed.map((p) => ({ type: "recommend.index" as const, subject: "post" as const, id: p.id })),
     ]);
   }
-  await ctx.jobs.dispatch({ type: "notify", accountId: m.owner_id, kind: "media_blocked", actorId: "", subjectId: key });
   return { message };
 }
 
@@ -411,12 +431,12 @@ export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: strin
     episodeCount(ctx, e.series_id),
     stmt(db, "INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, 'episode', ?, ?, ?)", newId(ctx.now), SYSTEM_REPORTER, episodeId, `ai: ${labels.join(", ")}`.slice(0, 500), ctx.now),
   ]);
-  await logBlock(ctx, "media", e.poster_key ?? episodeId, e.owner_id, labels);
-  await ctx.jobs.dispatchMany([
-    { type: "drama.refund", seriesId: e.series_id, episodeIdx: e.idx },
-    { type: "notify", accountId: e.owner_id, kind: "media_blocked", actorId: "", subjectId: episodeId },
-  ]);
+  // The record names the episode, so reversing an appeal restores it
+  await logBlock(ctx, "media", e.poster_key ?? episodeId, e.owner_id, labels, false);
+  await recordTakedown(ctx, e.owner_id, { reason: blockReason(labels), subject: "episode", subjectId: episodeId, actorId: null });
+  await ctx.jobs.dispatch({ type: "drama.refund", seriesId: e.series_id, episodeIdx: e.idx });
 }
+export * from "./appeals.ts";
 export * from "./content.ts";
 
 export * from "./limits.ts";

@@ -35,7 +35,9 @@ describe("replies (post comments)", () => {
     const reply = await posts.create(as("op"), "op", { authorId: "mira", text: "rude", media: [], nsfw: false, replyTo: root });
     env.jobs.length = 0;
     expect(await posts.applyScan(as(null), reply, ["harassment"])).toBe("removed");
-    expect(notices()).toEqual([`op:comment_flagged::${reply}`]);
+    const decision = env.core.prepare("SELECT id, account_id, reason FROM account_penalties").get() as { id: string; account_id: string; reason: string };
+    expect(decision).toMatchObject({ account_id: "mira", reason: "harassment" });
+    expect(notices()).toEqual([`op:content_removed::${decision.id}`]);
     expect(await posts.hydrate(as("ann"), [reply])).toEqual([]);
     const q = await queue(as(null), undefined, 10);
     expect(q.items[0]).toMatchObject({ subject: "post", reporterId: null, target: { id: reply, removed: true } });

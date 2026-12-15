@@ -20,6 +20,9 @@ export interface ConversationMember { account: AccountSummary; role: GroupRole }
 /** What the viewer's next message in a DM costs (paid messages); only the initiator ever pays */
 export interface MessageQuote { price: number; startPrice: number; perMessage: number; started: boolean }
 
+/** GET /chat/pricing/:accountId: what messaging this account costs (0 = free) */
+export interface MessagePricing { startPrice: number; perMessage: number; exemptFollowed: boolean }
+
 /** online is false when the account hides it; lastSeenAt is null then too */
 export interface Presence { online: boolean; lastSeenAt: number | null }
 

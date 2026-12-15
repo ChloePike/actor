@@ -181,7 +181,7 @@ export interface IssuedSession {
 }
 
 export async function issueSession(ctx: Ctx, accountId: string, secret: string, meta: { userAgent?: string; country?: string }): Promise<IssuedSession> {
-  const acct = await one<{ tier: number; verified: string | null; role: StaffRole | null }>(ctx.db.get("core"), "SELECT tier, verified, role FROM accounts WHERE id = ?", accountId);
+  const acct = await one<{ tier: number; verified: string | null; role: StaffRole | null; status: string }>(ctx.db.get("core"), "SELECT tier, verified, role, status FROM accounts WHERE id = ?", accountId);
   const sid = newId(ctx.now);
   const refresh = `${sid}.${randomToken(32)}`;
   await run(
@@ -198,7 +198,15 @@ export async function issueSession(ctx: Ctx, accountId: string, secret: string, 
   );
   await recordActive(ctx, accountId);
   const accessToken = await signToken(
-    { sub: accountId, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: acct ? effectiveTier(acct.tier, acct.verified) : 0, role: acct?.role ?? undefined },
+    {
+      sub: accountId,
+      sid,
+      aud: "access",
+      exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC,
+      tier: acct ? effectiveTier(acct.tier, acct.verified) : 0,
+      role: acct?.role ?? undefined,
+      ...(acct?.status === "suspended" ? { sus: true as const } : {}),
+    },
     secret,
   );
   return { accessToken, refreshToken: refresh, sessionId: sid, expiresIn: ACCESS_TTL_SEC };
@@ -216,13 +224,22 @@ export async function refreshSession(ctx: Ctx, refreshToken: string, secret: str
     throw new AppError("unauthorized");
   }
   const acct = await one<{ tier: number; verified: string | null; role: StaffRole | null; status: string }>(db, "SELECT tier, verified, role, status FROM accounts WHERE id = ?", row.account_id);
-  if (!acct || acct.status === "suspended" || acct.status === "deleted") throw new AppError("unauthorized");
+  // A suspended account keeps a session limited to its standing and appeals (the sus claim)
+  if (!acct || acct.status === "deleted") throw new AppError("unauthorized");
   const next = `${sid}.${randomToken(32)}`;
   await run(db, "UPDATE sessions SET token_hash = ?, last_used_at = ? WHERE id = ?", await sha256Hex(next), ctx.now, sid);
   // The first refresh of a UTC day marks the account active for it (DAU); later ones skip the write.
   if (utcDay(row.last_used_at) !== utcDay(ctx.now)) await recordActive(ctx, row.account_id);
   const accessToken = await signToken(
-    { sub: row.account_id, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: effectiveTier(acct.tier, acct.verified), role: acct.role ?? undefined },
+    {
+      sub: row.account_id,
+      sid,
+      aud: "access",
+      exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC,
+      tier: effectiveTier(acct.tier, acct.verified),
+      role: acct.role ?? undefined,
+      ...(acct.status === "suspended" ? { sus: true as const } : {}),
+    },
     secret,
   );
   return { accessToken, refreshToken: next, sessionId: sid, expiresIn: ACCESS_TTL_SEC, accountId: row.account_id, role: acct.role };
@@ -235,7 +252,10 @@ export async function staffAccount(ctx: Ctx, accountId: string): Promise<{ id: s
   return { id: accountId, username: a.username, role: a.role };
 }
 
-/** Sign an account out everywhere (suspension): refresh fails at once, access tokens lapse within ACCESS_TTL_SEC. */
+/**
+ * Sign an account out everywhere (suspension): refresh fails at once, access tokens lapse within ACCESS_TTL_SEC. Signing
+ * in again gives a suspended account a token for its standing and appeals only.
+ */
 export async function revokeAllSessions(ctx: Ctx, accountId: string): Promise<string[]> {
   const db = ctx.db.primary("core");
   const live = await many<{ id: string }>(db, "SELECT id FROM sessions WHERE account_id = ? AND revoked_at IS NULL AND expires_at > ?", accountId, ctx.now);

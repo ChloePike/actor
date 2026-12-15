@@ -28,12 +28,17 @@ async function legalValues(cfg: ConfigCache): Promise<LegalValues> {
 export const configRoutes = router().get("/", async (c) => {
   const ctx = c.get("ctx");
   const cfg = ctx.config;
-  const [tiers, boost, slot, cuts, minNsfw, dramaPriceBounds, soundLimits, features, geoProvider, legal] = await Promise.all([
+  const [tiers, boost, slot, cuts, minNsfw, minSignup, undoDays, imagePoints, generationPoints, centsPerPoint, dramaPriceBounds, soundLimits, features, geoProvider, legal] = await Promise.all([
     cfg.get<Record<string, TierEntitlements>>("tiers", {}),
     boostSettings(ctx),
     cfg.get<number>("character.extra_slot_points", CONFIG_DEFAULTS["character.extra_slot_points"]),
     cfg.get<Record<string, number>>("commerce.cuts", CONFIG_DEFAULTS["commerce.cuts"]),
     cfg.get<number>("age.min_nsfw", 18),
+    cfg.get<number>("age.min_signup", CONFIG_DEFAULTS["age.min_signup"]),
+    cfg.get<number>("account.delete_undo_days", CONFIG_DEFAULTS["account.delete_undo_days"]),
+    cfg.get<number>("creation.image_points", CONFIG_DEFAULTS["creation.image_points"]),
+    cfg.get<{ image: number; video: number }>("character.generation_points", CONFIG_DEFAULTS["character.generation_points"]),
+    cfg.get<number>("points.usd_cents_per_point", CONFIG_DEFAULTS["points.usd_cents_per_point"]),
     priceBounds(ctx),
     stories.soundLimits(ctx),
     cfg.get<Partial<FeatureFlags>>("features", {}),
@@ -47,6 +52,9 @@ export const configRoutes = router().get("/", async (c) => {
     extraSlotPoints: slot,
     cuts,
     minNsfwAge: minNsfw,
+    minSignupAge: minSignup,
+    deleteUndoDays: undoDays,
+    pointPrices: { image: imagePoints, video: generationPoints.video, centsPerPoint },
     dramaPriceBounds,
     soundLimits,
     googleClientId: c.env.GOOGLE_CLIENT_ID,

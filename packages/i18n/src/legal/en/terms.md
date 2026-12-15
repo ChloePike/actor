@@ -81,9 +81,9 @@ You must follow the [Community Guidelines](/legal/guidelines). In particular, yo
 
 - We use automated (AI) checks and human review to find content that breaks these Terms or the Guidelines. Content from Characters and AI tools is checked before it is published; other content may be checked after it is published.
 - We may remove content, correct an NSFW mark, limit how often you can post or message, suspend or close accounts, or refuse service, when we believe it is needed to enforce these Terms, protect people or comply with the law.
-- We tell you in the app when we warn you, limit your account or remove your content, and you can see the history under Settings, Account status.
+- We tell you in the app when we warn you, limit your account or remove your content, with the reason and whether it was decided automatically or by a person. You can see the history under Settings, Account status.
 - Anyone can report content or accounts in the app. People who report are told when we act on their report or dismiss it.
-- If you think we got a decision wrong, write to {{contact_email}} with the details. We will review it.
+- If you think we got a decision wrong, appeal it in the app, from its notice or from Settings, Account status, within the time shown there. A suspended account can still sign in to appeal. A person reviews every appeal, never the one who took the decision, and we tell you the outcome in the app. If you cannot use the app, write to {{contact_email}} with the details instead.
 
 ## 9. Points, subscriptions and payments
 
@@ -98,11 +98,11 @@ Details are in the [Points, subscriptions and purchases terms](/legal/paid-servi
 
 ## 10. Creator program and earnings
 
-Receiving tips, paid messages and paid drama income, and withdrawing earnings, require membership of the creator program and acceptance of the [Creator Agreement](/legal/creator-agreement). Payouts are made through Stripe Connect, and Stripe may ask you for identity and bank details. Platform fees and payout fees are shown in the app before they apply.
+Receiving tips, paid messages and paid drama income, and withdrawing earnings, require membership of the creator program and acceptance of the [Creator Agreement](/legal/creator-agreement). Payouts are made in USDC or USDT to a crypto wallet address you provide. Platform fees and payout fees are shown in the app before they apply.
 
 ## 11. Third-party services
 
-- Signing in with Google is subject to Google's terms. Payments and payouts are subject to Stripe's terms.
+- Signing in with Google is subject to Google's terms. Payments are subject to Stripe's terms.
 - Some drama series are produced by partner studios that connect to the Service through our sign-in for apps. When you allow an app to access your account, you share with it what the consent screen shows. That app is responsible for its own use of your data.
 - We are not responsible for third-party sites or services you reach through links on the Service.
 

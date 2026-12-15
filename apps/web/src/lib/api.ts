@@ -105,7 +105,7 @@ export async function request<T>(url: string, opts: RequestOptions = {}, retried
     throw new ApiError(res.status, err.code, err.message, err.details);
   }
   if (res.status === 204) return undefined as T;
-  // 202 comes both bare (job queued) and with a body (an AI generation that started)
+  // A 202 may carry a body (AI generations, chat asset requests) or none (admin jobs).
   const text = await res.text();
   return (text ? JSON.parse(text) : undefined) as T;
 }

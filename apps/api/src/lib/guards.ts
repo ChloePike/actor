@@ -4,7 +4,7 @@ import type { AppEnv } from "./app.ts";
 
 export function viewerOf(c: Context<AppEnv>) {
   const v = c.get("ctx").viewer;
-  if (!v) throw new AppError("unauthorized");
+  if (!v) throw new AppError(c.get("suspended") ? "account_suspended" : "unauthorized");
   return v;
 }
 

@@ -41,7 +41,7 @@ When you chat with a Character, we keep the conversation and the Character keeps
 
 - Orders, subscriptions, points history, tips, paid messages, unlocks, boosts and payouts.
 - Card payments are handled by Stripe on its own pages. We receive the payment status and reference, not your full card number.
-- If you set up payouts, Stripe collects the identity and bank details it needs. We keep the identifier and status of your Stripe account.
+- If you set up payouts, we keep the payout network, token and wallet address you give us, and the transaction IDs of payouts we send. Transactions on a public blockchain are visible to anyone.
 
 ### 2.6 Safety data
 
@@ -88,7 +88,7 @@ We share data with providers that process it for us:
 
 - **Cloudflare**: hosting, databases, file storage, email delivery, AI models (Workers AI), bot checks and analytics.
 - **Hyperouter and the model providers it routes to**: AI text, picture and video generation and moderation.
-- **Stripe**: payments, refunds and payouts.
+- **Stripe**: payments and refunds.
 - **Google**: sign-in with Google, when you choose it.
 - **Your browser's push service** (for example from Google, Mozilla or Apple): delivers push notifications, when you turn them on.
 

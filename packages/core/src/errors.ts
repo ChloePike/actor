@@ -36,6 +36,15 @@ export type ErrorCode =
   | "character_slots_full"
   | "ai_unavailable"
   | "ai_source_invalid"
+  | "account_suspended"
+  | "appeal_closed"
+  | "appeal_exists"
+  | "appeal_own_decision"
+  | "payout_method_missing"
+  | "payout_method_on_hold"
+  | "payout_address_invalid"
+  | "payout_below_minimum"
+  | "tx_hash_invalid"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -76,6 +85,15 @@ const STATUS: Record<ErrorCode, number> = {
   character_slots_full: 402,
   ai_unavailable: 503,
   ai_source_invalid: 400,
+  account_suspended: 403,
+  appeal_closed: 410,
+  appeal_exists: 409,
+  appeal_own_decision: 403,
+  payout_method_missing: 409,
+  payout_method_on_hold: 409,
+  payout_address_invalid: 400,
+  payout_below_minimum: 400,
+  tx_hash_invalid: 400,
   internal: 500,
 };
 

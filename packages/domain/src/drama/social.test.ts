@@ -119,7 +119,7 @@ describe("takedown refunds", () => {
     await refundTakedown(as(null), seriesId, 2);
     expect(points("fan").balance).toBe(100);
     expect(points("op").earnings).toBe(0);
-    const ledger = env.commerce.prepare("SELECT account_id, delta, bucket FROM points_ledger WHERE reason = 'refund' ORDER BY account_id").all();
+    const ledger = env.commerce.prepare("SELECT account_id, delta, bucket FROM points_ledger WHERE reason IN ('refund', 'clawback') ORDER BY account_id").all();
     expect(ledger).toEqual([{ account_id: "fan", delta: 30, bucket: "balance" }, { account_id: "op", delta: -24, bucket: "earnings" }]);
 
     // Restored: the refunded buyer pays again under a fresh key, and can be refunded again later.
@@ -132,13 +132,13 @@ describe("takedown refunds", () => {
     expect(points("fan").balance).toBe(100);
   });
 
-  it("claws back only what is left of the creator's earnings", async () => {
+  it("claws back the creator's whole share even past zero", async () => {
     await unlock(as("fan"), "fan", seriesId, 2);
     env.commerce.prepare("UPDATE points_balance SET earnings = 10 WHERE account_id = 'op'").run();
     await setRemoved(as(null), "episode", "ep2", true);
     await drainRefunds();
     expect(points("fan").balance).toBe(100);
-    expect(points("op").earnings).toBe(0);
+    expect(env.commerce.prepare("SELECT earnings FROM points_balance WHERE account_id = 'op'").get()).toEqual({ earnings: -14 });
   });
 
   it("skips the refund when the takedown was reverted before the job ran", async () => {
@@ -179,7 +179,7 @@ describe("takedown refunds", () => {
     const e = env.content.prepare("SELECT status, poster_moderation FROM episodes WHERE id = 'ep2'").get();
     expect(e).toEqual({ status: "removed", poster_moderation: "blocked" });
     expect(env.content.prepare("SELECT subject, subject_id, reporter_id FROM reports").all()).toEqual([{ subject: "episode", subject_id: "ep2", reporter_id: "system" }]);
-    expect(env.jobs.some((j) => j.type === "notify" && j.kind === "media_blocked" && j.accountId === "op")).toBe(true);
+    expect(env.jobs.some((j) => j.type === "notify" && j.kind === "content_removed" && j.accountId === "op")).toBe(true);
     await drainRefunds();
     expect(points("fan").balance).toBe(100);
   });

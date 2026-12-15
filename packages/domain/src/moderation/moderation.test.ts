@@ -50,9 +50,11 @@ describe("media moderation", () => {
     const id = await stories.create(ctx(), "alice", { authorId: "mira", media: { key: "u/alice/s.jpg", kind: "image", width: 1, height: 1 }, nsfw: false });
     await takeDownMedia(ctx(NOW + 1), "u/alice/s.jpg", ["child_sexual_exploitation"]);
     expect(env.content.prepare("SELECT COUNT(*) AS n FROM stories WHERE id = ?").get(id)).toEqual({ n: 0 });
+    const decision = env.core.prepare("SELECT id, reason, subject, subject_id, actor_id FROM account_penalties").get();
+    expect(decision).toMatchObject({ reason: "child_sexual_exploitation", subject: "media", subject_id: "u/alice/s.jpg", actor_id: null });
     expect(env.jobs).toEqual([
+      { type: "notify", accountId: "alice", kind: "content_removed", actorId: "", subjectId: (decision as { id: string }).id },
       { type: "media.delete", keys: ["u/alice/s.jpg"], prefixes: [] },
-      { type: "notify", accountId: "alice", kind: "media_blocked", actorId: "", subjectId: "u/alice/s.jpg" },
     ]);
     const log = await blocks(ctx(), undefined, 10);
     expect(log.items).toMatchObject([{ subject: "media", subject_id: "u/alice/s.jpg", owner_id: "alice", labels: ["child_sexual_exploitation"] }]);
@@ -74,7 +76,7 @@ describe("media moderation", () => {
       { id: "mira", avatar_key: null },
     ]);
     expect(env.content.prepare("SELECT moderation FROM media WHERE key = 'u/alice/bad.jpg'").get()).toEqual({ moderation: "blocked" });
-    expect(env.jobs[0]).toEqual({ type: "media.delete", keys: ["u/alice/bad.jpg"], prefixes: [] });
+    expect(env.jobs).toContainEqual({ type: "media.delete", keys: ["u/alice/bad.jpg"], prefixes: [] });
   });
 
   it("claims chat images for their message, queues their scan, and on a block names the message to strip", async () => {
@@ -94,8 +96,8 @@ describe("media moderation", () => {
     expect(await takeDownMedia(ctx(), "u/alice/chat.jpg", ["hate"])).toEqual({ message: { conversationId: "dm-1", messageId: "m1" } });
     expect(env.content.prepare("SELECT moderation FROM media WHERE key = 'u/alice/chat.jpg'").get()).toEqual({ moderation: "blocked" });
     expect(env.jobs).toEqual([
+      expect.objectContaining({ type: "notify", accountId: "alice", kind: "content_removed" }),
       { type: "media.delete", keys: ["u/alice/chat.jpg"], prefixes: [] },
-      { type: "notify", accountId: "alice", kind: "media_blocked", actorId: "", subjectId: "u/alice/chat.jpg" },
     ]);
     // Blocked uploads cannot be sent again
     await media.releaseMessage(ctx(), ref);

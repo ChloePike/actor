@@ -45,12 +45,15 @@ export async function fileBytes(f: GeneratedFile): Promise<Uint8Array> {
 
 const stream = (bytes: Uint8Array) => new Response(bytes).body!;
 
-/** The image classifier on a downscaled copy; true when nothing crosses its threshold. Blocks are logged. */
+/**
+ * The image classifier on a downscaled copy; true when nothing crosses its threshold. Blocks are logged, without a
+ * takedown record: a generated file that fails never went live.
+ */
 export async function imageAllowed(env: Env, ctx: Ctx, bytes: Uint8Array, subjectId: string, ownerId: string): Promise<boolean> {
   const small = await env.IMAGES.input(stream(bytes)).transform({ width: SCAN_SIZE, height: SCAN_SIZE, fit: "scale-down" }).output({ format: "image/jpeg", quality: 80, anim: false });
   const dataUrl = `data:image/jpeg;base64,${await new Response(small.image({ encoding: "base64" })).text()}`;
   const blocked = await blockingLabels(ctx, await imageModerator(await modelFor(env, ctx.config)).check({ kind: "image", content: dataUrl }));
-  if (blocked.length) await logBlock(ctx, "media", subjectId, ownerId, blocked);
+  if (blocked.length) await logBlock(ctx, "media", subjectId, ownerId, blocked, false);
   return !blocked.length;
 }
 

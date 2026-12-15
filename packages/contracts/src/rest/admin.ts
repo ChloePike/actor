@@ -102,7 +102,6 @@ export interface AdminAccountDetail extends AdminAccountRow {
   character: { owner: { id: string; username: string | null } | null; reviewStatus: "pending" | "approved" | "rejected"; reviewNote: string | null; nsfw: boolean } | null;
 }
 
-export const SetAccountStatus = v.object({ status: v.picklist(["active", "suspended"]) });
 /** Only the gold check is set by hand; the blue check follows the subscription */
 export const SetGoldCheck = v.object({ verified: v.nullable(v.literal("gold")) });
 
@@ -114,6 +113,16 @@ export type ReportSubject = (typeof REPORT_SUBJECTS)[number];
 /** Reasons offered by the report sheet, stored as the code (AI blocks store "ai: <labels>" instead). */
 export const REPORT_REASONS = ["spam", "harassment", "unmarked_nsfw", "impersonation", "minors", "copyright", "other"] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
+/** Labels of the AI check that can block (the default `moderation.thresholds` keys); a decision's reason is one of these or a report reason */
+export const AI_LABELS = ["child_sexual_exploitation", "real_person_sexual", "sex_crimes", "violent_crimes", "indiscriminate_weapons", "hate", "spam"] as const;
+export type AiLabel = (typeof AI_LABELS)[number];
+
+/** Suspension carries a reason code and note for the statement of reasons */
+export const SetAccountStatus = v.object({
+  status: v.picklist(["active", "suspended"]),
+  reason: v.optional(v.picklist(REPORT_REASONS)),
+  note: v.optional(v.pipe(v.string(), v.maxLength(500))),
+});
 
 /** POST /reports */
 export const CreateReport = v.object({ subject: v.picklist(REPORT_SUBJECTS), id: v.pipe(v.string(), v.minLength(1), v.maxLength(200)), reason: v.picklist(REPORT_REASONS) });
@@ -162,7 +171,8 @@ export interface ReportView {
 export interface ModerationBlockView { id: string; subject: string; subject_id: string; owner_id: string | null; labels: string[]; created_at: number }
 
 export const ResolveReport = v.object({ action: v.picklist(["actioned", "dismissed"]) });
-export const ContentAction = v.object({ action: v.picklist(["remove", "restore"]) });
+/** reason: the takedown's reason code; without it the open reports' most common reason (else "other") */
+export const ContentAction = v.object({ action: v.picklist(["remove", "restore"]), reason: v.optional(v.picklist(REPORT_REASONS)) });
 
 // ---------- Drama ----------
 
@@ -228,9 +238,11 @@ export const PlanInput = v.object({
 });
 export type PlanInput = v.InferOutput<typeof PlanInput>;
 
+/** sent records the transaction hash of a payout staff sent from the treasury; failed returns the points */
 export const PayoutAction = v.object({
-  action: v.picklist(["approve", "reject", "paid", "failed"]),
+  action: v.picklist(["approve", "reject", "sent", "failed"]),
   note: v.optional(v.pipe(v.string(), v.maxLength(500))),
+  txHash: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(100))),
 });
 
 // ---------- OIDC clients ----------
@@ -274,6 +286,10 @@ export const SetConfig = v.object({ value: v.unknown() });
 
 export interface CreatorApplication { accountId: string; username: string | null; appliedAt: number }
 export const DecideCreator = v.object({ approve: v.boolean(), note: v.optional(v.pipe(v.string(), v.maxLength(500))) });
+/** GET /admin/creators?status=approved|suspended: members, latest decision first; note is the removal reason */
+export interface CreatorMember { accountId: string; username: string | null; status: "approved" | "suspended"; decidedAt: number | null; note: string | null }
+/** Remove from the program (reason required) or reinstate */
+export const SuspendCreator = v.object({ reason: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(500)) });
 
 // ---------- Audit log ----------
 
@@ -295,3 +311,26 @@ export interface AuditEntryView {
   detail: string | null;
   createdAt: number;
 }
+
+// ---------- Appeals ----------
+
+/** GET /admin/appeals: one status at a time, optionally one account (@username or id) */
+export const AdminAppealQuery = v.object({
+  status: v.optional(v.picklist(["open", "upheld", "reversed"]), "open"),
+  account: v.optional(v.pipe(v.string(), v.maxLength(64))),
+  cursor: v.optional(v.string()),
+});
+export interface AdminAppealView {
+  id: string;
+  status: "open" | "upheld" | "reversed";
+  text: string;
+  note: string | null;
+  createdAt: number;
+  decidedAt: number | null;
+  decidedBy: { id: string; username: string | null } | null;
+  account: { id: string; username: string | null };
+  /** The decision appealed; actorId is the staff member who took it (null when automated) */
+  decision: { id: string; kind: "warn" | "restrict" | "suspend" | "takedown"; reason: string; until: number | null; subject: string | null; subjectId: string | null; createdAt: number; actorId: string | null };
+}
+/** POST /admin/appeals/:id */
+export const DecideAppeal = v.object({ outcome: v.picklist(["upheld", "reversed"]), note: v.optional(v.pipe(v.string(), v.maxLength(1000))) });

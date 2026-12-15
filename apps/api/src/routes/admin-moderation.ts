@@ -1,4 +1,4 @@
-import { AdminSeriesQuery, ContentAction, ModeratedKind, PageQuery, ResolveReport, parseMessageReportId, type AdminSeriesView, type DramaPriceBounds, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
+import { AdminAppealQuery, AdminSeriesQuery, ContentAction, DecideAppeal, ModeratedKind, PageQuery, ResolveReport, parseMessageReportId, type AdminAppealView, type AdminSeriesView, type DramaPriceBounds, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
 import { MediaKind } from "@app/contracts/realtime";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -90,12 +90,12 @@ export const adminModerationRoutes = router()
   // A group lives in its Conversation Durable Object: the object refuses everything while removed, D1 keeps the reports.
   .post("/content/group/:id", async (c) => {
     const me = staffOf(c);
-    const { action } = await body(c, ContentAction);
+    const { action, reason } = await body(c, ContentAction);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
     const r = await c.env.CONVERSATION.getByName(id).setRemoved(action === "remove");
     if (!r) throw new AppError("not_found");
-    if (r.changed) await moderation.groupRemoved(ctx, id, r.ownerId, action === "remove");
+    if (r.changed) await moderation.groupRemoved(ctx, id, r.ownerId, action === "remove", reason);
     await audit(ctx.db.primary("core"), me.id, `group.${action}`, id, null);
     return c.body(null, 204);
   })
@@ -103,9 +103,28 @@ export const adminModerationRoutes = router()
     const me = staffOf(c);
     const kind = v.safeParse(ModeratedKind, c.req.param("kind"));
     if (!kind.success) throw new AppError("not_found");
-    const { action } = await body(c, ContentAction);
+    const { action, reason } = await body(c, ContentAction);
     const ctx = c.get("ctx");
-    await moderation.setRemoved(ctx, kind.output, c.req.param("id"), action === "remove");
+    await moderation.setRemoved(ctx, kind.output, c.req.param("id"), action === "remove", reason);
     await audit(ctx.db.primary("core"), me.id, `${kind.output}.${action}`, c.req.param("id"), null);
+    return c.body(null, 204);
+  })
+  .get("/appeals", async (c) => {
+    staffOf(c);
+    const f = query(c, AdminAppealQuery);
+    const ctx = c.get("ctx");
+    // An unknown account matches nothing rather than everything
+    const accountId = f.account?.trim() ? ((await accounts.resolveRef(ctx, f.account))?.id ?? "-") : null;
+    return c.json((await moderation.adminAppeals(ctx, { status: f.status, accountId }, f.cursor, limitOf(c, 50, 100))) satisfies Page<AdminAppealView>);
+  })
+  .post("/appeals/:id", async (c) => {
+    const me = staffOf(c);
+    const { outcome, note } = await body(c, DecideAppeal);
+    const ctx = c.get("ctx");
+    const id = c.req.param("id");
+    const r = await moderation.decideAppeal(ctx, me.id, id, outcome, note?.trim() || null);
+    // A group lives in its Conversation object; restoring it there does not record a new takedown.
+    if (r.restoreGroup) await c.env.CONVERSATION.getByName(r.restoreGroup).setRemoved(false);
+    await audit(ctx.db.primary("core"), me.id, `appeal.${outcome}`, id, { decision: r.penaltyId, account: r.accountId, note: note?.trim() || null });
     return c.body(null, 204);
   });

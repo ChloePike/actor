@@ -16,6 +16,8 @@ export interface AccessClaims {
   tier?: number;
   /** Staff role (StaffRole in contracts) */
   role?: "admin" | "moderator" | "finance" | "config";
+  /** Suspended account: the token reaches only the routes a suspended account keeps (standing and appeals) */
+  sus?: true;
   /** Audience: access token or rt (realtime ticket) */
   aud: "access" | "rt";
 }

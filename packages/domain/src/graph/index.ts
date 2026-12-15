@@ -251,17 +251,36 @@ export async function isFollowing(ctx: Ctx, followerId: string, followeeIds: str
 }
 
 /** Followers / following list, gated like the account's posts; cursor = (created_at, id) */
-export async function list(ctx: Ctx, accountId: string, dir: "followers" | "following", cursor: string | undefined, limit: number): Promise<Page<string>> {
+/**
+ * A page of an account's followers or followings, or (`known`) the accounts the viewer follows that follow it.
+ * `q` keeps those whose username or display name contains it, checked per row by primary key.
+ */
+export async function list(ctx: Ctx, accountId: string, dir: "followers" | "following" | "known", cursor: string | undefined, limit: number, q?: string): Promise<Page<string>> {
   await assertCanView(ctx, accountId);
+  const viewer = ctx.viewer?.id;
+  if (dir === "known" && !viewer) return { items: [], next: null };
   const c = decodeCursor(cursor);
-  const db = ctx.db.get("core");
   const [col, other, idx] = dir === "followers" ? ["followee_id", "follower_id", "follows_followee"] : ["follower_id", "followee_id", "follows_follower_time"];
+  const where = [`${col} = ?`];
+  const args: unknown[] = [dir === "known" ? viewer : accountId];
+  if (dir === "known") {
+    where.push(`${other} <> ?`, `EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = follows.${other} AND f.followee_id = ?)`);
+    args.push(accountId, accountId);
+  }
+  if (q) {
+    const like = `%${q.replace(/[\\%_]/g, (m) => "\\" + m)}%`;
+    where.push(`EXISTS (SELECT 1 FROM accounts a WHERE a.id = follows.${other} AND (a.username LIKE ? ESCAPE '\\' OR a.display_name LIKE ? ESCAPE '\\'))`);
+    args.push(like, like);
+  }
+  if (c) {
+    where.push(`(created_at, ${other}) < (?, ?)`);
+    args.push(Number(c[0]), c[1]);
+  }
   const rows = await many<{ id: string; created_at: number }>(
-    db,
-    `SELECT ${other} AS id, created_at FROM follows INDEXED BY ${idx}
-      WHERE ${col} = ? ${c ? "AND (created_at, " + other + ") < (?, ?)" : ""}
-      ORDER BY created_at DESC, ${other} DESC LIMIT ?`,
-    ...(c ? [accountId, Number(c[0]), c[1], limit + 1] : [accountId, limit + 1]),
+    ctx.db.get("core"),
+    `SELECT ${other} AS id, created_at FROM follows INDEXED BY ${idx} WHERE ${where.join(" AND ")} ORDER BY created_at DESC, ${other} DESC LIMIT ?`,
+    ...args,
+    limit + 1,
   );
   const more = rows.length > limit;
   const items = rows.slice(0, limit);
