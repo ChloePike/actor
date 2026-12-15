@@ -3013,5 +3013,14 @@
   "admin.topics.unrecommend": "取消推荐",
   "admin.topics.makeOfficial": "设为官方",
   "admin.topics.unofficial": "取消官方",
-  "topic.official": "官方话题"
+  "topic.official": "官方话题",
+  "admin.charts.manual": "人工调整",
+  "admin.charts.pinnedAt": "置顶 {n}",
+  "admin.charts.pin": "置顶",
+  "admin.charts.unpin": "取消置顶",
+  "admin.charts.rules": "榜单参数",
+  "admin.charts.frequency": "更新频率",
+  "admin.charts.frequencyValue": "粉丝榜实时，上升榜每小时",
+  "admin.charts.minFollowers": "上榜最少粉丝数",
+  "admin.charts.allowNsfw": "NSFW 账号可以上榜"
 }

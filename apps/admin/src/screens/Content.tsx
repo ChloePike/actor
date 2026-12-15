@@ -1,6 +1,6 @@
 import { FEATURED_PLACEMENTS, FEATURED_SUBJECT, RANKED_CHARTS, type AdminContentKind, type AdminContentRow, type ChartEntryView, type ChartHiddenView, type RankedChart, type FeaturedPlacement, type FeaturedSlotView, type FeaturedSubject, type Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, DataTable, SearchField, Tag, TextField } from "@app/ui";
+import { Avatar, Button, Chip, DataTable, SearchField, Switch, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -12,6 +12,7 @@ import { useDebounced } from "../lib/debounce.ts";
 import { dateTime, useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
+import { useConfigValues, useSaveConfig } from "../lib/config.ts";
 
 const KINDS: AdminContentKind[] = ["post", "short", "story", "series"];
 const FILTERS = ["all", "nsfw", "removed"] as const;
@@ -178,7 +179,7 @@ function Charts() {
   const ranking = usePaged(["chart-ranking", chart], (cursor) => adminApi<Page<ChartEntryView>>(`/charts/${chart}/ranking`, { query: { cursor } }));
   const q = useQuery({ queryKey: ["chart-hidden", chart], queryFn: () => adminApi<{ items: ChartHiddenView[] }>(`/charts/${chart}/hidden`), enabled: chart !== "posts" });
   const set = useMutation({
-    mutationFn: ({ subject, hidden }: { subject: string; hidden: boolean }) => adminApi(`/charts/${chart}/${encodeURIComponent(subject)}`, { method: "PUT", body: { hidden } }),
+    mutationFn: ({ subject, ...change }: { subject: string; hidden?: boolean; pinned?: boolean }) => adminApi(`/charts/${chart}/${encodeURIComponent(subject)}`, { method: "PUT", body: change }),
     onSuccess: () => {
       setId("");
       void qc.invalidateQueries({ queryKey: ["chart-hidden", chart] });
@@ -215,12 +216,14 @@ function Charts() {
                 ...(chart === "posts"
                   ? []
                   : [
+                      { key: "manual", header: t("admin.charts.manual"), render: (e: ChartEntryView) => (e.pinned ? <Tag strong>{t("admin.charts.pinnedAt", { n: e.pinned })}</Tag> : "0") },
                       {
                         key: "actions",
                         header: t("admin.col.actions"),
                         render: (e: ChartEntryView) => (
                           <span className="row" style={{ gap: 8 }}>
                             {e.hidden ? <Tag>{t("admin.charts.hidden")}</Tag> : null}
+                            {e.hidden ? null : <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ subject: e.id, pinned: !e.pinned })}>{t(e.pinned ? "admin.charts.unpin" : "admin.charts.pin")}</Button>}
                             <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ subject: e.id, hidden: !e.hidden })}>{t(e.hidden ? "admin.charts.show" : "admin.charts.hide")}</Button>
                           </span>
                         ),
@@ -239,6 +242,7 @@ function Charts() {
             <div className="adm-inline">
               <TextField label={t(chart === "drama" ? "admin.charts.seriesId" : "admin.charts.accountId")} value={id} onChange={setId} />
               <Button disabled={!id.trim() || set.isPending} onClick={() => set.mutate({ subject: id.trim(), hidden: true })}>{t("admin.charts.hide")}</Button>
+              <Button variant="secondary" disabled={!id.trim() || set.isPending} onClick={() => set.mutate({ subject: id.trim(), pinned: true })}>{t("admin.charts.pin")}</Button>
             </div>
           </section>
           <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="trend" title="admin.charts.empty" />}>
@@ -256,8 +260,46 @@ function Charts() {
               </div>
             )}
           </QueryView>
+          {chart !== "drama" ? <ChartRules /> : null}
         </>
       ) : null}
     </>
+  );
+}
+
+type ChartRuleValues = { "charts.min_followers": number; "charts.allow_nsfw": boolean };
+
+/** Board AdminContentTrending "chart parameters": who may be listed on the Character charts */
+function ChartRules() {
+  const t = useT();
+  const q = useConfigValues<ChartRuleValues>(["charts.min_followers", "charts.allow_nsfw"]);
+  const save = useSaveConfig();
+  const [min, setMin] = useState<string | null>(null);
+  return (
+    <section className="adm-section">
+      <h2>{t("admin.charts.rules")}</h2>
+      <QueryView query={q} skeleton={<TableSkeleton rows={3} cols={2} />}>
+        {(v) => {
+          const value = min ?? String(v["charts.min_followers"]);
+          return (
+            <>
+              <dl className="adm-facts">
+                <dt>{t("admin.charts.frequency")}</dt>
+                <dd>{t("admin.charts.frequencyValue")}</dd>
+              </dl>
+              <div className="adm-inline">
+                <TextField label={t("admin.charts.minFollowers")} inputMode="numeric" value={value} onChange={setMin} />
+                {min !== null ? <Button disabled={!/^\d+$/.test(value) || save.isPending} onClick={() => save.mutate({ key: "charts.min_followers", value: Number(value) }, { onSuccess: () => setMin(null) })}>{t("common.save")}</Button> : null}
+              </div>
+              <div className="adm-switch-row">
+                <div>{t("admin.charts.allowNsfw")}</div>
+                <Switch label={t("admin.charts.allowNsfw")} checked={v["charts.allow_nsfw"]} disabled={save.isPending} onChange={(on) => save.mutate({ key: "charts.allow_nsfw", value: on })} />
+              </div>
+              <ErrorLine error={save.error} />
+            </>
+          );
+        }}
+      </QueryView>
+    </section>
   );
 }

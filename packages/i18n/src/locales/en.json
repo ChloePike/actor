@@ -3013,5 +3013,14 @@
   "admin.topics.unrecommend": "Stop recommending",
   "admin.topics.makeOfficial": "Make official",
   "admin.topics.unofficial": "Remove official",
-  "topic.official": "Official topic"
+  "topic.official": "Official topic",
+  "admin.charts.manual": "Manual",
+  "admin.charts.pinnedAt": "Pinned {n}",
+  "admin.charts.pin": "Pin",
+  "admin.charts.unpin": "Unpin",
+  "admin.charts.rules": "Chart parameters",
+  "admin.charts.frequency": "Updates",
+  "admin.charts.frequencyValue": "Most followed live, rising hourly",
+  "admin.charts.minFollowers": "Fewest followers to be listed",
+  "admin.charts.allowNsfw": "NSFW accounts can be listed"
 }

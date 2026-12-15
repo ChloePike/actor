@@ -18,8 +18,8 @@ export const dramaRoutes = router()
   // Weekly chart; series staff took off the drama chart are left out
   .get("/chart", async (c) => {
     const ctx = c.get("ctx");
-    const [page, hidden] = await Promise.all([drama.weeklyChart(ctx, c.req.query("cursor"), limitOf(c)), featured.hiddenIds(ctx, "drama")]);
-    return c.json({ ...page, items: page.items.filter((s) => !hidden.has(s.id)) } satisfies Page<SeriesView>);
+    const page = await drama.weeklyChart(ctx, c.req.query("cursor"), limitOf(c));
+    return c.json((await featured.curate(ctx, "drama", page, !c.req.query("cursor"), (ids) => drama.viewsByIds(ctx, ids))) satisfies Page<SeriesView>);
   })
   // Theater rows above the full ranking; the featured row is the "drama" featured placement
   .get("/sections", async (c) => {

@@ -185,7 +185,8 @@ export type FeaturedItem = { kind: "post"; post: PostView } | { kind: "account";
 
 export const CHARTS = ["characters", "rising", "drama"] as const;
 export type Chart = (typeof CHARTS)[number];
-export const SetChartHidden = v.object({ hidden: v.boolean() });
+/** PUT /admin/charts/:chart/:id: hide (hidden) or pin to the top (pinned); either alone */
+export const SetChartHidden = v.object({ hidden: v.optional(v.boolean()), pinned: v.optional(v.boolean()) });
 export interface ChartHiddenView { chart: Chart; subjectId: string; label: string | null; createdAt: number }
 
 /**
@@ -203,6 +204,8 @@ export interface ChartEntryView {
   avatar: string | null;
   score: number;
   hidden: boolean;
+  /** 1-based position among the pinned entries, which lead the public chart; null when not pinned */
+  pinned: number | null;
 }
 
 /** Drama shelf category, defined in config `drama.categories`; names per locale, falling back to the first one given */

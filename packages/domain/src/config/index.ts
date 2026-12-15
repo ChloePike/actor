@@ -271,6 +271,9 @@ export const CONFIG_DEFAULTS = {
   "recommend.engagement_prior": 50,
   /** One promoted (boosted) slot per this many items in the home feed; 0 turns promoted slots off */
   "recommend.promoted_every": 8,
+  /** Explore Character charts (most followed, rising): fewest followers to be listed, and whether NSFW accounts are */
+  "charts.min_followers": 0,
+  "charts.allow_nsfw": true,
   /** Switches; the public ones are also in /config (see FeatureFlags in contracts) */
   "features": { signupOpen: true, paidMessages: true, characterComments: true, autopost: true },
   /**

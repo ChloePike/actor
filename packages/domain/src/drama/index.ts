@@ -392,6 +392,14 @@ export async function cardsByIds(ctx: Ctx, ids: string[]): Promise<SeriesCard[]>
   return toCards(ctx, await forViewer(ctx, ids.map((id) => byId.get(id)).filter((r): r is SeriesRow => !!r), true));
 }
 
+/** Full views of the given visible series, in order (pinned chart entries) */
+export async function viewsByIds(ctx: Ctx, ids: string[]): Promise<SeriesView[]> {
+  if (!ids.length) return [];
+  const rows = await many<SeriesRow>(ctx.db.get("content"), `SELECT ${SERIES_COLS} FROM series WHERE id IN (${placeholders(ids.length)}) AND status IN ('ongoing', 'completed')`, ...ids);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return toViews(ctx, await forViewer(ctx, ids.map((id) => byId.get(id)).filter((r): r is SeriesRow => !!r), true));
+}
+
 /** Newest visible series with at least one episode, walking the id index backwards */
 export async function newReleases(ctx: Ctx, limit: number): Promise<SeriesCard[]> {
   const rows = await many<SeriesRow>(

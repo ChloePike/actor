@@ -230,12 +230,19 @@ export const adminConsoleRoutes = router()
   .put("/charts/:chart/:id", async (c) => {
     const me = staffOf(c);
     const chart = param(c, "chart", v.picklist(CHARTS));
-    const { hidden } = await body(c, SetChartHidden);
+    const { hidden, pinned } = await body(c, SetChartHidden);
+    if (hidden === undefined && pinned === undefined) throw new AppError("bad_request");
     const ctx = c.get("ctx");
     // Account charts also take "@username"
     const id = chart !== "drama" && c.req.param("id").startsWith("@") ? (await accountRef(c, c.req.param("id"))).id : c.req.param("id");
-    await featured.setHidden(ctx, me.id, chart, id, hidden);
-    await audit(ctx.db.primary("core"), me.id, "chart.hidden", `${chart}:${id}`, hidden);
+    if (hidden !== undefined) {
+      await featured.setHidden(ctx, me.id, chart, id, hidden);
+      await audit(ctx.db.primary("core"), me.id, "chart.hidden", `${chart}:${id}`, hidden);
+    }
+    if (pinned !== undefined) {
+      await featured.setPinned(ctx, me.id, chart, id, pinned);
+      await audit(ctx.db.primary("core"), me.id, "chart.pinned", `${chart}:${id}`, pinned);
+    }
     return c.body(null, 204);
   })
   .get("/drama/categories/:key", async (c) => {

@@ -121,11 +121,13 @@ export async function cardsByIds(ctx: Ctx, ids: string[]): Promise<AccountCard[]
  */
 export async function popularCharacters(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<AccountCard>> {
   const c = decodeCursor(cursor);
+  const rules = await chartRules(ctx);
   const rows = await many<CardRow>(
     ctx.db.get("core"),
     `SELECT ${CARD_COLS} FROM accounts a INDEXED BY accounts_character_rank
-      WHERE a.kind = 'character' AND a.status = 'active' AND a.is_private = 0 AND ${LISTABLE}
+      WHERE a.kind = 'character' AND a.status = 'active' AND a.is_private = 0 AND ${LISTABLE} AND a.followers >= ? ${rules.nsfw}
       ${c ? "AND (a.followers, a.id) < (?, ?)" : ""} ORDER BY a.followers DESC, a.id DESC LIMIT ?`,
+    rules.minFollowers,
     ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
   );
   const page = rows.slice(0, limit);
@@ -136,12 +138,17 @@ export async function popularCharacters(ctx: Ctx, cursor: string | undefined, li
 /** Explore rising accounts: net follower growth over the period (graph.GROWTH_PERIODS, rebuilt hourly). Cursor = (growth, id) */
 export async function risingAccounts(ctx: Ctx, kind: "human" | "character", cursor: string | undefined, limit: number, period: GrowthPeriod = "week"): Promise<Page<RisingCharacterCard>> {
   const c = decodeCursor(cursor);
+  // The chart rules (admin Charts) apply to the Character chart only
+  const rules = kind === "character" ? await chartRules(ctx) : { minFollowers: 0, nsfw: "" };
   const rows = await many<CardRow & { growth: number }>(
     ctx.db.get("core"),
     `SELECT ${CARD_COLS}, g.growth FROM account_growth g INDEXED BY account_growth_rank JOIN accounts a ON a.id = g.account_id
-      WHERE g.period = ? AND a.kind = ? AND a.is_private = 0 AND ${LISTABLE}
+      WHERE g.period = ? AND a.kind = ? AND a.is_private = 0 AND ${LISTABLE} AND a.followers >= ? ${rules.nsfw}
       ${c ? "AND (g.growth, g.account_id) < (?, ?)" : ""} ORDER BY g.growth DESC, g.account_id DESC LIMIT ?`,
-    ...(c ? [period, kind, Number(c[0]), c[1], limit + 1] : [period, kind, limit + 1]),
+    period,
+    kind,
+    rules.minFollowers,
+    ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
   );
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
@@ -151,6 +158,22 @@ export async function risingAccounts(ctx: Ctx, kind: "human" | "character", curs
     items: cards.map((card, i) => ({ ...card, growth: visible[i]!.growth })),
     next: rows.length > limit && last ? encodeCursor([last.growth, last.id]) : null,
   };
+}
+
+async function chartRules(ctx: Ctx): Promise<{ minFollowers: number; nsfw: string }> {
+  const [minFollowers, allowNsfw] = await Promise.all([ctx.config.get<number>("charts.min_followers", 0), ctx.config.get<boolean>("charts.allow_nsfw", true)]);
+  return { minFollowers: Math.max(0, Number(minFollowers) || 0), nsfw: allowNsfw ? "" : "AND a.nsfw_account = 0" };
+}
+
+/** Pinned rising entries (admin charts), in the given order, with their growth over the period (0 when none) */
+export async function risingByIds(ctx: Ctx, ids: string[], period: GrowthPeriod = "week"): Promise<RisingCharacterCard[]> {
+  if (!ids.length) return [];
+  const [cards, growth] = await Promise.all([
+    cardsByIds(ctx, ids),
+    many<{ account_id: string; growth: number }>(ctx.db.get("core"), `SELECT account_id, growth FROM account_growth WHERE period = ? AND account_id IN (${placeholders(ids.length)})`, period, ...ids),
+  ]);
+  const by = new Map(growth.map((g) => [g.account_id, g.growth]));
+  return cards.map((card) => ({ ...card, growth: by.get(card.id) ?? 0 }));
 }
 
 export const risingCharacters = (ctx: Ctx, cursor: string | undefined, limit: number, period?: GrowthPeriod) => risingAccounts(ctx, "character", cursor, limit, period);
