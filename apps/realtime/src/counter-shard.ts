@@ -5,12 +5,13 @@
  * Keys are post ids, "e:<episodeId>" (episodeCounterKey) for episodes, whose comment count is the replies field, or
  * "c:<commentId>" (commentCounterKey) for episode comments, which only count likes,, "s:<day>:<metric>"
  * (statCounterKey) for a dashboard metric, whose count rides the views field and is flushed into core stats_daily,
- * or "b:<postId>:<day>" (boostCounterKey) for promoted impressions, flushed (views field) into the post's running
- * boost in DB_COMMERCE.
+ * "b:<postId>:<day>" (boostCounterKey) for promoted impressions, flushed (views field) into the post's running
+ * boost in DB_COMMERCE, or "m:<accountId>" (boostChatKey) for new chats with an account, flushed (views field) into
+ * its running boost.
  */
 import type { RealtimeEnv } from "./env.ts";
 import { DurableObject } from "cloudflare:workers";
-import { boostCounterKey, commentCounterKey, createLogger, episodeCounterKey, statCounterKey } from "@app/core";
+import { boostChatKey, boostCounterKey, commentCounterKey, createLogger, episodeCounterKey, statCounterKey } from "@app/core";
 
 const FLUSH_MS = 5_000;
 const log = createLogger({ do: "CounterShard" });
@@ -20,6 +21,7 @@ const EPISODE = episodeCounterKey("");
 const COMMENT = commentCounterKey("");
 const STAT = statCounterKey("", "").slice(0, 2);
 const BOOST = boostCounterKey("", 0).slice(0, 2);
+const CHATS = boostChatKey("");
 
 /** Impressions after the boost ended are dropped: both statements only touch a running boost. */
 function flushBoost(db: D1Database, r: { post_id: string; views: number }): D1PreparedStatement[] {
@@ -37,6 +39,12 @@ function flushBoost(db: D1Database, r: { post_id: string; views: number }): D1Pr
       .bind(day, r.views, postId),
     db.prepare("UPDATE boosts SET served = served + ? WHERE post_id = ? AND status = 'active'").bind(r.views, postId),
   ];
+}
+
+/** New chats with an account count only while one of its posts is boosted */
+function flushChats(db: D1Database, r: { post_id: string; views: number }): D1PreparedStatement[] {
+  if (r.views <= 0) return [];
+  return [db.prepare("UPDATE boosts INDEXED BY boosts_author SET chats = chats + ? WHERE author_id = ? AND status = 'active'").bind(r.views, r.post_id.slice(CHATS.length))];
 }
 
 /** D1 statement for a key: posts by id, episodes and episode comments by the id after the prefix */
@@ -91,8 +99,8 @@ export class CounterShard extends DurableObject<RealtimeEnv> {
     if (!rows.length) return;
     // Three databases, one batch each: each group's deltas are subtracted only once its own batch succeeded.
     const groups: Array<[D1Database, typeof rows, (db: D1Database, r: (typeof rows)[number]) => D1PreparedStatement[]]> = [
-      [this.env.DB_CONTENT, rows.filter((r) => !r.post_id.startsWith(BOOST) && !r.post_id.startsWith(STAT)), (db, r) => [flush(db, r)]],
-      [this.env.DB_COMMERCE, rows.filter((r) => r.post_id.startsWith(BOOST)), flushBoost],
+      [this.env.DB_CONTENT, rows.filter((r) => !r.post_id.startsWith(BOOST) && !r.post_id.startsWith(STAT) && !r.post_id.startsWith(CHATS)), (db, r) => [flush(db, r)]],
+      [this.env.DB_COMMERCE, rows.filter((r) => r.post_id.startsWith(BOOST) || r.post_id.startsWith(CHATS)), (db, r) => (r.post_id.startsWith(CHATS) ? flushChats(db, r) : flushBoost(db, r))],
       [this.env.DB_CORE, rows.filter((r) => r.post_id.startsWith(STAT)), (db, r) => [statFlush(db, r.post_id, r.views)]],
     ];
     for (const [db, part, toStmts] of groups) {

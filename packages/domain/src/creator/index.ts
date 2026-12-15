@@ -198,14 +198,34 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
       floor,
     ),
   ]);
-  // A Character: the people who chatted with it, and what its owner spent generating its pictures and videos.
+  // A Character: the people who chatted with it (and those who paid in the chat), and what its owner spent generating
+  // its pictures and videos, by where they went (the charge's idempotency key names the job that made them; a failed
+  // video's refund is netted out).
   const character = acct?.kind === "character";
-  const [chats, generated] = character
+  const [chats, paid, generated] = character
     ? await Promise.all([
         one<{ n: number }>(core, "SELECT COUNT(*) AS n FROM relationships WHERE character_id = ? AND last_user_message_at >= ?", accountId, since),
-        one<{ n: number | null }>(commerce, "SELECT -SUM(delta) AS n FROM points_ledger WHERE ref_type = 'character' AND ref_id = ? AND created_at >= ?", accountId, since),
+        // Paid messages and photos earn on the Character; ref ids start with the conversation, one per person in a DM
+        one<{ n: number; reused: number }>(
+          commerce,
+          `SELECT COUNT(DISTINCT substr(ref_id, 1, instr(ref_id, ':') - 1)) AS n,
+                  COALESCE(SUM(ref_type = 'asset' AND idem_key NOT LIKE 'asset:gen:%'), 0) AS reused
+           FROM points_ledger INDEXED BY points_ledger_account WHERE account_id = ? AND id >= ? AND reason = 'message_received' AND ref_type IN ('message', 'asset')`,
+          accountId,
+          floor,
+        ),
+        many<{ use: "posts" | "chat"; items: number; points: number | null }>(
+          commerce,
+          `SELECT CASE WHEN idem_key LIKE 'gen:post:%' OR idem_key LIKE 'gen:story:%' THEN 'posts' ELSE 'chat' END AS use,
+                  SUM(reason = 'generation') - SUM(reason = 'refund') AS items, -SUM(delta) AS points
+           FROM points_ledger INDEXED BY points_ledger_ref WHERE ref_type = 'character' AND ref_id = ? AND created_at >= ? AND reason IN ('generation', 'refund') GROUP BY use`,
+          accountId,
+          since,
+        ),
       ])
-    : [null, null];
+    : [null, null, null];
+  const use = (k: "posts" | "chat") => generated?.find((g) => g.use === k);
+  const genPoints = (generated ?? []).reduce((n, g) => n + Math.max(0, g.points ?? 0), 0);
   const sum = (reason: string, bucket: string) => ledger.find((l) => l.reason === reason && l.bucket === bucket)?.total ?? 0;
   const spent = ledger.filter((l) => l.bucket === "balance" && l.total < 0 && l.reason !== "grant_expired").reduce((n, l) => n - l.total, 0) - Math.max(0, sum("refund", "balance"));
   return {
@@ -213,8 +233,16 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
     followers: { total: acct?.followers ?? 0, gained: daily.reduce((n, d) => n + d.n, 0) },
     interactions: { likes: inter?.likes ?? 0, replies: inter?.replies ?? 0, reposts: inter?.reposts ?? 0 },
     revenue: st === "approved" || st === "suspended" ? { tips: sum("tip_received", "earnings"), messages: sum("message_received", "earnings"), drama: sum("unlock_earned", "earnings") } : null,
-    spent: Math.max(0, spent) + Math.max(0, generated?.n ?? 0),
+    spent: Math.max(0, spent) + genPoints,
     chats: character ? (chats?.n ?? 0) : null,
+    paidChats: character ? (paid?.n ?? 0) : null,
+    generation: character
+      ? {
+          posts: { items: use("posts")?.items ?? 0, points: Math.max(0, use("posts")?.points ?? 0) },
+          chat: { items: (use("chat")?.items ?? 0) + (paid?.reused ?? 0), points: Math.max(0, use("chat")?.points ?? 0), reused: paid?.reused ?? 0 },
+          points: genPoints,
+        }
+      : null,
     daily: mergeDays(daily, perDay),
     topPosts: top,
   };

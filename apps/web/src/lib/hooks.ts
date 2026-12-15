@@ -1,6 +1,6 @@
 import type { Page } from "@app/contracts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "./api.ts";
 
 /** Cursor-paginated list with an intersection-observer sentinel. */
@@ -35,4 +35,14 @@ export function usePaged<T>(key: unknown[], path: string, enabled = true) {
 
 export function useApi<T>(key: unknown[], path: string, enabled = true) {
   return useQuery({ queryKey: key, queryFn: ({ signal }) => api<T>(path, { signal }), enabled });
+}
+
+/** `value` once it has stopped changing for `ms` */
+export function useDebounced<T>(value: T, ms: number): T {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const id = setTimeout(() => setSettled(value), ms);
+    return () => clearTimeout(id);
+  }, [value, ms]);
+  return settled;
 }

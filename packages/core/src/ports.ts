@@ -92,3 +92,17 @@ export interface VectorIndex {
 export interface EventLog {
   write(point: { index: string; blobs: string[]; doubles: number[] }): void;
 }
+
+/** A place from a geocoder: the provider's stable id, a display name, where it is, and its coordinates */
+export interface GeoPlace {
+  id: string;
+  name: string;
+  detail: string;
+  lat: number;
+  lng: number;
+}
+
+/** Forward place search (geo.ts adapters); `lang` is a BCP 47 tag the provider may ignore */
+export interface Geocoder {
+  search(query: string, opts: { lang: string; limit: number }): Promise<GeoPlace[]>;
+}

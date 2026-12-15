@@ -1,11 +1,12 @@
-import { POST_VISIBILITIES, type AccountCard, type PostVisibility, type TopicView } from "@app/contracts";
+import { POST_VISIBILITIES, type AccountCard, type PlaceRef, type PlaceView, type PostVisibility, type PublicConfig, type TopicView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import type { IconName } from "@app/ui";
-import { Avatar, Button, MenuRow, NameLine, Sheet, TextField } from "@app/ui";
+import { Avatar, Button, Icon, MenuRow, NameLine, Sheet, TextField } from "@app/ui";
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { ApiError } from "../lib/api.ts";
 import { localInputValue } from "../lib/format.ts";
-import { useApi } from "../lib/hooks.ts";
+import { useApi, useDebounced } from "../lib/hooks.ts";
 import { ChoiceRow } from "./Studio.tsx";
 
 export const VISIBILITY_ICON: Record<PostVisibility, IconName> = { public: "language", followers: "people", private: "lock" };
@@ -59,16 +60,33 @@ export function VisibilitySheet({ value, onChange, onClose }: { value: PostVisib
   );
 }
 
-/** Free-text place label; there is no place search (it would need a geocoding service). */
-export function LocationSheet({ value, onChange, onClose }: { value: string; onChange: (v: string) => void; onClose: () => void }) {
+/**
+ * The post's place: a typed label, or with place search on (config `placeSearch`) a place picked from the suggestions,
+ * which keeps its id and coordinates. Editing the text after a pick makes it a plain label again.
+ */
+export function LocationSheet({ value, onChange, onClose }: { value: string; onChange: (label: string, place: PlaceRef | null) => void; onClose: () => void }) {
   const t = useT();
   const [text, setText] = useState(value);
+  const cfg = useApi<PublicConfig>(["config"], "/config");
+  const q = useDebounced(text.trim(), 350);
+  const places = useApi<{ items: PlaceView[] }>(["places", q], `/places?q=${encodeURIComponent(q)}`, !!cfg.data?.placeSearch && q.length >= 2 && q !== value);
+  const pick = (p: PlaceView) => (onChange(p.name, { id: p.id, lat: p.lat, lng: p.lng }), onClose());
   return createPortal(
     <Sheet title={t("compose.location")} onClose={onClose}>
-      <form className="stack" style={{ padding: 16 }} onSubmit={(e) => (e.preventDefault(), onChange(text.trim().slice(0, 60)), onClose())}>
-        <TextField label={t("compose.location")} placeholder={t("compose.locationPlaceholder")} value={text} onChange={setText} autoComplete="off" />
+      <form className="stack" style={{ padding: 16 }} onSubmit={(e) => (e.preventDefault(), onChange(text.trim().slice(0, 60), null), onClose())}>
+        <TextField label={t("compose.location")} placeholder={t(cfg.data?.placeSearch ? "compose.locationSearch" : "compose.locationPlaceholder")} value={text} onChange={setText} autoComplete="off" />
+        {places.data?.items.length ? (
+          <div role="listbox" aria-label={t("compose.locationSuggestions")} style={{ border: "1px solid var(--line)", borderRadius: 12, overflow: "hidden" }}>
+            {places.data.items.map((p) => (
+              <MenuRow key={p.id} onClick={() => pick(p)} description={p.detail || undefined}>
+                <span className="row"><Icon name="location" size={18} />{p.name}</span>
+              </MenuRow>
+            ))}
+          </div>
+        ) : null}
+        {places.error ? <span className="muted" role="status">{t(places.error instanceof ApiError ? places.error.messageKey : "compose.locationSearchFailed")}</span> : null}
         <Button type="submit" block>{t("common.save")}</Button>
-        {value ? <Button variant="secondary" block onClick={() => (onChange(""), onClose())}>{t("compose.locationClear")}</Button> : null}
+        {value ? <Button variant="secondary" block onClick={() => (onChange("", null), onClose())}>{t("compose.locationClear")}</Button> : null}
       </form>
     </Sheet>,
     document.body,

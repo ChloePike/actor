@@ -88,6 +88,23 @@ describe("boost", () => {
     await expect(create(as("chloe"), "chloe", { postId: "p1", points: 2000, days: 1 }, "poor")).rejects.toMatchObject({ code: "payment_required" });
   });
 
+  it("keeps the goal and reports views and new chats since the start", async () => {
+    post("m1", "mira");
+    env.content.prepare("UPDATE posts SET views = 40 WHERE id = 'm1'").run();
+    const b = await create(as("chloe"), "chloe", { postId: "m1", points: 100, days: 1, goal: "chats" }, "g");
+    expect(b.goal).toBe("chats");
+    expect((await create(as("chloe"), "chloe", { postId: "p1", points: 100, days: 1 }, "d")).goal).toBe("views");
+    env.content.prepare("UPDATE posts SET views = 65 WHERE id = 'm1'").run();
+    // What CounterShard does with "m:<accountId>" deltas: only the author's running boost counts them
+    const chats = (accountId: string, n: number) => env.commerce.prepare("UPDATE boosts INDEXED BY boosts_author SET chats = chats + ? WHERE author_id = ? AND status = 'active'").run(n, accountId);
+    chats("mira", 2);
+    chats("chloe", 1);
+    expect((await view(as("chloe"), "chloe", b.id)).results).toMatchObject({ views: 25, chats: 2 });
+    await cancel(as("chloe"), "chloe", b.id);
+    chats("mira", 5);
+    expect((await view(as("chloe"), "chloe", b.id)).results.chats).toBe(2);
+  });
+
   it("charges pro rata, rounded up, never above the budget", () => {
     expect(spentFor({ budget: 100, impressions: 500, served: 1 })).toBe(1);
     expect(spentFor({ budget: 100, impressions: 500, served: 9999 })).toBe(100);

@@ -7,7 +7,7 @@ import { AppError } from "@app/core";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
-export type LimitedAction = "post" | "reply" | "comment" | "message" | "follow" | "ai_copy";
+export type LimitedAction = "post" | "reply" | "comment" | "message" | "follow" | "ai_copy" | "geo_search";
 
 export interface RateLimiter {
   /** Records the action and says whether it fits: `max` per window, `restrictedMax` while the account is restricted */

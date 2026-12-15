@@ -17,8 +17,23 @@ export type PostVisibility = (typeof POST_VISIBILITIES)[number];
 /** Images per post */
 export const POST_MEDIA_MAX = 4;
 const PostImages = v.pipe(v.array(MediaInput), v.maxLength(POST_MEDIA_MAX));
-/** Place label picked in the composer; free text, no coordinates */
+/** Place label shown on the post: typed, or the name of a place picked from the place search */
 const PostLocation = v.pipe(v.string(), v.trim(), v.maxLength(60));
+/** A place from the place search (GET /places): the provider's id and coordinates, sent with its name as `location` */
+export const PlaceRef = v.object({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
+  lat: v.pipe(v.number(), v.minValue(-90), v.maxValue(90)),
+  lng: v.pipe(v.number(), v.minValue(-180), v.maxValue(180)),
+});
+export type PlaceRef = v.InferOutput<typeof PlaceRef>;
+
+/** GET /places?q= */
+export const PlaceSearch = v.object({ q: v.pipe(v.string(), v.trim(), v.minLength(2), v.maxLength(80)) });
+export interface PlaceView extends PlaceRef {
+  name: string;
+  /** Where it is: city, region and country, as far as the provider knows */
+  detail: string;
+}
 
 export const CreatePost = v.object({
   text: v.pipe(v.string(), v.maxLength(2000)),
@@ -27,6 +42,8 @@ export const CreatePost = v.object({
   /** Replies take their parent's audience and ignore this */
   visibility: v.optional(v.picklist(POST_VISIBILITIES), "public"),
   location: v.optional(PostLocation),
+  /** Only with a location */
+  place: v.optional(PlaceRef),
   replyTo: v.optional(v.string()),
   quoteOf: v.optional(v.string()),
   /** Publish as: yourself or a Character you manage */
@@ -50,6 +67,7 @@ export const UpdateDraft = v.partial(
     nsfw: v.boolean(),
     visibility: v.picklist(POST_VISIBILITIES),
     location: v.nullable(PostLocation),
+    place: v.nullable(PlaceRef),
     scheduledAt: v.nullable(v.pipe(v.string(), v.isoTimestamp())),
   }),
 );
@@ -191,6 +209,7 @@ export interface PostView {
   editedAt: string | null;
   visibility: PostVisibility;
   location: string | null;
+  place: PlaceRef | null;
   /** Set when this list entry is a repost: the post shown is the original, reposted by this account */
   repostedBy: AccountSummary | null;
   /** The post this one quotes; unavailable when it is gone or the viewer may not see it */
@@ -217,6 +236,9 @@ export interface DraftView {
   nsfw: boolean;
   visibility: PostVisibility;
   location: string | null;
+  place: PlaceRef | null;
+  /** The post a draft quote quotes */
+  quoteOf: string | null;
   status: "draft" | "scheduled";
   /** Planned publish time; null for an unscheduled draft */
   publishAt: string | null;

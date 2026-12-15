@@ -2,6 +2,7 @@ import type { FeatureFlags, PublicConfig, TierEntitlements } from "@app/contract
 import { settings as boostSettings } from "@app/domain/boost";
 import { CONFIG_DEFAULTS } from "@app/domain/config";
 import { priceBounds } from "@app/domain/drama";
+import * as geo from "@app/domain/geo";
 import * as stories from "@app/domain/stories";
 import { router } from "../lib/app.ts";
 
@@ -9,7 +10,7 @@ import { router } from "../lib/app.ts";
 export const configRoutes = router().get("/", async (c) => {
   const ctx = c.get("ctx");
   const cfg = ctx.config;
-  const [tiers, boost, slot, cuts, minNsfw, dramaPriceBounds, soundLimits, features] = await Promise.all([
+  const [tiers, boost, slot, cuts, minNsfw, dramaPriceBounds, soundLimits, features, geoProvider] = await Promise.all([
     cfg.get<Record<string, TierEntitlements>>("tiers", {}),
     boostSettings(ctx),
     cfg.get<number>("character.extra_slot_points", CONFIG_DEFAULTS["character.extra_slot_points"]),
@@ -18,6 +19,7 @@ export const configRoutes = router().get("/", async (c) => {
     priceBounds(ctx),
     stories.soundLimits(ctx),
     cfg.get<Partial<FeatureFlags>>("features", {}),
+    geo.provider(ctx),
   ]);
   c.header("cache-control", "public, max-age=15");
   return c.json({
@@ -32,5 +34,6 @@ export const configRoutes = router().get("/", async (c) => {
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY,
     vapidPublicKey: c.env.VAPID_PUBLIC_KEY,
     features: { signupOpen: features.signupOpen !== false, paidMessages: features.paidMessages !== false },
+    placeSearch: geoProvider !== "off",
   } satisfies PublicConfig);
 });

@@ -14,6 +14,7 @@
     "./commerce": "./src/commerce/index.ts",
     "./creator": "./src/creator/index.ts",
     "./boost": "./src/boost/index.ts",
+    "./geo": "./src/geo/index.ts",
     "./referrals": "./src/referrals/index.ts",
     "./push": "./src/push/index.ts",
     "./config": "./src/config/index.ts",

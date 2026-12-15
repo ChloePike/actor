@@ -129,6 +129,8 @@ export interface PublicConfig {
   turnstileSiteKey: string;
   /** Switches the web app hides entry points for (admin config `features`) */
   features: { signupOpen: boolean; paidMessages: boolean };
+  /** The composer offers place suggestions (GET /places); off, a location is a typed label */
+  placeSearch: boolean;
 }
 
 export interface NotificationView { id: string; kind: string; actor: AccountSummary | null; subjectId: string; createdAt: number; read: boolean }

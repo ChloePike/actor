@@ -9,7 +9,7 @@ import { DurableObject } from "cloudflare:workers";
 import { CHAT_REACTIONS, type ChatMessageView, type ChatSearchMessage, type GroupRole, type MessageQuote } from "@app/contracts";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
-import { AppError, counterShardOf, newId, statCounterKey, type ErrorCode as ApiErrorCode } from "@app/core";
+import { AppError, boostChatKey, counterShardOf, newId, statCounterKey, type ErrorCode as ApiErrorCode } from "@app/core";
 import { one } from "@app/db";
 import { utcDay } from "@app/domain/analytics";
 import * as commerce from "@app/domain/commerce";
@@ -393,6 +393,9 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     // Daily message count for the admin dashboard, merged by CounterShard (spread over shards by conversation)
     const metric = sender.kind === "human" ? "messages_human" : "messages_character";
     this.ctx.waitUntil(own(this.ctx).CounterShard.getByName(counterShardOf(this.conversationId())).bump(statCounterKey(utcDay(now), metric), "views", 1).catch(() => {}));
+    // A person starting a one-to-one chat: counted for the other side's running boost (its "chats" result)
+    const peer = !group && !initiator && sender.kind === "human" ? members.find((m) => m.account_id !== senderId) : undefined;
+    if (peer) this.ctx.waitUntil(own(this.ctx).CounterShard.getByName(counterShardOf(peer.account_id)).bump(boostChatKey(peer.account_id), "views", 1).catch(() => {}));
     this.fanOut({ id, seq, senderId, clientId: msg.clientId, body, now, preview });
 
     // Character recipients: queue a reply (model + memory run in the jobs Worker)
