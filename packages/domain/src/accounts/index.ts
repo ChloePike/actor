@@ -167,7 +167,8 @@ const FOF_FOLLOWEES = 50;
  * topics.topAuthors), and the most followed public people and Characters. The viewer, accounts they follow or asked
  * to follow, and blocked or muted accounts are left out.
  */
-export async function suggestions(ctx: Ctx, seeds: string[], limit: number): Promise<AccountCard[]> {
+/** pinned: staff-featured accounts (featured slots, placement onboarding), placed first */
+export async function suggestions(ctx: Ctx, seeds: string[], limit: number, pinned: string[] = []): Promise<AccountCard[]> {
   const core = ctx.db.get("core");
   const viewer = ctx.viewer?.id ?? null;
   const [fof, humans, characters] = await Promise.all([
@@ -187,7 +188,7 @@ export async function suggestions(ctx: Ctx, seeds: string[], limit: number): Pro
     many<{ id: string }>(core, "SELECT id FROM accounts INDEXED BY accounts_human_rank WHERE kind = 'human' AND status = 'active' AND is_private = 0 ORDER BY followers DESC, id DESC LIMIT ?", SUGGEST_POOL),
     many<{ id: string }>(core, "SELECT id FROM accounts INDEXED BY accounts_character_rank WHERE kind = 'character' AND status = 'active' AND is_private = 0 ORDER BY followers DESC, id DESC LIMIT ?", SUGGEST_POOL),
   ]);
-  const order: string[] = [];
+  const order: string[] = [...new Set(pinned)];
   const lists = [fof.map((r) => r.id), seeds.slice(0, SUGGEST_POOL), humans.map((r) => r.id), characters.map((r) => r.id)];
   for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length && !order.includes(l[i]!)) order.push(l[i]!);
   const candidates = order.filter((id) => id !== viewer).slice(0, 90);

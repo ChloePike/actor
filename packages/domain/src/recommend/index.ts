@@ -13,6 +13,7 @@ import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 import * as creator from "../creator/index.ts";
 import * as drama from "../drama/index.ts";
+import * as featured from "../featured/index.ts";
 import * as graph from "../graph/index.ts";
 import * as posts from "../posts/index.ts";
 import * as topics from "../topics/index.ts";
@@ -111,9 +112,22 @@ export async function settings(ctx: Ctx): Promise<Settings> {
 /** Home "For you". Anonymous viewers, and Workers without a UserHub, get plain trending. */
 export async function forYou(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
   const store = ctx.recommend?.store;
-  if (!ctx.viewer || !store) return posts.trending(ctx, cursor, limit);
-  const { items, next } = await serve(ctx, ctx.viewer.id, "post", cursor, limit);
+  const page = !ctx.viewer || !store ? await posts.trending(ctx, cursor, limit) : await served(ctx, ctx.viewer.id, cursor, limit);
+  return cursor ? page : withFeatured(ctx, page);
+}
+
+async function served(ctx: Ctx, viewerId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+  const { items, next } = await serve(ctx, viewerId, "post", cursor, limit);
   return { items: await posts.hydrate(ctx, items.map((i) => i.id)), next };
+}
+
+/** Staff-featured posts (featured slots, placement home) lead the first page; hydrate drops what the viewer may not see */
+async function withFeatured(ctx: Ctx, page: Page<PostView>): Promise<Page<PostView>> {
+  const ids = (await featured.liveIds(ctx, "home")).filter((i) => i.subject === "post").map((i) => i.id);
+  if (!ids.length) return page;
+  const top = await posts.hydrate(ctx, ids);
+  const seen = new Set(top.map((p) => p.id));
+  return { items: [...top, ...page.items.filter((p) => !seen.has(p.id))], next: page.next };
 }
 
 /** Shorts "For you". Anonymous viewers get the Shorts by trending score. */

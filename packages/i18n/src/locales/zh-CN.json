@@ -2995,5 +2995,11 @@
   "admin.blocks.thresholds": "拦截阈值",
   "admin.blocks.thresholdsHint": "模型置信度达到该值（0 到 1）时拦截对应标签，保存后立即生效。",
   "admin.blocks.allLabels": "全部标签",
-  "admin.blocks.confidence": "置信度"
+  "admin.blocks.confidence": "置信度",
+  "admin.content.feature": "上推荐",
+  "admin.content.banAuthor": "封禁作者",
+  "admin.featured.placement.home": "首页推荐",
+  "admin.featured.placement.onboarding": "新用户推荐关注",
+  "admin.featured.hint.home": "显示在“为你推荐”第一页的最上方，权重高的在前。",
+  "admin.featured.hint.onboarding": "新用户引导和右栏“推荐关注”里排在最前，权重高的在前。"
 }

@@ -151,11 +151,11 @@ export interface AdminContentRow {
 /** notify: tell the author the mark was added (a report of unmarked NSFW content) */
 export const SetNsfw = v.object({ nsfw: v.boolean(), notify: v.optional(v.boolean()) });
 
-export const FEATURED_PLACEMENTS = ["explore", "drama"] as const;
+export const FEATURED_PLACEMENTS = ["home", "explore", "onboarding", "drama"] as const;
 export type FeaturedPlacement = (typeof FEATURED_PLACEMENTS)[number];
 export type FeaturedSubject = "post" | "account" | "series";
 /** Which subject each placement shows */
-export const FEATURED_SUBJECT: Record<FeaturedPlacement, FeaturedSubject[]> = { explore: ["post", "account", "series"], drama: ["series"] };
+export const FEATURED_SUBJECT: Record<FeaturedPlacement, FeaturedSubject[]> = { home: ["post"], explore: ["post", "account", "series"], onboarding: ["account"], drama: ["series"] };
 
 export const CreateFeaturedSlot = v.object({
   placement: v.picklist(FEATURED_PLACEMENTS),

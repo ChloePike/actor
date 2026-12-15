@@ -3,7 +3,7 @@ import { useLocale, useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, DataTable, SearchField, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { DramaCategories } from "../components/DramaCategories.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
@@ -11,6 +11,7 @@ import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { dateTime, useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { useCan } from "../lib/session.tsx";
 
 const KINDS: AdminContentKind[] = ["post", "short", "story", "series"];
 const FILTERS = ["all", "nsfw", "removed"] as const;
@@ -40,6 +41,11 @@ function Search() {
   const list = usePaged(["content", kind, filter, search], (cursor) => adminApi<Page<AdminContentRow>>("/content", { query: { kind, filter, q: search, cursor } }));
   const set = (next: Record<string, string>) => setParams(Object.fromEntries(Object.entries({ kind, filter, q, ...next }).filter(([, v]) => v)), { replace: true });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["content"] });
+  const navigate = useNavigate();
+  const curate = useCan("curation");
+  const standing = useCan("standing");
+  // Shorts and series feature on explore as themselves; a Short is a post there
+  const feature = (r: AdminContentRow) => navigate(`/content/featured?${new URLSearchParams({ placement: r.kind === "series" ? "drama" : "explore", subject: r.kind === "series" ? "series" : "post", ref: r.id })}`);
   const nsfw = useMutation({ mutationFn: (r: AdminContentRow) => adminApi(`/content/${r.kind}/${r.id}/nsfw`, { method: "PUT", body: { nsfw: !r.nsfw } }), onSuccess: refresh });
   const removal = useMutation({ mutationFn: (r: AdminContentRow) => adminApi(`/content/${r.kind === "short" ? "post" : r.kind}/${r.id}`, { method: "POST", body: { action: r.removed ? "restore" : "remove" } }), onSuccess: refresh });
   return (
@@ -88,6 +94,8 @@ function Search() {
                     <div className="row">
                       <Button size="sm" variant="secondary" disabled={removal.isPending} onClick={() => removal.mutate(r)}>{t(r.removed ? "admin.content.restore" : "admin.content.remove")}</Button>
                       <Button size="sm" variant="secondary" disabled={nsfw.isPending} onClick={() => nsfw.mutate(r)}>{t(r.nsfw ? "admin.content.unmarkNsfw" : "admin.content.markNsfw")}</Button>
+                      {curate && !r.removed && r.kind !== "story" ? <Button size="sm" variant="secondary" onClick={() => feature(r)}>{t("admin.content.feature")}</Button> : null}
+                      {standing && r.author ? <Button size="sm" variant="secondary" onClick={() => navigate(`/accounts?id=${r.author!.id}`)}>{t("admin.content.banAuthor")}</Button> : null}
                     </div>
                   ),
                 },
@@ -104,11 +112,13 @@ function Featured() {
   const t = useT();
   const locale = useLocale();
   const qc = useQueryClient();
-  const [placement, setPlacement] = useState<FeaturedPlacement>("explore");
+  const [params] = useSearchParams();
+  const initial = (FEATURED_PLACEMENTS as readonly string[]).includes(params.get("placement") ?? "") ? (params.get("placement") as FeaturedPlacement) : "home";
+  const [placement, setPlacement] = useState<FeaturedPlacement>(initial);
   const q = useQuery({ queryKey: ["featured", placement], queryFn: () => adminApi<{ items: FeaturedSlotView[] }>("/featured", { query: { placement } }) });
   const subjects = FEATURED_SUBJECT[placement];
-  const [subject, setSubject] = useState<FeaturedSubject>(subjects[0]!);
-  const [ref, setRef] = useState("");
+  const [subject, setSubject] = useState<FeaturedSubject>(subjects.find((x) => x === params.get("subject")) ?? subjects[0]!);
+  const [ref, setRef] = useState(params.get("ref") ?? "");
   const [weight, setWeight] = useState("100");
   const [days, setDays] = useState("7");
   const refresh = () => void qc.invalidateQueries({ queryKey: ["featured", placement] });

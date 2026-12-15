@@ -98,7 +98,8 @@ export const exploreRoutes = router()
     const ctx = c.get("ctx");
     const viewer = ctx.viewer?.id;
     const seeds = viewer ? await topics.topAuthors(ctx, await accounts.interests(ctx, viewer), 30) : [];
-    const items = await accounts.suggestions(ctx, seeds, limitOf(c, 5, 30));
+    const pinned = (await featured.liveIds(ctx, "onboarding")).filter((i) => i.subject === "account").map((i) => i.id);
+    const items = await accounts.suggestions(ctx, seeds, limitOf(c, 5, 30), pinned);
     cacheFor(c, 60, true);
     return c.json({ items } satisfies { items: AccountCard[] });
   })

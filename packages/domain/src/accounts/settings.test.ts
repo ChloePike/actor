@@ -131,6 +131,8 @@ describe("suggested follows", () => {
     const got = ids(await accounts.suggestions(ctx("viewer"), ["star"], 4));
     expect(got).toEqual(["c", "star", "big", "mira"]);
     expect(ids(await accounts.suggestions(ctx(null), [], 2))).toEqual(["big", "mira"]);
+    // Staff-featured accounts lead; followed ones still drop out
+    expect(ids(await accounts.suggestions(ctx("viewer"), ["star"], 3, ["mira", "a"]))).toEqual(["mira", "c", "star"]);
   });
 
   it("finds similar Characters through the Character's followers, then the most followed ones", async () => {

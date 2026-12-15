@@ -2995,5 +2995,11 @@
   "admin.blocks.thresholds": "Block thresholds",
   "admin.blocks.thresholdsHint": "A label blocks when the model confidence reaches this value (0 to 1). Applies as soon as it is saved.",
   "admin.blocks.allLabels": "All labels",
-  "admin.blocks.confidence": "Confidence"
+  "admin.blocks.confidence": "Confidence",
+  "admin.content.feature": "Feature",
+  "admin.content.banAuthor": "Ban author",
+  "admin.featured.placement.home": "Home",
+  "admin.featured.placement.onboarding": "New-user follows",
+  "admin.featured.hint.home": "Shown at the top of the first For you page, highest weight first.",
+  "admin.featured.hint.onboarding": "Listed first in onboarding and the right rail's suggested follows, highest weight first."
 }
