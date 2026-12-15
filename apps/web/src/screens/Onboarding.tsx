@@ -1,10 +1,11 @@
 import type { AccountCard, Page, TopicView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, Switch } from "@app/ui";
+import { Avatar, Button, Chip, Icon, NameLine, Switch } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
-import { AccountCardRow } from "../components/Explore.tsx";
+import { Link, useNavigate } from "react-router";
+import { FollowButton } from "../components/AccountRow.tsx";
+import { StepScreen } from "../components/Onboard.tsx";
 import { SaveError } from "../components/Studio.tsx";
 import { Empty, ErrorView, ListSkeleton } from "../components/States.tsx";
 import { api } from "../lib/api.ts";
@@ -17,7 +18,7 @@ const TOPIC_CHOICES = 30;
 const MIN_PICKS = 3;
 const SUGGESTIONS = 12;
 
-function TopicPicker({ onSaved, submitLabel }: { onSaved: () => void; submitLabel: string }) {
+function TopicPicker({ onSaved, submitLabel, tiles }: { onSaved: () => void; submitLabel: string; tiles?: boolean }) {
   const t = useT();
   const qc = useQueryClient();
   const { me } = useSession();
@@ -49,6 +50,42 @@ function TopicPicker({ onSaved, submitLabel }: { onSaved: () => void; submitLabe
   const toggle = (tag: string) => setPicked(chosen.includes(tag) ? chosen.filter((x) => x !== tag) : [...chosen, tag]);
   // With fewer topics on the platform than the minimum, all of them is enough.
   const need = Math.min(MIN_PICKS, choices.length);
+  const nsfw = me?.nsfwAllowed ? (
+    <div className="onb-nsfw">
+      <span className="onb-nsfw__icon"><Icon name="eye-off" size={18} /></span>
+      <span className="grow">
+        <span style={{ display: "block", fontWeight: 600 }}>{t("onboarding.interests.nsfw")}</span>
+        <span className="muted" style={{ display: "block", fontSize: 13, lineHeight: "18px" }}>{t("onboarding.interests.later")}</span>
+      </span>
+      <Switch checked={showNsfw} onChange={setShowNsfw} label={t("onboarding.interests.nsfw")} />
+    </div>
+  ) : null;
+  const submit = <Button block disabled={save.isPending || chosen.length < need} onClick={() => save.mutate()}>{submitLabel}</Button>;
+  if (tiles) {
+    return (
+      <>
+        {choices.length ? (
+          <div className="onb-topics">
+            {choices.map((tag) => {
+              const on = chosen.includes(tag);
+              return (
+                <button key={tag} type="button" aria-pressed={on} className="onb-topic" onClick={() => toggle(tag)}>
+                  <span className="ellipsis" dir="auto">{tag}</span>
+                  {on ? <span className="onb-topic__check"><Icon name="sent" size={16} strong /></span> : null}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <Empty icon="search" title="onboarding.interests.empty" />
+        )}
+        {nsfw}
+        <SaveError error={save.error} />
+        <div style={{ flex: 1 }} />
+        <div className="onb__foot">{submit}</div>
+      </>
+    );
+  }
   return (
     <div className="stack" style={{ gap: 16 }}>
       {choices.length ? (
@@ -58,12 +95,9 @@ function TopicPicker({ onSaved, submitLabel }: { onSaved: () => void; submitLabe
       ) : (
         <Empty icon="search" title="onboarding.interests.empty" />
       )}
-      {me?.nsfwAllowed ? (
-        <label className="row muted"><Switch checked={showNsfw} onChange={setShowNsfw} label={t("onboarding.interests.nsfw")} />{t("onboarding.interests.nsfw")}</label>
-      ) : null}
-      <span className="muted" style={{ fontSize: 13 }}>{t("onboarding.interests.later")}</span>
+      {nsfw}
       <SaveError error={save.error} />
-      <Button block disabled={save.isPending || chosen.length < need} onClick={() => save.mutate()}>{submitLabel}</Button>
+      {submit}
     </div>
   );
 }
@@ -73,13 +107,9 @@ export function OnboardingInterests() {
   const t = useT();
   const navigate = useNavigate();
   return (
-    <div className="center-page">
-      <div className="stack" style={{ width: "100%", maxWidth: 480, gap: 16 }}>
-        <h1 style={{ margin: 0, fontSize: 28 }}>{t("onboarding.interests.title")}</h1>
-        <p className="muted" style={{ margin: 0 }}>{t("onboarding.interests.text")}</p>
-        <TopicPicker submitLabel={t("onboarding.next")} onSaved={() => navigate("/welcome/follow", { replace: true })} />
-      </div>
-    </div>
+    <StepScreen step={3} title={t("onboarding.interests.title")} text={t("onboarding.interests.text")}>
+      <TopicPicker tiles submitLabel={t("onboarding.next")} onSaved={() => navigate("/welcome/follow", { replace: true })} />
+    </StepScreen>
   );
 }
 
@@ -103,17 +133,29 @@ export function OnboardingFollows() {
   const navigate = useNavigate();
   const q = useApi<{ items: AccountCard[] }>(["explore", "suggested", "onboarding"], `/explore/suggested?limit=${SUGGESTIONS}`);
   return (
-    <div className="center-page">
-      <div className="stack" style={{ width: "100%", maxWidth: 480, gap: 16 }}>
-        <h1 style={{ margin: 0, fontSize: 28 }}>{t("onboarding.follows.title")}</h1>
-        <p className="muted" style={{ margin: 0 }}>{t("onboarding.follows.text")}</p>
-        {q.isPending ? <ListSkeleton rows={5} /> : q.error ? <ErrorView error={q.error} onRetry={() => void q.refetch()} /> : q.data?.items.length ? (
-          <div>{q.data.items.map((a) => <AccountCardRow key={a.id} account={a} />)}</div>
-        ) : (
-          <Empty icon="people" title="onboarding.follows.empty" />
-        )}
-        <Button block onClick={() => navigate("/", { replace: true })}>{t("onboarding.done")}</Button>
-      </div>
-    </div>
+    <StepScreen
+      step={4}
+      onBack={() => navigate("/welcome/interests", { replace: true })}
+      title={t("onboarding.follows.title")}
+      text={t("onboarding.follows.text")}
+      footer={<Button block onClick={() => navigate("/", { replace: true })}>{t("onboarding.done")}</Button>}
+    >
+      {q.isPending ? <ListSkeleton rows={5} /> : q.error ? <ErrorView error={q.error} onRetry={() => void q.refetch()} /> : q.data?.items.length ? (
+        <div style={{ paddingTop: 8 }}>
+          {q.data.items.map((a) => (
+            <div key={a.id} className="onb-follow">
+              <Link to={`/u/${a.username}`}><Avatar src={a.avatar} size={52} alt={a.displayName} /></Link>
+              <Link to={`/u/${a.username}`} className="grow">
+                <NameLine name={a.displayName} verified={a.verified} ai={a.kind === "character"} />
+                <div className="muted ellipsis" dir="auto" style={{ fontSize: 13, lineHeight: "18px" }}>{a.bio || `@${a.username}`}</div>
+              </Link>
+              {a.following !== null ? <FollowButton accountId={a.id} initial={a.following ? "following" : "none"} /> : null}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <Empty icon="people" title="onboarding.follows.empty" />
+      )}
+    </StepScreen>
   );
 }

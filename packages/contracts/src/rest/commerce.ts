@@ -59,6 +59,8 @@ export interface SubscriptionView { id: string; planId: string; tier: number; st
  * the rest was bought. nextExpiry is the earliest date granted points expire and how many expire then.
  */
 export interface PointsBalance { balance: number; earnings: number; granted: number; nextExpiry: { points: number; at: number } | null }
+/** GET /me/earnings?from=&to= (ms): earned points per ledger reason in the range, for the wallet's income tab */
+export interface EarningsSummary { items: Array<{ reason: string; points: number }>; total: number }
 export interface LedgerEntry { id: string; delta: number; bucket: "balance" | "earnings"; reason: string; refType: string | null; refId: string | null; createdAt: number }
 
 /** Where a tip notification leads: what was tipped, or the tipper's profile when the tip was for the account. */

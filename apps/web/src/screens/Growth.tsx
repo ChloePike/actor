@@ -1,9 +1,10 @@
 import { ANALYTICS_RANGES, REPORT_REASONS, type AccountStanding, type CreatorAnalytics, type InviteView, type PenaltyView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, MenuRow, Points, Tabs } from "@app/ui";
+import { Avatar, Button, MenuRow, NameLine, Points, Tabs } from "@app/ui";
 import { useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { DailyBars, fillDays, Stat } from "../components/Growth.tsx";
+import { SetCaption, SetGroup } from "../components/SettingsRows.tsx";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
 import { compactNumber, relativeTime, shortDate } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
@@ -91,7 +92,7 @@ function PostRow({ id, text, views }: { id: string; text: string; views: number 
   );
 }
 
-/** Board Invite */
+/** Board Invite: the code with copy and share, the two rewards, then the people who signed up with it. */
 export function Invite() {
   const t = useT();
   const q = useApi<InviteView>(["invites"], "/me/invites");
@@ -102,29 +103,36 @@ export function Invite() {
       <QueryView query={q} skeleton={<ListSkeleton rows={4} lines={1} avatar={0} />}>
         {(v) => {
           const url = `${location.origin}/login?invite=${v.code}`;
+          const canShare = "share" in navigator;
           return (
             <>
-              <section className="page-section stack">
-                <div className="card stack" style={{ gap: 8, alignItems: "center" }}>
-                  <span className="muted">{t("invite.code")}</span>
-                  <b style={{ fontSize: 28, letterSpacing: 2, fontVariantNumeric: "tabular-nums" }}>{v.code}</b>
-                  <div className="row">
-                    <Button variant="secondary" onClick={() => void navigator.clipboard?.writeText(url).then(() => setCopied(true))}>{t(copied ? "invite.copied" : "invite.copyLink")}</Button>
-                    {"share" in navigator ? <Button onClick={() => void navigator.share({ title: t("invite.title"), text: t("invite.text"), url }).catch(() => {})}>{t("invite.share")}</Button> : null}
-                  </div>
+              <div className="invite-card">
+                <div className="invite-card__label">{t("invite.code")}</div>
+                <div className="invite-card__code">{v.code}</div>
+                <div className="invite-card__actions">
+                  <Button aria-live="polite" onClick={() => void navigator.clipboard?.writeText(url).then(() => setCopied(true))}>{t(copied ? "invite.copied" : "invite.copyLink")}</Button>
+                  {canShare ? <Button variant="secondary" onClick={() => void navigator.share({ title: t("invite.title"), text: t("invite.text"), url }).catch(() => {})}>{t("invite.share")}</Button> : null}
                 </div>
-                <div className="stat-grid" style={{ padding: 0 }}>
-                  <div className="stat"><div className="stat__label">{t("invite.signup")}</div><div className="stat__value"><Points value={v.signupPoints} /></div><div className="stat__hint">{t("invite.signupReward")}</div></div>
-                  <div className="stat"><div className="stat__label">{t("invite.subscribe")}</div><div className="stat__value"><Points value={v.subscribePoints} /></div><div className="stat__hint">{t("invite.subscribeReward")}</div></div>
-                </div>
-                <div className="row muted">{t("invite.summary", { n: v.invited })} <Points value={v.earned} /></div>
-              </section>
+              </div>
+              <div className="stat-grid">
+                <div className="stat"><div className="stat__label">{t("invite.signup")}</div><div className="stat__value"><Points value={v.signupPoints} size={22} /></div><div className="stat__hint">{t("invite.signupReward")}</div></div>
+                <div className="stat"><div className="stat__label">{t("invite.subscribe")}</div><div className="stat__value"><Points value={v.subscribePoints} size={22} /></div><div className="stat__hint">{t("invite.subscribeReward")}</div></div>
+              </div>
+              <SetCaption>{t("invite.summary", { n: v.invited })} <Points value={v.earned} size={12} /></SetCaption>
               {v.items.length ? (
-                v.items.map((r) => (
-                  <MenuRow key={`${r.account?.id}:${r.createdAt}`} description={`${t(`invite.status.${r.status}`)} · ${relativeTime(r.createdAt)}`} trailing={r.points ? <Points value={r.points} sign="+" /> : null}>
-                    {r.account ? `${r.account.displayName} @${r.account.username}` : "—"}
-                  </MenuRow>
-                ))
+                <SetGroup>
+                  {v.items.map((r) => (
+                    <div key={`${r.account?.id}:${r.createdAt}`} className="invite-row">
+                      <Avatar src={r.account?.avatar ?? null} size={52} alt="" />
+                      <div className="grow">
+                        {r.account ? <NameLine name={r.account.displayName} verified={r.account.verified} ai={r.account.kind === "character"} /> : <span>—</span>}
+                        <div className="muted" style={{ fontSize: 13, lineHeight: "18px" }}>
+                          {t(`invite.status.${r.status}`)}{r.points ? ` · +${r.points.toLocaleString()}` : ""} · {relativeTime(r.createdAt)}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </SetGroup>
               ) : (
                 <Empty icon="invite" title="invite.empty" text="invite.text" />
               )}

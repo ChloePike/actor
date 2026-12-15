@@ -1,0 +1,91 @@
+/* Sign-in and sign-up steps (boards Login, LoginError, Signup, Birthday, PickUsername, PickInterests, PickFollows) */
+.onb { container-type: inline-size; min-height: 100dvh; background: var(--bg); color: var(--text); font-size: 15px; line-height: 22px; }
+.onb__col { display: flex; flex-direction: column; max-width: 600px; min-height: 100dvh; margin: 0 auto; box-sizing: border-box; }
+@container (min-width: 700px) { .onb__col { border-inline: 1px solid var(--line); } }
+.onb__bar { flex: none; display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 0 12px 0 4px; }
+.onb__progress { flex: none; display: flex; gap: 4px; padding: 0 16px; }
+.onb__progress span { flex: 1; height: 3px; border-radius: 2px; background: var(--border); }
+.onb__progress span.on { background: var(--text); }
+.onb__head { flex: none; padding: 24px 16px 8px; }
+.onb__title { margin: 0; font-size: 28px; line-height: 34px; font-weight: 700; }
+.onb__text { margin-top: 8px; color: var(--text-muted); }
+.onb__body { flex: 1; display: flex; flex-direction: column; }
+.onb__foot { position: sticky; bottom: 0; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); background: var(--bg); }
+.onb__error { padding: 8px 16px 0; color: var(--unread); font-size: 14px; line-height: 20px; }
+
+.onb-code { position: relative; flex: none; display: flex; gap: 8px; padding: 16px; }
+.onb-code__box { flex: 1; height: 56px; box-sizing: border-box; border-radius: 12px; border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.onb-code__box--on { border: 2px solid var(--text); }
+.onb-code__input { position: absolute; inset: 16px; width: calc(100% - 32px); opacity: 0; border: 0; font-size: 16px; color: transparent; caret-color: transparent; }
+.onb-code:not(:focus-within) .onb-code__box--on { border: 1px solid var(--border); }
+.onb-resend { flex: none; padding: 12px 16px; color: var(--text-muted); }
+.onb-resend button { padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+
+.onb-wheel { flex: none; position: relative; margin: 24px 16px 0; height: 220px; border-radius: 20px; background: var(--surface); overflow: hidden; font-variant-numeric: tabular-nums; }
+.onb-wheel__band { position: absolute; left: 10px; right: 10px; top: 88px; height: 44px; border-radius: 12px; background: var(--bg); }
+.onb-wheel__cols { position: relative; display: flex; height: 100%; padding: 0 28px; }
+.onb-wheel__col { flex: 1; height: 220px; overflow-y: auto; scroll-snap-type: y mandatory; scrollbar-width: none; padding: 88px 0; box-sizing: border-box; outline: none; }
+.onb-wheel__col::-webkit-scrollbar { display: none; }
+.onb-wheel__col:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; border-radius: 12px; }
+.onb-wheel__col span { display: block; height: 44px; line-height: 44px; font-size: 17px; font-weight: 400; opacity: 0.22; scroll-snap-align: center; cursor: pointer; white-space: nowrap; }
+.onb-wheel__col span.near { font-size: 19px; opacity: 0.5; }
+.onb-wheel__col span.on { font-size: 22px; font-weight: 700; opacity: 1; }
+
+/* Login (boards Login, LoginMobile, LoginError): art + brand on the left, the form panel on the right */
+.lg { container-type: inline-size; min-height: 100dvh; background: var(--bg); color: var(--text); font-size: 15px; line-height: 22px; }
+.lg__row { display: flex; flex-direction: column; max-width: 1240px; min-height: 100dvh; margin: 0 auto; }
+.lg__art { position: relative; overflow: hidden; flex: 1; min-height: 420px; }
+.lg__tiles { position: absolute; inset: 0; display: flex; gap: 8px; padding: 0 8px; }
+.lg__tilecol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.lg__tile { display: block; flex: none; border-radius: 16px; background: var(--placeholder); }
+.lg__brand { position: absolute; left: 0; right: 0; bottom: 0; padding: 140px 24px 24px; background: linear-gradient(to top, var(--bg) 48%, transparent); }
+.lg__logo { display: block; width: 44px; height: 44px; border-radius: 12px; background: var(--text); }
+.lg__name { margin: 16px 0 0; font-size: 34px; line-height: 40px; font-weight: 700; }
+.lg__tagline { margin-top: 8px; font-size: 17px; line-height: 26px; color: var(--text-muted); white-space: pre-line; }
+.lg__form { flex: none; }
+.lg__mobile { display: flex; flex-direction: column; gap: 10px; padding: 8px 20px 24px; }
+.lg__desktop { display: none; }
+.lg__panel { display: flex; flex-direction: column; gap: 12px; padding: 0 40px; }
+.lg__title { margin: 0; font-size: 22px; line-height: 28px; font-weight: 700; }
+.lg__lead { margin-bottom: 8px; color: var(--text-muted); }
+.lg__btn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 48px; box-sizing: border-box; border-radius: 999px; border: 1px solid var(--border); background: none; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.lg__btn--primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.lg__btn:disabled { opacity: 0.4; cursor: default; }
+.lg__btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.lg__glogo { width: 20px; height: 20px; flex: none; }
+.lg__or { display: flex; align-items: center; gap: 12px; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.lg__or::before, .lg__or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.lg__fine { padding: 4px 8px 0; text-align: center; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.lg-email { display: flex; align-items: center; gap: 10px; height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+.lg-email:focus-within { border: 1.5px solid var(--text); }
+.lg-email > span { display: flex; color: var(--text-muted); }
+.lg-email input { flex: 1; min-width: 0; height: 100%; padding: 0; background: none; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 16px; font-weight: 500; }
+.lg-email input::placeholder { color: var(--text-muted); font-weight: 400; }
+.lg-email--pad { margin: 12px 16px 0; }
+@container (min-width: 700px) {
+  .lg__row { flex-direction: row; height: 100dvh; min-height: 0; }
+  .lg__art { flex: 1.25; min-height: 0; }
+  .lg__form { flex: 0 0 440px; display: flex; flex-direction: column; justify-content: center; border-inline-start: 1px solid var(--line); }
+  .lg__mobile { display: none; }
+  .lg__desktop { display: block; }
+}
+
+/* Profile preview on the username step (board PickUsername) */
+.signup-card { flex: none; margin: 16px 16px 0; border-radius: 20px; overflow: hidden; background: var(--surface); }
+.signup-card__banner { height: 72px; background: var(--placeholder); }
+.signup-card__body { position: relative; padding: 36px 16px 16px; }
+.signup-card__avatar { position: absolute; left: 12px; top: -36px; padding: 4px; border-radius: 50%; background: var(--surface); display: flex; }
+.signup-card__handle { font-size: 14px; line-height: 20px; color: var(--text-muted); }
+
+/* Topic tiles and NSFW switch (board PickInterests), suggestion rows (board PickFollows) */
+.onb-topics { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px 16px; }
+.onb-topic { position: relative; display: flex; align-items: flex-end; aspect-ratio: 1 / 1; min-width: 0; box-sizing: border-box; padding: 10px; border: 0; border-radius: 16px; background: var(--placeholder); color: var(--text); font: inherit; font-weight: 700; text-align: start; cursor: pointer; }
+.onb-topic[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: -2px; }
+.onb-topic:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.onb-topic__check { position: absolute; top: 8px; right: 8px; width: 22px; height: 22px; border-radius: 50%; background: var(--primary); color: var(--on-primary); display: flex; align-items: center; justify-content: center; }
+.onb-nsfw { flex: none; display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 12px 16px 0; padding: 6px 12px; border-radius: 16px; background: var(--surface); box-sizing: border-box; }
+.onb-nsfw__icon { flex: none; width: 36px; height: 36px; border-radius: 50%; background: var(--bg); display: flex; align-items: center; justify-content: center; }
+.onb-follow { display: flex; align-items: center; gap: 12px; padding: 8px 16px; }
+.onb-follow > a.grow { display: block; }
+.onb-install { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 16px; }
+.onb-install p { margin: 0 0 8px; color: var(--text-muted); }

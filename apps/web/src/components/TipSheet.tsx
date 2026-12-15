@@ -8,7 +8,7 @@ import { useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 
-const TIP_AMOUNTS = [10, 50, 100, 500];
+export const TIP_AMOUNTS = [10, 50, 100, 500];
 
 /**
  * Pick an amount and tip, as a bottom sheet rendered into <body> so it keeps the app theme. `path` is the tip
