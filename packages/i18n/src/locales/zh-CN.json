@@ -2008,7 +2008,7 @@
   "compose.ai.use": "使用这段",
   "compose.ai.nothing": "这次没有建议，再试一次或改改草稿。",
   "compose.ai.addAll": "全部添加",
-  "stories.tabs.ai": "AI",
+  "stories.tabs.ai": "AI 生成",
   "chat.ask.generating": "{name} 正在为你拍一张新照片，稍后会发到这个聊天里，发出后才扣积分。",
   "notifications.kind.ai_images_ready": "你的 AI 图片生成好了",
   "notifications.kind.ai_images_failed": "AI 图片没能生成，积分已退回",

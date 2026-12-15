@@ -1,7 +1,7 @@
 import type { LibraryItemView, SoundView, StoryQuotaView, StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, EmptyState, Icon, type IconName, Sheet, Skeleton, Tabs } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, EmptyState, Icon, type IconName, Sheet, Skeleton } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -146,7 +146,8 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
   ) : null;
 
   if (!picked) {
-    const tabs: MessageKey[] = ["stories.tabs.album", "stories.tabs.library", "stories.tabs.camera", "stories.tabs.ai"];
+    // Board StoryPick: source chips in this order
+    const tabs: MessageKey[] = ["stories.tabs.album", "stories.tabs.library", "stories.tabs.ai", "stories.tabs.camera"];
     return (
       <div className="stack" style={{ paddingTop: 12 }}>
         {chars.data?.items.length && !answer ? (
@@ -158,7 +159,9 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
             ))}
           </div>
         ) : null}
-        <Tabs items={tabs.map((k) => t(k))} active={tab} onChange={setTab} />
+        <div className="story-sources">
+          {tabs.map((k, i) => <Chip key={k} selected={tab === i} onClick={() => setTab(i)}>{t(k)}</Chip>)}
+        </div>
         {tab === 0 ? (
           <EmptyState icon="images" title={t("stories.pick")} text={t("stories.pickText", { s: MAX_VIDEO_S })}>
             <Button onClick={() => input.current?.click()}>{t("stories.pick")}</Button>
@@ -166,8 +169,8 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
           </EmptyState>
         ) : null}
         {tab === 1 ? <StoryLibrary onPick={(item) => (setProblem(null), setPicked({ source: "library", item }))} /> : null}
-        {tab === 2 ? <StoryCamera maxSeconds={MAX_VIDEO_S} onCapture={(f) => void choose(f)} /> : null}
-        {tab === 3 ? <AiImageTool targets={["story"]} maxPost={0} onUse={(pick) => (setProblem(null), setNsfw(pick.nsfw), setPicked(aiItem(pick)))} /> : null}
+        {tab === 3 ? <StoryCamera maxSeconds={MAX_VIDEO_S} onCapture={(f) => void choose(f)} /> : null}
+        {tab === 2 ? <AiImageTool targets={["story"]} maxPost={0} onUse={(pick) => (setProblem(null), setNsfw(pick.nsfw), setPicked(aiItem(pick)))} /> : null}
         {alert}
         {fileInput}
         {limitDialog}

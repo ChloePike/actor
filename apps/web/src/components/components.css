@@ -126,6 +126,8 @@
 .story__stack { display: inline-flex; }
 .story__stack > * + * { margin-left: -8px; }
 .story__views { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.story-viewer { display: flex; align-items: center; gap: 12px; padding: 8px 20px; }
+.story-viewer__did { font-size: 13px; color: var(--text-muted); }
 .story-viewers { max-height: min(60dvh, 480px); overflow-y: auto; }
 .story__reply { flex-wrap: wrap; }
 .story__input { height: 42px; min-width: 0; box-sizing: border-box; padding: 0 16px; border-radius: 21px; border: 1px solid rgba(255, 255, 255, 0.6); background: transparent; color: #fff; font: inherit; }
@@ -181,6 +183,8 @@ span.story-ov__option { cursor: default; }
 .chat-story__img--nsfw { filter: blur(12px); }
 .chat-story__gone { font-style: italic; }
 .story-compose { position: relative; flex: 1; min-height: 560px; overflow: hidden; background: #1c1c1f; color: #fff; --text: #fff; --text-muted: rgba(255, 255, 255, 0.8); --primary: #f5f5f5; --on-primary: #000; }
+/* Board StoryText: on phones the editor covers the whole screen, header and tab bar included */
+@media (max-width: 699px) { .story-compose { position: fixed; inset: 0; z-index: 40; min-height: 0; } }
 .story-compose__top { position: absolute; left: 12px; right: 12px; top: 12px; display: flex; align-items: center; gap: 8px; }
 .story-compose__btn { width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; background: var(--scrim); color: #fff; display: flex; align-items: center; justify-content: center; cursor: pointer; }
 .story-compose__btn[aria-pressed="true"] { background: #fff; color: #000; }
@@ -532,3 +536,5 @@ button.notice { border-width: 0 0 1px; background: none; color: inherit; font: i
 .legal-links a { color: var(--text-muted); text-decoration: none; }
 .legal-links a:hover { text-decoration: underline; }
 .rail-footer { padding: 16px 0 24px; }
+/* Board StoryPick: source chips under the header */
+.story-sources { display: flex; gap: 8px; padding: 12px 0 12px 16px; overflow-x: auto; scrollbar-width: none; }
