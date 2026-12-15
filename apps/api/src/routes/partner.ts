@@ -21,7 +21,7 @@ export const partnerRoutes = router()
   .post("/uploads", async (c) => {
     const p = await partner(c, "drama:write");
     const input = await body(c, v.object({ contentType: v.string(), bytes: v.pipe(v.number(), v.integer(), v.minValue(1)) }));
-    return c.json(await media.requestUpload(c.get("ctx"), p.sub, "video", input.contentType, input.bytes));
+    return c.json(await media.requestEpisodeSourceUpload(c.get("ctx"), p.sub, input.contentType, input.bytes));
   })
   .post("/episodes", async (c) => {
     const p = await partner(c, "drama:write");

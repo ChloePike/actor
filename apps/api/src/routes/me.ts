@@ -1,6 +1,9 @@
 import { CreateOrder, type LedgerEntry, type NotificationView, type PayoutList } from "@app/contracts";
+import { AppError } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
+import * as auth from "@app/domain/auth";
+import * as graph from "@app/domain/graph";
 import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as media from "@app/domain/media";
@@ -8,7 +11,7 @@ import { many, run } from "@app/db";
 import { createT, resolveLocale, type MessageKey } from "@app/i18n";
 import { router } from "../lib/app.ts";
 import { viewerOf } from "../lib/guards.ts";
-import { body, limitOf } from "../lib/validate.ts";
+import { body, limitOf, query } from "../lib/validate.ts";
 
 export const meRoutes = router()
   .get("/notifications", async (c) => {
@@ -19,6 +22,27 @@ export const meRoutes = router()
   })
   .post("/notifications/read", async (c) => {
     await c.env.USER_HUB.getByName(viewerOf(c).id).markNotificationsRead();
+    return c.body(null, 204);
+  })
+  .get("/blocks", async (c) => {
+    const { kind } = query(c, v.object({ kind: v.optional(v.picklist(["block", "mute"]), "block") }));
+    return c.json(await graph.blocked(c.get("ctx"), viewerOf(c).id, kind, c.req.query("cursor"), limitOf(c)));
+  })
+  .get("/sessions", async (c) => c.json(await auth.sessions(c.get("ctx"), viewerOf(c).id, c.get("sessionId"), c.req.query("cursor"), limitOf(c))))
+  // Revoking stops the refresh token at once; the device's access token lapses within ACCESS_TTL_SEC.
+  .delete("/sessions/:id", async (c) => {
+    const me = viewerOf(c);
+    const sid = c.req.param("id");
+    if (await auth.revokeSession(c.get("ctx"), me.id, sid)) await c.env.USER_HUB.getByName(me.id).disconnectSession(sid);
+    return c.body(null, 204);
+  })
+  .post("/sessions/revoke-others", async (c) => {
+    const me = viewerOf(c);
+    const current = c.get("sessionId");
+    if (!current) throw new AppError("unauthorized");
+    const revoked = await auth.revokeOtherSessions(c.get("ctx"), me.id, current);
+    const hub = c.env.USER_HUB.getByName(me.id);
+    await Promise.all(revoked.map((sid) => hub.disconnectSession(sid)));
     return c.body(null, 204);
   })
   .get("/points", async (c) => c.json(await commerce.balance(c.get("ctx"), viewerOf(c).id)))

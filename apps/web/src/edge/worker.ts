@@ -33,10 +33,13 @@ async function lookup(env: Env, path: string): Promise<Meta | null> {
   }
   if (kind === "p") {
     const p = await env.DB_CONTENT.withSession("first-unconstrained")
-      .prepare("SELECT text, media, nsfw FROM posts WHERE id = ? AND status = 'published'")
+      .prepare("SELECT author_id, text, media, nsfw FROM posts WHERE id = ? AND status = 'published'")
       .bind(id)
-      .first<{ text: string; media: string; nsfw: number }>();
+      .first<{ author_id: string; text: string; media: string; nsfw: number }>();
     if (!p) return null;
+    // Posts of private accounts never go into link previews (the response is cached and shown to anyone).
+    const author = await env.DB_CORE.withSession("first-unconstrained").prepare("SELECT is_private FROM accounts WHERE id = ? AND status = 'active'").bind(p.author_id).first<{ is_private: number }>();
+    if (!author || author.is_private) return null;
     const first = (JSON.parse(p.media) as Array<{ key: string; kind: string; poster?: string }>)[0];
     // Never put NSFW media into link previews.
     const image = p.nsfw || !first ? null : media(first.kind === "image" ? first.key : first.poster ?? null);

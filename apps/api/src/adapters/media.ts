@@ -10,9 +10,9 @@ let client: AwsClient | null = null;
  */
 export function r2MediaStore(env: Env): MediaStore {
   return {
-    async presignPut({ key, contentType }) {
+    async presignPut({ key, contentType, bucket = "media" }) {
       client ??= new AwsClient({ accessKeyId: env.R2_ACCESS_KEY_ID, secretAccessKey: env.R2_SECRET_ACCESS_KEY, service: "s3", region: "auto" });
-      const url = new URL(`https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.MEDIA_BUCKET}/${key}`);
+      const url = new URL(`https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${bucket === "episodes" ? env.EPISODES_BUCKET : env.MEDIA_BUCKET}/${key}`);
       url.searchParams.set("X-Amz-Expires", "600");
       const signed = await client.sign(new Request(url, { method: "PUT", headers: { "content-type": contentType } }), { aws: { signQuery: true } });
       return { url: signed.url, headers: { "content-type": contentType } };

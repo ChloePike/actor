@@ -20,6 +20,18 @@ export function episodePrefix(episodeId: string): string {
   return `e/${episodeId}`;
 }
 
+/**
+ * Studio source uploads go to the same private bucket under src/<accountId>/. /play/ paths only map to e/<episodeId>/,
+ * so sources are never served to anyone.
+ */
+export function episodeSourcePrefix(accountId: string): string {
+  return `src/${accountId}/`;
+}
+
+export function isEpisodeSource(key: string): boolean {
+  return key.startsWith("src/");
+}
+
 function message(episodeId: string, exp: number): Uint8Array {
   return enc.encode(`play:${episodeId}:${exp}`);
 }

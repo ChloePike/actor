@@ -29,3 +29,14 @@ export function shortDate(ms: number, locale = document.documentElement.lang || 
 export function compactNumber(n: number, locale = document.documentElement.lang || undefined): string {
   return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
+
+const BROWSERS: Array<[RegExp, string]> = [[/Edg\//, "Edge"], [/OPR\//, "Opera"], [/Firefox\//, "Firefox"], [/Chrome\//, "Chrome"], [/Safari\//, "Safari"]];
+const SYSTEMS: Array<[RegExp, string]> = [[/iPhone|iPad|iPod/, "iOS"], [/Android/, "Android"], [/Mac OS X/, "macOS"], [/Windows/, "Windows"], [/CrOS/, "ChromeOS"], [/Linux/, "Linux"]];
+
+/** "Chrome · macOS" from a User-Agent; null when neither part is recognised. Product names are not translated. */
+export function deviceName(userAgent: string | null): string | null {
+  if (!userAgent) return null;
+  const browser = BROWSERS.find(([re]) => re.test(userAgent))?.[1];
+  const system = SYSTEMS.find(([re]) => re.test(userAgent))?.[1];
+  return [browser, system].filter(Boolean).join(" · ") || null;
+}

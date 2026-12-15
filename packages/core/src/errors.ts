@@ -11,6 +11,7 @@ export type ErrorCode =
   | "media_in_use"
   | "creator_program_required"
   | "age_restricted"
+  | "private_account"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -26,6 +27,7 @@ const STATUS: Record<ErrorCode, number> = {
   media_in_use: 409,
   creator_program_required: 403,
   age_restricted: 403,
+  private_account: 403,
   internal: 500,
 };
 

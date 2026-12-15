@@ -28,7 +28,7 @@ export const contentRoutes = router()
     return c.json({ id }, 201);
   })
   .get("/posts/:id", async (c) => {
-    const [p] = await posts.hydrate(c.get("ctx"), [c.req.param("id")]);
+    const [p] = await posts.hydrate(c.get("ctx"), [c.req.param("id")], { direct: true });
     if (!p) throw new AppError("not_found");
     return c.json(p);
   })

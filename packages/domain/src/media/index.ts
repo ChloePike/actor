@@ -2,7 +2,7 @@
  * Uploads: the client gets a presigned URL and uploads straight to R2; bytes never pass through a Worker.
  * Videos are then queued for transcoding: a container (ffmpeg) writes HLS back to R2.
  */
-import { AppError, newId } from "@app/core";
+import { AppError, episodeSourcePrefix, newId } from "@app/core";
 import { one, run } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
@@ -13,15 +13,28 @@ const LIMITS = {
   audio: { maxBytes: 50 * 1024 * 1024, types: ["audio/mpeg", "audio/mp4", "audio/webm", "audio/ogg"] },
 } as const;
 
-export async function requestUpload(ctx: Ctx, ownerId: string, kind: keyof typeof LIMITS, contentType: string, bytes: number) {
+async function presign(ctx: Ctx, ownerId: string, kind: keyof typeof LIMITS, contentType: string, bytes: number, prefix: string, bucket: "media" | "episodes") {
   const lim = LIMITS[kind];
   if (!(lim.types as readonly string[]).includes(contentType)) throw new AppError("bad_request", "unsupported file type");
   if (bytes > lim.maxBytes) throw new AppError("bad_request", "file too large");
   const ext = contentType.split("/")[1]!.replace("quicktime", "mov").replace("mpeg", "mp3");
-  const key = `u/${ownerId}/${newId(ctx.now)}.${ext}`;
+  const key = `${prefix}${newId(ctx.now)}.${ext}`;
   await run(ctx.db.get("content"), "INSERT INTO media (key, owner_id, kind, bytes, created_at) VALUES (?, ?, ?, ?, ?)", key, ownerId, kind, bytes, ctx.now);
-  const put = await ctx.media.presignPut({ key, contentType, maxBytes: lim.maxBytes });
+  const put = await ctx.media.presignPut({ key, contentType, maxBytes: lim.maxBytes, bucket });
   return { key, ...put };
+}
+
+/** User uploads (posts, Stories, avatars) go to the public media bucket under u/<ownerId>/. */
+export function requestUpload(ctx: Ctx, ownerId: string, kind: keyof typeof LIMITS, contentType: string, bytes: number) {
+  return presign(ctx, ownerId, kind, contentType, bytes, `u/${ownerId}/`, "media");
+}
+
+/**
+ * Drama sources from the external studio go straight to the private episodes bucket: a paid episode's source must
+ * never be publicly readable, not even while it is being transcoded or after a failed transcode.
+ */
+export function requestEpisodeSourceUpload(ctx: Ctx, ownerId: string, contentType: string, bytes: number) {
+  return presign(ctx, ownerId, "video", contentType, bytes, episodeSourcePrefix(ownerId), "episodes");
 }
 
 /**

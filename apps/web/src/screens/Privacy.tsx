@@ -1,0 +1,118 @@
+import type { BlockedAccountView, FollowRequestView } from "@app/contracts";
+import { useT } from "@app/i18n/react";
+import { Button, Icon, MenuRow, Switch, Tabs } from "@app/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useNavigate } from "react-router";
+import { AccountRow } from "../components/AccountRow.tsx";
+import { PagedList } from "../components/PagedList.tsx";
+import { Empty, ListSkeleton } from "../components/States.tsx";
+import { api } from "../lib/api.ts";
+import { useSession } from "../lib/session.tsx";
+import { PageHeader } from "../layout/AppShell.tsx";
+
+export function PrivacySettings() {
+  const t = useT();
+  const navigate = useNavigate();
+  const { me } = useSession();
+  const qc = useQueryClient();
+  const toggle = useMutation({
+    mutationFn: (isPrivate: boolean) => api(`/accounts/${me?.id}/profile`, { method: "PATCH", body: { isPrivate } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
+  });
+  const isPrivate = toggle.isPending ? !!toggle.variables : !!me?.isPrivate;
+  const go = (to: string) => () => navigate(to);
+  return (
+    <>
+      <PageHeader back title={t("settings.privacy")} />
+      <MenuRow description={t("settings.privateHint")} trailing={<Switch checked={isPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate(v)} label={t("settings.private")} />}>
+        <span className="row"><Icon name="lock" size={20} />{t("settings.private")}</span>
+      </MenuRow>
+      <MenuRow onClick={go("/settings/follow-requests")} trailing={<Icon name="back" size={18} className="flip" />}>
+        <span className="row"><Icon name="people" size={20} />{t("follow.requests")}</span>
+      </MenuRow>
+      <MenuRow onClick={go("/settings/blocked")} trailing={<Icon name="back" size={18} className="flip" />}>
+        <span className="row"><Icon name="shield" size={20} />{t("settings.blockedList")}</span>
+      </MenuRow>
+    </>
+  );
+}
+
+/** Pending requests to follow the signed-in account; answered rows disappear from the list. */
+export function FollowRequests() {
+  const t = useT();
+  const { me } = useSession();
+  const [answered, setAnswered] = useState<Set<string>>(new Set());
+  const answer = useMutation({
+    mutationFn: ({ id, approve }: { id: string; approve: boolean }) => api(`/accounts/${me?.id}/follow-requests/${id}/${approve ? "approve" : "decline"}`, { method: "POST" }),
+    onSuccess: (_r, { id }) => setAnswered((s) => new Set(s).add(id)),
+  });
+  return (
+    <>
+      <PageHeader back title={t("follow.requests")} />
+      <PagedList<FollowRequestView>
+        queryKey={["follow-requests", me?.id]}
+        path={`/accounts/${me?.id}/follow-requests`}
+        skeleton={<ListSkeleton />}
+        empty={<Empty icon="people" title="follow.requests.empty" />}
+      >
+        {(r) =>
+          answered.has(r.account.id) ? null : (
+            <AccountRow
+              key={r.account.id}
+              account={r.account}
+              trailing={
+                <div className="row" style={{ gap: 8 }}>
+                  <Button size="sm" disabled={answer.isPending} onClick={() => answer.mutate({ id: r.account.id, approve: true })}>{t("follow.approve")}</Button>
+                  <Button size="sm" variant="secondary" disabled={answer.isPending} onClick={() => answer.mutate({ id: r.account.id, approve: false })}>{t("follow.decline")}</Button>
+                </div>
+              }
+            />
+          )
+        }
+      </PagedList>
+    </>
+  );
+}
+
+const KINDS = ["block", "mute"] as const;
+
+/** Blocked and muted accounts, one tab each, with undo per row. */
+export function BlockedAccounts() {
+  const t = useT();
+  const [tab, setTab] = useState(0);
+  const kind = KINDS[tab]!;
+  const [undone, setUndone] = useState<Set<string>>(new Set());
+  const undo = useMutation({
+    mutationFn: (b: BlockedAccountView) => api(`/accounts/${b.account.id}/${b.kind}`, { method: "DELETE" }),
+    onSuccess: (_r, b) => setUndone((s) => new Set(s).add(`${b.kind}:${b.account.id}`)),
+  });
+  return (
+    <>
+      <PageHeader back title={t("settings.blockedList")}>
+        <Tabs items={[t("settings.blocked"), t("settings.muted")]} active={tab} onChange={setTab} />
+      </PageHeader>
+      <PagedList<BlockedAccountView>
+        key={kind}
+        queryKey={["blocks", kind]}
+        path={`/me/blocks?kind=${kind}`}
+        skeleton={<ListSkeleton />}
+        empty={<Empty icon="shield" title={kind === "block" ? "settings.blockedEmpty" : "settings.mutedEmpty"} />}
+      >
+        {(b) =>
+          undone.has(`${b.kind}:${b.account.id}`) ? null : (
+            <AccountRow
+              key={b.account.id}
+              account={b.account}
+              trailing={
+                <Button size="sm" variant="secondary" disabled={undo.isPending} onClick={() => undo.mutate(b)}>
+                  {t(b.kind === "block" ? "profile.unblock" : "profile.unmute")}
+                </Button>
+              }
+            />
+          )
+        }
+      </PagedList>
+    </>
+  );
+}

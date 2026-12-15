@@ -23,12 +23,13 @@ function run(cmd, args) {
   });
 }
 
-// Sources are read from R2_BUCKET; output goes to outBucket (episodes use their own private bucket).
-async function transcode(source, prefix, outBucket) {
+// Sources are read from sourceBucket and output goes to outBucket; studio sources and episode output both live in the
+// private episodes bucket, everything else in the public media bucket (R2_BUCKET).
+async function transcode(source, sourceBucket, prefix, outBucket) {
   const dir = await mkdtemp(join(tmpdir(), "tc-"));
   try {
     const input = join(dir, "source");
-    const obj = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: source }));
+    const obj = await s3.send(new GetObjectCommand({ Bucket: sourceBucket, Key: source }));
     await pipeline(obj.Body, createWriteStream(input));
 
     const probe = JSON.parse(await run("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", input]));
@@ -74,8 +75,8 @@ createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
   try {
-    const { source, prefix, outBucket } = JSON.parse(body);
-    const result = await transcode(source, prefix, outBucket ?? bucket);
+    const { source, sourceBucket, prefix, outBucket } = JSON.parse(body);
+    const result = await transcode(source, sourceBucket ?? bucket, prefix, outBucket ?? bucket);
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
   } catch (e) {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: String(e) }));

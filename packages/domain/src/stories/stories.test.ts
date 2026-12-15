@@ -162,8 +162,10 @@ describe("profile ring", () => {
     expect(await ringOf(ctx({ id: "bob", tier: 0 }), alice)).toEqual({ total: 2, unseen: 1 });
     expect(await ringOf(ctx(null), alice)).toEqual({ total: 2, unseen: 2 });
     expect(await ringOf(ctx({ id: "bob", tier: 0 }, NOW + 25 * HOUR), alice)).toBeNull();
+    core.prepare("UPDATE accounts SET is_private = 1 WHERE id = 'alice'").run();
     expect(await ringOf(ctx({ id: "bob", tier: 0 }), { id: "alice", is_private: 1 })).toBeNull();
     expect(await ringOf(ctx({ id: "alice", tier: 0 }), { id: "alice", is_private: 1 })).toEqual({ total: 2, unseen: 2 });
+    core.prepare("UPDATE accounts SET is_private = 0 WHERE id = 'alice'").run();
     core.prepare("INSERT INTO blocks (account_id, target_id, kind, created_at) VALUES ('alice', 'bob', 'block', 0)").run();
     expect(await ringOf(ctx({ id: "bob", tier: 0 }), alice)).toBeNull();
   });

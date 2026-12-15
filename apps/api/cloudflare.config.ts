@@ -35,6 +35,8 @@ export const worker = defineWorker({
     PUBLIC_ORIGIN: bindings.text(`https://${process.env.APP_HOST ?? "app.example.com"}`),
     ADMIN_ORIGIN: bindings.text(`https://${process.env.ADMIN_HOST ?? `admin.${process.env.APP_HOST ?? "app.example.com"}`}`),
     MEDIA_BUCKET: bindings.text(R2.media),
+    // Studio sources are uploaded here (presigned), never to the public media bucket
+    EPISODES_BUCKET: bindings.text(R2.episodes),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     GOOGLE_CLIENT_ID: bindings.text(process.env.GOOGLE_CLIENT_ID ?? ""),
     TURNSTILE_SITE_KEY: bindings.text(process.env.TURNSTILE_SITE_KEY ?? ""),

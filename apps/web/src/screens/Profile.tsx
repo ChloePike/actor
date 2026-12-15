@@ -1,11 +1,14 @@
 import type { ProfileView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, CreatorLine, NameLine, Skeleton, Tabs } from "@app/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { AccountActions, useBlockToggle } from "../components/AccountActions.tsx";
 import { FollowButton } from "../components/AccountRow.tsx";
 import { PostList } from "../components/PostList.tsx";
-import { ErrorView } from "../components/States.tsx";
+import { Empty, ErrorView } from "../components/States.tsx";
+import { useSession } from "../lib/session.tsx";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
@@ -30,7 +33,12 @@ export default function Profile() {
   const navigate = useNavigate();
   const { username = "" } = useParams();
   const [tab, setTab] = useState(0);
+  const { signedIn } = useSession();
+  const qc = useQueryClient();
   const q = useApi<ProfileView>(["profile", username], `/accounts/u/${username}`);
+  // Following, blocking and muting change what the profile may show, so reload it and its tabs.
+  const reload = () => void qc.invalidateQueries({ queryKey: ["profile", username] });
+  const unblock = useBlockToggle(q.data?.id ?? "", reload);
   if (q.isPending) return <><PageHeader back title={`@${username}`} /><ProfileSkeleton /></>;
   if (q.error || !q.data) return <><PageHeader back title={`@${username}`} /><ErrorView error={q.error} onRetry={() => void q.refetch()} /></>;
   const p = q.data;
@@ -39,6 +47,8 @@ export default function Profile() {
     navigate(`/messages/${id}`);
   };
   const tabs = [t("profile.tabs.posts"), t("profile.tabs.drama"), t("profile.tabs.likes")];
+  const v = p.viewer;
+  const followState = v.following ? "following" : v.requested ? "requested" : "none";
   return (
     <>
       <PageHeader back title={<NameLine name={p.displayName} verified={p.verified} ai={p.kind === "character"} />} />
@@ -55,12 +65,15 @@ export default function Profile() {
             )}
           </span>
           <div className="row" style={{ gap: 8 }}>
-            {p.viewer.isSelf ? (
+            {v.isSelf ? (
               <Button variant="secondary" size="sm" onClick={() => navigate("/settings/profile")}>{t("profile.edit")}</Button>
+            ) : v.blocking ? (
+              <Button variant="secondary" size="sm" disabled={unblock.isPending} onClick={() => unblock.mutate({ kind: "block", on: false })}>{t("profile.unblock")}</Button>
             ) : (
               <>
+                {signedIn ? <AccountActions accountId={p.id} muting={v.muting} onChange={reload} /> : null}
                 <Button variant="secondary" size="sm" onClick={() => void message()}>{t("profile.message")}</Button>
-                <FollowButton accountId={p.id} initial={p.viewer.following} />
+                <FollowButton key={followState} accountId={p.id} initial={followState} onChange={reload} />
               </>
             )}
           </div>
@@ -70,10 +83,29 @@ export default function Profile() {
         {p.creator ? <CreatorLine handle={p.creator.username} href={`/u/${p.creator.username}`} /> : null}
         {p.bio ? <p style={{ margin: 0, whiteSpace: "pre-wrap" }} dir="auto">{p.bio}</p> : null}
         <div className="profile__counts">
-          <Link to={`/u/${p.username}/following`}><b>{p.counts.following.toLocaleString()}</b> <span className="muted">{t("profile.following")}</span></Link>
-          <Link to={`/u/${p.username}/followers`}><b>{p.counts.followers.toLocaleString()}</b> <span className="muted">{t("profile.followers")}</span></Link>
+          {v.canView ? (
+            <>
+              <Link to={`/u/${p.username}/following`}><b>{p.counts.following.toLocaleString()}</b> <span className="muted">{t("profile.following")}</span></Link>
+              <Link to={`/u/${p.username}/followers`}><b>{p.counts.followers.toLocaleString()}</b> <span className="muted">{t("profile.followers")}</span></Link>
+            </>
+          ) : (
+            <>
+              <span><b>{p.counts.following.toLocaleString()}</b> <span className="muted">{t("profile.following")}</span></span>
+              <span><b>{p.counts.followers.toLocaleString()}</b> <span className="muted">{t("profile.followers")}</span></span>
+            </>
+          )}
         </div>
       </div>
+      {v.blocking ? <Empty icon="shield" title="profile.blocking.title" text="profile.blocking.text" /> : !v.canView ? <Empty icon="lock" title="profile.private.title" text="profile.private.text" /> : (
+        <ProfileTabs username={username} tabs={tabs} tab={tab} setTab={setTab} />
+      )}
+    </>
+  );
+}
+
+function ProfileTabs({ username, tabs, tab, setTab }: { username: string; tabs: string[]; tab: number; setTab: (i: number) => void }) {
+  return (
+    <>
       <Tabs items={tabs} active={tab} onChange={setTab} />
       {tab === 0 ? <PostList queryKey={["profile", username, "posts"]} path={`/accounts/u/${username}/posts`} emptyTitle="profile.empty.posts" /> : null}
       {tab === 1 ? <PostList queryKey={["profile", username, "drama"]} path={`/accounts/u/${username}/posts`} emptyTitle="profile.empty.drama" enabled={false} /> : null}

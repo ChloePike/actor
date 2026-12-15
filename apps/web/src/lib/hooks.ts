@@ -22,7 +22,15 @@ export function usePaged<T>(key: unknown[], path: string, enabled = true) {
     io.observe(el);
     return () => io.disconnect();
   }, [q.hasNextPage, q.isFetchingNextPage, q.fetchNextPage]);
-  return { ...q, items: q.data?.pages.flatMap((p) => p.items) ?? [], sentinel };
+  // The API drops items the viewer may not see after reading a page, so a page can be empty while more remain.
+  // Keep fetching instead of showing the empty state or stalling below a sentinel that never re-enters view.
+  const pages = q.data?.pages;
+  const lastEmpty = !!pages?.length && !pages[pages.length - 1]!.items.length;
+  useEffect(() => {
+    if (lastEmpty && q.hasNextPage && !q.isFetchingNextPage && !q.error) void q.fetchNextPage();
+  }, [lastEmpty, q.hasNextPage, q.isFetchingNextPage, q.error, q.fetchNextPage]);
+  const items = pages?.flatMap((p) => p.items) ?? [];
+  return { ...q, isPending: q.isPending || (!items.length && q.hasNextPage && !q.error), items, sentinel };
 }
 
 export function useApi<T>(key: unknown[], path: string, enabled = true) {

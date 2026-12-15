@@ -4,6 +4,7 @@ import { batch, many, one, placeholders, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { TierEntitlements } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
+import * as graph from "../graph/index.ts";
 
 const DAY = 24 * 3600_000;
 
@@ -89,14 +90,10 @@ export async function rings(ctx: Ctx, followeeIds: string[]): Promise<StoryRingV
  * Whether the viewer may see the author's Stories: managers always; blocked viewers never; private accounts only
  * their followers. null = hidden.
  */
-async function access(ctx: Ctx, author: { id: string; is_private: number }): Promise<{ canManage: boolean } | null> {
-  const viewer = ctx.viewer?.id ?? "";
-  if (viewer && (await accounts.canManage(ctx, viewer, author.id))) return { canManage: true };
-  const [blocked, follows] = await Promise.all([
-    viewer ? one(ctx.db.get("core"), "SELECT 1 FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'", author.id, viewer) : null,
-    author.is_private ? one(ctx.db.get("core"), "SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?", viewer, author.id) : true,
-  ]);
-  return blocked || !follows ? null : { canManage: false };
+async function access(ctx: Ctx, author: { id: string }): Promise<{ canManage: boolean } | null> {
+  // Blocked viewers and non-followers of a private account get the same answer as for a missing reel.
+  const rel = await graph.relationship(ctx, author.id);
+  return rel.canView ? { canManage: rel.manages } : null;
 }
 
 /** Profile avatar ring: the author's live Stories and how many the viewer has not seen; null when there is nothing to show. */

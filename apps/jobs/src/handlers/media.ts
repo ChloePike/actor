@@ -1,4 +1,4 @@
-import { episodePrefix, type Job } from "@app/core";
+import { episodePrefix, isEpisodeSource, type Job } from "@app/core";
 import { recordImage } from "@app/domain/media";
 import { enforceVideoCap, hlsPrefix } from "@app/domain/stories";
 import { jobCtx } from "../ctx.ts";
@@ -38,7 +38,9 @@ export async function transcode(env: Env, job: Extract<Job, { type: "media.trans
   const episode = job.target === "episode";
   const prefix = episode ? episodePrefix(job.refId) : hlsPrefix(job.key);
   await env.DB_CONTENT.prepare("UPDATE media SET status = 'processing' WHERE key = ?").bind(job.key).run();
-  const r = await transcoders.getByName(job.key).run(job.key, prefix, episode ? env.EPISODES_BUCKET : env.MEDIA_BUCKET);
+  // Studio sources sit in the private bucket (see media.requestEpisodeSourceUpload); everything else is a public upload.
+  const sourceBucket = isEpisodeSource(job.key) ? env.EPISODES_BUCKET : env.MEDIA_BUCKET;
+  const r = await transcoders.getByName(job.key).run(job.key, sourceBucket, prefix, episode ? env.EPISODES_BUCKET : env.MEDIA_BUCKET);
   if (!r.ok) {
     await env.DB_CONTENT.batch([
       env.DB_CONTENT.prepare("UPDATE media SET status = 'failed' WHERE key = ?").bind(job.key),

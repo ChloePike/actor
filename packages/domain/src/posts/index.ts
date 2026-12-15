@@ -4,6 +4,7 @@ import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import { entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
+import * as graph from "../graph/index.ts";
 
 export interface PostRow {
   id: string;
@@ -51,10 +52,10 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
   const id = newId(ctx.now);
   let rootId: string | null = null;
   if (input.replyTo) {
-    const parent = await one<{ root_id: string | null; id: string }>(db, "SELECT id, root_id FROM posts WHERE id = ? AND status = 'published'", input.replyTo);
-    if (!parent) throw new AppError("not_found");
+    const parent = await visiblePost(ctx, input.replyTo, input.authorId);
     rootId = parent.root_id ?? parent.id;
   }
+  if (input.quoteOf) await visiblePost(ctx, input.quoteOf, input.authorId);
   const scheduled = input.scheduledAt && input.scheduledAt > ctx.now;
   await run(
     db,
@@ -124,8 +125,16 @@ export async function edit(ctx: Ctx, actorId: string, postId: string, text: stri
   }
 }
 
+/** A published post the given account may see (private authors, blocks); not_found otherwise. */
+async function visiblePost(ctx: Ctx, postId: string, viewerId: string | null): Promise<{ id: string; author_id: string; root_id: string | null }> {
+  const p = await one<{ id: string; author_id: string; root_id: string | null }>(ctx.db.get("content"), "SELECT id, author_id, root_id FROM posts WHERE id = ? AND status = 'published'", postId);
+  if (!p || (await graph.visibility(ctx, [p.author_id], viewerId)).hidden.has(p.author_id)) throw new AppError("not_found");
+  return p;
+}
+
 export async function like(ctx: Ctx, accountId: string, postId: string, on: boolean): Promise<void> {
   const db = ctx.db.get("content");
+  const post = on ? await visiblePost(ctx, postId, accountId) : null;
   const [r] = await batch(db, [
     on
       ? stmt(db, "INSERT OR IGNORE INTO likes (account_id, post_id, created_at) VALUES (?, ?, ?)", accountId, postId, ctx.now)
@@ -134,30 +143,32 @@ export async function like(ctx: Ctx, accountId: string, postId: string, on: bool
   if (!r?.meta.changes) return;
   // Counters are merged in CounterShard and flushed in batches, so a hot post cannot hammer D1
   await ctx.realtime.bumpCounter(postId, "likes", on ? 1 : -1);
-  if (on) {
-    const p = await one<{ author_id: string }>(db, "SELECT author_id FROM posts WHERE id = ?", postId);
-    if (p && p.author_id !== accountId) await ctx.jobs.dispatch({ type: "notify", accountId: p.author_id, kind: "like", actorId: accountId, subjectId: postId });
-  }
+  if (post && post.author_id !== accountId) await ctx.jobs.dispatch({ type: "notify", accountId: post.author_id, kind: "like", actorId: accountId, subjectId: postId });
 }
 
 export async function bookmark(ctx: Ctx, accountId: string, postId: string, on: boolean): Promise<void> {
   const db = ctx.db.get("content");
-  if (on) await run(db, "INSERT OR IGNORE INTO bookmarks (account_id, post_id, created_at) VALUES (?, ?, ?)", accountId, postId, ctx.now);
-  else await run(db, "DELETE FROM bookmarks WHERE account_id = ? AND post_id = ?", accountId, postId);
+  if (on) {
+    await visiblePost(ctx, postId, accountId);
+    await run(db, "INSERT OR IGNORE INTO bookmarks (account_id, post_id, created_at) VALUES (?, ?, ?)", accountId, postId, ctx.now);
+  } else await run(db, "DELETE FROM bookmarks WHERE account_id = ? AND post_id = ?", accountId, postId);
 }
 
 /**
- * Turn post IDs into views with at most 4 queries (posts, authors, my likes, my bookmarks), all replica-safe.
- * Input order is preserved; removed posts are skipped.
+ * Turn post IDs into views with at most 5 queries (posts, authors, visibility, my likes, my bookmarks), all replica-safe.
+ * Input order is preserved; removed posts and posts the viewer may not see (graph.visibility) are skipped, so a page
+ * can come back shorter than requested while its cursor still advances. Lists also drop authors the viewer blocked
+ * or muted; `direct` (one post, or the author's own profile) keeps them.
  */
-export async function hydrate(ctx: Ctx, ids: string[]): Promise<PostView[]> {
+export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean } = {}): Promise<PostView[]> {
   if (!ids.length) return [];
   const db = ctx.db.get("content");
   const rows = await many<PostRow>(db, `SELECT ${COLS} FROM posts WHERE id IN (${placeholders(ids.length)}) AND status = 'published'`, ...ids);
   const byId = new Map(rows.map((r) => [r.id, r]));
   const viewer = ctx.viewer?.id;
-  const [authors, liked, saved] = await Promise.all([
+  const [authors, vis, liked, saved] = await Promise.all([
     accounts.summaries(ctx, rows.map((r) => r.author_id)),
+    graph.visibility(ctx, rows.map((r) => r.author_id)),
     viewer ? many<{ post_id: string }>(db, `SELECT post_id FROM likes WHERE account_id = ? AND post_id IN (${placeholders(ids.length)})`, viewer, ...ids) : Promise.resolve([]),
     viewer ? many<{ post_id: string }>(db, `SELECT post_id FROM bookmarks WHERE account_id = ? AND post_id IN (${placeholders(ids.length)})`, viewer, ...ids) : Promise.resolve([]),
   ]);
@@ -167,7 +178,7 @@ export async function hydrate(ctx: Ctx, ids: string[]): Promise<PostView[]> {
   for (const id of ids) {
     const r = byId.get(id);
     const author = r && authors.get(r.author_id);
-    if (!r || !author) continue;
+    if (!r || !author || vis.hidden.has(r.author_id) || (!opts.direct && vis.filtered.has(r.author_id))) continue;
     const media = (JSON.parse(r.media) as StoredMedia[]).map(
       (m): MediaView => ({
         url: ctx.media.publicUrl(m.key),
@@ -194,30 +205,36 @@ export async function hydrate(ctx: Ctx, ids: string[]): Promise<PostView[]> {
   return out;
 }
 
-async function pageOf(ctx: Ctx, sql: string, params: unknown[], limit: number): Promise<Page<PostView>> {
+async function pageOf(ctx: Ctx, sql: string, params: unknown[], limit: number, opts: { direct?: boolean } = {}): Promise<Page<PostView>> {
   const rows = await many<{ id: string }>(ctx.db.get("content"), sql, ...params, limit + 1);
   const more = rows.length > limit;
   const ids = rows.slice(0, limit).map((r) => r.id);
-  return { items: await hydrate(ctx, ids), next: more ? encodeCursor([ids[ids.length - 1]!]) : null };
+  return { items: await hydrate(ctx, ids, opts), next: more ? encodeCursor([ids[ids.length - 1]!]) : null };
 }
 
-/** Profile "Posts" tab */
-export function byAuthor(ctx: Ctx, authorId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+/** Profile "Posts" tab; private_account / not_found when the viewer may not see the author */
+export async function byAuthor(ctx: Ctx, authorId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+  await graph.assertCanView(ctx, authorId);
   const c = decodeCursor(cursor);
   return pageOf(
     ctx,
     `SELECT id FROM posts WHERE author_id = ? AND status = 'published' AND kind <> 'reply' ${c ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
     c ? [authorId, c[0]] : [authorId],
     limit,
+    { direct: true },
   );
 }
 
-export function replies(ctx: Ctx, postId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+/** Replies under a post the viewer may see; each reply is then filtered by its own author */
+export async function replies(ctx: Ctx, postId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+  await visiblePost(ctx, postId, ctx.viewer?.id ?? null);
   const c = decodeCursor(cursor);
   return pageOf(ctx, `SELECT id FROM posts WHERE reply_to = ? AND status = 'published' ${c ? "AND id > ?" : ""} ORDER BY id LIMIT ?`, c ? [postId, c[0]] : [postId], limit);
 }
 
-export function likedBy(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+/** Profile "Likes" tab: gated by the liker's privacy, then each post by its author's */
+export async function likedBy(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+  await graph.assertCanView(ctx, accountId);
   const c = decodeCursor(cursor);
   return pageOf(
     ctx,
