@@ -7,6 +7,8 @@ export type Job =
   | { type: "notify"; accountId: string; kind: string; actorId: string; subjectId: string }
   | { type: "media.transcode"; key: string; ownerId: string; target: "post" | "story" | "episode"; refId: string }
   | { type: "media.image"; key: string; ownerId: string }
+  /** R2 objects of removed content: exact keys, and prefixes (HLS output) to list and delete */
+  | { type: "media.delete"; keys: string[]; prefixes: string[] }
   | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message"; id: string }
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }
   | { type: "character.comment"; characterId: string; postId: string }

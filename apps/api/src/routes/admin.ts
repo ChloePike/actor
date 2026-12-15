@@ -118,6 +118,10 @@ export const adminRoutes = router()
     adminOf(c, "moderator");
     return c.json({ items: await moderation.openReports(c.get("ctx"), c.req.query("after") ?? null, limitOf(c, 50, 200)) });
   })
+  .get("/moderation/blocks", async (c) => {
+    adminOf(c, "moderator");
+    return c.json(await moderation.blocks(c.get("ctx"), c.req.query("cursor"), limitOf(c, 50, 200)));
+  })
   .post("/reports/:id", async (c) => {
     adminOf(c, "moderator");
     const { action } = await body(c, v.object({ action: v.picklist(["actioned", "dismissed"]) }));

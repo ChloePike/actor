@@ -25,7 +25,7 @@ export async function requestUpload(ctx: Ctx, ownerId: string, kind: keyof typeo
 }
 
 /**
- * Called after upload: videos get transcoded, images get processed and scanned.
+ * Called after upload: videos get transcoded, images get measured and scanned.
  * The transcode result is written over the target's media, so the target must already reference this key and be
  * manageable by the uploader. Episodes are attached only through partner ingest, never here.
  */
@@ -38,7 +38,16 @@ export async function complete(ctx: Ctx, ownerId: string, key: string, kind: "im
         : await one<{ author_id: string }>(ctx.db.get("content"), "SELECT author_id FROM posts WHERE id = ? AND instr(media, ?) > 0", target.id, JSON.stringify(key));
     if (!row || !(await accounts.canManage(ctx, ownerId, row.author_id))) throw new AppError("forbidden");
   }
+  // Videos are scanned by their poster frame once transcoding has produced it (see the transcode job).
   if (kind === "video" && target) await ctx.jobs.dispatch({ type: "media.transcode", key, ownerId, target: target.type, refId: target.id });
-  else await ctx.jobs.dispatch({ type: "media.image", key, ownerId });
-  await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: key });
+  else if (kind === "image") {
+    await ctx.jobs.dispatch({ type: "media.image", key, ownerId });
+    await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: key });
+  }
+}
+
+/** Result of the media.image job: pixel size read by the Images binding, or null when the file is not a readable image */
+export async function recordImage(ctx: Ctx, key: string, info: { width: number; height: number } | null): Promise<void> {
+  if (info) await run(ctx.db.get("content"), "UPDATE media SET status = 'ready', width = ?, height = ? WHERE key = ?", info.width, info.height, key);
+  else await run(ctx.db.get("content"), "UPDATE media SET status = 'failed' WHERE key = ?", key);
 }

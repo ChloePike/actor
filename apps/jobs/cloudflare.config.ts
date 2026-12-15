@@ -45,6 +45,8 @@ export const worker = defineWorker({
     USER_HUB: bindings.durableObject({ worker: realtime, exportName: "UserHub" }),
     CONVERSATION: bindings.durableObject({ worker: realtime, exportName: "Conversation" }),
     AI: bindings.ai(),
+    // Image metadata and the downscaled copy sent to the image classifier
+    IMAGES: bindings.images(),
     EMAIL: bindings.sendEmail(),
     MAIL_FROM: bindings.text(process.env.MAIL_FROM ?? "no-reply@example.com"),
     // "sandbox" settles instantly (local dev only); unset disables payments

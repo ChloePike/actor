@@ -106,6 +106,7 @@ export const contentRoutes = router()
     viewerOf(c);
     return c.json(await stories.reel(c.get("ctx"), c.req.param("username")));
   })
+  .get("/stories/:id/viewers", async (c) => c.json(await stories.viewers(c.get("ctx"), viewerOf(c).id, c.req.param("id"), c.req.query("cursor"), limitOf(c))))
   .put("/stories/:id/seen", async (c) => {
     await stories.markSeen(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.body(null, 204);

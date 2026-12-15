@@ -72,6 +72,12 @@ export interface StoryReelView {
   canManage: boolean;
 }
 
+/** GET /stories/:id/viewers (managers of the author only), most recent first */
+export interface StoryViewerView {
+  account: AccountSummary;
+  viewedAt: string;
+}
+
 /** Stories posted in the last 24 hours against the tier's daily cap */
 export interface StoryQuotaView {
   limit: number;

@@ -1,29 +1,56 @@
 import type { Job } from "@app/core";
 import { one } from "@app/db";
-import { workersAiModerator } from "../adapters/ai.ts";
+import { blockingLabels, logBlock, markMediaClean, scanSource, takeDownMedia } from "@app/domain/moderation";
+import { workersAiImageModerator, workersAiModerator } from "../adapters/ai.ts";
 import { jobCtx } from "../ctx.ts";
 
+/** Longest side of the copy sent to the image classifier; keeps the base64 payload small */
+const SCAN_SIZE = 768;
+
 /**
- * AI review. NSFW is allowed (publishers flag it themselves), so this only blocks what the
- * moderation model marks unsafe. User-created Characters must pass before going live.
+ * AI review. NSFW is allowed (publishers flag it themselves), so content is blocked only when a label crosses its
+ * threshold in admin config (moderation.thresholds). User-created Characters must pass before going live.
  */
 export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan" }>): Promise<void> {
   const ctx = jobCtx(env);
+  if (job.subject === "media") {
+    const src = await scanSource(ctx, job.id);
+    if (!src) return;
+    const obj = await env.MEDIA.get(src.imageKey);
+    if (!obj) return;
+    // The Images binding decodes and resizes outside this Worker and returns base64, so no pixels are handled here.
+    const small = await env.IMAGES.input(obj.body)
+      .transform({ width: SCAN_SIZE, height: SCAN_SIZE, fit: "scale-down" })
+      .output({ format: "image/jpeg", quality: 80, anim: false });
+    const dataUrl = `data:image/jpeg;base64,${await new Response(small.image({ encoding: "base64" })).text()}`;
+    const mod = workersAiImageModerator(env, await ctx.config.get("ai.image_moderation_model", "@cf/meta/llama-4-scout-17b-16e-instruct"));
+    const blocked = await blockingLabels(ctx, await mod.check({ kind: "image", content: dataUrl }));
+    if (blocked.length) await takeDownMedia(ctx, job.id, blocked);
+    else await markMediaClean(ctx, job.id);
+    return;
+  }
   const mod = workersAiModerator(env, await ctx.config.get("ai.moderation_model", "@cf/meta/llama-guard-3-8b"));
   if (job.subject === "character") {
-    const c = await one<{ persona: string; greeting: string }>(env.DB_CORE, "SELECT persona, greeting FROM characters WHERE account_id = ?", job.id);
+    const c = await one<{ persona: string; greeting: string; owner_id: string | null }>(
+      env.DB_CORE,
+      "SELECT c.persona, c.greeting, a.owner_id FROM characters c JOIN accounts a ON a.id = c.account_id WHERE c.account_id = ?",
+      job.id,
+    );
     if (!c) return;
-    const r = await mod.check({ kind: "text", content: `${c.persona}\n\n${c.greeting}` });
+    const blocked = await blockingLabels(ctx, await mod.check({ kind: "text", content: `${c.persona}\n\n${c.greeting}` }));
     await env.DB_CORE.prepare("UPDATE characters SET review_status = ?, review_note = ?, updated_at = ? WHERE account_id = ?")
-      .bind(r.allowed ? "approved" : "rejected", r.labels.join(",") || null, Date.now(), job.id)
+      .bind(blocked.length ? "rejected" : "approved", blocked.join(",") || null, Date.now(), job.id)
       .run();
+    if (blocked.length) await logBlock(ctx, "character", job.id, c.owner_id, blocked);
     return;
   }
   if (job.subject === "post") {
-    const p = await one<{ text: string }>(env.DB_CONTENT, "SELECT text FROM posts WHERE id = ?", job.id);
+    const p = await one<{ text: string; author_id: string }>(env.DB_CONTENT, "SELECT text, author_id FROM posts WHERE id = ?", job.id);
     if (!p?.text) return;
-    const r = await mod.check({ kind: "text", content: p.text });
-    if (!r.allowed) await env.DB_CONTENT.prepare("UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ?").bind(Date.now(), job.id).run();
+    const blocked = await blockingLabels(ctx, await mod.check({ kind: "text", content: p.text }));
+    if (!blocked.length) return;
+    await env.DB_CONTENT.prepare("UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ?").bind(Date.now(), job.id).run();
+    await logBlock(ctx, "post", job.id, p.author_id, blocked);
   }
-  // Media and message scanning plug in here once an image classifier is chosen.
+  // Message scanning plugs in here.
 }

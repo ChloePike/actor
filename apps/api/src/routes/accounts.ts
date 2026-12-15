@@ -3,6 +3,7 @@ import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as graph from "@app/domain/graph";
 import * as posts from "@app/domain/posts";
+import * as stories from "@app/domain/stories";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
 import { viewerOf } from "../lib/guards.ts";
@@ -50,7 +51,10 @@ export const accountRoutes = router()
     const a = await resolve(ctx, c.req.param("username"));
     const summary = (await accounts.summaries(ctx, [a.id])).get(a.id);
     if (!summary) throw new AppError("not_found");
-    const followed = ctx.viewer ? (await graph.isFollowing(ctx, ctx.viewer.id, [a.id])).has(a.id) : false;
+    const [followed, ring] = await Promise.all([
+      ctx.viewer ? graph.isFollowing(ctx, ctx.viewer.id, [a.id]).then((s) => s.has(a.id)) : false,
+      stories.ringOf(ctx, a),
+    ]);
     return c.json({
       ...summary,
       bio: a.bio,
@@ -59,6 +63,7 @@ export const accountRoutes = router()
       isPrivate: !!a.is_private,
       viewer: { following: followed, isSelf: ctx.viewer?.id === a.id },
       createdAt: new Date(a.created_at).toISOString(),
+      stories: ring,
     } satisfies ProfileView);
   })
   .get("/u/:username/posts", async (c) => {
