@@ -1,6 +1,6 @@
-import { BLUE_TIER, isPayoutAddress, type Catalog, type CheckoutView, type CreatorStatus, type LedgerEntry, type OrderItem, type PayoutList, type PayoutMethodView, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type Plan, type PointsBalance, type PublicConfig, type StableToken, type SubscriptionView, type TierEntitlements } from "@app/contracts";
+import { BLUE_TIER, isPayoutAddress, type Catalog, type CheckoutView, type CreatorStatus, type EarningsSummary, type LedgerEntry, type OrderItem, type PayoutList, type PayoutMethodView, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type Plan, type PointsBalance, type PublicConfig, type StableToken, type SubscriptionView, type TierEntitlements } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, EmptyState, Icon, MenuRow, Points, Skeleton, Tabs, TextField, VerifiedBadge, type IconName } from "@app/ui";
+import { Avatar, Button, Chip, EmptyState, Icon, MenuRow, Points, Skeleton, Tabs, TextField, VerifiedBadge, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -341,6 +341,7 @@ export function Wallet() {
                   <span className="muted" style={{ fontSize: 13 }}>{`${t("wallet.hold.days", { n: d.hold.days })} \u00b7 ${t(`wallet.hold.reason.${d.hold.reason}`)}`}</span>
                 </div>
                 <WithdrawForm accountId={account} available={d.earnings.available} networks={d.networks} />
+                {account ? null : <EarningsSection />}
                 <h2 className="page-section" style={{ fontSize: 18, margin: 0 }}>{t("wallet.records")}</h2>
                 {d.items.length ? (
                   d.items.map((p) => (
@@ -361,6 +362,57 @@ export function Wallet() {
         </>
       )}
     </>
+  );
+}
+
+const EARNING_PERIODS = ["month", "lastMonth", "all"] as const;
+
+/** Board Wallet: income by kind with the platform cut for a period (UTC months), split by account; WalletEmpty before any */
+function EarningsSection() {
+  const t = useT();
+  const navigate = useNavigate();
+  const [period, setPeriod] = useState(0);
+  const key = EARNING_PERIODS[period] ?? "month";
+  const now = new Date();
+  const monthStart = (back: number) => Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - back, 1);
+  const range = [`from=${monthStart(0)}`, `from=${monthStart(1)}&to=${monthStart(0)}`, "from=0"][period];
+  const all = useApi<EarningsSummary>(["earnings", "all"], "/me/earnings?from=0");
+  const q = useApi<EarningsSummary>(["earnings", key], `/me/earnings?${range}`);
+  if (all.data && !all.data.gross) {
+    return (
+      <EmptyState icon="cash" title={t("wallet.income.emptyTitle")} text={t("wallet.income.empty")}>
+        <Button onClick={() => navigate("/settings/messaging")}>{t("wallet.income.setPricing")}</Button>
+      </EmptyState>
+    );
+  }
+  const row = (label: string, value: number, sign?: "\u2212") => (
+    <div className="row"><span className="grow muted">{label}</span><b className="tnum"><Points value={value} sign={sign} size={15} /></b></div>
+  );
+  return (
+    <section className="page-section stack">
+      <Tabs items={EARNING_PERIODS.map((p) => t(`wallet.period.${p}`))} active={period} onChange={setPeriod} />
+      <QueryView query={q} skeleton={<ListSkeleton rows={4} lines={1} avatar={0} />}>
+        {(e) => (
+          <>
+            {e.items.length ? e.items.map((x) => <div key={x.reason}>{row(t(`wallet.income.${x.reason}`), x.gross)}</div>) : <span className="muted">{t("wallet.income.none")}</span>}
+            {e.fee ? row(t("wallet.income.fee", { pct: Math.round((e.fee / e.gross) * 100) }), e.fee, "\u2212") : null}
+            {row(t(`wallet.income.net.${key}`), e.total)}
+            {e.accounts.length > 1 ? (
+              <>
+                <h3 style={{ fontSize: 15, margin: "8px 0 0" }}>{t("wallet.income.byAccount")}</h3>
+                {e.accounts.map((a) => (
+                  <div key={a.accountId} className="row" style={{ gap: 10 }}>
+                    <Avatar src={a.avatar} size={28} alt={a.displayName} />
+                    <span className="grow">{a.displayName}</span>
+                    <b className="tnum"><Points value={a.points} size={15} /></b>
+                  </div>
+                ))}
+              </>
+            ) : null}
+          </>
+        )}
+      </QueryView>
+    </section>
   );
 }
 

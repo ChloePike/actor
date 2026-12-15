@@ -108,15 +108,9 @@ export const meRoutes = router()
     return c.json(page satisfies Page<LedgerEntry>);
   })
   .get("/earnings", async (c) => {
-    const me = viewerOf(c);
     const from = Number(c.req.query("from")) || 0;
-    const to = Number(c.req.query("to")) || Number.MAX_SAFE_INTEGER;
-    const rows = await many<{ reason: string; points: number }>(
-      c.get("ctx").db.get("commerce"),
-      "SELECT reason, SUM(delta) AS points FROM points_ledger WHERE account_id = ? AND bucket = 'earnings' AND delta > 0 AND reason IN ('tip_received', 'message_received', 'unlock_earned') AND created_at >= ? AND created_at < ? GROUP BY reason ORDER BY points DESC",
-      me.id, from, to,
-    );
-    return c.json({ items: rows, total: rows.reduce((n, r) => n + r.points, 0) } satisfies EarningsSummary);
+    const to = Number(c.req.query("to")) || c.get("ctx").now + 60_000;
+    return c.json((await commerce.earningsSummary(c.get("ctx"), viewerOf(c).id, from, to)) satisfies EarningsSummary);
   })
   // A tip notification names the tip; this says what to open: the tipped Story, episode or post, or the tipper.
   .get("/tips/:id/target", async (c) => {

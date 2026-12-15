@@ -4,8 +4,8 @@
  * back. Lifecycle: requested -> approved (staff) -> sent (tx hash) | failed, or requested -> rejected.
  * Sending goes through ctx.stablecoins; in the built-in manual mode staff send from the treasury and record the hash.
  */
-import { isPayoutAddress, isTxHash, type LegacyPayoutsResult, type PayoutMethodView, type PayoutNetwork, type PayoutNetworks, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type PayoutStatus, type PayoutView, type StableToken } from "@app/contracts";
-import { AppError, newId } from "@app/core";
+import { EARNING_REASONS, isPayoutAddress, isTxHash, type EarningReason, type EarningsSummary, type LegacyPayoutsResult, type PayoutMethodView, type PayoutNetwork, type PayoutNetworks, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type PayoutStatus, type PayoutView, type StableToken } from "@app/contracts";
+import { AppError, idFloor, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
@@ -275,4 +275,39 @@ export async function rejectLegacyPayouts(ctx: Ctx): Promise<LegacyPayoutsResult
     rejected.push(r.id);
   }
   return { rejected, unresolved: rows.filter((r) => r.status !== "requested").map((r) => r.id) };
+}
+
+/**
+ * Earnings of the requester and the Characters it owns in [from, to): net per reason from the earnings credits, gross
+ * from the payer's debit of the same transfer (idem keys `<key>:earn` / `<key>:pay`). Ledger ids start with their time,
+ * so the range is an id range on the account index.
+ */
+export async function earningsSummary(ctx: Ctx, requesterId: string, from: number, to: number): Promise<EarningsSummary> {
+  const owned = await many<{ id: string; username: string; display_name: string; avatar_key: string | null; kind: string }>(
+    ctx.db.get("core"),
+    `SELECT id, username, display_name, avatar_key, kind FROM accounts WHERE id = ?1
+     UNION ALL SELECT id, username, display_name, avatar_key, kind FROM accounts INDEXED BY accounts_owner WHERE owner_id = ?1 AND kind = 'character' AND status <> 'deleted'`,
+    requesterId,
+  );
+  const rows = await many<{ account_id: string; reason: EarningReason; net: number; gross: number }>(
+    ctx.db.get("commerce"),
+    `SELECT e.account_id, e.reason, SUM(e.delta) AS net, SUM(COALESCE(-p.delta, e.delta)) AS gross
+     FROM points_ledger e INDEXED BY points_ledger_account
+     LEFT JOIN points_ledger p ON p.idem_key = substr(e.idem_key, 1, length(e.idem_key) - 5) || ':pay'
+     WHERE e.account_id IN (SELECT value FROM json_each(?1)) AND e.id >= ?2 AND e.id < ?3 AND e.bucket = 'earnings'
+       AND e.reason IN (SELECT value FROM json_each(?4))
+     GROUP BY e.account_id, e.reason`,
+    JSON.stringify(owned.map((a) => a.id)), idFloor(from), idFloor(to), JSON.stringify(EARNING_REASONS),
+  );
+  const items = EARNING_REASONS.map((reason) => {
+    const of = rows.filter((r) => r.reason === reason);
+    return { reason, points: of.reduce((n, r) => n + r.net, 0), gross: of.reduce((n, r) => n + r.gross, 0) };
+  }).filter((x) => x.gross > 0);
+  const total = items.reduce((n, x) => n + x.points, 0);
+  const gross = items.reduce((n, x) => n + x.gross, 0);
+  const accounts = owned
+    .map((a) => ({ accountId: a.id, username: a.username, displayName: a.display_name, avatar: a.avatar_key ? ctx.media.publicUrl(a.avatar_key) : null, character: a.kind === "character", points: rows.filter((r) => r.account_id === a.id).reduce((n, r) => n + r.net, 0) }))
+    .filter((a) => a.points > 0)
+    .sort((a, b) => b.points - a.points);
+  return { items, total, gross, fee: gross - total, accounts };
 }

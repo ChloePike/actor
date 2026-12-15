@@ -2865,5 +2865,20 @@
   "studio.analytics.completionChange.month": "{n}% vs last month",
   "explore.section.episodes": "Episodes that mention \"{q}\"",
   "explore.episodeHit": "{title} · Episode {n}",
-  "explore.play": "Play"
+  "explore.play": "Play",
+  "wallet.period.month": "This month",
+  "wallet.period.lastMonth": "Last month",
+  "wallet.period.all": "All",
+  "wallet.income.tip_received": "Tips",
+  "wallet.income.message_received": "Paid messages",
+  "wallet.income.unlock_earned": "Creator share",
+  "wallet.income.fee": "Platform cut {pct}%",
+  "wallet.income.net.month": "Net this month",
+  "wallet.income.net.lastMonth": "Net last month",
+  "wallet.income.net.all": "Net all time",
+  "wallet.income.byAccount": "By account",
+  "wallet.income.none": "No income in this period",
+  "wallet.income.emptyTitle": "No income yet",
+  "wallet.income.empty": "When people tip you or your Characters, or pay to message you, the points land here.",
+  "wallet.income.setPricing": "Set message pricing"
 }

@@ -2865,5 +2865,20 @@
   "studio.analytics.completionChange.month": "比上月 {n}%",
   "explore.section.episodes": "第几集里提到了“{q}”",
   "explore.episodeHit": "{title} · 第 {n} 集",
-  "explore.play": "播放"
+  "explore.play": "播放",
+  "wallet.period.month": "本月",
+  "wallet.period.lastMonth": "上月",
+  "wallet.period.all": "全部",
+  "wallet.income.tip_received": "打赏",
+  "wallet.income.message_received": "消息收费",
+  "wallet.income.unlock_earned": "创作者分成",
+  "wallet.income.fee": "平台抽成 {pct}%",
+  "wallet.income.net.month": "本月净收入",
+  "wallet.income.net.lastMonth": "上月净收入",
+  "wallet.income.net.all": "累计净收入",
+  "wallet.income.byAccount": "按账号",
+  "wallet.income.none": "这段时间没有收入",
+  "wallet.income.emptyTitle": "还没有收入",
+  "wallet.income.empty": "别人给你或你的 Character 打赏、付费发消息后，积分会进到这里。",
+  "wallet.income.setPricing": "设置消息收费"
 }

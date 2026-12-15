@@ -78,8 +78,20 @@ export interface PointsBalance {
   granted: number;
   nextExpiry: { points: number; at: number } | null;
 }
-/** GET /me/earnings?from=&to= (ms): earned points per ledger reason in the range, for the creator page's month tiles */
-export interface EarningsSummary { items: Array<{ reason: string; points: number }>; total: number }
+export const EARNING_REASONS = ["tip_received", "message_received", "unlock_earned"] as const;
+export type EarningReason = (typeof EARNING_REASONS)[number];
+/**
+ * GET /me/earnings?from=&to= (ms): what the requester and the Characters it owns earned in the range, per ledger reason.
+ * points = what reached the earnings (net), gross = what payers paid; fee = the platform's part (gross - net).
+ * accounts: net per earning account, most first.
+ */
+export interface EarningsSummary {
+  items: Array<{ reason: EarningReason; points: number; gross: number }>;
+  total: number;
+  gross: number;
+  fee: number;
+  accounts: Array<{ accountId: string; username: string; displayName: string; avatar: string | null; character: boolean; points: number }>;
+}
 /**
  * What a ledger row was for, shown instead of the bare reason: a code (i18n `points.detail.<code>`) and its params.
  * name: the other account (or the Character a generation was for); title: a series; n: pictures in a generation.

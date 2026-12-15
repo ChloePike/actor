@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { payoutQuote, setCutOverride, tip, transfer } from "./index.ts";
+import { earningsSummary, payoutQuote, setCutOverride, tip, transfer } from "./index.ts";
 
 let env: TestEnv;
 const ctx = (): Ctx => testCtx(env, null, 1_800_000_000_000);
@@ -40,5 +40,18 @@ describe("platform cuts", () => {
     expect((await payoutQuote(ctx(), "plain", 10000)).feeMinor).toBe(200);
     await setCutOverride(ctx(), "admin", "plain", "payout", 0, null);
     expect((await payoutQuote(ctx(), "plain", 10000)).feeMinor).toBe(0);
+  });
+
+  it("sums earnings per kind with the platform cut, across the owner's Characters, in a time range", async () => {
+    env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, owner_id, created_at, updated_at) VALUES ('char', 'character', 'char', 'Char', 'plain', 0, 0)").run();
+    await tip(ctx(), "fan", "plain", 100, null, null, "t1");
+    await transfer(ctx(), { payerId: "fan", payeeId: "char", points: 200, paidReason: "message_sent", earnedReason: "message_received", ref: { type: "message", id: "m" }, idemKey: "m1" });
+    await tip(testCtx(env, null, 1_700_000_000_000), "fan", "plain", 100, null, null, "old");
+
+    const s = await earningsSummary(ctx(), "plain", 1_799_000_000_000, 1_801_000_000_000);
+    expect(s.items).toEqual([{ reason: "tip_received", points: 80, gross: 100 }, { reason: "message_received", points: 140, gross: 200 }]);
+    expect(s).toMatchObject({ total: 220, gross: 300, fee: 80 });
+    expect(s.accounts.map((a) => [a.accountId, a.points])).toEqual([["char", 140], ["plain", 80]]);
+    expect((await earningsSummary(ctx(), "plain", 0, 1_801_000_000_000)).total).toBe(300);
   });
 });
