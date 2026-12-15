@@ -2,7 +2,7 @@ import { AI_IMAGE_COUNTS, AI_PROMPT_MAX, type AiGenerationView, type AiLookInfo 
 import { useT } from "@app/i18n/react";
 import { Button, Chip, Icon, Points, Skeleton, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
@@ -80,7 +80,7 @@ export function AiLook({ characterId, description, taken, room, onAdd }: { chara
           empty={null}
         >
           {(look) => (
-            <>
+            <Fragment key={look.id}>
               {look.items.map((i) => {
                 const added = taken.includes(i.key);
                 const on = chosen.some((x) => x.key === i.key);
@@ -91,7 +91,7 @@ export function AiLook({ characterId, description, taken, room, onAdd }: { chara
                   </button>
                 );
               })}
-            </>
+            </Fragment>
           )}
         </PagedList>
       </div>

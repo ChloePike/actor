@@ -1481,7 +1481,7 @@
   "chat.typingNamed": "{name} 正在输入…",
   "chat.memberCount": "{n} 位成员",
   "chat.online": "在线",
-  "chat.lastSeen": "{time}前在线",
+  "chat.lastSeen": "{time}在线",
   "chat.search": "搜索聊天记录",
   "chat.searchAll": "搜索消息",
   "chat.searchEmpty": "没有找到相关消息",

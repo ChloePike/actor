@@ -1481,7 +1481,7 @@
   "chat.typingNamed": "{name} is typing…",
   "chat.memberCount": "{n} member|{n} members",
   "chat.online": "Online",
-  "chat.lastSeen": "Active {time} ago",
+  "chat.lastSeen": "Active {time}",
   "chat.search": "Search this chat",
   "chat.searchAll": "Search messages",
   "chat.searchEmpty": "No messages found",
