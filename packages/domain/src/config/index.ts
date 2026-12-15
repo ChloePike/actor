@@ -48,6 +48,8 @@ export const CONFIG_DEFAULTS = {
   "story.ttl_hours": 24,
   /** Longest Story video; enforced at creation and again after transcoding, when the real duration is known */
   "story.max_video_seconds": 60,
+  /** Accounts with this many followers are read on demand by followers instead of fanned out on write */
+  "feed.fan_in_followers": 10_000,
   /**
    * AI moderation block thresholds: a label blocks when its score reaches the threshold; labels not listed never
    * block. NSFW ("sexual") is allowed by the spec and flagged by the publisher, so it is absent. Text verdicts carry

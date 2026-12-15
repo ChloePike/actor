@@ -82,14 +82,13 @@ export const contentRoutes = router()
     return c.body(null, 204);
   })
   // Home: "For you" is the viewer's ranked list cached in their UserHub (one DO call per page, D1 and Vectorize only on
-  // a refill); "Following" is the UserHub timeline (one DO call) hydrated from replicas.
+  // a refill); "Following" is the UserHub timeline (one DO call) plus fan-in of large accounts, hydrated from replicas.
   .get("/feed/for-you", async (c) => c.json(await recommend.forYou(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
   .get("/feed/following", async (c) => {
-    const hub = c.env.USER_HUB.getByName(viewerOf(c).id);
+    const me = viewerOf(c);
+    const hub = c.env.USER_HUB.getByName(me.id);
     // The timeline holds IDs only; posts that are gone or now hidden (block, mute) are topped up by collect().
-    const read = async (after: string[] | null, n: number) =>
-      (await hub.timeline(after ? { createdAt: Number(after[0]), postId: after[1] ?? "" } : null, n)).map((i) => ({ id: i.postId, key: [i.createdAt, i.postId] }));
-    return c.json(await posts.collect(c.get("ctx"), read, c.req.query("cursor"), limitOf(c)));
+    return c.json(await posts.following(c.get("ctx"), me.id, (before, n) => hub.timeline(before, n), c.req.query("cursor"), limitOf(c)));
   })
   .get("/search/posts", async (c) => c.json({ items: await posts.search(c.get("ctx"), (c.req.query("q") ?? "").slice(0, 100), limitOf(c)) }))
   .post("/stories", async (c) => {

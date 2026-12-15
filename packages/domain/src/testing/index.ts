@@ -16,7 +16,11 @@ export function d1(db: DatabaseSync) {
       bind: (...p: unknown[]) => ((params = p as SQLInputValue[]), s),
       first: async () => (db.prepare(sql).get(...params) as unknown) ?? null,
       all: async () => ({ results: db.prepare(sql).all(...params) }),
-      run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...params).changes) } }),
+      // D1 batch() returns the rows of a SELECT through run(); writes report their change count.
+      run: async () =>
+        /^\s*(SELECT|WITH)\b/i.test(sql)
+          ? { results: db.prepare(sql).all(...params), meta: { changes: 0 } }
+          : { results: [], meta: { changes: Number(db.prepare(sql).run(...params).changes) } },
     };
     return s;
   };

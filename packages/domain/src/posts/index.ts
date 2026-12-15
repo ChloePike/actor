@@ -700,3 +700,4 @@ export async function syncAuthorPrivacy(ctx: Ctx, authorId: string, chunk = PRIV
   );
   return r.meta.changes >= chunk;
 }
+export { fanInThreshold, following } from "./following.ts";
