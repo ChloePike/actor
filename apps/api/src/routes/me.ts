@@ -1,6 +1,7 @@
-import { CreateOrder, type LedgerEntry, type NotificationView, type PayoutList } from "@app/contracts";
+import { CreateOrder, InviteMember, type LedgerEntry, type NotificationView, type PayoutList } from "@app/contracts";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
+import * as characters from "@app/domain/characters";
 import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as media from "@app/domain/media";
@@ -88,7 +89,7 @@ export const meRoutes = router()
     const me = viewerOf(c);
     const input = await body(c, v.object({ accountId: v.string(), startPrice: v.pipe(v.number(), v.integer(), v.minValue(0)), perMessage: v.pipe(v.number(), v.integer(), v.minValue(0)), exemptFollowed: v.boolean() }));
     const ctx = c.get("ctx");
-    if (!(await accounts.canManage(ctx, me.id, input.accountId))) return c.json({ error: { code: "forbidden", message: "forbidden" } }, 403);
+    if (!(await accounts.canConfigure(ctx, me.id, input.accountId))) return c.json({ error: { code: "forbidden", message: "forbidden" } }, 403);
     if (input.startPrice > 0 || input.perMessage > 0) await creator.requireCreator(ctx, me.id);
     await run(
       ctx.db.get("core"),
@@ -113,11 +114,25 @@ export const meRoutes = router()
     await media.complete(c.get("ctx"), me.id, input.key, input.kind, input.target ?? null);
     return c.body(null, 204);
   })
-  .get("/characters", async (c) => {
-    const me = viewerOf(c);
-    const ids = await many<{ id: string }>(c.get("ctx").db.get("core"), "SELECT id FROM accounts WHERE owner_id = ? AND status <> 'deleted' ORDER BY id", me.id);
-    const s = await accounts.summaries(c.get("ctx"), ids.map((r) => r.id));
-    return c.json({ items: ids.map((r) => s.get(r.id)).filter(Boolean) });
+  .get("/characters", async (c) => c.json({ items: await characters.studio(c.get("ctx"), viewerOf(c).id) }))
+  .get("/agency/members", async (c) => c.json({ items: await characters.members(c.get("ctx"), viewerOf(c).id) }))
+  .post("/agency/members", async (c) => {
+    const input = await body(c, InviteMember);
+    await characters.invite(c.get("ctx"), viewerOf(c).id, input.username, input.role);
+    return c.body(null, 204);
+  })
+  .delete("/agency/members/:memberId", async (c) => {
+    await characters.removeMember(c.get("ctx"), viewerOf(c).id, c.req.param("memberId"));
+    return c.body(null, 204);
+  })
+  .get("/agency/invites", async (c) => c.json({ items: await characters.invites(c.get("ctx"), viewerOf(c).id) }))
+  .post("/agency/invites/:agencyId/accept", async (c) => {
+    await characters.accept(c.get("ctx"), viewerOf(c).id, c.req.param("agencyId"));
+    return c.body(null, 204);
+  })
+  .delete("/agency/invites/:agencyId", async (c) => {
+    await characters.leave(c.get("ctx"), viewerOf(c).id, c.req.param("agencyId"));
+    return c.body(null, 204);
   })
   .post("/export", async (c) => {
     await c.get("ctx").jobs.dispatch({ type: "export.account", accountId: viewerOf(c).id });

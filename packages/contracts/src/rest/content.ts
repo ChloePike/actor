@@ -18,6 +18,8 @@ export const CreatePost = v.object({
   /** Publish as: yourself or a Character you manage */
   asAccountId: v.optional(v.string()),
   scheduledAt: v.optional(v.pipe(v.string(), v.isoTimestamp())),
+  /** Save to the content queue's drafts instead of publishing */
+  draft: v.optional(v.boolean(), false),
 });
 
 export const CreateStory = v.object({

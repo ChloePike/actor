@@ -33,7 +33,7 @@ export default function Notifications() {
           d.items
             .filter((i) => !kinds || kinds.includes(i.kind))
             .map((i) => (
-              <Link key={i.id} to={i.kind === "follow" && i.actor ? `/u/${i.actor.username}` : `/p/${i.subjectId}`} className="list-row" style={{ fontWeight: i.read ? 400 : 600 }}>
+              <Link key={i.id} to={i.kind === "agency_invite" ? "/studio" : i.kind === "follow" && i.actor ? `/u/${i.actor.username}` : `/p/${i.subjectId}`} className="list-row" style={{ fontWeight: i.read ? 400 : 600 }}>
                 <Avatar src={i.actor?.avatar} size={40} alt={i.actor?.displayName} />
                 <span className="grow">{t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor?.displayName ?? "" })}</span>
                 <span className="muted" style={{ fontSize: 13 }}>{relativeTime(i.createdAt)}</span>

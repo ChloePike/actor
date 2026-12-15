@@ -7,6 +7,7 @@ export type ErrorCode =
   | "rate_limited"
   | "payment_required"
   | "story_limit"
+  | "tier_required"
   | "creator_program_required"
   | "age_restricted"
   | "internal";
@@ -20,6 +21,7 @@ const STATUS: Record<ErrorCode, number> = {
   rate_limited: 429,
   payment_required: 402,
   story_limit: 402,
+  tier_required: 402,
   creator_program_required: 403,
   age_restricted: 403,
   internal: 500,

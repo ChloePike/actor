@@ -29,3 +29,14 @@ export function shortDate(ms: number, locale = document.documentElement.lang || 
 export function compactNumber(n: number, locale = document.documentElement.lang || undefined): string {
   return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
+
+/** Planned publish time in the content queue ("Wed, Dec 16, 21:00") */
+export function plannedTime(ms: number, locale = document.documentElement.lang || undefined): string {
+  return new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(ms);
+}
+
+/** Value for <input type="datetime-local"> in the viewer's time zone */
+export function localInputValue(ms: number): string {
+  const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
+  return d.toISOString().slice(0, 16);
+}

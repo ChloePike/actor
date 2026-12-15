@@ -24,6 +24,7 @@ export const contentRoutes = router()
       replyTo: input.replyTo,
       quoteOf: input.quoteOf,
       scheduledAt: input.scheduledAt ? Date.parse(input.scheduledAt) : undefined,
+      draft: input.draft,
     });
     return c.json({ id }, 201);
   })
