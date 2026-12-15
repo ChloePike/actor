@@ -189,3 +189,4 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
   await run(ctx.db.get("core"), `UPDATE accounts SET ${sets.join(", ")} WHERE id = ?`, ...vals);
   await ctx.jobs.dispatch({ type: "search.index", postId: `account:${targetId}` });
 }
+export * from "./admin.ts";

@@ -1,0 +1,66 @@
+import { AdminAccountQuery, SetAccountStatus, SetGoldCheck, type AdminAccountDetail } from "@app/contracts";
+import { AppError } from "@app/core";
+import * as accounts from "@app/domain/accounts";
+import * as auth from "@app/domain/auth";
+import * as commerce from "@app/domain/commerce";
+import * as creator from "@app/domain/creator";
+import * as moderation from "@app/domain/moderation";
+import { run } from "@app/db";
+import { router } from "../lib/app.ts";
+import { audit } from "../lib/audit.ts";
+import { adminOf } from "../lib/guards.ts";
+import { body, limitOf, query } from "../lib/validate.ts";
+
+export const adminAccountRoutes = router()
+  .get("/accounts", async (c) => {
+    adminOf(c, "moderator");
+    const f = query(c, AdminAccountQuery);
+    return c.json(await accounts.adminSearch(c.get("ctx"), f, limitOf(c, 50, 100)));
+  })
+  .get("/accounts/:id", async (c) => {
+    adminOf(c, "moderator");
+    const ctx = c.get("ctx");
+    const id = c.req.param("id");
+    const [a, points, cs, openReports] = await Promise.all([
+      accounts.adminDetail(ctx, id),
+      commerce.balance(ctx, id),
+      creator.status(ctx, id),
+      moderation.openReportCount(ctx, "account", id),
+    ]);
+    if (!a) throw new AppError("not_found");
+    return c.json<AdminAccountDetail>({ ...a, points, creator: cs, openReports });
+  })
+  .put("/accounts/:id/verified", async (c) => {
+    const me = adminOf(c);
+    const { verified } = await body(c, SetGoldCheck);
+    const ctx = c.get("ctx");
+    const id = c.req.param("id");
+    const db = ctx.db.primary("core");
+    const before = await accounts.adminDetail(ctx, id);
+    if (!before) throw new AppError("not_found");
+    await run(db, "UPDATE accounts SET verified = ? WHERE id = ?", verified, id);
+    // Removing gold re-derives the blue check from the subscription
+    if (!verified) await commerce.syncTier(ctx, id);
+    await audit(db, me.id, "account.verified", id, { from: before.verified, to: verified });
+    return c.body(null, 204);
+  })
+  .put("/accounts/:id/status", async (c) => {
+    const me = adminOf(c, "moderator");
+    const { status } = await body(c, SetAccountStatus);
+    const ctx = c.get("ctx");
+    const id = c.req.param("id");
+    const target = await accounts.adminDetail(ctx, id);
+    if (!target) throw new AppError("not_found");
+    if (id === me.id || (target.role && me.role !== "admin")) throw new AppError("forbidden");
+    // Pending and deleted accounts keep their lifecycle state
+    if (target.status !== "active" && target.status !== "suspended") throw new AppError("conflict");
+    const db = ctx.db.primary("core");
+    await run(db, "UPDATE accounts SET status = ?, updated_at = ? WHERE id = ?", status, ctx.now, id);
+    if (status === "suspended") {
+      const sids = await auth.revokeAllSessions(ctx, id);
+      const hub = c.env.USER_HUB.getByName(id);
+      await Promise.all(sids.map((sid) => hub.disconnectSession(sid)));
+    }
+    await audit(db, me.id, "account.status", id, { from: target.status, to: status });
+    return c.body(null, 204);
+  });
