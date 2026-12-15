@@ -40,8 +40,8 @@ test.describe("drama", () => {
     const watch = await as(viewer);
     await watch.goto(`/s/${seriesId}`);
     await expect(watch.getByRole("heading", { name: title })).toBeVisible();
-    await watch.getByRole("button", { name: exact("drama.follow") }).click();
-    await expect(watch.getByRole("button", { name: exact("drama.unfollow") })).toBeVisible();
+    await watch.getByRole("main").getByRole("button", { name: exact("drama.follow") }).click();
+    await expect(watch.getByRole("main").getByRole("button", { name: exact("drama.unfollow") })).toBeVisible();
     await watch.getByRole("button", { name: new RegExp(`^${t("drama.unlockSeries")}`) }).click();
     await expect(watch.getByRole("button", { name: new RegExp(`^${t("drama.unlockSeries")}`) })).toHaveCount(0);
     await expect.poll(async () => (await viewer.api<{ balance: number }>("GET", "/me/points")).balance).toBe(balance - 150);
