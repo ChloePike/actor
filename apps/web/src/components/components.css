@@ -607,3 +607,6 @@ button.notice { border-width: 0 0 1px; background: none; color: inherit; font: i
 .feed-offline { position: sticky; bottom: 16px; z-index: 4; margin: 0 16px 16px; padding: 12px 16px; border-radius: 12px; background: var(--primary); color: var(--on-primary); display: flex; align-items: center; gap: 12px; }
 .feed-offline .link-button { color: inherit; font-weight: 700; }
 @media (max-width: 699px) { .feed-offline { bottom: 76px; } }
+.post-sound { gap: 4px; margin: 8px 0 0; padding: 4px 8px 4px 4px; border: 1px solid var(--line); border-radius: 12px; }
+.post-sound .chat__card { display: flex; min-width: 0; color: inherit; text-decoration: none; }
+.post-page__reply-policy { gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }

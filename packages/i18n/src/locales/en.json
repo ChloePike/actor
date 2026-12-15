@@ -2823,5 +2823,13 @@
   "share.repost": "Repost to my profile",
   "share.reposted": "Reposted",
   "share.toStory": "Post to Story",
-  "share.toStoryDone": "Posted to your Story"
+  "share.toStoryDone": "Posted to your Story",
+  "compose.replyPolicy": "Who can reply",
+  "compose.replyPolicy.everyone": "Everyone",
+  "compose.replyPolicy.following": "People you follow",
+  "compose.replyPolicy.mentioned": "Only people you mention",
+  "compose.addSound": "Add music",
+  "compose.soundRemove": "Remove music",
+  "post.replyPolicy.following": "People @{username} follows can reply",
+  "post.replyPolicy.mentioned": "Only people @{username} mentioned can reply"
 }

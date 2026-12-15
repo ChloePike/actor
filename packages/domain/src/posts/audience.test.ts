@@ -293,3 +293,23 @@ describe("mentions on edit", () => {
     expect(mentions()).toEqual([]);
   });
 });
+
+describe("who can reply", () => {
+  it("admits the people the author follows or mentions, and the author's managers, down the whole thread", async () => {
+    env.core.prepare("INSERT INTO follows (follower_id, followee_id, created_at) VALUES ('mira', 'carol', 0)").run();
+    const fol = await say("mira", "followed only", { replyPolicy: "following" });
+    await expect(say("bobby", "hi", { replyTo: fol })).rejects.toMatchObject({ code: "reply_restricted" });
+    const r1 = await say("carol", "hi", { replyTo: fol, replyPolicy: "everyone" });
+    // A reply carries the root's policy, and replying under it is gated by the root too
+    expect((await posts.hydrate(ctx("bobby"), [r1]))[0]!.replyPolicy).toBe("following");
+    await expect(say("bobby", "hey", { replyTo: r1 })).rejects.toMatchObject({ code: "reply_restricted" });
+    await say("alice", "as the owner", { replyTo: r1 });
+    expect((await posts.detail(ctx("bobby"), fol)).canReply).toBe(false);
+    expect((await posts.detail(ctx("carol"), fol)).canReply).toBe(true);
+
+    const men = await say("mira", "hey @dave", { replyPolicy: "mentioned" });
+    await expect(say("carol", "hi", { replyTo: men })).rejects.toMatchObject({ code: "reply_restricted" });
+    await say("dave", "hi", { replyTo: men });
+    expect(await posts.canReply(ctx(null), men, "dave")).toBe(true);
+  });
+});

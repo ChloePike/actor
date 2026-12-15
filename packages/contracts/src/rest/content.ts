@@ -13,6 +13,9 @@ export const MediaInput = v.object({
 /** Who can see a post: anyone, approved followers, or only the author (and the accounts that manage it) */
 export const POST_VISIBILITIES = ["public", "followers", "private"] as const;
 export type PostVisibility = (typeof POST_VISIBILITIES)[number];
+/** Who can reply to a post: everyone, accounts its author follows, or accounts its text @mentions (the author always can) */
+export const REPLY_POLICIES = ["everyone", "following", "mentioned"] as const;
+export type ReplyPolicy = (typeof REPLY_POLICIES)[number];
 
 /** Images per post */
 export const POST_MEDIA_MAX = 4;
@@ -41,6 +44,10 @@ export const CreatePost = v.object({
   nsfw: v.optional(v.boolean(), false),
   /** Replies take their parent's audience and ignore this */
   visibility: v.optional(v.picklist(POST_VISIBILITIES), "public"),
+  /** Replies take their root's policy and ignore this */
+  replyPolicy: v.optional(v.picklist(REPLY_POLICIES), "everyone"),
+  /** A sound from the music picker (GET /sounds), played with the post */
+  sound: v.optional(v.string()),
   location: v.optional(PostLocation),
   /** Only with a location */
   place: v.optional(PlaceRef),
@@ -66,6 +73,8 @@ export const UpdateDraft = v.partial(
     media: PostImages,
     nsfw: v.boolean(),
     visibility: v.picklist(POST_VISIBILITIES),
+    replyPolicy: v.picklist(REPLY_POLICIES),
+    sound: v.nullable(v.string()),
     location: v.nullable(PostLocation),
     place: v.nullable(PlaceRef),
     scheduledAt: v.nullable(v.pipe(v.string(), v.isoTimestamp())),
@@ -216,6 +225,10 @@ export interface PostView {
   /** Last text edit after publishing; null if never edited */
   editedAt: string | null;
   visibility: PostVisibility;
+  /** A reply carries its root's policy */
+  replyPolicy: ReplyPolicy;
+  /** null without a sound, or when staff took it down */
+  sound: SoundView | null;
   location: string | null;
   place: PlaceRef | null;
   /** Set when this list entry is a repost: the post shown is the original, reposted by this account */
@@ -234,6 +247,8 @@ export type QuotedPostView =
 export interface PostDetailView extends PostView {
   /** The author is in the creator program and the viewer does not manage it, so the viewer can tip */
   tippable: boolean;
+  /** The viewer may reply under the thread's reply policy (false when signed out) */
+  canReply: boolean;
 }
 
 /** A draft or scheduled post of the viewer's own account, as the composer resumes it */
@@ -245,6 +260,8 @@ export interface DraftView {
   media: Array<MediaView & { key: string }>;
   nsfw: boolean;
   visibility: PostVisibility;
+  replyPolicy: ReplyPolicy;
+  sound: SoundView | null;
   location: string | null;
   place: PlaceRef | null;
   /** The post a draft quote quotes */

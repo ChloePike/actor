@@ -1,4 +1,4 @@
-import { POST_VISIBILITIES, type AccountCard, type PlaceRef, type PlaceView, type PostVisibility, type PublicConfig, type TopicView } from "@app/contracts";
+import { POST_VISIBILITIES, REPLY_POLICIES, type ReplyPolicy, type AccountCard, type PlaceRef, type PlaceView, type PostVisibility, type PublicConfig, type TopicView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import type { IconName } from "@app/ui";
 import { Avatar, Button, Icon, MenuRow, NameLine, Sheet, TextField } from "@app/ui";
@@ -45,6 +45,21 @@ export function TokenSuggestions({ token, onPick }: { token: { trigger: "@" | "#
     <div role="listbox" aria-label={t("compose.suggestions")} style={{ border: "1px solid var(--line)", borderRadius: 12, overflow: "hidden" }}>
       {rows}
     </div>
+  );
+}
+
+export const REPLY_POLICY_ICON: Record<ReplyPolicy, IconName> = { everyone: "language", following: "people", mentioned: "at-sign" };
+
+/** Board Compose "who can reply"; replies follow their thread's root */
+export function ReplyPolicySheet({ value, onChange, onClose }: { value: ReplyPolicy; onChange: (v: ReplyPolicy) => void; onClose: () => void }) {
+  const t = useT();
+  return createPortal(
+    <Sheet title={t("compose.replyPolicy")} onClose={onClose}>
+      {REPLY_POLICIES.map((v) => (
+        <ChoiceRow key={v} label={t(`compose.replyPolicy.${v}`)} selected={v === value} onSelect={() => (onChange(v), onClose())} />
+      ))}
+    </Sheet>,
+    document.body,
   );
 }
 

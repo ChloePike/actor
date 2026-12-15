@@ -1,6 +1,6 @@
 import type { PostDetailView, PostView, ProfileView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button } from "@app/ui";
+import { Button, Icon } from "@app/ui";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { PostCard, PostSkeleton } from "../components/Post.tsx";
@@ -8,6 +8,7 @@ import { Empty, ErrorView, QueryView } from "../components/States.tsx";
 import { useApi, usePaged } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { ComposeBox } from "../components/ComposeBox.tsx";
+import { REPLY_POLICY_ICON } from "../components/ComposeExtras.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
 /**
@@ -36,8 +37,14 @@ export default function PostDetail() {
         {(p) => (
           <div className="post-page">
             <PostCard key={p.id} post={p} tippable={p.tippable} variant="detail" menuSlot={slot} pinned={own && profile.data?.pinned?.id === p.id} />
-            {me && !target ? <ComposeBox replyTo={p.id} compact /> : null}
-            <Replies postId={p.id} onReply={me ? setTarget : undefined} />
+            {p.replyPolicy !== "everyone" ? (
+              <div className="post-page__reply-policy muted row" role="note">
+                <Icon name={REPLY_POLICY_ICON[p.replyPolicy]} size={16} />
+                {t(`post.replyPolicy.${p.replyPolicy}`, { username: p.author.username ?? "" })}
+              </div>
+            ) : null}
+            {me && !target && p.canReply ? <ComposeBox replyTo={p.id} compact /> : null}
+            <Replies postId={p.id} onReply={me && p.canReply ? setTarget : undefined} />
             <div style={{ height: 16 }} />
             {target ? (
               <div className="reply-dock">

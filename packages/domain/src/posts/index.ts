@@ -1,4 +1,4 @@
-import type { DraftView, MediaView, Page, PlaceRef, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab } from "@app/contracts";
+import type { DraftView, MediaView, Page, PlaceRef, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab, ReplyPolicy, SoundView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, idFloor, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -9,7 +9,8 @@ import * as creator from "../creator/index.ts";
 import * as graph from "../graph/index.ts";
 import * as media from "../media/index.ts";
 import * as moderation from "../moderation/index.ts";
-import { notifyMentions } from "./mentions.ts";
+import * as stories from "../stories/index.ts";
+import { extractMentions, notifyMentions } from "./mentions.ts";
 
 export interface PostRow {
   id: string;
@@ -23,6 +24,8 @@ export interface PostRow {
   repost_of: string | null;
   root_id: string | null;
   visibility: PostVisibility;
+  reply_policy: ReplyPolicy;
+  sound_id: string | null;
   location: string | null;
   place_id: string | null;
   lat: number | null;
@@ -36,7 +39,7 @@ export interface PostRow {
   edited_at: number | null;
 }
 
-const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, root_id, visibility, location, place_id, lat, lng, likes, replies, reposts, views, boost_until, created_at, edited_at";
+const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, root_id, visibility, reply_policy, sound_id, location, place_id, lat, lng, likes, replies, reposts, views, boost_until, created_at, edited_at";
 
 interface StoredMedia {
   key: string;
@@ -63,6 +66,9 @@ export interface CreatePostInput {
   replyTo?: string;
   quoteOf?: string;
   visibility?: PostVisibility;
+  replyPolicy?: ReplyPolicy;
+  /** A sound the author may see (GET /sounds) */
+  sound?: string;
   location?: string;
   /** A place picked from the place search; kept only with a location */
   place?: PlaceRef;
@@ -83,11 +89,16 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
   const id = newId(ctx.now);
   let rootId: string | null = null;
   let visibility = input.visibility ?? "public";
+  let replyPolicy = input.replyPolicy ?? "everyone";
   if (input.replyTo) {
     const parent = await visiblePost(ctx, input.replyTo, input.authorId);
     rootId = parent.root_id ?? parent.id;
     visibility = parent.visibility;
+    const root = await replyGate(ctx, rootId, input.authorId);
+    if (!root.allowed) throw new AppError("reply_restricted");
+    replyPolicy = root.policy;
   }
+  if (input.sound) await stories.sound(ctx, input.sound);
   if (input.quoteOf && (await visiblePost(ctx, input.quoteOf, input.authorId)).visibility !== "public") throw new AppError("forbidden");
   const planned = input.scheduledAt && input.scheduledAt > ctx.now ? input.scheduledAt : null;
   const status = input.draft ? "draft" : planned ? "scheduled" : "published";
@@ -102,8 +113,8 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
   try {
     await run(
       db,
-      `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, visibility, location, place_id, lat, lng, author_private, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, visibility, reply_policy, sound_id, location, place_id, lat, lng, author_private, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       input.authorId,
       actorId === input.authorId ? null : actorId,
@@ -117,6 +128,8 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
       status,
       planned,
       visibility,
+      replyPolicy,
+      input.sound ?? null,
       input.location?.trim() || null,
       ...placeCols(input.location, input.place),
       await authorPrivate(ctx, input.authorId),
@@ -185,10 +198,13 @@ export async function createGenerated(
   const id = newId(ctx.now);
   // A comment or a quote: the same gate, of a post the Character can see.
   const rootId = input.replyTo ? await visiblePost(ctx, input.replyTo, authorId).then((parent) => parent.root_id ?? parent.id) : null;
+  const gate = rootId ? await replyGate(ctx, rootId, authorId) : null;
+  if (gate && !gate.allowed) throw new AppError("reply_restricted");
+  const replyPolicy = gate?.policy ?? "everyone";
   if (input.quoteOf) await visiblePost(ctx, input.quoteOf, authorId);
   await run(
     ctx.db.get("content"),
-    "INSERT INTO posts (id, author_id, kind, text, media, nsfw, reply_to, root_id, quote_of, status, review, ai_status, publish_at, author_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO posts (id, author_id, kind, text, media, nsfw, reply_to, root_id, quote_of, reply_policy, status, review, ai_status, publish_at, author_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
     id,
     authorId,
     input.replyTo ? "reply" : input.quoteOf ? "quote" : "post",
@@ -198,6 +214,7 @@ export async function createGenerated(
     input.replyTo ?? null,
     rootId,
     input.quoteOf ?? null,
+    replyPolicy,
     input.review ? 1 : 0,
     input.review ? null : "pending",
     input.review ? ctx.now : null,
@@ -374,6 +391,29 @@ async function visiblePost(ctx: Ctx, postId: string, viewerId: string | null): P
   return p;
 }
 
+/**
+ * The thread's reply policy and whether the account may reply under it: the root's author and the people who run it
+ * always may; "following" admits accounts the root's author follows, "mentioned" accounts its text @mentions.
+ */
+async function replyGate(ctx: Ctx, rootId: string, accountId: string): Promise<{ policy: ReplyPolicy; allowed: boolean }> {
+  const root = await one<{ author_id: string; reply_policy: ReplyPolicy; text: string }>(ctx.db.get("content"), "SELECT author_id, reply_policy, text FROM posts WHERE id = ?", rootId);
+  if (!root) throw new AppError("not_found");
+  const policy = root.reply_policy;
+  if (policy === "everyone" || (await accounts.canManage(ctx, accountId, root.author_id))) return { policy, allowed: true };
+  if (policy === "following") {
+    const f = await one(ctx.db.get("core"), "SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followee_id = ?", root.author_id, accountId);
+    return { policy, allowed: !!f };
+  }
+  const username = (await accounts.byId(ctx, accountId))?.username;
+  return { policy, allowed: !!username && extractMentions(root.text).includes(username.toLowerCase()) };
+}
+
+/** Whether the account may reply to this post (its thread's root decides); false for unknown posts */
+export async function canReply(ctx: Ctx, postId: string, accountId: string): Promise<boolean> {
+  const p = await one<{ id: string; root_id: string | null }>(ctx.db.get("content"), "SELECT id, root_id FROM posts WHERE id = ? AND status = 'published'", postId);
+  return !!p && (await replyGate(ctx, p.root_id ?? p.id, accountId)).allowed;
+}
+
 export async function like(ctx: Ctx, accountId: string, postId: string, on: boolean): Promise<void> {
   const db = ctx.db.get("content");
   const post = on ? await visiblePost(ctx, postId, accountId) : null;
@@ -438,13 +478,15 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
   const people = [...new Set([...all, ...quotes.values()].flatMap((r) => (r.root_author ? [r.author_id, r.root_author] : [r.author_id])))];
   const viewer = ctx.viewer?.id;
   const mine = (sql: string) => (viewer && shown.length ? many<{ post_id: string }>(db, sql.replace("$IDS", placeholders(shown.length)), viewer, ...shown) : Promise.resolve([]));
-  const [authors, vis, liked, saved, reposted, filter] = await Promise.all([
+  const soundIds = [...new Set(all.flatMap((r) => (r.sound_id ? [r.sound_id] : [])))];
+  const [authors, vis, liked, saved, reposted, filter, sounds] = await Promise.all([
     accounts.summaries(ctx, people),
     graph.visibility(ctx, people),
     mine("SELECT post_id FROM likes WHERE account_id = ? AND post_id IN ($IDS)"),
     mine("SELECT post_id FROM bookmarks WHERE account_id = ? AND post_id IN ($IDS)"),
     mine("SELECT repost_of AS post_id FROM posts INDEXED BY posts_repost_once WHERE author_id = ? AND kind = 'repost' AND status = 'published' AND repost_of IN ($IDS)"),
     accounts.contentFilter(ctx),
+    soundIds.length ? stories.soundCards(ctx, soundIds) : Promise.resolve(new Map<string, SoundView>()),
   ]);
   const likedSet = new Set(liked.map((r) => r.post_id));
   const savedSet = new Set(saved.map((r) => r.post_id));
@@ -482,6 +524,8 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
       boosted: !!r.boost_until && r.boost_until > ctx.now,
       editedAt: r.edited_at ? new Date(r.edited_at).toISOString() : null,
       visibility: r.visibility,
+      replyPolicy: r.reply_policy,
+      sound: (r.sound_id && sounds.get(r.sound_id)) || null,
       location: r.location,
       place: placeOf(r),
       repostedBy: entry === r ? null : authors.get(entry.author_id)!,
@@ -910,6 +954,8 @@ export interface QueuePatch {
   /** Media, claimed like on create; ones left out are released */
   media?: StoredMedia[];
   visibility?: PostVisibility;
+  replyPolicy?: ReplyPolicy;
+  sound?: string | null;
   location?: string | null;
   /** Sent with location; a location without it is a typed label */
   place?: PlaceRef | null;
@@ -925,7 +971,8 @@ export async function updateQueued(ctx: Ctx, actorId: string, postId: string, in
   if ((patch.text !== undefined || patch.media !== undefined) && !text.trim() && !images.length) throw new AppError("bad_request", "empty post");
   if (patch.publishAt != null && patch.publishAt <= ctx.now) throw new AppError("bad_request", "publish time is in the past");
   // A reply keeps its parent's audience.
-  if (patch.visibility !== undefined && p.reply_to) throw new AppError("bad_request");
+  if ((patch.visibility !== undefined || patch.replyPolicy !== undefined) && p.reply_to) throw new AppError("bad_request");
+  if (patch.sound) await stories.sound(ctx, patch.sound);
   let stored: StoredMedia[] | null = null;
   if (patch.media) {
     // The media are the author's own: a Character's queue is edited by the people who run it.
@@ -939,6 +986,8 @@ export async function updateQueued(ctx: Ctx, actorId: string, postId: string, in
   if (patch.nsfw !== undefined) sets.push("nsfw = ?"), vals.push(patch.nsfw ? 1 : 0);
   if (patch.media !== undefined) sets.push("media = ?", "picture_gen = NULL"), vals.push(JSON.stringify(stored));
   if (patch.visibility !== undefined) sets.push("visibility = ?"), vals.push(patch.visibility);
+  if (patch.replyPolicy !== undefined) sets.push("reply_policy = ?"), vals.push(patch.replyPolicy);
+  if (patch.sound !== undefined) sets.push("sound_id = ?"), vals.push(patch.sound);
   if (patch.location !== undefined) {
     sets.push("location = ?", "place_id = ?", "lat = ?", "lng = ?");
     vals.push(patch.location?.trim() || null, ...placeCols(patch.location, patch.place));
@@ -1161,8 +1210,11 @@ export async function detail(ctx: Ctx, postId: string): Promise<PostDetailView> 
   const [p] = await hydrate(ctx, [postId], { direct: true });
   if (!p) throw new AppError("not_found");
   const viewer = ctx.viewer?.id;
-  const tippable = !!viewer && !(await accounts.canManage(ctx, viewer, p.author.id)) && (await creator.status(ctx, p.author.id)) === "approved";
-  return { ...p, tippable };
+  const [tippable, replyable] = await Promise.all([
+    viewer ? accounts.canManage(ctx, viewer, p.author.id).then(async (m) => !m && (await creator.status(ctx, p.author.id)) === "approved") : false,
+    viewer ? canReply(ctx, p.id, viewer) : false,
+  ]);
+  return { ...p, tippable, canReply: replyable };
 }
 
 /**
@@ -1195,9 +1247,9 @@ export async function setVisibility(ctx: Ctx, actorId: string, postId: string, v
 
 /** A draft or scheduled post the actor manages, for the composer to resume (generated drafts stay in the content queue) */
 export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<DraftView> {
-  const p = await one<QueueRow & { visibility: PostVisibility; location: string | null; place_id: string | null; lat: number | null; lng: number | null; quote_of: string | null; updated_at: number }>(
+  const p = await one<QueueRow & { visibility: PostVisibility; reply_policy: ReplyPolicy; sound_id: string | null; location: string | null; place_id: string | null; lat: number | null; lng: number | null; quote_of: string | null; updated_at: number }>(
     ctx.db.get("content"),
-    `SELECT ${QUEUE_COLS}, visibility, location, place_id, lat, lng, quote_of, updated_at FROM posts WHERE id = ? AND status IN ('scheduled', 'draft') AND review = 0 AND ai_status IS NULL`,
+    `SELECT ${QUEUE_COLS}, visibility, reply_policy, sound_id, location, place_id, lat, lng, quote_of, updated_at FROM posts WHERE id = ? AND status IN ('scheduled', 'draft') AND review = 0 AND ai_status IS NULL`,
     postId,
   );
   if (!p || p.status === "published") throw new AppError("not_found");
@@ -1205,6 +1257,7 @@ export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<
   const author = (await accounts.summaries(ctx, [p.author_id])).get(p.author_id);
   if (!author) throw new AppError("not_found");
   const stored = JSON.parse(p.media) as StoredMedia[];
+  const sound = p.sound_id ? ((await stories.soundCards(ctx, [p.sound_id])).get(p.sound_id) ?? null) : null;
   return {
     id: p.id,
     author,
@@ -1212,6 +1265,8 @@ export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<
     media: mediaViews(ctx, p.media).map((m, i) => ({ ...m, key: stored[i]!.key })),
     nsfw: !!p.nsfw,
     visibility: p.visibility,
+    replyPolicy: p.reply_policy,
+    sound,
     location: p.location,
     place: placeOf(p),
     quoteOf: p.quote_of,

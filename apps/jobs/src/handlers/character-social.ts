@@ -57,6 +57,7 @@ export async function comment(env: Env, job: Extract<Job, { type: "character.com
   const root = await one<{ root_id: string | null }>(env.DB_CONTENT, "SELECT root_id FROM posts WHERE id = ?", job.postId);
   if (!job.quote && (await characters.threadTurns(ctx, job.characterId, root?.root_id ?? job.postId)) >= limits.threadTurns) return;
   if (await one(env.DB_CORE, "SELECT 1 AS x FROM blocks WHERE kind = 'block' AND ((account_id = ?1 AND target_id = ?2) OR (account_id = ?2 AND target_id = ?1))", post.author.id, job.characterId)) return;
+  if (!job.quote && !(await posts.canReply(ctx, job.postId, job.characterId))) return;
   const kind = job.quote ? "quote" : reason === "proactive" ? "comment" : "reply";
   const cap = kind === "quote" ? limits.quotesPerDay : kind === "comment" ? limits.commentsPerDay : limits.repliesPerDay;
   if (!(await characters.mayAct(ctx, job.characterId, kind, cap, p.time_zone))) return;

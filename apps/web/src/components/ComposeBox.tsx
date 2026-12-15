@@ -1,4 +1,4 @@
-import { POST_MEDIA_MAX, type DraftView, type PlaceRef, type PostDetailView, type PostVisibility, type StudioCharacter } from "@app/contracts";
+import { POST_MEDIA_MAX, type ReplyPolicy, type SoundView, type DraftView, type PlaceRef, type PostDetailView, type PostVisibility, type StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Dialog, Icon, IconButton, NameLine, NsfwMask, Sheet, Switch, type IconName } from "@app/ui";
@@ -15,7 +15,9 @@ import { probe, upload, type UploadedMedia } from "../lib/upload.ts";
 import { type AiPick, AiImageTool } from "./AiImage.tsx";
 import { CopyAssist } from "./CopyAssist.tsx";
 import { ImageEditor } from "./ImageEditor.tsx";
-import { LocationSheet, ScheduleSheet, TokenSuggestions, tokenAt, VISIBILITY_ICON, VisibilitySheet } from "./ComposeExtras.tsx";
+import { LocationSheet, REPLY_POLICY_ICON, ReplyPolicySheet, ScheduleSheet, TokenSuggestions, tokenAt, VISIBILITY_ICON, VisibilitySheet } from "./ComposeExtras.tsx";
+import { PostSound } from "./SoundCard.tsx";
+import { SoundPicker } from "./SoundPicker.tsx";
 import { QuoteCard } from "./QuoteCard.tsx";
 import { AccountSheet } from "./AccountSwitcher.tsx";
 
@@ -42,7 +44,7 @@ interface Picked {
   uploaded?: UploadedMedia;
 }
 
-type Sheet = "visibility" | "location" | "schedule" | "aiImage" | "aiCopy" | null;
+type Sheet = "visibility" | "replyPolicy" | "sound" | "location" | "schedule" | "aiImage" | "aiCopy" | null;
 
 /** A GIF would lose its animation on the canvas */
 const editable = (im: Picked) => !!im.file && im.file.type !== "image/gif";
@@ -77,6 +79,8 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
   const [text, setText] = useState("");
   const [nsfw, setNsfw] = useState(!!ai?.nsfw || (!compact && !acting && !!me?.nsfwAccount));
   const [visibility, setVisibility] = useState<PostVisibility>("public");
+  const [replyPolicy, setReplyPolicy] = useState<ReplyPolicy>("everyone");
+  const [sound, setSound] = useState<SoundView | null>(null);
   const [location, setLocation] = useState("");
   const [place, setPlace] = useState<PlaceRef | null>(null);
   const [quoted, setQuoted] = useState(quoteOf ?? null);
@@ -92,8 +96,8 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
   const files = useRef<HTMLInputElement>(null);
   // Set once a submit succeeded, so the navigation that follows is not held back.
   const finished = useRef(false);
-  const snapshot = JSON.stringify([asId, text, nsfw, visibility, location, place?.id, scheduledAt, images.map((im) => im.id)]);
-  const [baseline, setBaseline] = useState(() => JSON.stringify([asId, "", nsfw, visibility, location, place?.id, scheduledAt, []]));
+  const snapshot = JSON.stringify([asId, text, nsfw, visibility, replyPolicy, sound?.id, location, place?.id, scheduledAt, images.map((im) => im.id)]);
+  const [baseline, setBaseline] = useState(() => JSON.stringify([asId, "", nsfw, visibility, replyPolicy, sound?.id, location, place?.id, scheduledAt, []]));
 
   const loaded = draft.data;
   useEffect(() => {
@@ -102,13 +106,15 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
     setText(loaded.text);
     setNsfw(loaded.nsfw);
     setVisibility(loaded.visibility);
+    setReplyPolicy(loaded.replyPolicy);
+    setSound(loaded.sound);
     setLocation(loaded.location ?? "");
     setPlace(loaded.place);
     setQuoted(loaded.quoteOf);
     setScheduledAt(loaded.publishAt ? Date.parse(loaded.publishAt) : null);
     setImages(loaded.media.map((m) => ({ id: m.key, preview: m.poster ?? m.url, uploaded: { key: m.key, kind: m.kind, width: m.width, height: m.height } })));
     const author = loaded.author.id === me?.id ? null : loaded.author.id;
-    setBaseline(JSON.stringify([author, loaded.text, loaded.nsfw, loaded.visibility, loaded.location ?? "", loaded.place?.id, loaded.publishAt ? Date.parse(loaded.publishAt) : null, loaded.media.map((m) => m.key)]));
+    setBaseline(JSON.stringify([author, loaded.text, loaded.nsfw, loaded.visibility, loaded.replyPolicy, loaded.sound?.id, loaded.location ?? "", loaded.place?.id, loaded.publishAt ? Date.parse(loaded.publishAt) : null, loaded.media.map((m) => m.key)]));
   }, [loaded, me?.id]);
 
   const unsaved = !compact && !replyTo && (!!text.trim() || images.length > 0) && snapshot !== baseline;
@@ -127,7 +133,7 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
       }
       const when = scheduledAt ? new Date(scheduledAt).toISOString() : null;
       if (draftId) {
-        await api(`/drafts/${draftId}`, { method: "PATCH", body: { text, nsfw, media, visibility, location: location || null, place: location ? place : null, scheduledAt: when } });
+        await api(`/drafts/${draftId}`, { method: "PATCH", body: { text, nsfw, media, visibility, replyPolicy, sound: sound?.id ?? null, location: location || null, place: location ? place : null, scheduledAt: when } });
         if (mode === "posted") await api(`/drafts/${draftId}/publish`, { method: "POST" });
         return;
       }
@@ -142,6 +148,7 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
           asAccountId: asId ?? undefined,
           draft: mode === "draft",
           visibility,
+          ...(replyTo ? {} : { replyPolicy, sound: sound?.id }),
           location: location || undefined,
           place: (location && place) || undefined,
           scheduledAt: when ?? undefined,
@@ -155,6 +162,7 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
       setImages([]);
       setLocation("");
       setPlace(null);
+      setSound(null);
       setScheduledAt(null);
       void qc.invalidateQueries({ queryKey: mode === "draft" ? ["drafts"] : replyTo ? ["replies"] : ["feed"] });
       if (draftId) void qc.invalidateQueries({ queryKey: ["drafts"] });
@@ -351,6 +359,7 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
             ))}
           </div>
         ) : null}
+        {sound ? <div className="composer__pad"><PostSound sound={sound} onRemove={() => setSound(null)} /></div> : null}
         <div className="composer__settings">
           <div className="toggle-row composer__row">
             <span className="toggle-row__icon"><Icon name="eye-off" size={18} /></span>
@@ -361,6 +370,7 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
             <Switch checked={nsfw} onChange={setNsfw} label={t("compose.nsfw")} />
           </div>
           <ComposeRow icon={VISIBILITY_ICON[visibility]} label={t("compose.visibility")} value={t(`compose.visibility.${visibility}`)} onClick={() => setSheet("visibility")} />
+          <ComposeRow icon={REPLY_POLICY_ICON[replyPolicy]} label={t("compose.replyPolicy")} value={t(`compose.replyPolicy.${replyPolicy}`)} onClick={() => setSheet("replyPolicy")} />
           <ComposeRow icon="location" label={t("compose.location")} value={location || t("compose.locationNone")} onClick={() => setSheet("location")} />
           <ComposeRow icon="calendar" label={t("compose.schedule")} value={scheduledAt ? plannedTime(scheduledAt) : t("compose.scheduleNow")} onClick={() => setSheet("schedule")} />
         </div>
@@ -368,6 +378,8 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
           <IconButton icon="images" variant="plain" label={t("compose.addImages")} disabled={images.length >= POST_MEDIA_MAX || hasVideo(images)} onClick={() => files.current?.click()} />
           <IconButton icon="character" variant="plain" label={t("compose.aiImage")} disabled={images.length >= POST_MEDIA_MAX || hasVideo(images)} onClick={() => setSheet("aiImage")} />
           <IconButton icon="sparkle" variant="plain" label={t("compose.aiCopy")} disabled={!text.trim()} onClick={() => setSheet("aiCopy")} />
+          <IconButton icon="music" variant="plain" label={t("compose.addSound")} onClick={() => setSheet("sound")} />
+          <IconButton icon="calendar" variant="plain" label={t("compose.schedule")} onClick={() => setSheet("schedule")} />
           <IconButton icon="at-sign" variant="plain" label={t("compose.mention")} onClick={() => insert("@")} />
           <IconButton icon="trend" variant="plain" label={t("compose.topic")} onClick={() => insert("#")} />
           {fileInput}
@@ -379,6 +391,15 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
       </fieldset>
       {picking ? <AccountSheet title={t("compose.chooseAccount")} current={asId} onPick={(id) => (setAsId(id), setPicking(false))} onClose={() => setPicking(false)} /> : null}
       {sheet === "visibility" ? <VisibilitySheet value={visibility} onChange={setVisibility} onClose={() => setSheet(null)} /> : null}
+      {sheet === "replyPolicy" ? <ReplyPolicySheet value={replyPolicy} onChange={setReplyPolicy} onClose={() => setSheet(null)} /> : null}
+      {sheet === "sound"
+        ? createPortal(
+            <Sheet title={t("compose.addSound")} onClose={() => setSheet(null)}>
+              <SoundPicker as={asId ?? undefined} onPick={(s) => (setSound(s), setSheet(null))} />
+            </Sheet>,
+            document.body,
+          )
+        : null}
       {sheet === "location" ? <LocationSheet value={location} onChange={(label, picked) => (setLocation(label), setPlace(picked))} onClose={() => setSheet(null)} /> : null}
       {sheet === "schedule" ? <ScheduleSheet value={scheduledAt} onChange={setScheduledAt} onClose={() => setSheet(null)} /> : null}
       {sheet === "aiImage"

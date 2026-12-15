@@ -13,6 +13,7 @@ import { VISIBILITY_ICON } from "./ComposeExtras.tsx";
 import { FollowButton } from "./AccountRow.tsx";
 import { LikeButton } from "./Like.tsx";
 import { SharePost } from "./SharePost.tsx";
+import { PostSound } from "./SoundCard.tsx";
 import { PostMenu, type PostGone } from "./PostMenu.tsx";
 import { QuoteCard } from "./QuoteCard.tsx";
 import { TipSheet } from "./TipSheet.tsx";
@@ -373,6 +374,7 @@ export function PostCard({
       {place}
       {body}
       <Media post={post} />
+      {post.sound ? <PostSound sound={post.sound} /> : null}
       {post.quote ? <QuoteCard quote={post.quote} /> : null}
       {detail ? (
         <div className="post__stamp">
