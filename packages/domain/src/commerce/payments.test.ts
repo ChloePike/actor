@@ -4,7 +4,7 @@ import { manualStablecoinPayouts, sandboxPaymentProvider, type Job } from "@app/
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_DEFAULTS, entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
-import { applyPaymentEvent, balance, createOrder, earningsOf, failPayout, holdFor, grantFreeMonthly, markSent, payoutsOf, processPayout, processRefund, requestPayout, requestRefund, reviewPayout, setPayoutMethod, spend, subscriptionTick, subscriptionsOf, transfer, tip } from "./index.ts";
+import { applyPaymentEvent, balance, createOrder, earningsOf, failPayout, holdFor, grantFreeMonthly, markSent, payoutsOf, processPayout, processRefund, rejectLegacyPayouts, requestPayout, requestRefund, reviewPayout, setPayoutMethod, spend, subscriptionTick, subscriptionsOf, transfer, tip } from "./index.ts";
 
 const DAY = 86_400_000;
 const opts = { returnUrl: (id: string) => `https://app.test/points?order=${id}`, describe: () => "item" };
@@ -254,6 +254,17 @@ describe("payouts", () => {
     await failPayout(ctx, b, "bounced");
     expect((await balance(ctx, "u1")).earnings).toBe(8000);
   });
+
+  it("rejects payouts requested under Stripe Connect and returns their points, once", async () => {
+    // Earnings were debited at request time, before the move to stablecoins
+    commerce.raw.exec(`INSERT INTO payouts (id, account_id, requested_by, points, amount_minor, currency, status, created_at, updated_at) VALUES
+      ('old-r', 'u1', 'u1', 3000, 3000, 'USD', 'requested', 0, 0), ('old-p', 'u1', 'u1', 1000, 1000, 'USD', 'processing', 0, 0)`);
+    const id = await requestPayout(ctx, "u1", "u1", 5000, "k1");
+    expect(await rejectLegacyPayouts(ctx)).toEqual({ rejected: ["old-r"], unresolved: ["old-p"] });
+    expect(await rejectLegacyPayouts(ctx)).toEqual({ rejected: [], unresolved: ["old-p"] });
+    expect((await balance(ctx, "u1")).earnings).toBe(6000);
+    expect((await payoutsOf(ctx, { requestedBy: "u1" }, null, 10)).map((p) => [p.id, p.status]).sort()).toEqual([[id, "requested"], ["old-p", "processing"], ["old-r", "rejected"]]);
+  });
 });
 
 describe("earnings hold", () => {
@@ -296,7 +307,7 @@ describe("clawbacks", () => {
     await applyPaymentEvent(c, "sandbox", paid(orderId, 499));
     return orderId;
   };
-  const event = (orderId: string, status: "refunded" | "disputed" | "dispute_lost", eventId = `${status}_${orderId}`) => ({ ...paid(orderId, 499, eventId), status });
+  const event = (orderId: string, status: "refunded" | "disputed" | "dispute_lost" | "dispute_won", eventId = `${status}_${orderId}`) => ({ ...paid(orderId, 499, eventId), status });
 
   beforeEach(() => {
     core.raw.exec("INSERT INTO accounts (id, kind, username, display_name, created_at, updated_at) VALUES ('u2', 'human', 'u2', 'U2', 0, 0), ('u3', 'human', 'u3', 'U3', 0, 0)");
@@ -352,6 +363,38 @@ describe("clawbacks", () => {
     // A refund after the dispute changes nothing
     await applyPaymentEvent(ctx, "sandbox", event(order, "refunded"));
     expect(orderStatus(order)).toBe("disputed");
+  });
+
+  it("a won dispute gives back the payer's points and the payees' earnings, once", async () => {
+    const order = await topUp();
+    await tip(ctx, "u1", "u2", 300, null, null, "t1");
+    await applyPaymentEvent(ctx, "sandbox", event(order, "disputed"));
+    expect((await balance(ctx, "u1")).balance).toBe(0);
+    expect(await earningsOf(ctx, "u2")).toMatchObject({ available: 0, pending: 0 });
+    const later = at(ctx.now + DAY);
+    await applyPaymentEvent(later, "sandbox", event(order, "dispute_won"));
+    await applyPaymentEvent(later, "sandbox", event(order, "dispute_won", "again"));
+    expect(orderStatus(order)).toBe("paid");
+    expect((await balance(ctx, "u1")).balance).toBe(200);
+    expect(ledgerOf("u2", "clawback")).toEqual([-240, 240]);
+    // Back as withdrawable earnings
+    expect(await earningsOf(later, "u2")).toMatchObject({ available: 240, pending: 0 });
+    expect(jobs.filter((j) => j.type === "notify" && j.kind === "earnings_restored").map((j) => (j as { accountId: string }).accountId)).toEqual(["u2"]);
+    // A refund afterwards revokes the order afresh
+    await applyPaymentEvent(later, "sandbox", event(order, "refunded"));
+    expect(orderStatus(order)).toBe("refunded");
+    expect((await balance(ctx, "u1")).balance).toBe(0);
+    expect(ledgerOf("u2", "clawback")).toEqual([-240, 240, -240]);
+  });
+
+  it("a won dispute lifts a chargeback restriction of the same order", async () => {
+    const order = await topUp();
+    await applyPaymentEvent(ctx, "sandbox", event(order, "dispute_lost"));
+    expect(core.raw.prepare("SELECT restricted_until FROM accounts WHERE id = 'u1'").get()).toMatchObject({ restricted_until: expect.any(Number) });
+    await applyPaymentEvent(ctx, "sandbox", event(order, "dispute_won"));
+    expect(core.raw.prepare("SELECT restricted_until FROM accounts WHERE id = 'u1'").get()).toEqual({ restricted_until: null });
+    expect(core.raw.prepare("SELECT reversed_at FROM account_penalties WHERE account_id = 'u1' AND reason = 'chargeback'").get()).toEqual({ reversed_at: ctx.now });
+    expect(jobs).toContainEqual(expect.objectContaining({ kind: "penalty_lift", accountId: "u1" }));
   });
 
   it("does not take one transfer back twice for two refunded orders", async () => {

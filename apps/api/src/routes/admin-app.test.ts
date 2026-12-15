@@ -52,7 +52,7 @@ describe("admin route permissions", () => {
     expect(allowed("finance")).toEqual(
       [
         "GET /dashboard", "GET /dashboard/export", "GET /accounts", "GET /accounts/:id", "PUT /accounts/:id/cuts", "GET /cuts", "GET /boosts",
-        "GET /orders", "POST /orders/:id/refund", "GET /subscriptions", "GET /subscriptions/summary", "GET /payouts", "POST /payouts/:id",
+        "GET /orders", "POST /orders/:id/refund", "GET /subscriptions", "GET /subscriptions/summary", "GET /payouts", "POST /payouts/:id", "POST /maintenance/legacy-payouts",
         "GET /tips", "GET /plans", "PUT /plans/:id",
         "GET /inbox", "GET /inbox/unread", "POST /inbox/read",
       ].sort(),

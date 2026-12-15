@@ -189,3 +189,29 @@ export async function recoveredFromDebit(db: Db, debitId: string): Promise<{ gro
   const r = await recovered(db, debitId, "");
   return { gross: r.gross, net: r.net };
 }
+
+/**
+ * Gives back what a dispute of the order clawed back, after we won it. The points return as withdrawable earnings:
+ * the payment is final now, so the held part is not held again. The clawback row goes (so the payer debit can be
+ * recovered again by a later refund) and its ledger entry's idempotency key is renamed for the same reason.
+ */
+export async function restoreClawbacks(ctx: Ctx, orderId: string): Promise<void> {
+  const db = ctx.db.primary("commerce");
+  const rows = await many<{ id: string; payee_id: string; points: number }>(db, "SELECT id, payee_id, points FROM clawbacks WHERE order_id = ? AND source = 'dispute'", orderId);
+  for (const r of rows) {
+    await batch(db, [
+      stmt(
+        db,
+        `INSERT OR IGNORE INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at)
+         SELECT ?, ?, ?, 'earnings', 'clawback', 'order', ?, ?, ? WHERE ? > 0`,
+        newId(ctx.now), r.payee_id, r.points, orderId, `unclaw:${r.id}`, ctx.now, r.points,
+      ),
+      stmt(db, "UPDATE points_balance SET earnings = earnings + ?, updated_at = ? WHERE account_id = ? AND changes() = 1", r.points, ctx.now, r.payee_id),
+      stmt(db, "UPDATE points_ledger SET idem_key = idem_key || ':undone' WHERE id = ?", r.id),
+      stmt(db, "DELETE FROM clawbacks WHERE id = ?", r.id),
+    ]);
+  }
+  for (const accountId of new Set(rows.filter((r) => r.points > 0).map((r) => r.payee_id))) {
+    await ctx.jobs.dispatch({ type: "notify", accountId, kind: "earnings_restored", actorId: "", subjectId: orderId });
+  }
+}

@@ -100,6 +100,7 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "POST /maintenance/account-search": "system",
   "POST /maintenance/relationship-chats": "system",
   "POST /maintenance/series-search": "system",
+  "POST /maintenance/legacy-payouts": "payouts",
   "POST /recommend/reindex/:subject{post|series}": "system",
   "GET /audit": "audit",
 };

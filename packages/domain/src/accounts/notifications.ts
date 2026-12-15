@@ -42,6 +42,7 @@ const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   creator_suspended: "system",
   creator_reinstated: "system",
   payout_sent: "system",
+  earnings_restored: "system",
   invite_reward: "system",
   ai_images_ready: "system",
   ai_images_failed: "system",

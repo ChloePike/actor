@@ -33,7 +33,8 @@ describe("stripe events", () => {
     const dispute = (status: string) => ({ amount: 999, currency: "usd", status, payment_intent: "pi_1" });
     expect(stripeEventToPayment({ id: "e8", type: "charge.dispute.created", data: { object: dispute("needs_response") } }, "ord_1")?.status).toBe("disputed");
     expect(stripeEventToPayment({ id: "e9", type: "charge.dispute.closed", data: { object: dispute("lost") } }, "ord_1")?.status).toBe("dispute_lost");
-    expect(stripeEventToPayment({ id: "e10", type: "charge.dispute.closed", data: { object: dispute("won") } }, "ord_1")).toBeNull();
+    expect(stripeEventToPayment({ id: "e10", type: "charge.dispute.closed", data: { object: dispute("won") } }, "ord_1")?.status).toBe("dispute_won");
+    expect(stripeEventToPayment({ id: "e12", type: "charge.dispute.closed", data: { object: dispute("warning_closed") } }, "ord_1")?.status).toBe("dispute_won");
     expect(stripeEventToPayment({ id: "e11", type: "charge.dispute.created", data: { object: dispute("needs_response") } })).toBeNull();
   });
 });

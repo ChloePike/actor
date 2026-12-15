@@ -153,3 +153,21 @@ export async function undoDecision(ctx: Ctx, p: PenaltyRow): Promise<string | nu
   // A blocked upload ("media") is put back from quarantine by review.appealDecided / reviewBlock.
   return null;
 }
+
+/**
+ * A card dispute we won: the rate limit a lost dispute of the same order set (reason chargeback, note = order id) is
+ * reversed like an upheld appeal, and the account is told. No-op when there is none or it was reversed already.
+ */
+export async function liftChargeback(ctx: Ctx, accountId: string, orderId: string): Promise<void> {
+  const core = ctx.db.primary("core");
+  const p = await one<PenaltyRow>(
+    core,
+    "SELECT * FROM account_penalties INDEXED BY account_penalties_account WHERE account_id = ? AND kind = 'restrict' AND reason = 'chargeback' AND note = ? AND reversed_at IS NULL",
+    accountId, orderId,
+  );
+  if (!p) return;
+  const r = await run(core, "UPDATE account_penalties SET reversed_at = ? WHERE id = ? AND reversed_at IS NULL", ctx.now, p.id);
+  if (!r.meta.changes) return;
+  await undoDecision(ctx, p);
+  await ctx.jobs.dispatch({ type: "notify", accountId: await noticeRecipient(ctx, accountId), kind: "penalty_lift", actorId: "", subjectId: p.id });
+}

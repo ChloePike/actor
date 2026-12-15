@@ -2317,6 +2317,7 @@
   "error.payout_below_minimum": "低于该网络的最低提现金额",
   "error.tx_hash_invalid": "该交易哈希与提现所在网络不匹配",
   "notifications.kind.earnings_clawback": "你获得收益的一笔付款被退款或发起争议，相应收益已被扣回",
+  "notifications.kind.earnings_restored": "你获得收益的一笔争议付款已判定有效，扣回的收益已退还",
   "notifications.kind.payout_method_changed": "你的收款地址已更改。如非本人操作，请立即联系客服",
   "notifications.kind.payout_sent": "你的提现已发出",
   "notifications.kind.creator_suspended": "你已被移出创作者计划",

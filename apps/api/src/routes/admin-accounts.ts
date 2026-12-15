@@ -1,4 +1,4 @@
-import { AdminAccountQuery, SetAccountStatus, SetGoldCheck, type AdminAccountDetail } from "@app/contracts";
+import { AdminAccountQuery, SetAccountStatus, SetGoldCheck, type AdminAccountDetail, type LegacyPayoutsResult } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as auth from "@app/domain/auth";
@@ -97,4 +97,13 @@ export const adminAccountRoutes = router()
     await ctx.jobs.dispatch({ type: "drama.search_backfill" });
     await audit(ctx.db.primary("core"), me.id, "maintenance.series_search", "series", null);
     return c.body(null, 202);
+  })
+  // One-off after migration commerce/0010: rejects payouts requested under Stripe Connect and returns their points
+  .post("/maintenance/legacy-payouts", async (c) => {
+    const me = staffOf(c);
+    const ctx = c.get("ctx");
+    const result = await commerce.rejectLegacyPayouts(ctx);
+    const core = ctx.db.primary("core");
+    for (const id of result.rejected) await audit(core, me.id, "payout.reject_legacy", id, null);
+    return c.json<LegacyPayoutsResult>(result);
   });

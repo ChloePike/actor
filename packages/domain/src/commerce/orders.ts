@@ -10,7 +10,7 @@ import type { TierEntitlements } from "../config/index.ts";
 import * as characters from "../characters/index.ts";
 import type { Ctx } from "../context.ts";
 import * as moderation from "../moderation/index.ts";
-import { recoverSpent } from "./earnings.ts";
+import { recoverSpent, restoreClawbacks } from "./earnings.ts";
 import { credit } from "./index.ts";
 
 const DAY_MS = 86_400_000;
@@ -81,7 +81,7 @@ export async function applyPaymentEvent(ctx: Ctx, provider: string, evt: Payment
 
 /**
  * A full refund and a card dispute both take back what the order bought (revoke). A dispute the payer won also
- * restricts the payer's account; one we won restores nothing by itself (staff can grant points).
+ * restricts the payer's account; one we won puts the taken points back (restoreDisputed).
  */
 async function applyOrderEvent(ctx: Ctx, provider: string, evt: PaymentEvent): Promise<void> {
   const db = ctx.db.primary("commerce");
@@ -105,6 +105,8 @@ async function applyOrderEvent(ctx: Ctx, provider: string, evt: PaymentEvent): P
     if (order.status !== "paid") return;
     await revoke(ctx, order, "refund");
     await run(db, "UPDATE orders SET status = 'refunded' WHERE id = ? AND status = 'paid'", order.id);
+  } else if (evt.status === "dispute_won") {
+    if (order.status === "disputed") await restoreDisputed(ctx, order);
   } else {
     // The close of a dispute may be the first event we see of it
     if (order.status === "paid") {
@@ -221,6 +223,30 @@ async function revoke(ctx: Ctx, order: OrderRow, source: "refund" | "dispute"): 
   });
   const taken = await one<{ delta: number }>(db, "SELECT delta FROM points_ledger WHERE idem_key = ?", key);
   await recoverSpent(ctx, order, order.quantity + (taken?.delta ?? 0), source);
+}
+
+/**
+ * A dispute closed in our favour: the payer gets back the bought points revoke took, the payees the earnings it
+ * clawed back, and the order is paid again, so a later refund revokes it afresh. A membership period or a Character
+ * slot that revoke ended is not reinstated (staff grant a complimentary period). Safe to rerun: each step renames
+ * the idempotency key of the entry it reverses, so nothing is left to reverse the second time.
+ */
+async function restoreDisputed(ctx: Ctx, order: OrderRow): Promise<void> {
+  const db = ctx.db.primary("commerce");
+  const key = `refund:${order.id}`;
+  await batch(db, [
+    stmt(
+      db,
+      `INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at)
+       SELECT ?1, account_id, -delta, 'balance', 'refund', 'order', ?2, 'dispute-won:' || id, ?3 FROM points_ledger WHERE idem_key = ?4 AND delta < 0`,
+      newId(ctx.now), order.id, ctx.now, key,
+    ),
+    stmt(db, "UPDATE points_balance SET balance = balance - (SELECT delta FROM points_ledger WHERE idem_key = ?1), updated_at = ?2 WHERE account_id = ?3 AND changes() = 1", key, ctx.now, order.account_id),
+    stmt(db, "UPDATE points_ledger SET idem_key = idem_key || ':' || id WHERE idem_key = ?", key),
+  ]);
+  await restoreClawbacks(ctx, order.id);
+  await run(db, "UPDATE orders SET status = 'paid' WHERE id = ? AND status = 'disputed'", order.id);
+  await moderation.liftChargeback(ctx, order.account_id, order.id);
 }
 
 /** Membership tier = highest tier with a period covering now. accounts.tier is a cache read into access tokens. */

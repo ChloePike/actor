@@ -2317,6 +2317,7 @@
   "error.payout_below_minimum": "This is below the minimum payout for your network",
   "error.tx_hash_invalid": "This transaction hash doesn't match the payout's network",
   "notifications.kind.earnings_clawback": "A payment you earned from was refunded or disputed, so those earnings were taken back",
+  "notifications.kind.earnings_restored": "A disputed payment you earned from was settled in your favor, so those earnings are back",
   "notifications.kind.payout_method_changed": "Your payout address was changed. If this wasn't you, contact support now",
   "notifications.kind.payout_sent": "Your payout was sent",
   "notifications.kind.creator_suspended": "You've been removed from the Creator Program",
