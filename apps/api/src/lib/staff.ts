@@ -82,6 +82,7 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "GET /config-values": "config",
   "GET /config/saved": "config",
   "PUT /config/:key": "config",
+  "GET /referrals/stats": "config",
   "DELETE /config/:key": "config",
   "GET /costs": "costs",
   "POST /costs/alerts/:day/:scope/dismiss": "costs",

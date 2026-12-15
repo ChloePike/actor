@@ -1,4 +1,4 @@
-import type { PostView, PostVisibility } from "@app/contracts";
+import type { PostView, PostVisibility, PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button, Dialog, Icon, IconButton, MenuRow, Sheet } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -6,6 +6,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
+import { useApi } from "../lib/hooks.ts";
 import { useBlockToggle } from "./AccountActions.tsx";
 import { VisibilitySheet } from "./ComposeExtras.tsx";
 import { ReportSheet } from "./Report.tsx";
@@ -43,6 +44,7 @@ export function PostMenu({
   /** Trigger drawn as one of the reply's action buttons instead of the header's plain icon button */
   inline?: boolean;
 }) {
+  const boostOff = useApi<PublicConfig>(["config"], "/config").data?.features.boost === false;
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -95,7 +97,7 @@ export function PostMenu({
                 <>
                   {pinned ? <MenuRow onClick={act(() => pin.mutate(false))}>{t("post.unpin")}</MenuRow> : post.replyTo ? null : <MenuRow onClick={act(() => pin.mutate(true))}>{t("post.pin")}</MenuRow>}
                   {canEdit ? <MenuRow onClick={act(onEdit)}>{t("post.edit")}</MenuRow> : null}
-                  {post.replyTo ? null : <MenuRow onClick={act(() => navigate(`/p/${post.id}/boost`))}>{t("post.boost")}</MenuRow>}
+                  {post.replyTo || boostOff ? null : <MenuRow onClick={act(() => navigate(`/p/${post.id}/boost`))}>{t("post.boost")}</MenuRow>}
                   {post.replyTo ? null : <MenuRow onClick={() => setOpen("visibility")}>{t("post.changeVisibility")}</MenuRow>}
                   <MenuRow onClick={() => setOpen("delete")}>{t("post.delete")}</MenuRow>
                 </>

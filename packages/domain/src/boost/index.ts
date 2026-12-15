@@ -83,6 +83,7 @@ function summary(r: Row): BoostSummary {
  * A retried request (same idemKey) returns the boost the first attempt created.
  */
 export async function create(ctx: Ctx, buyerId: string, input: { postId: string; points: number; days: number; goal?: BoostGoal }, idemKey: string): Promise<BoostView> {
+  if ((await ctx.config.get<{ boost?: boolean }>("features", {})).boost === false) throw new AppError("forbidden", "boost off");
   const s = await settings(ctx);
   if (input.points < s.minPoints || input.points > s.maxPoints || input.days > s.maxDays) throw new AppError("bad_request");
   const db = ctx.db.primary("commerce");

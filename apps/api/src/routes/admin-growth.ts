@@ -1,9 +1,10 @@
-import { ApplyPenalty, SetCutOverride, type AdminBoostRow, type BoostStats, type CutOverrideView, type Page, type PenaltyView } from "@app/contracts";
+import { ApplyPenalty, SetCutOverride, type AdminBoostRow, type BoostStats, type CutOverrideView, type Page, type PenaltyView, type ReferralStats } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as boost from "@app/domain/boost";
 import * as commerce from "@app/domain/commerce";
 import * as moderation from "@app/domain/moderation";
+import * as referrals from "@app/domain/referrals";
 import { router } from "../lib/app.ts";
 import { audit } from "../lib/audit.ts";
 import { staffOf } from "../lib/guards.ts";
@@ -40,6 +41,10 @@ export const adminGrowthRoutes = router()
     await commerce.setCutOverride(ctx, me.id, id, input.category, input.pct, input.note ?? null, input.expiresAt ?? null);
     await audit(ctx.db.primary("core"), me.id, "account.cut", id, input);
     return c.body(null, 204);
+  })
+  .get("/referrals/stats", async (c) => {
+    staffOf(c);
+    return c.json((await referrals.adminStats(c.get("ctx"))) satisfies ReferralStats);
   })
   .get("/accounts/:id/penalties", async (c) => {
     staffOf(c);

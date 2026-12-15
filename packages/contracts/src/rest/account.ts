@@ -155,7 +155,7 @@ export interface PublicConfig {
   googleClientId: string;
   turnstileSiteKey: string;
   /** Switches the web app hides entry points for (admin config `features`) */
-  features: { signupOpen: boolean; paidMessages: boolean };
+  features: { signupOpen: boolean; paidMessages: boolean; boost: boolean; nsfwGeneration: boolean };
   /** The composer offers place suggestions (GET /places); off, a location is a typed label */
   placeSearch: boolean;
   legal: LegalValues;

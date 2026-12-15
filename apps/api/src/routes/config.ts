@@ -60,7 +60,7 @@ export const configRoutes = router().get("/", async (c) => {
     googleClientId: c.env.GOOGLE_CLIENT_ID,
     turnstileSiteKey: c.env.TURNSTILE_SITE_KEY,
     vapidPublicKey: c.env.VAPID_PUBLIC_KEY,
-    features: { signupOpen: features.signupOpen !== false, paidMessages: features.paidMessages !== false },
+    features: { signupOpen: features.signupOpen !== false, paidMessages: features.paidMessages !== false, boost: features.boost !== false, nsfwGeneration: features.nsfwGeneration !== false },
     placeSearch: geoProvider !== "off",
     legal,
   } satisfies PublicConfig);

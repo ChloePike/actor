@@ -1,10 +1,11 @@
-import { ANNOUNCEMENT_AUDIENCES, STAFF_ROLES, type AnnouncementView, type AuditEntryView, type CopyOverrideView, type FeatureFlags, type Page, type ReservedUsernameView, type StaffList, type StaffRole, type StaffView } from "@app/contracts";
+import { ANNOUNCEMENT_AUDIENCES, STAFF_ROLES, type AnnouncementView, type AuditEntryView, type CopyOverrideView, type FeatureFlags, type Page, type ReferralStats, type ReservedUsernameView, type StaffList, type StaffRole, type StaffView } from "@app/contracts";
 import { LOCALES, type Locale } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
 import { Button, Chip, DataTable, SearchField, Sheet, Switch, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
+import { Stat } from "../components/Charts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
 import { SavedMeta } from "../components/SavedMeta.tsx";
 import { PageHeader } from "../components/Shell.tsx";
@@ -16,7 +17,7 @@ import { dateTime, useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan, useSession } from "../lib/session.tsx";
 
-const FLAGS: Array<keyof FeatureFlags> = ["signupOpen", "paidMessages", "characterComments", "autopost"];
+const FLAGS: Array<keyof FeatureFlags> = ["signupOpen", "paidMessages", "characterComments", "autopost", "textFirst", "groupSpeak", "boost", "nsfwGeneration"];
 const LOCALE_KEYS = Object.keys(LOCALES) as Locale[];
 
 export default function System() {
@@ -85,14 +86,25 @@ type ReferralKey = (typeof REFERRAL_KEYS)[number];
 
 /** Referral rewards and guards (domain/referrals) */
 function Invite() {
+  const locale = useLocale();
   const t = useT();
   const q = useConfigValues<Record<ReferralKey, number>>([...REFERRAL_KEYS]);
   const save = useSaveConfig();
   const [draft, setDraft] = useState<Partial<Record<ReferralKey, string>>>({});
+  const stats = useQuery({ queryKey: ["referral-stats"], queryFn: () => adminApi<ReferralStats>("/referrals/stats") }).data;
+  const n = (x: number) => x.toLocaleString(locale);
   return (
     <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={3} />}>
       {(v) => (
         <section className="adm-section">
+          {stats ? (
+            <div className="adm-stats">
+              <Stat label={t("admin.invite.stat.joined")} value={n(stats.joined)} />
+              <Stat label={t("admin.invite.stat.subscribed")} value={n(stats.subscribed)} note={stats.joined ? `${((stats.subscribed / stats.joined) * 100).toFixed(1)}%` : undefined} />
+              <Stat label={t("admin.invite.stat.rewards")} value={n(stats.rewardPoints)} note={t("common.points")} />
+              <Stat label={t("admin.invite.stat.capped")} value={n(stats.capped)} note={t("admin.invite.stat.cappedNote")} />
+            </div>
+          ) : null}
           <h2>{t("admin.sys.referrals")}</h2>
           <DataTable
             rows={[...REFERRAL_KEYS]}
@@ -344,6 +356,7 @@ function Copy() {
   const qc = useQueryClient();
   const [lang, setLang] = useState<Locale>(locale);
   const [search, setSearch] = useState("");
+  const [view, setView] = useState<"all" | "missing" | "recent">("all");
   const [editing, setEditing] = useState<{ key: string; value: string } | null>(null);
   const q = useQuery({ queryKey: ["copy"], queryFn: () => adminApi<{ items: CopyOverrideView[] }>("/copy") });
   const set = useMutation({
@@ -372,12 +385,19 @@ function Copy() {
   const catalog = LOCALES[lang].catalog as Record<string, string>;
   const needle = search.trim().toLowerCase();
   const matches = needle.length >= 2 ? Object.entries(catalog).filter(([k, v]) => k.toLowerCase().includes(needle) || v.toLowerCase().includes(needle)).slice(0, 30) : [];
+  // Board AdminSysI18n filters: keys some locale lacks (bundled and overrides together), and overrides changed lately
+  const overridden = (l: Locale, k: string) => q.data?.items.some((o) => o.locale === l && o.key === k) ?? false;
+  const has = (l: Locale, k: string) => k in (LOCALES[l].catalog as Record<string, string>) || overridden(l, k);
+  const allKeys = [...new Set(LOCALE_KEYS.flatMap((l) => Object.keys(LOCALES[l].catalog)))];
+  const missing = view === "missing" ? allKeys.filter((k) => LOCALE_KEYS.some((l) => !has(l, k))).slice(0, 200) : [];
+  const recent = view === "recent" ? [...(q.data?.items ?? [])].filter((o) => o.updatedAt > Date.now() - 7 * 86_400_000).sort((a, b) => b.updatedAt - a.updatedAt) : [];
   return (
     <>
       <p className="adm-note">{t("admin.copy.hint")}</p>
       <div className="adm-toolbar">
         {LOCALE_KEYS.map((l) => <Chip key={l} selected={lang === l} onClick={() => setLang(l)}>{LOCALES[l].name}</Chip>)}
         <SearchField placeholder={t("admin.copy.search")} value={search} onChange={setSearch} />
+        {(["all", "missing", "recent"] as const).map((v) => <Chip key={v} selected={view === v} onClick={() => setView(v)}>{t(`admin.copy.view.${v}`)}</Chip>)}
         <label className="sui-btn sui-btn--secondary sui-btn--sm">
           {t("admin.copy.import")}
           <input
@@ -408,6 +428,44 @@ function Copy() {
             ]}
           />
         </div>
+      ) : null}
+      {view === "missing" ? (
+        <section className="adm-section">
+          <h2>{t("admin.copy.view.missing")}</h2>
+          {missing.length ? (
+            <DataTable
+              rows={missing}
+              rowKey={(k) => k}
+              onRowClick={(k) => setEditing({ key: k, value: catalog[k] ?? "" })}
+              columns={[
+                { key: "key", header: t("admin.copy.key"), render: (k) => <span className="adm-mono">{k}</span> },
+                ...LOCALE_KEYS.map((l) => ({ key: l, header: LOCALES[l].name, render: (k: string) => (LOCALES[l].catalog as Record<string, string>)[k] ?? "\u2014" })),
+                { key: "status", header: t("admin.copy.status"), render: (k: string) => <Tag strong>{t("admin.copy.missingN", { n: LOCALE_KEYS.filter((l) => !has(l, k)).length })}</Tag> },
+              ]}
+            />
+          ) : (
+            <p className="adm-hint">{t("admin.copy.noneMissing")}</p>
+          )}
+        </section>
+      ) : null}
+      {view === "recent" ? (
+        <section className="adm-section">
+          <h2>{t("admin.copy.view.recent")}</h2>
+          {recent.length ? (
+            <DataTable
+              rows={recent}
+              rowKey={(o) => `${o.locale}:${o.key}`}
+              columns={[
+                { key: "key", header: t("admin.copy.key"), render: (o) => <span className="adm-mono">{o.key}</span> },
+                { key: "locale", header: t("admin.ann.locale"), render: (o) => LOCALES[o.locale as Locale]?.name ?? o.locale },
+                { key: "value", header: t("admin.copy.override"), render: (o) => o.value },
+                { key: "updated", header: t("admin.config.updated"), render: (o) => short(o.updatedAt) },
+              ]}
+            />
+          ) : (
+            <p className="adm-hint">{t("admin.copy.noneRecent")}</p>
+          )}
+        </section>
       ) : null}
       <section className="adm-section">
         <h2>{t("admin.copy.overrides")}</h2>

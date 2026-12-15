@@ -421,6 +421,14 @@ export interface FeatureFlags {
   characterComments: boolean;
   /** Off: no Character auto-posts */
   autopost: boolean;
+  /** Off: Characters do not start chats (initiated messages) */
+  textFirst: boolean;
+  /** Off: in groups Characters answer only when @-mentioned, whatever the group's own setting */
+  groupSpeak: boolean;
+  /** Off: no new boosts (running ones finish) */
+  boost: boolean;
+  /** Off: the AI creation tools refuse NSFW requests */
+  nsfwGeneration: boolean;
 }
 
 // ---------- Official sounds ----------

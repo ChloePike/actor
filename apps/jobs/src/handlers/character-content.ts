@@ -107,6 +107,7 @@ export async function initiate(env: Env, job: Extract<Job, { type: "character.in
   const p = await persona(env, job.characterId);
   if (!p || p.review_status !== "approved" || p.paused || p.production_paused_at || !p.initiate) return;
   const ctx = jobCtx(env);
+  if ((await ctx.config.get<{ textFirst?: boolean }>("features", {})).textFirst === false) return;
   await harnessConfig(ctx.config);
   const [targets, settings, limits] = await Promise.all([characters.initiateTargets(ctx, job.characterId), characters.initiateSettings(ctx), characters.interactionLimits(ctx)]);
   if (!targets.length) return;

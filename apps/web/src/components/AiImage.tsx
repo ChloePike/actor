@@ -8,6 +8,7 @@ import {
   type AiImageInfo,
   type AiImageItem,
   type AiSourceView,
+  type PublicConfig,
   type StudioCharacter,
 } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
@@ -110,6 +111,7 @@ function GenerateForm({ mode, draft, onChange, info, infoPending, busy, error, o
   const t = useT();
   const navigate = useNavigate();
   const chars = useApi<{ items: StudioCharacter[] }>(["me", "characters"], "/me/characters");
+  const nsfwOff = useApi<PublicConfig>(["config"], "/config").data?.features.nsfwGeneration === false;
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
   const video = mode === "video";
   const unit = (video ? info?.pointsPerVideo : info?.pointsPerImage) ?? 0;
@@ -161,13 +163,15 @@ function GenerateForm({ mode, draft, onChange, info, infoPending, busy, error, o
           </div>
         </>
       )}
-      <label className="row" style={{ gap: 12, padding: "14px 16px" }}>
-        <span className="grow">
-          <span style={{ display: "block", fontWeight: 600 }}>{t("ai.nsfw")}</span>
-          <span className="muted" style={{ fontSize: 14 }}>{t("ai.nsfwText")}</span>
-        </span>
-        <Switch checked={draft.nsfw} onChange={(v) => set({ nsfw: v })} label={t("ai.nsfw")} />
-      </label>
+      {nsfwOff ? null : (
+        <label className="row" style={{ gap: 12, padding: "14px 16px" }}>
+          <span className="grow">
+            <span style={{ display: "block", fontWeight: 600 }}>{t("ai.nsfw")}</span>
+            <span className="muted" style={{ fontSize: 14 }}>{t("ai.nsfwText")}</span>
+          </span>
+          <Switch checked={draft.nsfw} onChange={(v) => set({ nsfw: v })} label={t("ai.nsfw")} />
+        </label>
+      )}
       {error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(error instanceof ApiError ? error.messageKey : "common.error.title")}</div> : null}
       <div className="row ai-footer">
         <span className="grow muted" style={{ fontSize: 13 }}>

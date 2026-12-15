@@ -356,7 +356,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
         responders = groupResponders({
           characterIds,
           mentionIds,
-          speak: this.meta("speak") !== "0",
+          speak: this.meta("speak") !== "0" && (await ctx.config.get<{ groupSpeak?: boolean }>("features", {})).groupSpeak !== false,
           replyToSenderId: replyTo ?? null,
           recentSenderIds: recent,
           maxMentioned: await ctx.config.get("chat.group_mention_replies", 3),

@@ -289,7 +289,7 @@ export const CONFIG_DEFAULTS = {
   "charts.min_followers": 0,
   "charts.allow_nsfw": true,
   /** Switches; the public ones are also in /config (see FeatureFlags in contracts) */
-  "features": { signupOpen: true, paidMessages: true, characterComments: true, autopost: true },
+  "features": { signupOpen: true, paidMessages: true, characterComments: true, autopost: true, textFirst: true, groupSpeak: true, boost: true, nsfwGeneration: true },
   /**
    * Model unit prices in USD (per million tokens, or per call for calls that report no tokens), keyed by model id.
    * Hyperouter reports each call's cost itself, which wins over these; they cover Workers AI and providers that don't.

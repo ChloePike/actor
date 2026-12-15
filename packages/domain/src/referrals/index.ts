@@ -5,8 +5,8 @@
  * invite.per_ip_daily rewarded sign-ups per network (hashed IP) per day. Sign-ups past a guard are recorded as
  * 'capped' and pay nothing, later subscription included. Every credit has an idempotency key.
  */
-import type { InviteView, ReferralStatus } from "@app/contracts";
-import { decodeCursor, encodeCursor } from "@app/core";
+import type { InviteView, ReferralStats, ReferralStatus } from "@app/contracts";
+import { decodeCursor, encodeCursor, idFloor } from "@app/core";
 import { many, one, run } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
@@ -120,4 +120,19 @@ export async function invites(ctx: Ctx, accountId: string, cursor: string | unde
     items: page.map((r) => ({ account: who.get(r.invitee_id) ?? null, status: r.status, points: r.inviter_points, createdAt: r.created_at })),
     next: rows.length > limit && last ? encodeCursor([String(last.created_at), last.invitee_id]) : null,
   };
+}
+
+/**
+ * Admin Referrals header for the current UTC month. Invitees are accounts, so their ids are time-ordered and the
+ * month is a primary key range; reward points come from the daily rollup (stats_daily, today's row partial).
+ */
+export async function adminStats(ctx: Ctx): Promise<ReferralStats> {
+  const d = new Date(ctx.now);
+  const start = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+  const core = ctx.db.get("core");
+  const [r, paid] = await Promise.all([
+    one<{ joined: number; subscribed: number | null; capped: number | null }>(core, "SELECT COUNT(*) AS joined, SUM(status = 'subscribed') AS subscribed, SUM(status = 'capped') AS capped FROM referrals WHERE invitee_id >= ?", idFloor(start)),
+    one<{ n: number | null }>(core, "SELECT SUM(value) AS n FROM stats_daily WHERE metric = 'points:invite_reward' AND day >= ?", new Date(start).toISOString().slice(0, 10)),
+  ]);
+  return { joined: r?.joined ?? 0, subscribed: r?.subscribed ?? 0, capped: r?.capped ?? 0, rewardPoints: Math.abs(paid?.n ?? 0) };
 }

@@ -65,7 +65,7 @@ describe("admin route permissions", () => {
     );
     expect(allowed("config")).toEqual(
       [
-        "GET /config", "GET /config-values", "GET /config/saved", "PUT /config/:key", "DELETE /config/:key", "GET /plans", "PUT /plans/:id",
+        "GET /config", "GET /config-values", "GET /config/saved", "PUT /config/:key", "DELETE /config/:key", "GET /referrals/stats", "GET /plans", "PUT /plans/:id",
         "GET /costs", "POST /costs/alerts/:day/:scope/dismiss",
         "GET /announcements", "POST /announcements", "PUT /announcements/:id", "DELETE /announcements/:id", "GET /copy", "PUT /copy", "PUT /copy/import",
         "GET /sounds", "POST /sounds/uploads", "POST /sounds", "PUT /sounds/:id", "POST /sounds/:id",

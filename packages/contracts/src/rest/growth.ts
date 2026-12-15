@@ -135,6 +135,8 @@ export const SetCutOverride = v.object({
 // ---------- Referrals ----------
 
 export type ReferralStatus = "joined" | "subscribed" | "capped";
+/** GET /admin/referrals/stats: this UTC month's invited sign-ups, how many subscribed, how many paid no reward (capped), and reward points paid */
+export interface ReferralStats { joined: number; subscribed: number; capped: number; rewardPoints: number }
 export interface ReferralView { account: AccountSummary | null; status: ReferralStatus; points: number; createdAt: number }
 export interface InviteView {
   code: string;

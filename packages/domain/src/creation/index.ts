@@ -144,6 +144,7 @@ async function assertSource(ctx: Ctx, accountId: string, key: string | undefined
 
 /** Charges the requester, stores the generation and queues its job; a short balance refuses before anything is stored. */
 async function start(ctx: Ctx, input: Omit<GenerationRow, "id" | "refunded" | "status" | "items" | "frame_key" | "provider_job" | "seconds" | "started_at" | "created_at"> & { seconds?: number }): Promise<AiGenerationView> {
+  if (input.nsfw && (await ctx.config.get<{ nsfwGeneration?: boolean }>("features", {})).nsfwGeneration === false) throw new AppError("forbidden", "nsfw generation off");
   const id = newId(ctx.now);
   const row: GenerationRow = { ...input, seconds: input.seconds ?? null, id, refunded: 0, status: "pending", items: "[]", frame_key: null, provider_job: null, started_at: null, created_at: ctx.now };
   if (row.points > 0) await commerce.spend(ctx, row.account_id, row.points, "generation", refOf(row), `gen:ai:${id}`);
