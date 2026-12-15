@@ -11,3 +11,4 @@ export * from "./age.ts";
 export * from "./payments.ts";
 export * from "./vectors.ts";
 export * from "./webpush.ts";
+export * from "./geo.ts";

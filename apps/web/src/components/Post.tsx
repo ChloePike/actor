@@ -1,8 +1,9 @@
 import { effectiveTier, type PostView, type PostVisibility, type PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Icon, NameLine, NsfwMask, Skeleton, TextField, type IconName } from "@app/ui";
+import { Avatar, Button, Icon, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, TextField, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";
@@ -83,16 +84,39 @@ function RichText({ text }: { text: string }) {
   return <>{out}</>;
 }
 
+/** Repost or quote, picked from a small menu; only public posts can be reposted or quoted (the server refuses the rest). */
 function RepostButton({ post }: { post: PostView }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
   const [state, setState] = useState({ on: post.viewer.reposted, n: post.counts.reposts });
   const toggle = useMutation({
     mutationFn: (on: boolean) => api(`/posts/${post.id}/repost`, { method: on ? "PUT" : "DELETE" }),
     onMutate: (on) => setState((s) => ({ on, n: Math.max(0, s.n + (on ? 1 : -1)) })),
     onError: (_e, on) => setState((s) => ({ on: !on, n: Math.max(0, s.n + (on ? -1 : 1)) })),
   });
-  // Only public posts can be reposted (the server refuses the rest).
-  const allowed = post.visibility === "public" || state.on;
-  return <Action icon="repost" label={state.on ? "post.undoRepost" : "post.repost"} count={state.n} pressed={state.on} onClick={allowed ? () => toggle.mutate(!state.on) : undefined} />;
+  const shareable = post.visibility === "public";
+  const pick = (f: () => void) => () => (setOpen(false), f());
+  return (
+    <>
+      <Action icon="repost" label={state.on ? "post.undoRepost" : "post.repost"} count={state.n} pressed={state.on} onClick={shareable || state.on ? () => setOpen(true) : undefined} />
+      {open
+        ? createPortal(
+            <Sheet label={t("post.repostMenu")} onClose={() => setOpen(false)}>
+              <MenuRow onClick={pick(() => toggle.mutate(!state.on))}>
+                <span className="row"><Icon name="repost" size={18} />{t(state.on ? "post.undoRepost" : "post.repost")}</span>
+              </MenuRow>
+              {shareable ? (
+                <MenuRow onClick={pick(() => navigate(`/compose?quote=${encodeURIComponent(post.id)}`))}>
+                  <span className="row"><Icon name="edit" size={18} />{t("post.quote")}</span>
+                </MenuRow>
+              ) : null}
+            </Sheet>,
+            document.body,
+          )
+        : null}
+    </>
+  );
 }
 
 /**

@@ -4,7 +4,7 @@
  * (boostCounterKey) into boosts.served and boost_daily. A boost ends when its impressions are served or its time is up
  * (settle, every minute) or when the buyer cancels; points for impressions not served go back to the buyer.
  */
-import type { AdminBoostRow, BoostSettings, BoostStatus, BoostSummary, BoostView, Page } from "@app/contracts";
+import type { AdminBoostRow, BoostGoal, BoostSettings, BoostStatus, BoostSummary, BoostView, Page } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, many, one, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -46,17 +46,20 @@ interface Row {
   impressions: number;
   served: number;
   status: BoostStatus;
+  goal: BoostGoal;
   spent: number | null;
   start_followers: number;
   start_likes: number;
   start_replies: number;
   start_reposts: number;
+  start_views: number;
+  chats: number;
   ends_at: number;
   ended_at: number | null;
   created_at: number;
 }
 
-const COLS = "id, account_id, post_id, budget, impressions, served, status, spent, start_followers, start_likes, start_replies, start_reposts, ends_at, ended_at, created_at";
+const COLS = "id, account_id, post_id, budget, impressions, served, status, goal, spent, start_followers, start_likes, start_replies, start_reposts, start_views, chats, ends_at, ended_at, created_at";
 
 function summary(r: Row): BoostSummary {
   return {
@@ -67,6 +70,7 @@ function summary(r: Row): BoostSummary {
     served: r.served,
     spent: r.spent ?? spentFor(r),
     status: r.status,
+    goal: r.goal,
     endsAt: r.ends_at,
     endedAt: r.ended_at,
     createdAt: r.created_at,
@@ -78,7 +82,7 @@ function summary(r: Row): BoostSummary {
  * published and past the AI check; NSFW posts only when boost.allow_nsfw. One running boost per post.
  * A retried request (same idemKey) returns the boost the first attempt created.
  */
-export async function create(ctx: Ctx, buyerId: string, input: { postId: string; points: number; days: number }, idemKey: string): Promise<BoostView> {
+export async function create(ctx: Ctx, buyerId: string, input: { postId: string; points: number; days: number; goal?: BoostGoal }, idemKey: string): Promise<BoostView> {
   const s = await settings(ctx);
   if (input.points < s.minPoints || input.points > s.maxPoints || input.days > s.maxDays) throw new AppError("bad_request");
   const db = ctx.db.primary("commerce");
@@ -86,9 +90,9 @@ export async function create(ctx: Ctx, buyerId: string, input: { postId: string;
   const prev = await one<{ ref_id: string }>(db, "SELECT ref_id FROM points_ledger WHERE idem_key = ?", idem);
   if (prev) return view(ctx, buyerId, prev.ref_id);
 
-  const p = await one<{ author_id: string; kind: string; nsfw: number; status: string; author_private: number; visibility: string; ai_status: string | null; likes: number; replies: number; reposts: number }>(
+  const p = await one<{ author_id: string; kind: string; nsfw: number; status: string; author_private: number; visibility: string; ai_status: string | null; likes: number; replies: number; reposts: number; views: number }>(
     ctx.db.primary("content"),
-    "SELECT author_id, kind, nsfw, status, author_private, visibility, ai_status, likes, replies, reposts FROM posts WHERE id = ?",
+    "SELECT author_id, kind, nsfw, status, author_private, visibility, ai_status, likes, replies, reposts, views FROM posts WHERE id = ?",
     input.postId,
   );
   if (!p || p.status !== "published") throw new AppError("not_found");
@@ -102,9 +106,9 @@ export async function create(ctx: Ctx, buyerId: string, input: { postId: string;
   await commerce.spend(ctx, buyerId, input.points, "boost", { type: "boost", id }, idem, (cdb, ledgerId) => [
     stmt(
       cdb,
-      `INSERT INTO boosts (id, account_id, post_id, budget, impressions, status, start_followers, start_likes, start_replies, start_reposts, ends_at, created_at)
-       SELECT ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM points_ledger WHERE id = ?)`,
-      id, buyerId, input.postId, input.points, impressionsFor(input.points, s.pointsPer1000), author?.followers ?? 0, p.likes, p.replies, p.reposts, endsAt, ctx.now, ledgerId,
+      `INSERT INTO boosts (id, account_id, post_id, author_id, goal, budget, impressions, status, start_followers, start_likes, start_replies, start_reposts, start_views, ends_at, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM points_ledger WHERE id = ?)`,
+      id, buyerId, input.postId, p.author_id, input.goal ?? "views", input.points, impressionsFor(input.points, s.pointsPer1000), author?.followers ?? 0, p.likes, p.replies, p.reposts, p.views, endsAt, ctx.now, ledgerId,
     ),
   ]);
   await posts.setBoostUntil(ctx, input.postId, endsAt);
@@ -120,7 +124,7 @@ export async function view(ctx: Ctx, buyerId: string, id: string): Promise<Boost
   if (!r || r.account_id !== buyerId) throw new AppError("not_found");
   const [hydrated, counters, daily] = await Promise.all([
     posts.hydrate(ctx, [r.post_id]),
-    one<{ author_id: string; likes: number; replies: number; reposts: number }>(ctx.db.get("content"), "SELECT author_id, likes, replies, reposts FROM posts WHERE id = ?", r.post_id),
+    one<{ author_id: string; likes: number; replies: number; reposts: number; views: number }>(ctx.db.get("content"), "SELECT author_id, likes, replies, reposts, views FROM posts WHERE id = ?", r.post_id),
     many<{ day: string; impressions: number }>(ctx.db.get("commerce"), "SELECT day, impressions FROM boost_daily WHERE boost_id = ? ORDER BY day", id),
   ]);
   const author = counters ? await one<{ followers: number }>(ctx.db.get("core"), "SELECT followers FROM accounts WHERE id = ?", counters.author_id) : null;
@@ -132,6 +136,8 @@ export async function view(ctx: Ctx, buyerId: string, id: string): Promise<Boost
       likes: Math.max(0, (counters?.likes ?? 0) - r.start_likes),
       replies: Math.max(0, (counters?.replies ?? 0) - r.start_replies),
       reposts: Math.max(0, (counters?.reposts ?? 0) - r.start_reposts),
+      views: Math.max(0, (counters?.views ?? 0) - r.start_views),
+      chats: r.chats,
     },
     daily,
   };

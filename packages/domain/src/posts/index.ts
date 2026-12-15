@@ -1,4 +1,4 @@
-import type { DraftView, MediaView, Page, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab } from "@app/contracts";
+import type { DraftView, MediaView, Page, PlaceRef, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -24,6 +24,9 @@ export interface PostRow {
   root_id: string | null;
   visibility: PostVisibility;
   location: string | null;
+  place_id: string | null;
+  lat: number | null;
+  lng: number | null;
   likes: number;
   replies: number;
   reposts: number;
@@ -33,7 +36,7 @@ export interface PostRow {
   edited_at: number | null;
 }
 
-const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, root_id, visibility, location, likes, replies, reposts, views, boost_until, created_at, edited_at";
+const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, root_id, visibility, location, place_id, lat, lng, likes, replies, reposts, views, boost_until, created_at, edited_at";
 
 interface StoredMedia {
   key: string;
@@ -61,6 +64,8 @@ export interface CreatePostInput {
   quoteOf?: string;
   visibility?: PostVisibility;
   location?: string;
+  /** A place picked from the place search; kept only with a location */
+  place?: PlaceRef;
   scheduledAt?: number;
   /** Keep it in the content queue's drafts; scheduledAt is then only the plan */
   draft?: boolean;
@@ -97,8 +102,8 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
   try {
     await run(
       db,
-      `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, visibility, location, author_private, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, visibility, location, place_id, lat, lng, author_private, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       input.authorId,
       actorId === input.authorId ? null : actorId,
@@ -113,6 +118,7 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
       planned,
       visibility,
       input.location?.trim() || null,
+      ...placeCols(input.location, input.place),
       await authorPrivate(ctx, input.authorId),
       ctx.now,
       ctx.now,
@@ -123,6 +129,15 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
   }
   if (status === "published") await afterPublish(ctx, id, input.authorId, input.replyTo ?? null);
   return id;
+}
+
+/** place_id, lat, lng: a picked place only goes with a location label */
+function placeCols(location: string | null | undefined, place: PlaceRef | null | undefined): [string | null, number | null, number | null] {
+  return location?.trim() && place ? [place.id, place.lat, place.lng] : [null, null, null];
+}
+
+function placeOf(r: { place_id: string | null; lat: number | null; lng: number | null }): PlaceRef | null {
+  return r.place_id && r.lat !== null && r.lng !== null ? { id: r.place_id, lat: r.lat, lng: r.lng } : null;
 }
 
 /**
@@ -467,6 +482,7 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
       editedAt: r.edited_at ? new Date(r.edited_at).toISOString() : null,
       visibility: r.visibility,
       location: r.location,
+      place: placeOf(r),
       repostedBy: entry === r ? null : authors.get(entry.author_id)!,
       quote: r.quote_of ? quoteView(r.quote_of) : null,
     });
@@ -792,6 +808,8 @@ export interface QueuePatch {
   media?: StoredMedia[];
   visibility?: PostVisibility;
   location?: string | null;
+  /** Sent with location; a location without it is a typed label */
+  place?: PlaceRef | null;
 }
 
 export async function updateQueued(ctx: Ctx, actorId: string, postId: string, patch: QueuePatch): Promise<void> {
@@ -814,7 +832,10 @@ export async function updateQueued(ctx: Ctx, actorId: string, postId: string, pa
   if (patch.nsfw !== undefined) sets.push("nsfw = ?"), vals.push(patch.nsfw ? 1 : 0);
   if (patch.media !== undefined) sets.push("media = ?"), vals.push(JSON.stringify(stored));
   if (patch.visibility !== undefined) sets.push("visibility = ?"), vals.push(patch.visibility);
-  if (patch.location !== undefined) sets.push("location = ?"), vals.push(patch.location?.trim() || null);
+  if (patch.location !== undefined) {
+    sets.push("location = ?", "place_id = ?", "lat = ?", "lng = ?");
+    vals.push(patch.location?.trim() || null, ...placeCols(patch.location, patch.place));
+  }
   if (patch.publishAt !== undefined) {
     sets.push("publish_at = ?");
     vals.push(patch.publishAt);
@@ -1011,9 +1032,9 @@ export async function setVisibility(ctx: Ctx, actorId: string, postId: string, v
 
 /** A draft or scheduled post the actor manages, for the composer to resume (generated drafts stay in the content queue) */
 export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<DraftView> {
-  const p = await one<QueueRow & { visibility: PostVisibility; location: string | null; updated_at: number }>(
+  const p = await one<QueueRow & { visibility: PostVisibility; location: string | null; place_id: string | null; lat: number | null; lng: number | null; quote_of: string | null; updated_at: number }>(
     ctx.db.get("content"),
-    `SELECT ${QUEUE_COLS}, visibility, location, updated_at FROM posts WHERE id = ? AND status IN ('scheduled', 'draft') AND review = 0 AND ai_status IS NULL`,
+    `SELECT ${QUEUE_COLS}, visibility, location, place_id, lat, lng, quote_of, updated_at FROM posts WHERE id = ? AND status IN ('scheduled', 'draft') AND review = 0 AND ai_status IS NULL`,
     postId,
   );
   if (!p || p.status === "published") throw new AppError("not_found");
@@ -1029,6 +1050,8 @@ export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<
     nsfw: !!p.nsfw,
     visibility: p.visibility,
     location: p.location,
+    place: placeOf(p),
+    quoteOf: p.quote_of,
     status: p.status,
     publishAt: p.publish_at === null ? null : new Date(p.publish_at).toISOString(),
     updatedAt: new Date(p.updated_at).toISOString(),

@@ -101,6 +101,8 @@ export const CONFIG_DEFAULTS = {
   "boost.max_points": 50_000,
   "boost.max_days": 7,
   "boost.allow_nsfw": false,
+  /** Place search in the composer: "photon" (OpenStreetMap search by komoot) or "off" (a typed label only) */
+  "geo.provider": "off" as string,
   /**
    * Referrals: points to both sides when the invitee signs up, and to the inviter on the invitee's first paid
    * subscription. Abuse guards: rewarded sign-ups per inviter per 30 days, and per sign-up network per day.
@@ -117,6 +119,7 @@ export const CONFIG_DEFAULTS = {
     message: { max: 300, minutes: 60 },
     follow: { max: 200, minutes: 60 },
     ai_copy: { max: 30, minutes: 60 },
+    geo_search: { max: 120, minutes: 60 },
   } as Record<string, { max: number; minutes: number }>,
   /** Share of each limit a rate-limited account keeps, and the default length of a rate limit */
   "antispam.restricted_factor": 0.1,

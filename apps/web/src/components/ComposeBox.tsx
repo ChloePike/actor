@@ -1,4 +1,4 @@
-import { POST_MEDIA_MAX, type DraftView, type PostVisibility, type StudioCharacter } from "@app/contracts";
+import { POST_MEDIA_MAX, type DraftView, type PlaceRef, type PostDetailView, type PostVisibility, type StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, Icon, IconButton, Sheet, Switch } from "@app/ui";
@@ -16,6 +16,7 @@ import { type AiPick, AiImageTool } from "./AiImage.tsx";
 import { CopyAssist } from "./CopyAssist.tsx";
 import { ImageEditor } from "./ImageEditor.tsx";
 import { LocationSheet, ScheduleSheet, TokenSuggestions, tokenAt, VISIBILITY_ICON, VisibilitySheet } from "./ComposeExtras.tsx";
+import { QuoteCard } from "./QuoteCard.tsx";
 import { SettingRow } from "./Studio.tsx";
 
 const MAX_TEXT = 2000;
@@ -44,7 +45,8 @@ const hasVideo = (xs: Picked[]) => xs.some((x) => x.uploaded?.kind === "video");
 /**
  * Post composer (boards Compose, ComposeEmpty): identity (self or a managed Character), text with @mention and #topic
  * suggestions, up to POST_MEDIA_MAX images, NSFW flag, audience, location and publish time, plus Save draft.
- * `draftId` resumes one of the viewer's drafts or scheduled posts. Replies (compact) take text and images only; they
+ * `draftId` resumes one of the viewer's drafts or scheduled posts; `quoteOf` quotes a post, embedded under the text.
+ * The location is a typed label, or a place picked from the suggestions when place search is on. Replies (compact) take text and images only; they
  * inherit the parent's audience.
  * Leaving the full composer with unsaved content asks to save a draft (board ComposeLeave); closing the dialog keeps
  * editing.
@@ -52,7 +54,7 @@ const hasVideo = (xs: Picked[]) => xs.some((x) => x.uploaded?.kind === "video");
  * screen), and copywriting help on the full composer; crop, filters, text and stickers for picked images
  * (ImageEditor, in the browser) everywhere.
  */
-export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?: string; compact?: boolean; draftId?: string; ai?: AiPick; onDone?: (saved: "posted" | "draft") => void }) {
+export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, onDone }: { replyTo?: string; quoteOf?: string; compact?: boolean; draftId?: string; ai?: AiPick; onDone?: (saved: "posted" | "draft") => void }) {
   const t = useT();
   const qc = useQueryClient();
   const { me } = useSession();
@@ -65,6 +67,9 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
   const [nsfw, setNsfw] = useState(!!ai?.nsfw || (!compact && !acting && !!me?.nsfwAccount));
   const [visibility, setVisibility] = useState<PostVisibility>("public");
   const [location, setLocation] = useState("");
+  const [place, setPlace] = useState<PlaceRef | null>(null);
+  const [quoted, setQuoted] = useState(quoteOf ?? null);
+  const quote = useApi<PostDetailView>(["post", quoted], `/posts/${quoted}`, !!quoted);
   const [scheduledAt, setScheduledAt] = useState<number | null>(null);
   const [images, setImages] = useState<Picked[]>(() => (ai ? fromAi(ai).slice(0, POST_MEDIA_MAX) : []));
   const [editing, setEditing] = useState<Picked | null>(null);
@@ -75,8 +80,8 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
   const files = useRef<HTMLInputElement>(null);
   // Set once a submit succeeded, so the navigation that follows is not held back.
   const finished = useRef(false);
-  const snapshot = JSON.stringify([asId, text, nsfw, visibility, location, scheduledAt, images.map((im) => im.id)]);
-  const [baseline, setBaseline] = useState(() => JSON.stringify([asId, "", nsfw, visibility, location, scheduledAt, []]));
+  const snapshot = JSON.stringify([asId, text, nsfw, visibility, location, place?.id, scheduledAt, images.map((im) => im.id)]);
+  const [baseline, setBaseline] = useState(() => JSON.stringify([asId, "", nsfw, visibility, location, place?.id, scheduledAt, []]));
 
   const loaded = draft.data;
   useEffect(() => {
@@ -86,10 +91,12 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
     setNsfw(loaded.nsfw);
     setVisibility(loaded.visibility);
     setLocation(loaded.location ?? "");
+    setPlace(loaded.place);
+    setQuoted(loaded.quoteOf);
     setScheduledAt(loaded.publishAt ? Date.parse(loaded.publishAt) : null);
     setImages(loaded.media.map((m) => ({ id: m.key, preview: m.poster ?? m.url, uploaded: { key: m.key, kind: m.kind, width: m.width, height: m.height } })));
     const author = loaded.author.id === me?.id ? null : loaded.author.id;
-    setBaseline(JSON.stringify([author, loaded.text, loaded.nsfw, loaded.visibility, loaded.location ?? "", loaded.publishAt ? Date.parse(loaded.publishAt) : null, loaded.media.map((m) => m.key)]));
+    setBaseline(JSON.stringify([author, loaded.text, loaded.nsfw, loaded.visibility, loaded.location ?? "", loaded.place?.id, loaded.publishAt ? Date.parse(loaded.publishAt) : null, loaded.media.map((m) => m.key)]));
   }, [loaded, me?.id]);
 
   const unsaved = !compact && !replyTo && (!!text.trim() || images.length > 0) && snapshot !== baseline;
@@ -108,13 +115,25 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
       }
       const when = scheduledAt ? new Date(scheduledAt).toISOString() : null;
       if (draftId) {
-        await api(`/drafts/${draftId}`, { method: "PATCH", body: { text, nsfw, media, visibility, location: location || null, scheduledAt: when } });
+        await api(`/drafts/${draftId}`, { method: "PATCH", body: { text, nsfw, media, visibility, location: location || null, place: location ? place : null, scheduledAt: when } });
         if (mode === "posted") await api(`/drafts/${draftId}/publish`, { method: "POST" });
         return;
       }
       await api<{ id: string }>("/posts", {
         method: "POST",
-        body: { text, nsfw, media, replyTo, asAccountId: asId ?? undefined, draft: mode === "draft", visibility, location: location || undefined, scheduledAt: when ?? undefined },
+        body: {
+          text,
+          nsfw,
+          media,
+          replyTo,
+          quoteOf: quoted ?? undefined,
+          asAccountId: asId ?? undefined,
+          draft: mode === "draft",
+          visibility,
+          location: location || undefined,
+          place: (location && place) || undefined,
+          scheduledAt: when ?? undefined,
+        },
       });
     },
     onMutate: () => setProblem(null),
@@ -123,6 +142,7 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
       setText("");
       setImages([]);
       setLocation("");
+      setPlace(null);
       setScheduledAt(null);
       void qc.invalidateQueries({ queryKey: mode === "draft" ? ["drafts"] : replyTo ? ["replies", replyTo] : ["feed"] });
       if (draftId) void qc.invalidateQueries({ queryKey: ["drafts"] });
@@ -204,7 +224,7 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
           value={text}
           maxLength={MAX_TEXT}
           dir="auto"
-          placeholder={t(replyTo ? "compose.replyPlaceholder" : "compose.placeholder")}
+          placeholder={t(replyTo ? "compose.replyPlaceholder" : quoted ? "compose.quotePlaceholder" : "compose.placeholder")}
           onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
           style={{ resize: "none", border: 0, outline: 0, background: "none", color: "var(--text)", font: "inherit", fontSize: 17 }}
@@ -232,6 +252,11 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
             </div>
           ))}
         </div>
+      ) : null}
+      {quote.data ? (
+        <QuoteCard quote={{ id: quote.data.id, unavailable: false, author: quote.data.author, text: quote.data.text, media: quote.data.media, nsfw: quote.data.nsfw, createdAt: quote.data.createdAt }} />
+      ) : quote.error ? (
+        <QuoteCard quote={{ id: quoted!, unavailable: true }} />
       ) : null}
       {!compact ? (
         <div style={{ borderTop: "1px solid var(--line)", marginInline: -16 }}>
@@ -264,7 +289,7 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
       {submit.isPending && images.some((im) => !im.uploaded) ? <div className="muted" role="status">{t("compose.uploading")}</div> : null}
       {problem ? <div role="alert" style={{ color: "var(--unread)" }}>{t(problem.key, { n: problem.n ?? 0 })}</div> : null}
       {sheet === "visibility" ? <VisibilitySheet value={visibility} onChange={setVisibility} onClose={() => setSheet(null)} /> : null}
-      {sheet === "location" ? <LocationSheet value={location} onChange={setLocation} onClose={() => setSheet(null)} /> : null}
+      {sheet === "location" ? <LocationSheet value={location} onChange={(label, picked) => (setLocation(label), setPlace(picked))} onClose={() => setSheet(null)} /> : null}
       {sheet === "schedule" ? <ScheduleSheet value={scheduledAt} onChange={setScheduledAt} onClose={() => setSheet(null)} /> : null}
       {sheet === "aiImage"
         ? createPortal(
