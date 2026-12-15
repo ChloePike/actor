@@ -4,7 +4,8 @@
  * Durable Object and the tests run the same code.
  */
 
-export type Feed = "post" | "series";
+/** "short": the Shorts "For you", ranked from posts that are Shorts */
+export type Feed = "post" | "series" | "short";
 export type Source = "vector" | "follow" | "affinity" | "topic" | "creator" | "trending" | "explore" | "promoted";
 
 /** One entry of a ranked list: item id, author, score and the source that brought it in (logged with impressions) */

@@ -71,19 +71,23 @@ const BOTTOM: Record<BottomNavKey, string> = { home: "/", drama: "/drama", compo
 
 function activeBottom(path: string): BottomNavKey | null {
   if (path === "/") return "home";
-  if (path.startsWith("/drama")) return "drama";
+  // Shorts sit with drama in the bottom nav's video tab (boards ShortsMobile)
+  if (path.startsWith("/drama") || path.startsWith("/shorts")) return "drama";
   if (path.startsWith("/messages")) return "messages";
   if (path.startsWith("/u/") || path === "/me" || path.startsWith("/settings")) return "profile";
   return null;
 }
 
-/** The inbox and an open chat use the full width beside the side nav (list and chat side by side, no rail). */
-const SPLIT = /^\/messages(\/(?!new$|requests$)[^/]+)?$/;
+/**
+ * The inbox and an open chat use the full width beside the side nav (list and chat side by side, no rail), and so
+ * does the Shorts feed (the video box with its arrows, board Shorts).
+ */
+const SPLIT = /^\/messages(\/(?!new$|requests$)[^/]+)?$|^\/shorts(\/(?!make$)[^/]+)?$/;
 /**
  * An open chat, a new chat, group settings, the Character wizard, the AI tool, the composer, edit profile and boost
  * setup fill the phone screen, without the bottom nav (they carry their own actions)
  */
-const FULL = /^\/messages\/(?!requests$).+|^\/studio\/new$|^\/ai\/images|^\/compose(\/story)?$|^\/settings\/profile$|^\/p\/[^/]+\/boost$|^\/boosts\/[^/]+$/;
+const FULL = /^\/messages\/(?!requests$).+|^\/studio\/new$|^\/ai\/images|^\/compose(\/story)?$|^\/shorts\/make|^\/settings\/profile$|^\/p\/[^/]+\/boost$|^\/boosts\/[^/]+$/;
 
 /** Stories play beside the side nav on wider screens (board Story): the stage takes the main column and the rail */
 const STAGE = /^\/stories\//;

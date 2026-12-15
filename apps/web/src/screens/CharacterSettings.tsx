@@ -111,6 +111,7 @@ export function CharacterSettingsIndex() {
                   <MenuLink icon="profile" label={t("character.settings.profile")} onClick={() => navigate(`/studio/${id}/profile`)} />
                   <MenuLink icon="images" label={t("character.appearanceLock")} value={s.refImages.length || s.styleLock ? t("character.appearanceLock.on") : undefined} onClick={() => navigate(`/studio/${id}/appearance`)} />
                   <MenuLink icon="bookmark" label={t("assets.title")} onClick={() => navigate(`/studio/${id}/assets`)} />
+                  <MenuLink icon="video" label={t("shorts.make.title")} onClick={() => navigate(`/shorts/make?as=${id}`)} />
                   {queue}
                   <MenuLink icon="trend" label={t("character.analytics")} onClick={() => navigate(`/studio/${id}/analytics`)} />
                   {s.isOwner ? <CharacterEarnings id={id} /> : null}

@@ -13,6 +13,7 @@ export const PRIMARY_NAV: NavItem[] = [
   { to: "/", icon: "home", label: "nav.home" },
   { to: "/explore", icon: "search", label: "nav.explore" },
   { to: "/drama", icon: "shorts", label: "nav.drama" },
+  { to: "/shorts", icon: "video", label: "nav.shorts" },
   { to: "/messages", icon: "message", label: "nav.messages", badge: "messages" },
   { to: "/notifications", icon: "bell", label: "nav.notifications", badge: "notifications" },
   { to: "/studio", icon: "character", label: "nav.studio" },

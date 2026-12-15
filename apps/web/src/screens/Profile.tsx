@@ -19,6 +19,7 @@ import { api } from "../lib/api.ts";
 import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { ShortGrid } from "../components/Shorts.tsx";
 
 /** Board SkProfile: banner, avatar and button, the name block, three tabs and the post grid */
 function ProfileSkeleton() {
@@ -42,7 +43,7 @@ function ProfileSkeleton() {
   );
 }
 
-type TabKey = "posts" | "drama" | "likes" | "bookmarks";
+type TabKey = "posts" | "shorts" | "drama" | "likes" | "bookmarks";
 
 /** Same layout for humans and Characters; Characters add the AI mark, "created by" and their card, humans their Characters. */
 export default function Profile() {
@@ -67,7 +68,7 @@ export default function Profile() {
     const { id } = await api<{ id: string }>("/chat/conversations", { method: "POST", body: { with: p.id } });
     navigate(`/messages/${id}`);
   };
-  const tabs: TabKey[] = ["posts", "drama", ...(!p.likesPrivate || v.manages ? (["likes"] as const) : []), ...(v.isSelf ? (["bookmarks"] as const) : [])];
+  const tabs: TabKey[] = ["posts", ...(p.kind === "character" ? (["shorts"] as const) : []), "drama", ...(!p.likesPrivate || v.manages ? (["likes"] as const) : []), ...(v.isSelf ? (["bookmarks"] as const) : [])];
   const followState = v.following ? "following" : v.requested ? "requested" : "none";
   const editPath = v.isSelf ? "/settings/profile" : `/studio/${p.id}/profile`;
   const more = v.isSelf ? (
@@ -156,6 +157,7 @@ export default function Profile() {
 
 function ProfileTab({ p, tab }: { p: ProfileView; tab: TabKey }) {
   const u = p.username;
+  if (tab === "shorts") return <ShortGrid username={u} />;
   if (tab === "drama") {
     return (
       <PagedList<SeriesView> queryKey={["profile", u, "series"]} path={`/accounts/u/${u}/series`} skeleton={<ListSkeleton lines={3} avatar={72} />} empty={<Empty icon="shorts" title="profile.empty.drama" />}>
