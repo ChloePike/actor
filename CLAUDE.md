@@ -89,7 +89,9 @@ transcoding and no direct uploads (they need real R2). The jobs build needs Dock
 Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts (likes, bookmarks, boost, edits
 with an "edited" mark), feeds (Following = fan-out plus fan-in of large accounts, `posts.following`; For you =
 `domain/recommend`), follows and privacy (private accounts, follow requests, blocks, mutes, `graph.visibility`),
-chat over WS (paid messages, read receipts, daily Character chat cap, image scanning), Character replies and memory
+chat over WS (paid messages: only the initiator, the first sender of a one-to-one DM, pays the other side's price
+(`apps/realtime/src/pricing.ts`); replies, the Character's model and its owner included, and group chats are free;
+read receipts, daily Character chat cap, image scanning), Character replies and memory
 (`packages/harness`, with the nightly pass: story summary, merged and faded notes), notifications and preferences,
 Stories (viewer, composer with album/library/camera, overlays, polls, Q&A sticker, likes, quick reactions (kept on the
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
@@ -99,7 +101,11 @@ owner and like notifications, the AI check after the fact, reports and staff tak
 (rankings incl. rising Characters, topics with Top/Latest, admin topic blocking),
 Character studio (settings, content queue, publish modes, agency members, AI gate for generated posts and comments,
 owner takeover: owners and managers read the Character's chats and write as it via `Conversation.send(characterId)`;
-such messages carry no AI mark, which keeps the harness quiet for `takeoverQuietMinutes`; the studio chat polls),
+such messages carry no AI mark, which keeps the harness quiet for `takeoverQuietMinutes`; the studio chat is live:
+the owner's socket subscribes to the conversation with `as_account_id` (ownership checked once in UserHub, then held
+on the socket for 5 min), the Conversation keeps it in `watchers` and forwards messages, receipts and typing; reading
+and typing there count as the Character's; images are uploaded as the Character (`POST /characters/:id/uploads`) and
+claimed and scanned like any chat image),
 reports with reason codes `REPORT_REASONS` (posts, replies, episode comments, chat messages),
 payments (Stripe, see below), creator program, OIDC provider, admin console (staff sign-in, accounts, moderation
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log), account

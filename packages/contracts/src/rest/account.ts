@@ -108,7 +108,7 @@ export interface ChatMessageView {
   id: string;
   senderId: string;
   text: string;
-  media: Array<{ key: string; kind: number; width: number; height: number }>;
+  media: Array<{ key: string; kind: number; width: number; height: number; url: string }>;
   mediaRemoved: boolean;
   story: ChatStoryRef | null;
   charged: number;

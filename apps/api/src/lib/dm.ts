@@ -41,6 +41,8 @@ export async function conversationList(c: Context<AppEnv>, accountId: string, be
 export async function chatHistory(c: Context<AppEnv>, accountId: string, conversationId: string, before: number | null, limit: number): Promise<ChatHistory> {
   const page = await c.env.CONVERSATION.getByName(conversationId).page(accountId, before, limit);
   const peerId = Object.keys(page.readUpTo).find((id) => id !== accountId);
-  const peer = peerId ? ((await accounts.summaries(c.get("ctx"), [peerId])).get(peerId) ?? null) : null;
-  return { ...page, peer };
+  const ctx = c.get("ctx");
+  const peer = peerId ? ((await accounts.summaries(ctx, [peerId])).get(peerId) ?? null) : null;
+  const messages = page.messages.map((m) => ({ ...m, media: m.media.map((x) => ({ ...x, url: ctx.media.publicUrl(x.key) })) }));
+  return { ...page, messages, peer };
 }

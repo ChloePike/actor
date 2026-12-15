@@ -9,11 +9,11 @@ import { ListSkeleton } from "./States.tsx";
 import { StoryQuote, type StoryRef } from "./StoryQuote.tsx";
 import { ReportSheet } from "./Report.tsx";
 
-export interface ChatMsg { key: string; id?: string; seq: number; senderId: string; text: string; createdAt: number; status?: MessageStatus; story?: StoryRef | null; mediaRemoved?: boolean }
+export interface ChatMsg { key: string; id?: string; seq: number; senderId: string; text: string; createdAt: number; status?: MessageStatus; story?: StoryRef | null; media?: Array<{ url: string; width: number; height: number }>; mediaRemoved?: boolean }
 
 /** History (newest first from the API) plus messages that arrived or were sent since, oldest first, without doubles. */
 export function mergeMessages(history: ChatHistory | undefined, live: ChatMsg[]): ChatMsg[] {
-  const base: ChatMsg[] = (history?.messages ?? []).map((m) => ({ key: m.id, id: m.id, seq: m.seq, senderId: m.senderId, text: m.text, createdAt: m.createdAt, story: m.story, mediaRemoved: m.mediaRemoved })).reverse();
+  const base: ChatMsg[] = (history?.messages ?? []).map((m) => ({ key: m.id, id: m.id, seq: m.seq, senderId: m.senderId, text: m.text, createdAt: m.createdAt, story: m.story, media: m.media, mediaRemoved: m.mediaRemoved })).reverse();
   const seen = new Set(base.map((m) => m.key));
   return [...base, ...live.filter((m) => !seen.has(m.key))].sort((a, b) => (a.seq || Infinity) - (b.seq || Infinity));
 }
@@ -79,6 +79,7 @@ export function MessageList({ conversationId, messages, selfId, peerRead, loadin
         const bubble = (
           <MessageBubble key={m.key} mine={mine}>
             {m.story ? <StoryQuote story={m.story} mine={mine} /> : null}
+            {m.media?.map((x) => <img key={x.url} className="chat__image" src={x.url} width={x.width || undefined} height={x.height || undefined} alt={t("chat.image")} loading="lazy" />)}
             {m.mediaRemoved ? <span className="muted">{t("chat.mediaRemoved")} </span> : null}
             {m.text} <MessageMeta time={clockTime(m.createdAt)} status={status} />
           </MessageBubble>

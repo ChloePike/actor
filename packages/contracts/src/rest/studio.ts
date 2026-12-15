@@ -146,10 +146,21 @@ export interface AgencyInvite {
  * The Character's AI stays quiet in that chat while they are active. List and history reuse ConversationSummary and
  * ChatHistory (GET /characters/:id/conversations, GET .../messages), read as the Character.
  */
-export const CharacterChatMessage = v.object({
-  text: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(1000)),
-  /** Idempotency key of the chat message */
-  clientId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
-});
+export const CharacterChatMessage = v.pipe(
+  v.object({
+    text: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(1000)), ""),
+    /**
+     * Images uploaded as the Character (POST /characters/:id/uploads). They are claimed and scanned like any chat
+     * image; a blocked one is removed from the message.
+     */
+    media: v.optional(v.pipe(v.array(v.object({ key: v.string(), width: v.number(), height: v.number() })), v.maxLength(4)), []),
+    /** Idempotency key of the chat message */
+    clientId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  }),
+  v.check((m) => m.text.length > 0 || m.media.length > 0, "text or media"),
+);
+
+/** POST /characters/:id/uploads: an image for the Character's chats, uploaded straight to storage like /me/uploads */
+export const CharacterUpload = v.object({ contentType: v.string(), bytes: v.pipe(v.number(), v.integer(), v.minValue(1)) });
 
 export interface CharacterChatSent { messageId: string; seq: number; createdAt: number }
