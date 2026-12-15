@@ -48,6 +48,7 @@ const handlers: Handlers = {
   "character.engage": social.engage,
   "character.interact": social.interact,
   "character.autopost": content.autopost,
+  "character.repicture": content.repicture,
   "character.initiate": content.initiate,
   "character.video": content.video,
   "creation.image": creation.image,

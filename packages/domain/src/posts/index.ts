@@ -701,7 +701,7 @@ export async function setBoostUntil(ctx: Ctx, postId: string, until: number | nu
 // Content queue: scheduled posts, drafts, generated drafts waiting for review, and generated drafts in (or blocked by)
 // the AI check.
 
-interface QueueRow {
+export interface QueueRow {
   id: string;
   author_id: string;
   text: string;
@@ -713,10 +713,11 @@ interface QueueRow {
   ai_labels: string | null;
   publish_at: number | null;
   reply_to: string | null;
+  picture_gen: "running" | "failed" | null;
   created_at: number;
 }
 
-const QUEUE_COLS = "id, author_id, text, media, nsfw, status, review, ai_status, ai_labels, publish_at, reply_to, created_at";
+const QUEUE_COLS = "id, author_id, text, media, nsfw, status, review, ai_status, ai_labels, publish_at, reply_to, picture_gen, created_at";
 
 /**
  * One queue tab for the given authors (the caller has checked the viewer manages them).
@@ -740,8 +741,14 @@ export async function queue(ctx: Ctx, authorIds: string[], tab: QueueTab, cursor
   const rows = await many<QueueRow>(ctx.db.get("content"), sql, JSON.stringify(authorIds), ...args, limit + 1);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
-  const people = await accounts.summaries(ctx, page.map((r) => r.author_id));
-  const items = page.flatMap((r): QueueItem[] => {
+  const items = await queueItems(ctx, page);
+  const next = rows.length > limit && last ? encodeCursor(tab === "scheduled" ? [last.publish_at ?? 0, last.id] : [last.id]) : null;
+  return { items, next };
+}
+
+async function queueItems(ctx: Ctx, rows: QueueRow[]): Promise<QueueItem[]> {
+  const people = await accounts.summaries(ctx, rows.map((r) => r.author_id));
+  return rows.flatMap((r): QueueItem[] => {
     const author = people.get(r.author_id);
     if (!author) return [];
     const at = r.status === "published" ? r.created_at : r.publish_at;
@@ -756,11 +763,19 @@ export async function queue(ctx: Ctx, authorIds: string[], tab: QueueTab, cursor
         review: !!r.review,
         ai: r.ai_status ? { status: r.ai_status, labels: r.ai_labels ? (JSON.parse(r.ai_labels) as string[]) : [] } : null,
         publishAt: at === null ? null : new Date(at).toISOString(),
+        picture: r.picture_gen === "running" ? "generating" : r.picture_gen,
       },
     ];
   });
-  const next = rows.length > limit && last ? encodeCursor(tab === "scheduled" ? [last.publish_at ?? 0, last.id] : [last.id]) : null;
-  return { items, next };
+}
+
+/** One queued post (scheduled or draft) of an author the actor manages, for the queue editor */
+export async function queueItem(ctx: Ctx, actorId: string, postId: string): Promise<QueueItem> {
+  const p = await one<QueueRow>(ctx.db.get("content"), `SELECT ${QUEUE_COLS} FROM posts WHERE id = ? AND status IN ('scheduled', 'draft')`, postId);
+  if (!p || !(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("not_found");
+  const [item] = await queueItems(ctx, [p]);
+  if (!item) throw new AppError("not_found");
+  return item;
 }
 
 /** Generated drafts waiting for review, per author */
@@ -785,7 +800,8 @@ export async function backlogCounts(ctx: Ctx, authorIds: string[]): Promise<Map<
   return new Map(rows.map((r) => [r.author_id, r.n]));
 }
 
-async function queued(ctx: Ctx, actorId: string, postId: string): Promise<QueueRow> {
+/** A queued post the actor may change: scheduled or draft, of an author it manages, not in the AI check */
+export async function queued(ctx: Ctx, actorId: string, postId: string): Promise<QueueRow> {
   // A stale replica read is harmless: every write below is conditional on the queued status.
   const p = await one<QueueRow>(ctx.db.get("content"), `SELECT ${QUEUE_COLS} FROM posts WHERE id = ? AND status IN ('scheduled', 'draft')`, postId);
   if (!p) throw new AppError("not_found");
@@ -806,10 +822,13 @@ export interface QueuePatch {
   location?: string | null;
   /** Sent with location; a location without it is a typed label */
   place?: PlaceRef | null;
+  /** Replaces the media with this picture of the author (unused, scanned); ignored when media is given */
+  pictureKey?: string;
 }
 
-export async function updateQueued(ctx: Ctx, actorId: string, postId: string, patch: QueuePatch): Promise<void> {
+export async function updateQueued(ctx: Ctx, actorId: string, postId: string, input: QueuePatch): Promise<void> {
   const p = await queued(ctx, actorId, postId);
+  const patch = input.pictureKey && !input.media ? { ...input, media: [await authorPicture(ctx, p.author_id, input.pictureKey)] } : input;
   const text = patch.text ?? p.text;
   const images = patch.media ?? (JSON.parse(p.media) as StoredMedia[]);
   if ((patch.text !== undefined || patch.media !== undefined) && !text.trim() && !images.length) throw new AppError("bad_request", "empty post");
@@ -818,15 +837,16 @@ export async function updateQueued(ctx: Ctx, actorId: string, postId: string, pa
   if (patch.visibility !== undefined && p.reply_to) throw new AppError("bad_request");
   let stored: StoredMedia[] | null = null;
   if (patch.media) {
-    assertMedia(actorId, patch.media);
-    await media.claimForPost(ctx, actorId, postId, patch.media);
+    // The media are the author's own: a Character's queue is edited by the people who run it.
+    assertMedia(p.author_id, patch.media);
+    await media.claimForPost(ctx, p.author_id, postId, patch.media);
     stored = await storedMedia(ctx, patch.media);
   }
   const sets: string[] = [];
   const vals: unknown[] = [];
   if (patch.text !== undefined) sets.push("text = ?"), vals.push(patch.text);
   if (patch.nsfw !== undefined) sets.push("nsfw = ?"), vals.push(patch.nsfw ? 1 : 0);
-  if (patch.media !== undefined) sets.push("media = ?"), vals.push(JSON.stringify(stored));
+  if (patch.media !== undefined) sets.push("media = ?", "picture_gen = NULL"), vals.push(JSON.stringify(stored));
   if (patch.visibility !== undefined) sets.push("visibility = ?"), vals.push(patch.visibility);
   if (patch.location !== undefined) {
     sets.push("location = ?", "place_id = ?", "lat = ?", "lng = ?");
@@ -846,6 +866,62 @@ export async function updateQueued(ctx: Ctx, actorId: string, postId: string, pa
     postId,
   );
   if (!r.meta.changes) throw new AppError("conflict", "already published");
+}
+
+/** One of the author's own pictures that passed the scan and is free, or already on this post */
+async function authorPicture(ctx: Ctx, authorId: string, key: string): Promise<StoredMedia> {
+  const m = await one<{ width: number | null; height: number | null }>(
+    ctx.db.get("content"),
+    "SELECT width, height FROM media WHERE key = ? AND owner_id = ? AND kind = 'image' AND status = 'ready' AND moderation = 'ok'",
+    key,
+    authorId,
+  );
+  if (!m) throw new AppError("forbidden");
+  return { key, kind: "image", width: m.width ?? 0, height: m.height ?? 0 };
+}
+
+/**
+ * Regenerating a queued post's picture (character.repicture): marks it running; false when a run is already going.
+ * The job puts the new picture in with setGeneratedPicture.
+ */
+export async function markRepicture(ctx: Ctx, postId: string): Promise<boolean> {
+  const r = await run(
+    ctx.db.primary("content"),
+    "UPDATE posts SET picture_gen = 'running' WHERE id = ? AND status IN ('scheduled', 'draft') AND ai_status IS NOT 'pending' AND picture_gen IS NOT 'running'",
+    postId,
+  );
+  return r.meta.changes === 1;
+}
+
+/** A queued post whose picture the job regenerates: its author and text, while the run is still wanted */
+export async function repictureTarget(ctx: Ctx, postId: string): Promise<{ authorId: string; text: string } | null> {
+  const p = await one<{ author_id: string; text: string }>(
+    ctx.db.primary("content"),
+    "SELECT author_id, text FROM posts WHERE id = ? AND status IN ('scheduled', 'draft') AND picture_gen = 'running'",
+    postId,
+  );
+  return p ? { authorId: p.author_id, text: p.text } : null;
+}
+
+/**
+ * The regenerated picture replaces the post's media (the old ones are released); null marks the run failed. A post
+ * published meanwhile keeps what it has, and the new picture stays among the author's unused pictures.
+ */
+export async function setGeneratedPicture(ctx: Ctx, postId: string, picture: GeneratedMedia | null): Promise<void> {
+  const db = ctx.db.primary("content");
+  if (!picture) {
+    await run(db, "UPDATE posts SET picture_gen = 'failed' WHERE id = ? AND picture_gen = 'running'", postId);
+    return;
+  }
+  const p = await one<{ author_id: string }>(
+    db,
+    "UPDATE posts SET media = ?, picture_gen = NULL, updated_at = ? WHERE id = ? AND status IN ('scheduled', 'draft') AND picture_gen = 'running' RETURNING author_id",
+    JSON.stringify([picture]),
+    ctx.now,
+    postId,
+  );
+  // Claims the new picture and releases the ones it replaced
+  if (p) await media.claimForPost(ctx, p.author_id, postId, [picture]);
 }
 
 export type ReleaseStatus = "published" | "scheduled" | "checking";

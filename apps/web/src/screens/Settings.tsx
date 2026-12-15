@@ -1,4 +1,4 @@
-import { HIDDEN_KINDS, MAX_MUTED_WORDS, NSFW_DISPLAYS, TEXT_FIRST_RATES, type ContentPrefs, type CreatorStatus, type InviteView, type PointsBalance, type StudioCharacter, type IdentityView, type MeView, type ProfileView, type PublicConfig, type TextFirstRate } from "@app/contracts";
+import { EXPORT_PARTS, HIDDEN_KINDS, MAX_MUTED_WORDS, NSFW_DISPLAYS, TEXT_FIRST_RATES, type ContentPrefs, type CreatorStatus, type DataExportView, type ExportPart, type InviteView, type PointsBalance, type StudioCharacter, type IdentityView, type MeView, type ProfileView, type PublicConfig, type TextFirstRate } from "@app/contracts";
 import { LOCALES, type Locale, type MessageKey } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, EmptyState, Icon, IconButton, MenuRow, NameLine, Points, Switch, TextField, type IconName } from "@app/ui";
@@ -11,7 +11,7 @@ import { ImagePicker, SaveError } from "../components/Studio.tsx";
 import { ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
 import { isValidUsername, UsernameField } from "../components/UsernameField.tsx";
 import { api, ApiError, setAccessToken } from "../lib/api.ts";
-import { plannedTime, shortDate } from "../lib/format.ts";
+import { queueDay, shortDate } from "../lib/format.ts";
 import { startGoogle } from "../lib/google.ts";
 import { useApi, useEscape } from "../lib/hooks.ts";
 import { saveLocale } from "../lib/locale.ts";
@@ -418,51 +418,59 @@ export function ContentSettings() {
   );
 }
 
-const EXPORT_PENDING_KEY = "export_requested_at";
-/** How long the screen shows the export as being packed after a request (the job usually takes minutes). */
-const EXPORT_PENDING_MS = 60 * 60 * 1000;
-const EXPORT_PARTS: Array<{ icon: IconName; label: MessageKey }> = [
-  { icon: "images", label: "export.part.content" },
-  { icon: "message", label: "export.part.messages" },
-  { icon: "character", label: "export.part.characters" },
-  { icon: "points", label: "export.part.money" },
+const EXPORT_PART_ROWS: Array<{ part: ExportPart; icon: IconName; label: MessageKey }> = [
+  { part: "content", icon: "images", label: "export.part.content" },
+  { part: "messages", icon: "message", label: "export.part.messages" },
+  { part: "characters", icon: "character", label: "export.part.characters" },
+  { part: "money", icon: "points", label: "export.part.money" },
 ];
 
-/** Boards DataExport and DataExportPending: what the archive holds, then "packing" until the export_ready notification. */
+/** Boards DataExport and DataExportPending: the parts to include, then "packing" (cancellable) until it is done. */
 export function DataExport() {
   const t = useT();
-  const stored = Number(localStorage.getItem(EXPORT_PENDING_KEY) ?? 0);
-  const [at, setAt] = useState(stored > Date.now() - EXPORT_PENDING_MS ? stored : 0);
+  const qc = useQueryClient();
+  const q = useApi<{ current: DataExportView | null }>(["export"], "/me/export");
+  const [parts, setParts] = useState<ExportPart[]>([...EXPORT_PARTS]);
   const start = useMutation({
-    mutationFn: () => api("/me/export", { method: "POST" }),
-    onSuccess: () => {
-      const now = Date.now();
-      localStorage.setItem(EXPORT_PENDING_KEY, String(now));
-      setAt(now);
-    },
+    mutationFn: () => api<DataExportView>("/me/export", { method: "POST", body: { parts } }),
+    onSuccess: (current) => qc.setQueryData(["export"], { current }),
   });
-  if (at) {
-    return (
-      <>
-        <PageHeader back title={t("export.title")} />
-        <div className="set-center">
-          <EmptyState icon="calendar" title={t("export.pending.title")} text={t("export.pending.text", { time: plannedTime(at) })} />
-        </div>
-      </>
-    );
-  }
+  const cancel = useMutation({
+    mutationFn: () => api("/me/export", { method: "DELETE" }),
+    onSuccess: () => qc.setQueryData(["export"], { current: null }),
+  });
+  const toggle = (part: ExportPart, on: boolean) => setParts((p) => (on ? [...p, part] : p.filter((x) => x !== part)));
   return (
     <div className="set-page">
       <PageHeader back title={t("export.title")} />
-      <SetCaption>{t("export.includes")}</SetCaption>
-      <SetGroup>
-        {EXPORT_PARTS.map((p) => <SetLink key={p.label} icon={p.icon} title={t(p.label)} />)}
-      </SetGroup>
-      <SetNote>{t("export.note")}</SetNote>
-      <SaveError error={start.error} />
-      <div className="set-page__foot">
-        <Button block disabled={start.isPending} onClick={() => start.mutate()}>{t("export.start")}</Button>
-      </div>
+      <QueryView query={q} skeleton={<ListSkeleton rows={4} lines={1} avatar={0} />}>
+        {({ current }) => {
+          if (current) {
+            const time = queueDay(current.createdAt, t).join(" ");
+            return (
+              <div className="set-center">
+                <EmptyState icon="sending" title={t("export.pending.title")} text={current.email ? t("export.pending.email", { time, email: current.email }) : t("export.pending.text", { time })}>
+                  <Button variant="secondary" disabled={cancel.isPending} onClick={() => cancel.mutate()}>{t("export.cancel")}</Button>
+                </EmptyState>
+                <SaveError error={cancel.error} />
+              </div>
+            );
+          }
+          return (
+            <>
+              <SetCaption>{t("export.includes")}</SetCaption>
+              <SetGroup>
+                {EXPORT_PART_ROWS.map((p) => <SetSwitch key={p.part} icon={p.icon} title={t(p.label)} checked={parts.includes(p.part)} onChange={(on) => toggle(p.part, on)} />)}
+              </SetGroup>
+              <SetNote>{t("export.note")}</SetNote>
+              <SaveError error={start.error} />
+              <div className="set-page__foot">
+                <Button block disabled={start.isPending || !parts.length} onClick={() => start.mutate()}>{t("export.start")}</Button>
+              </div>
+            </>
+          );
+        }}
+      </QueryView>
     </div>
   );
 }

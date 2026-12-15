@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { RateLimiter } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import * as posts from "../posts/index.ts";
-import { cancel, claim, cleanHashtag, copyAssist, finish, generation, library, looks, polling, sources, startImages, startLook, startVideo, videoLost, videoStarted } from "./index.ts";
+import { cancel, claim, cleanHashtag, copyAssist, finish, generation, library, looks, polling, sources, startAvatar, startImages, startLook, startVideo, videoLost, videoStarted } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 let env: TestEnv;
@@ -203,6 +203,16 @@ describe("composer video generation", () => {
 });
 
 describe("Character look generation", () => {
+  it("makes a wizard avatar before the Character exists: one square picture at the look price, refunded on failure", async () => {
+    const g = await startAvatar(ctx(), "alice", { description: "round glasses", nsfw: false });
+    expect(g).toMatchObject({ kind: "look", characterId: null, aspect: "1:1", count: 1, points: 4 });
+    expect(env.commerce.prepare("SELECT delta, ref_type, ref_id FROM points_ledger WHERE account_id = 'alice'").all()).toEqual([{ delta: -4, ref_type: "ai_image", ref_id: g.id }]);
+    await claim(ctx(), g.id);
+    await finish(ctx(), g.id, []);
+    expect(balanceOf("alice")).toBe(20);
+    expect(env.jobs.filter((j) => j.type === "notify")).toEqual([]);
+  });
+
   it("charges the owner per candidate against the Character, refunds the failed ones and lists them for the studio", async () => {
     const g = await startLook(ctx(), "alice", "mira", { description: "short silver hair, freckles", count: 4 });
     expect(g).toMatchObject({ kind: "look", characterId: "mira", aspect: "4:5", nsfw: true, points: 16 });

@@ -36,6 +36,7 @@ export type ErrorCode =
   | "character_slots_full"
   | "ai_unavailable"
   | "ai_source_invalid"
+  | "character_no_look"
   | "account_suspended"
   | "appeal_closed"
   | "appeal_exists"
@@ -85,6 +86,7 @@ const STATUS: Record<ErrorCode, number> = {
   character_slots_full: 402,
   ai_unavailable: 503,
   ai_source_invalid: 400,
+  character_no_look: 409,
   account_suspended: 403,
   appeal_closed: 410,
   appeal_exists: 409,

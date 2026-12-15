@@ -22,7 +22,7 @@ export function tokenAt(text: string, caret: number): { trigger: "@" | "#"; quer
 export function TokenSuggestions({ token, onPick }: { token: { trigger: "@" | "#"; query: string }; onPick: (value: string) => void }) {
   const t = useT();
   const q = encodeURIComponent(token.trigger === "@" ? `@${token.query}` : token.query);
-  const people = useApi<{ items: AccountCard[] }>(["search", "accounts", token.query], `/search/accounts?q=${q}&limit=6`, token.trigger === "@" && token.query.length > 0);
+  const people = useApi<{ items: AccountCard[] }>(["search", "accounts", token.query, "mention"], `/search/accounts?q=${q}&limit=6&mention=1`, token.trigger === "@" && token.query.length > 0);
   const tags = useApi<{ items: TopicView[] }>(["search", "topics", token.query], `/search/topics?q=${q}&limit=6`, token.trigger === "#" && token.query.length > 0);
   const rows =
     token.trigger === "@"

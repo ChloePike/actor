@@ -11,6 +11,7 @@ import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/p
 import { MediaRefSchema, MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
 import { AppError, boostChatKey, counterShardOf, newId, statCounterKey, type ErrorCode as ApiErrorCode } from "@app/core";
 import { one } from "@app/db";
+import * as accounts from "@app/domain/accounts";
 import { utcDay } from "@app/domain/analytics";
 import * as commerce from "@app/domain/commerce";
 import * as media from "@app/domain/media";
@@ -302,7 +303,10 @@ export class Conversation extends DurableObject<RealtimeEnv> {
         )
       : null;
     const memberIds = new Set(members.map((m) => m.account_id));
-    const mentionIds = [...new Set(msg.mentionIds ?? [])].filter((id) => id !== senderId && memberIds.has(id));
+    const named = [...new Set(msg.mentionIds ?? [])].filter((id) => id !== senderId && memberIds.has(id));
+    // Members who do not let the sender @mention them are not marked (who can @mention me); the text stays as written.
+    const allowed = named.length ? await accounts.mentionable(ctx, senderId, named) : new Set<string>();
+    const mentionIds = named.filter((id) => allowed.has(id));
     const characterIds = members.filter((m) => m.kind === "character" && m.account_id !== senderId).map((m) => m.account_id);
 
     // Who answers: only a person's message gets Character replies, so Characters never answer each other.
