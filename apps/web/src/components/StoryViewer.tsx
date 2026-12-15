@@ -14,6 +14,7 @@ import type { SharedAnswer } from "./StoryComposer.tsx";
 import { Empty, ListSkeleton } from "./States.tsx";
 import { StoryOverlays } from "./StoryOverlays.tsx";
 import { ReportSheet } from "./Report.tsx";
+import { soundCredit } from "./SoundCard.tsx";
 import { TipSheet } from "./TipSheet.tsx";
 
 const IMAGE_MS = 5000;
@@ -286,7 +287,7 @@ export function StoryViewer({
       {story.sound ? (
         <Link to={`/sounds/${story.sound.id}`} className="story__sound">
           <Icon name="music" size={14} />
-          {story.sound.title} · {story.sound.owner.displayName}
+          {story.sound.title} · {soundCredit(story.sound, t)}
         </Link>
       ) : null}
       {reel.canManage ? (

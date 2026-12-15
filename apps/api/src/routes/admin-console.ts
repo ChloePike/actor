@@ -28,11 +28,13 @@ import {
   type ChartEntryView,
   type Page,
   type StaffInboxCount,
+  type StaffList,
   type StaffNoticeView,
   type TipLedgerRow,
 } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
+import * as auth from "@app/domain/auth";
 import * as analytics from "@app/domain/analytics";
 import * as characters from "@app/domain/characters";
 import * as commerce from "@app/domain/commerce";
@@ -320,7 +322,19 @@ export const adminConsoleRoutes = router()
   // ---------- System ----------
   .get("/staff", async (c) => {
     staffOf(c);
-    return c.json({ items: await accounts.staff(c.get("ctx")) });
+    const ctx = c.get("ctx");
+    return c.json({ items: await accounts.staff(ctx), require2fa: await auth.requires2fa(ctx) } satisfies StaffList);
+  })
+  // Lost authenticator and recovery codes: an admin clears another staff member's factors (never their own)
+  .delete("/staff/:id/2fa", async (c) => {
+    const me = staffOf(c);
+    const id = c.req.param("id");
+    if (id === me.id) throw new AppError("forbidden");
+    const ctx = c.get("ctx");
+    await auth.staffAccount(ctx, id);
+    await auth.resetFactors(ctx, id);
+    await audit(ctx.db.primary("core"), me.id, "staff.2fa_reset", id, null);
+    return c.body(null, 204);
   })
   .put("/staff", async (c) => {
     const me = staffOf(c);

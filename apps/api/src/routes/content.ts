@@ -1,4 +1,4 @@
-import { CreateHighlight, CreatePost, CreateReport, CreateSound, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
+import { CreateHighlight, CreatePost, CreateReport, CreateSound, SoundListQuery, type Page, type SoundView, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
 import { ErrorCode } from "@app/contracts/realtime";
 import { AppError, decodeCursor, encodeCursor, photonGeocoder } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -165,6 +165,11 @@ export const contentRoutes = router()
     const input = await body(c, CreateSound);
     const id = await stories.createSound(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, key: input.key, title: input.title, durationMs: input.durationMs });
     return c.json({ id }, 201);
+  })
+  .get("/sounds", async (c) => {
+    const me = viewerOf(c);
+    const { cursor, ...input } = query(c, SoundListQuery);
+    return c.json((await stories.soundList(c.get("ctx"), me.id, input, cursor, limitOf(c, 20, 50))) satisfies Page<SoundView>);
   })
   .get("/sounds/:id", async (c) => {
     viewerOf(c);

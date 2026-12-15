@@ -253,7 +253,7 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
           }}
         />
       ) : null}
-      {soundOpen ? <SoundSheet value={sound} clipMs={clipMs} onChange={setSound} onClose={() => setSoundOpen(false)} /> : null}
+      {soundOpen ? <SoundSheet value={sound} clipMs={clipMs} as={asId ?? undefined} onChange={setSound} onClose={() => setSoundOpen(false)} /> : null}
       {alert}
       {limitDialog}
     </>

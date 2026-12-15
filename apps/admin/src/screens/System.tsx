@@ -1,10 +1,11 @@
-import { ANNOUNCEMENT_AUDIENCES, STAFF_ROLES, type AnnouncementView, type AuditEntryView, type CopyOverrideView, type FeatureFlags, type Page, type ReservedUsernameView, type StaffRole, type StaffView } from "@app/contracts";
+import { ANNOUNCEMENT_AUDIENCES, STAFF_ROLES, type AnnouncementView, type AuditEntryView, type CopyOverrideView, type FeatureFlags, type Page, type ReservedUsernameView, type StaffList, type StaffRole, type StaffView } from "@app/contracts";
 import { LOCALES, type Locale } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
 import { Button, Chip, DataTable, SearchField, Sheet, Switch, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
+import { Confirm } from "../components/Confirm.tsx";
 import { SavedMeta } from "../components/SavedMeta.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
@@ -155,7 +156,10 @@ function Staff() {
   const locale = useLocale();
   const me = useSession().account;
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["staff"], queryFn: () => adminApi<{ items: StaffView[] }>("/staff") });
+  const q = useQuery({ queryKey: ["staff"], queryFn: () => adminApi<StaffList>("/staff") });
+  const [resetting, setResetting] = useState<StaffView | null>(null);
+  const reset = useMutation({ mutationFn: (id: string) => adminApi(`/staff/${id}/2fa`, { method: "DELETE" }), onSuccess: () => { setResetting(null); void qc.invalidateQueries({ queryKey: ["staff"] }); } });
+  const require2fa = useMutation({ mutationFn: (on: boolean) => adminApi("/config/staff.require_2fa", { method: "PUT", body: { value: on } }), onSuccess: () => void qc.invalidateQueries({ queryKey: ["staff"] }) });
   const [adding, setAdding] = useState(false);
   const [account, setAccount] = useState("");
   const [role, setRole] = useState<StaffRole>("moderator");
@@ -169,10 +173,17 @@ function Staff() {
       <PageHeader>
         <Button size="sm" variant="secondary" onClick={() => { set.reset(); setAdding(true); }}>{t("admin.staff.addTitle")}</Button>
       </PageHeader>
-      <ErrorLine error={adding || editing ? null : set.error} />
+      <ErrorLine error={adding || editing ? null : (set.error ?? require2fa.error)} />
       <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="people" title="admin.staff.empty" />}>
         {(d) => (
           <div className="adm-table-pad" style={{ marginTop: 16 }}>
+            <div className="adm-switch-row">
+              <span>
+                <span>{t("admin.staff.require2fa")}</span>
+                <span className="adm-switch-row__hint" style={{ display: "block" }}>{t("admin.staff.require2faHint")}</span>
+              </span>
+              <Switch label={t("admin.staff.require2fa")} checked={d.require2fa} disabled={require2fa.isPending} onChange={(on) => require2fa.mutate(on)} />
+            </div>
             <DataTable
               rows={d.items}
               rowKey={(s) => s.id}
@@ -180,6 +191,7 @@ function Staff() {
                 { key: "name", header: t("admin.staff.member"), render: (s) => <Link to={`/accounts?id=${s.id}`}>{s.username ?? (s.displayName || s.id)}</Link> },
                 { key: "role", header: t("admin.staff.role"), render: (s) => <Tag>{t(`admin.role.${s.role}`)}</Tag> },
                 { key: "areas", header: t("admin.staff.areas"), render: (s) => <span className="adm-wrap">{t(`admin.staff.areas.${s.role}`)}</span> },
+                { key: "tfa", header: t("admin.staff.2fa"), render: (s) => <Tag>{t(s.twoFactor ? "admin.staff.2faOn" : "admin.staff.2faOff")}</Tag> },
                 { key: "active", header: t("admin.staff.lastActive"), render: (s) => (s.lastActiveAt ? short(s.lastActiveAt) : "—") },
                 {
                   key: "actions",
@@ -189,6 +201,7 @@ function Staff() {
                       <div className="row">
                         <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => { set.reset(); setEditing(s); }}>{t("admin.staff.changeRole")}</Button>
                         <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ account: s.id, role: null })}>{t("admin.staff.remove")}</Button>
+                        {s.twoFactor ? <Button size="sm" variant="secondary" onClick={() => { reset.reset(); setResetting(s); }}>{t("admin.staff.reset2fa")}</Button> : null}
                       </div>
                     ),
                 },
@@ -198,6 +211,17 @@ function Staff() {
         )}
       </QueryView>
       <p className="adm-note">{t("admin.staff.hint")}</p>
+      {resetting ? (
+        <Confirm
+          title={t("admin.staff.reset2faTitle", { name: resetting.username ?? (resetting.displayName || resetting.id) })}
+          text={t("admin.staff.reset2faText")}
+          confirmLabel={t("admin.staff.reset2fa")}
+          pending={reset.isPending}
+          error={reset.error}
+          onConfirm={() => reset.mutate(resetting.id)}
+          onClose={() => setResetting(null)}
+        />
+      ) : null}
       {adding ? (
         <Sheet title={t("admin.staff.addTitle")} onClose={() => setAdding(false)}>
           <div className="adm-form">

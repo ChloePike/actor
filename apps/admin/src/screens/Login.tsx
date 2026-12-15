@@ -1,10 +1,11 @@
-import type { AdminAuthConfig, AdminTokenResponse } from "@app/contracts";
+import type { AdminAuthConfig, AdminSignInResponse, AdminTokenResponse, AdminTwoFactorChallenge } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button, TextField } from "@app/ui";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router";
 import { ErrorLine, PanelSkeleton } from "../components/States.tsx";
+import { TwoFactorStep } from "../components/TwoFactor.tsx";
 import { adminApi, setSession } from "../lib/api.ts";
 import { useSession } from "../lib/session.tsx";
 import { useTurnstile } from "../lib/turnstile.ts";
@@ -21,6 +22,17 @@ export function finishSignIn(res: AdminTokenResponse, navigate: (to: string) => 
   navigate(safeNext());
 }
 
+/** A second factor due after Google sign-in, handed from the callback page to this one (memory only) */
+let pendingTwoFactor: AdminTwoFactorChallenge["twoFactor"] | null = null;
+
+/** Finishes the first step: a session, or the second-factor step on the sign-in page */
+export function afterFirstStep(res: AdminSignInResponse, navigate: (to: string) => void, show?: (c: AdminTwoFactorChallenge["twoFactor"]) => void) {
+  if (!("twoFactor" in res)) return finishSignIn(res, navigate);
+  if (show) return show(res.twoFactor);
+  pendingTwoFactor = res.twoFactor;
+  navigate("/login");
+}
+
 export default function Login() {
   const t = useT();
   const navigate = useNavigate();
@@ -30,10 +42,25 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
+  const [second, setSecond] = useState(() => {
+    const p = pendingTwoFactor;
+    pendingTwoFactor = null;
+    return p;
+  });
   const start = useMutation({ mutationFn: () => adminApi("/auth/email/start", { method: "POST", body: { email, turnstileToken: turnstile.token } }), onSuccess: () => setSent(true) });
-  const verify = useMutation({ mutationFn: () => adminApi<AdminTokenResponse>("/auth/email/verify", { method: "POST", body: { email, code } }), onSuccess: (r) => finishSignIn(r, navigate) });
+  const verify = useMutation({ mutationFn: () => adminApi<AdminSignInResponse>("/auth/email/verify", { method: "POST", body: { email, code } }), onSuccess: (r) => afterFirstStep(r, navigate, setSecond) });
   if (!ready) return <PanelSkeleton />;
   if (account) return <Navigate to={safeNext()} replace />;
+  if (second) {
+    return (
+      <div className="center-page">
+        <div className="stack" style={{ width: "100%", maxWidth: 360, gap: 16 }}>
+          <TwoFactorStep challenge={second} onDone={(r) => finishSignIn(r, navigate)} />
+          <Button variant="secondary" block onClick={() => { setSecond(null); setSent(false); setCode(""); }}>{t("admin.2fa.restart")}</Button>
+        </div>
+      </div>
+    );
+  }
   const google = () => {
     if (!cfg.data) return;
     const state = crypto.randomUUID();

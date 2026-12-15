@@ -2,7 +2,7 @@
   "name": "@app/core",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts", "./playback": "./src/playback.ts", "./playback-client": "./src/playback-client.ts" },
+  "exports": { ".": "./src/index.ts", "./playback": "./src/playback.ts", "./playback-client": "./src/playback-client.ts", "./webauthn-vectors": "./src/webauthn.vectors.ts" },
   "scripts": { "typecheck": "tsc -p .", "test": "vitest run" },
   "dependencies": { "valibot": "^1.6.0" },
   "devDependencies": { "@cloudflare/workers-types": "^5.20261211.1", "typescript": "^5.9.3", "vitest": "^5.1.2" }

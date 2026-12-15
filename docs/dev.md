@@ -58,6 +58,10 @@ realtime, `PLAYBACK_SECRET` between api and web. The examples already do.
   siteverify call, so sign-in works offline; any token string is accepted.
 - Google sign-in needs real OAuth credentials (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.dev.vars`).
 - Auth endpoints are rate limited (10 per minute per IP), also locally.
+- Console two-step sign-in: `STAFF_2FA_KEY` must be in `apps/api/.dev.vars` (the example has one; without it TOTP and
+  recovery codes answer `internal`). `staff.require_2fa` is on by default, so the first console sign-in asks to set up
+  an authenticator app or a passkey (passkeys work on `localhost`). To skip it locally, turn the switch off on the
+  console's Staff page and remove your factors on the Security page.
 - To make an account staff:
 
   ```bash
@@ -109,6 +113,10 @@ Settings (environment variables):
 - `E2E_ADMIN_EMAIL` (default `carol@example.test`): a staff account with role `admin`.
 - `E2E_PREFIX` (default `e2e`): accounts are `<prefix>.<key>@example.test` with username `<prefix>_<key>`.
 - `E2E_CHROMIUM`: path of a Chromium binary when Playwright's own browsers are not installed.
+- Console 2FA: the suite's first admin sign-in enrols an authenticator app for the staff account and keeps its secret
+  and recovery codes in `e2e/.auth/sessions.json`; later sign-ins compute the code (waiting for the next 30 s step
+  when the last one was used). If that file is lost while the account still has factors, have another admin reset
+  them (Staff page) or reset the local state.
 
 How it behaves:
 

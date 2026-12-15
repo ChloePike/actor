@@ -1,4 +1,4 @@
-import type { AccountSummary, ChatHistory, ChatPlace, ChatSearchMessage, ConversationInfo, PlaceRef, PointsBalance, Presence, PreviouslyView, ProfileView } from "@app/contracts";
+import type { AccountSummary, ChatHistory, ChatPlace, ChatSearchMessage, ConversationInfo, PlaceRef, PointsBalance, Presence, PreviouslyView, ProfileView, SoundView } from "@app/contracts";
 import { ErrorCode, MediaKind } from "@app/contracts/realtime";
 import { useT } from "@app/i18n/react";
 import { AiTag, Avatar, Button, Chip, CreatorLine, Icon, IconButton, MenuRow, NameLine, SearchField, Sheet } from "@app/ui";
@@ -30,6 +30,7 @@ type Outgoing = {
   local: ChatMedia[];
   contact?: AccountSummary;
   place?: ChatPlace;
+  sound?: SoundView;
   replyTo?: ChatMsg;
 };
 
@@ -177,6 +178,7 @@ export default function Chat() {
         media: out.local,
         contact: out.contact ? { id: out.contact.id, account: out.contact } : null,
         place: out.place ?? null,
+        sound: out.sound ? { id: out.sound.id, view: out.sound } : null,
         replyTo: r?.id ? { id: r.id, senderId: r.senderId, text: replyText(r) } : null,
         createdAt: Date.now(),
         status: "sending",
@@ -196,6 +198,7 @@ export default function Chat() {
             replyToId: out.replyTo?.id ?? "",
             account: out.contact ? { accountId: out.contact.id } : undefined,
             place: out.place ? { label: out.place.label, placeId: out.place.placeId ?? "", lat: out.place.lat ?? 0, lng: out.place.lng ?? 0 } : undefined,
+            sound: out.sound ? { soundId: out.sound.id } : undefined,
           },
         },
       });
@@ -208,7 +211,7 @@ export default function Chat() {
           void refetchInfo();
           void qc.invalidateQueries({ queryKey: ["points"] });
         }
-        if (out.media.length || out.contact) void refetchHistory();
+        if (out.media.length || out.contact || out.sound) void refetchHistory();
         return;
       }
       setLive((l) => l.filter((m) => m.key !== clientId));
@@ -431,6 +434,7 @@ export default function Chat() {
               onVoice={(file, ms) => void sendVoice(file, ms)}
               onContact={(a) => void compose({ text: "", media: [], local: [], contact: a })}
               onPlace={(label, p: PlaceRef | null) => void compose({ text: "", media: [], local: [], place: { label, placeId: p?.id ?? null, lat: p?.lat ?? null, lng: p?.lng ?? null } })}
+              onSound={(sound) => void compose({ text: "", media: [], local: [], sound })}
               replying={replying ? { name: replying.senderId === me?.id ? t("chat.you") : (members.get(replying.senderId)?.displayName ?? t("chat.someone")), text: previewText(t, replyText(replying)) } : null}
               onCancelReply={() => setReplying(null)}
               onType={sendTyping}

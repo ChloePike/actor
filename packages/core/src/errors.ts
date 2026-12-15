@@ -46,6 +46,8 @@ export type ErrorCode =
   | "payout_address_invalid"
   | "payout_below_minimum"
   | "tx_hash_invalid"
+  | "two_factor_invalid"
+  | "two_factor_required"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -96,6 +98,8 @@ const STATUS: Record<ErrorCode, number> = {
   payout_address_invalid: 400,
   payout_below_minimum: 400,
   tx_hash_invalid: 400,
+  two_factor_invalid: 400,
+  two_factor_required: 409,
   internal: 500,
 };
 

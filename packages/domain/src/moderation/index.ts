@@ -306,11 +306,12 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
   if (kind === "sound") {
     // Stories read their sound through a join that skips removed sounds, so they go quiet at once and play it again
     // after a restore.
-    const x = await one<{ owner_id: string }>(db, "SELECT owner_id FROM sounds WHERE id = ?", id);
+    const x = await one<{ owner_id: string; official: number }>(db, "SELECT owner_id, official FROM sounds WHERE id = ?", id);
     if (!x) throw new AppError("not_found");
     const set = stmt(db, `UPDATE sounds SET removed_at = ? WHERE id = ? AND removed_at IS ${removed ? "NULL" : "NOT NULL"}`, removed ? ctx.now : null, id);
     const results = await batch(db, removed ? [set, closeReports] : [set]);
-    await strike(results, x.owner_id);
+    // An official sound is the platform's: taking it down records nothing against the staff member who uploaded it
+    if (!x.official) await strike(results, x.owner_id);
     await closed(results);
     return;
   }

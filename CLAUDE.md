@@ -318,6 +318,23 @@ add `seriesPrice`: unlock episode 0 buys the whole series at full price.
   Every admin route is mapped to an area in `ADMIN_ROUTES` (`apps/api/src/lib/staff.ts`), checked by `staffGate`
   (unmapped routes answer 403; `routes/admin-app.test.ts` keeps the map and the routes in step); the console hides
   sections and actions outside the role (`useCan`).
+- Staff two-step sign-in (`domain/auth/twofactor.ts`, core/0031, `core/totp.ts`, `core/webauthn.ts`): TOTP
+  (RFC 6238, SHA-1, 6 digits, 30 s, one step of drift, each step accepted once via `last_step`) and passkeys
+  (WebAuthn, ES256/RS256, "none" attestation, origin/rpId (= `ADMIN_ORIGIN` host)/challenge/counter checked;
+  single-use challenges in `staff_webauthn_challenges`), 10 one-time recovery codes (hashed, shown once on the first
+  factor or when renewed). After the email code or Google, `/admin/auth/*` answers `{ twoFactor: { ticket, mode } }`
+  instead of a session when the staff member has factors (`verify`) or has none while config `staff.require_2fa`
+  (default true, admin-only key) is on (`enrol`); `/admin/auth/2fa/*` finish it. Code attempts: 5 per 10 minutes per
+  account (UserHub action `staff_2fa`). `sessions.staff` marks console sessions (1 = email only, 2 = with a factor);
+  only those carry the role claim, so an app token cannot call `/admin`, and a level-1 session ends at refresh while
+  2FA is required (sessions from before core/0031 have staff = 0 and must sign in again). Secrets and code hashes use
+  keys derived from the `STAFF_2FA_KEY` secret. Staff manage their factors at `/security`; an admin resets someone
+  else's (`DELETE /admin/staff/:id/2fa`, audited, signs them out of the console); the Staff list shows a 2FA column.
+- Official sounds (content/0032, `/content/sounds`, area `sounds`: admin and config): staff upload audio with title,
+  artist/credit, optional cover; stored as `sounds` rows with `official = 1` and no owner (claimed as `sound:<id>`),
+  reportable like any sound but never a strike on anyone. `GET /sounds?list=official|mine|search` (FTS trigram
+  `sounds_fts` on titles; 1-2 character queries look through official sounds only) feeds `SoundPicker`, used by the
+  Story composer (official first) and the chat Music tile (sent as a `SoundRef` message).
 - Staff inbox (`system/inbox.ts`, `staff_notices`, `/inbox`): notices filed under an area, shown to the roles holding
   it, unread = newer than the staff member's last inbox visit (`staff_inbox_reads`), count badge in the nav. Cost
   overruns land there (area `costs`) besides the email.
@@ -534,7 +551,9 @@ Open items (roughly in priority order):
    edge cache purge on jobs (`CF_ZONE_ID` var, the zone of the site and `MEDIA_ORIGIN` hosts; `CF_PURGE_TOKEN` secret,
    an API token with Zone > Cache Purge on that zone; without them nothing is purged and media stays cached up to
    its hour), R2 CORS on `sp-media` allowing the `content-type` and `cache-control` request headers (presigned uploads
-   sign `cache-control`);
+   sign `cache-control`; official sound uploads from the console also need the admin origin there), the
+   `STAFF_2FA_KEY` secret on api (random, `scripts/secrets.sh` generates one; changing it voids every enrolled
+   authenticator app and recovery code);
    after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
    (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
    for pairs with no Character reply since core/0014, so their nights can read the chat),

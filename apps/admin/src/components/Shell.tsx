@@ -31,6 +31,7 @@ const GROUPS: GroupDef[] = [
       { path: "/topics", label: "admin.nav.topics", areas: ["curation"] },
       { path: "/drama", label: "admin.nav.drama", areas: ["moderation"] },
       { path: "/content/categories", label: "admin.content.tab.categories", areas: ["curation"] },
+      { path: "/content/sounds", label: "admin.content.tab.sounds", areas: ["sounds"] },
     ],
   },
   {
@@ -86,6 +87,7 @@ const GROUPS: GroupDef[] = [
       { path: "/oidc", label: "admin.nav.oidc", areas: ["oidc"] },
     ],
   },
+  { key: "security", label: "admin.nav.security", pages: [{ path: "/security", label: "admin.nav.security", areas: ["security"] }] },
 ];
 
 // The documents are pages of the web app, on the site host the API shares.

@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { ShareToChatSheet } from "../components/ChatForward.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { ReportMenu } from "../components/Report.tsx";
+import { soundCredit } from "../components/SoundCard.tsx";
 import { Empty, QueryView } from "../components/States.tsx";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
@@ -51,16 +52,20 @@ function SoundHead({ sound }: { sound: SoundView }) {
   const [sharing, setSharing] = useState(false);
   return (
     <div className="sound-head">
-      <span className="sound-head__icon">
+      <span className="sound-head__icon" style={sound.cover ? { background: `center / cover no-repeat url("${sound.cover}")` } : undefined}>
         <IconButton variant="plain" icon={playing ? "volume" : "play"} label={t(playing ? "sounds.pause" : "sounds.play")} onClick={() => (playing ? player.current?.pause() : void player.current?.play())} />
       </span>
       <audio ref={player} src={sound.url} preload="none" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} />
       <div className="grow stack" style={{ gap: 4, minWidth: 0 }}>
         <b dir="auto">{sound.title}</b>
-        <Link to={`/u/${sound.owner.username}`} className="row" style={{ gap: 6 }}>
-          <Avatar src={sound.owner.avatar} size={20} alt="" />
-          <NameLine name={sound.owner.displayName} verified={sound.owner.verified} ai={sound.owner.kind === "character"} />
-        </Link>
+        {sound.owner ? (
+          <Link to={`/u/${sound.owner.username}`} className="row" style={{ gap: 6 }}>
+            <Avatar src={sound.owner.avatar} size={20} alt="" />
+            <NameLine name={sound.owner.displayName} verified={sound.owner.verified} ai={sound.owner.kind === "character"} />
+          </Link>
+        ) : (
+          <span className="muted">{soundCredit(sound, t)}</span>
+        )}
         <span className="muted">{t("sounds.uses", { n: sound.uses })}</span>
         <span className="row" style={{ gap: 8 }}>
           <Button size="sm" onClick={() => navigate("/compose/story", { state: { sound } })}>

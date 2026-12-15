@@ -54,7 +54,7 @@ export function mediaView(ctx: Ctx, m: StoredMedia): MediaView {
  */
 export const STORY_SELECT = `SELECT s.id, s.media, s.nsfw, s.views, s.likes, s.answers, s.overlays, s.poll_counts, s.created_at,
     v.viewer_id IS NOT NULL AS seen, COALESCE(v.liked, 0) AS liked, v.reaction, p.option AS voted, a.story_id IS NOT NULL AS answered,
-    snd.id AS sound_id, snd.title AS sound_title, snd.owner_id AS sound_owner, snd.media_key AS sound_key, s.sound_start_ms
+    snd.id AS sound_id, snd.title AS sound_title, snd.owner_id AS sound_owner, snd.media_key AS sound_key, snd.official AS sound_official, snd.artist AS sound_artist, s.sound_start_ms
   FROM stories s
   LEFT JOIN sounds snd ON snd.id = s.sound_id AND snd.removed_at IS NULL
   LEFT JOIN story_views v ON v.story_id = s.id AND v.viewer_id = ?
@@ -80,6 +80,8 @@ export interface StoryRow {
   sound_title: string | null;
   sound_owner: string | null;
   sound_key: string | null;
+  sound_official: number | null;
+  sound_artist: string | null;
   sound_start_ms: number | null;
 }
 
@@ -90,11 +92,14 @@ export interface StoryRow {
 export async function storyViews(ctx: Ctx, rows: StoryRow[], canManage: boolean): Promise<StoryView[]> {
   const overlays = rows.map((r) => (r.overlays ? (JSON.parse(r.overlays) as StoryOverlay[]) : []));
   const mentioned = overlays.flat().flatMap((o) => (o.type === "mention" ? [o.accountId] : []));
-  const named = [...new Set([...mentioned, ...rows.flatMap((r) => (r.sound_owner ? [r.sound_owner] : []))])];
+  const named = [...new Set([...mentioned, ...rows.flatMap((r) => (r.sound_owner && !r.sound_official ? [r.sound_owner] : []))])];
   const people = named.length ? await accounts.summaries(ctx, named) : new Map<string, AccountSummary>();
   const soundOf = (r: StoryRow): StorySoundView | null => {
-    const owner = r.sound_owner ? people.get(r.sound_owner) : undefined;
-    return r.sound_id && owner ? { id: r.sound_id, title: r.sound_title!, owner, url: ctx.media.publicUrl(r.sound_key!), startMs: r.sound_start_ms ?? 0 } : null;
+    if (!r.sound_id) return null;
+    const official = !!r.sound_official;
+    const owner = official ? null : r.sound_owner ? people.get(r.sound_owner) : undefined;
+    if (owner === undefined) return null;
+    return { id: r.sound_id, title: r.sound_title!, owner, official, artist: r.sound_artist, url: ctx.media.publicUrl(r.sound_key!), startMs: r.sound_start_ms ?? 0 };
   };
   return rows.map((r, i): StoryView => {
     const counts = r.poll_counts ? (JSON.parse(r.poll_counts) as number[]) : null;

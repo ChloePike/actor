@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { api, ApiError } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { upload } from "../lib/upload.ts";
+import { SoundPicker } from "./SoundPicker.tsx";
 
 const AUDIO_TYPES = "audio/mpeg,audio/mp4,audio/webm,audio/ogg";
 
@@ -44,11 +45,12 @@ export async function soundInput(s: PickedSound, asAccountId: string | undefined
 }
 
 /**
- * Add music (board StoryCompose, music button): upload an audio file or keep the sound picked from another Story,
- * then choose where the clip starts. The clip plays for clipMs (the Story's length), so a Story never carries more
- * audio than its own 60 s cap.
+ * Add music (board StoryCompose, music button): pick a sound (official ones first, the author's own, or a search),
+ * upload an audio file, or keep the sound picked from another Story, then choose where the clip starts. The clip
+ * plays for clipMs (the Story's length), so a Story never carries more audio than its own 60 s cap. `as`: the
+ * Character the Story is posted as.
  */
-export function SoundSheet({ value, clipMs, onChange, onClose }: { value: PickedSound | null; clipMs: number; onChange: (s: PickedSound | null) => void; onClose: () => void }) {
+export function SoundSheet({ value, clipMs, as, onChange, onClose }: { value: PickedSound | null; clipMs: number; as?: string; onChange: (s: PickedSound | null) => void; onClose: () => void }) {
   const t = useT();
   const cfg = useApi<PublicConfig>(["config"], "/config");
   const limits = cfg.data?.soundLimits;
@@ -124,8 +126,9 @@ export function SoundSheet({ value, clipMs, onChange, onClose }: { value: Picked
           </>
         ) : (
           <>
+            <SoundPicker as={as} onPick={(sound) => setDraft({ source: "existing", sound, startMs: 0 })} />
             <span className="muted">{t("stories.sound.uploadText", { mb: limits ? Math.floor(limits.maxBytes / 1048576) : 0, s: limits?.maxSeconds ?? 0 })}</span>
-            <Button disabled={!limits} onClick={() => input.current?.click()}>{t("stories.sound.upload")}</Button>
+            <Button variant="secondary" disabled={!limits} onClick={() => input.current?.click()}>{t("stories.sound.upload")}</Button>
           </>
         )}
         {problem ? <div role="alert" style={{ color: "var(--unread)" }}>{t(problem)}</div> : null}

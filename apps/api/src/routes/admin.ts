@@ -1,4 +1,4 @@
-import { AdminOrderQuery, DecideCreator, PayoutAction, PlanInput, validPayoutNetworks, SetConfig, SuspendCreator, type AdminOrderView, type AdminPayoutView, type ConfigEntry, type ConfigSaved, type CreatorApplication, type CreatorMember, type OrderStats, type Page, type PayoutStats } from "@app/contracts";
+import { AdminOrderQuery, DecideCreator, PayoutAction, PlanInput, validPayoutNetworks, SetConfig, SuspendCreator, type AdminOrderView, type AdminPayoutView, type ConfigEntry, type ConfigSaved, type CreatorApplication, type CreatorMember, type OrderStats, type Page, type PayoutStats, type StaffRole } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import { deleteConfig, setConfig } from "@app/domain/config";
@@ -22,6 +22,11 @@ async function setCreatorSuspended(c: Context<AppEnv>, suspended: boolean) {
   return c.body(null, 204);
 }
 
+/** staff.* keys (the 2FA requirement) are an admin decision, not one for the config role */
+function adminOnlyKey(role: StaffRole, key: string) {
+  if (key.startsWith("staff.") && role !== "admin") throw new AppError("forbidden");
+}
+
 /** Config, creator program and commerce. Accounts, moderation and OIDC clients live in admin-*.ts. */
 
 export const adminRoutes = router()
@@ -32,6 +37,7 @@ export const adminRoutes = router()
   })
   .put("/config/:key", async (c) => {
     const me = staffOf(c);
+    adminOnlyKey(me.role, c.req.param("key"));
     const { value } = await body(c, SetConfig);
     if (c.req.param("key") === "payout.crypto.networks" && !validPayoutNetworks(value)) throw new AppError("bad_request");
     const ctx = c.get("ctx");
@@ -51,6 +57,7 @@ export const adminRoutes = router()
   })
   .delete("/config/:key", async (c) => {
     const me = staffOf(c);
+    adminOnlyKey(me.role, c.req.param("key"));
     const db = c.get("ctx").db.primary("core");
     await deleteConfig(db, c.req.param("key"));
     c.get("ctx").config.invalidate();

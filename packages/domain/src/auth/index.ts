@@ -10,6 +10,8 @@ import { recordActive, utcDay } from "../analytics/index.ts";
 import { effectiveTier } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
+export * from "./twofactor.ts";
+
 export const ACCESS_TTL_SEC = 15 * 60;
 export const REFRESH_TTL_SEC = 60 * 24 * 3600;
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -180,18 +182,23 @@ export interface IssuedSession {
   expiresIn: number;
 }
 
-export async function issueSession(ctx: Ctx, accountId: string, secret: string, meta: { userAgent?: string; country?: string }): Promise<IssuedSession> {
+/**
+ * staff: a console session, 1 signed in with the email code (or Google) alone, 2 with a second factor too. Only
+ * console sessions put the staff role into their access tokens, so an app session never reaches /api/v1/admin.
+ */
+export async function issueSession(ctx: Ctx, accountId: string, secret: string, meta: { userAgent?: string; country?: string; staff?: 1 | 2 }): Promise<IssuedSession> {
   const acct = await one<{ tier: number; verified: string | null; role: StaffRole | null; status: string }>(ctx.db.get("core"), "SELECT tier, verified, role, status FROM accounts WHERE id = ?", accountId);
   const sid = newId(ctx.now);
   const refresh = `${sid}.${randomToken(32)}`;
   await run(
     ctx.db.get("core"),
-    "INSERT INTO sessions (id, account_id, token_hash, user_agent, country, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO sessions (id, account_id, token_hash, user_agent, country, staff, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     sid,
     accountId,
     await sha256Hex(refresh),
     meta.userAgent?.slice(0, 200) ?? null,
     meta.country ?? null,
+    meta.staff ?? 0,
     ctx.now,
     ctx.now,
     ctx.now + REFRESH_TTL_SEC * 1000,
@@ -204,7 +211,7 @@ export async function issueSession(ctx: Ctx, accountId: string, secret: string, 
       aud: "access",
       exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC,
       tier: acct ? effectiveTier(acct.tier, acct.verified) : 0,
-      role: acct?.role ?? undefined,
+      role: meta.staff ? (acct?.role ?? undefined) : undefined,
       ...(acct?.status === "suspended" ? { sus: true as const } : {}),
     },
     secret,
@@ -212,11 +219,18 @@ export async function issueSession(ctx: Ctx, accountId: string, secret: string, 
   return { accessToken, refreshToken: refresh, sessionId: sid, expiresIn: ACCESS_TTL_SEC };
 }
 
-/** Refresh with rotation: the old refresh token dies immediately, limiting the value of a stolen one */
-export async function refreshSession(ctx: Ctx, refreshToken: string, secret: string): Promise<IssuedSession & { accountId: string; role: StaffRole | null }> {
+/**
+ * Refresh with rotation: the old refresh token dies immediately, limiting the value of a stolen one. role is the staff
+ * role for a console session (null for an app session); staff its level (see issueSession).
+ */
+export async function refreshSession(ctx: Ctx, refreshToken: string, secret: string): Promise<IssuedSession & { accountId: string; role: StaffRole | null; staff: 0 | 1 | 2 }> {
   const sid = refreshToken.split(".")[0] ?? "";
   const db = ctx.db.primary("core");
-  const row = await one<{ account_id: string; token_hash: string; expires_at: number; revoked_at: number | null; last_used_at: number }>(db, "SELECT account_id, token_hash, expires_at, revoked_at, last_used_at FROM sessions WHERE id = ?", sid);
+  const row = await one<{ account_id: string; token_hash: string; expires_at: number; revoked_at: number | null; last_used_at: number; staff: 0 | 1 | 2 }>(
+    db,
+    "SELECT account_id, token_hash, expires_at, revoked_at, last_used_at, staff FROM sessions WHERE id = ?",
+    sid,
+  );
   if (!row || row.revoked_at || row.expires_at < ctx.now) throw new AppError("unauthorized");
   if (!safeEqual(row.token_hash, await sha256Hex(refreshToken))) {
     // Replay of a rotated token: revoke the whole session
@@ -237,12 +251,12 @@ export async function refreshSession(ctx: Ctx, refreshToken: string, secret: str
       aud: "access",
       exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC,
       tier: effectiveTier(acct.tier, acct.verified),
-      role: acct.role ?? undefined,
+      role: row.staff ? (acct.role ?? undefined) : undefined,
       ...(acct.status === "suspended" ? { sus: true as const } : {}),
     },
     secret,
   );
-  return { accessToken, refreshToken: next, sessionId: sid, expiresIn: ACCESS_TTL_SEC, accountId: row.account_id, role: acct.role };
+  return { accessToken, refreshToken: next, sessionId: sid, expiresIn: ACCESS_TTL_SEC, accountId: row.account_id, role: row.staff ? acct.role : null, staff: row.staff };
 }
 
 /** Admin console gate: only active staff accounts may sign in there. Read from the primary so a revoked role takes effect at once. */

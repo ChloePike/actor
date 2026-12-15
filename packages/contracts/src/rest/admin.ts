@@ -34,10 +34,14 @@ export const STAFF_AREAS = {
   plans: ["finance", "config"],
   /** Config keys: the raw editor, pricing editors, feature switches, referral rewards, model budgets */
   config: ["config"],
+  /** Official sounds for Stories and chats */
+  sounds: ["config"],
   costs: ["config"],
   announcements: ["config"],
   copy: ["config"],
   inbox: ["moderator", "finance", "config"],
+  /** One's own second factors (authenticator app, passkeys, recovery codes) */
+  security: ["moderator", "finance", "config"],
   /** Gold check, complimentary tier, points grants */
   grants: [],
   /** Official Characters, featured slots, hidden chart entries, drama categories, topics */
@@ -62,6 +66,66 @@ export interface AdminTokenResponse {
   accessToken: string;
   expiresIn: number;
   account: { id: string; username: string | null; role: StaffRole };
+}
+
+// ---------- Staff two-factor sign-in ----------
+
+export type TwoFactorMethod = "totp" | "passkey" | "recovery";
+
+/**
+ * Answer to the email code or Google step when a second factor is due. verify: the staff member has factors and
+ * proves one (POST /admin/auth/2fa/*); enrol: staff.require_2fa is on and they have none, so they set one up
+ * (POST /admin/auth/2fa/enrol/*) before any session exists. The ticket lives 10 minutes and names the account.
+ */
+export interface AdminTwoFactorChallenge {
+  twoFactor: { ticket: string; mode: "verify" | "enrol"; methods: TwoFactorMethod[] };
+}
+
+export type AdminSignInResponse = AdminTokenResponse | AdminTwoFactorChallenge;
+
+/** The first factor makes ten recovery codes; they are returned this once and only hashes are kept */
+export interface RecoveryCodes { recoveryCodes: string[] | null }
+
+/** Enrolment finished at sign-in: the session, and the recovery codes when this was the first factor */
+export type AdminEnrolled = AdminTokenResponse & RecoveryCodes;
+
+/** A new authenticator-app secret: base32, and the otpauth:// URI the console shows as a QR code */
+export interface TotpSetup { secret: string; uri: string }
+
+/** Options for navigator.credentials.create() (register) or .get() (authenticate); binary fields are base64url */
+export interface PasskeyOptions {
+  challengeId: string;
+  challenge: string;
+  rpId: string;
+  /** register only: the WebAuthn user handle (the account id) and its names */
+  user: { id: string; name: string; displayName: string } | null;
+  /** register: credentials to exclude; authenticate: credentials allowed */
+  credentialIds: string[];
+  timeoutMs: number;
+}
+
+const B64 = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]*$/), v.maxLength(16384));
+const Ticket = v.pipe(v.string(), v.maxLength(1000));
+const OtpCode = v.pipe(v.string(), v.trim(), v.maxLength(20));
+
+export const PasskeyRegistration = v.object({ clientDataJSON: B64, attestationObject: B64 });
+export const PasskeyAssertion = v.object({ id: B64, clientDataJSON: B64, authenticatorData: B64, signature: B64 });
+
+export const TwoFactorTicket = v.object({ ticket: Ticket });
+export const TwoFactorVerify = v.object({ ticket: Ticket, method: v.picklist(["totp", "recovery"]), code: OtpCode });
+export const TwoFactorPasskey = v.object({ ticket: Ticket, challengeId: v.string(), credential: PasskeyAssertion });
+export const TotpConfirm = v.object({ code: OtpCode });
+export const TwoFactorTotpConfirm = v.object({ ticket: Ticket, code: OtpCode });
+export const PasskeyAdd = v.object({ challengeId: v.string(), name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40)), credential: PasskeyRegistration });
+export const TwoFactorPasskeyAdd = v.object({ ticket: Ticket, ...PasskeyAdd.entries });
+
+/** GET /admin/security: the signed-in staff member's own factors */
+export interface StaffSecurityView {
+  /** staff.require_2fa: the last factor cannot be removed */
+  required: boolean;
+  totp: { id: string; createdAt: number; lastUsedAt: number | null } | null;
+  passkeys: Array<{ id: string; name: string; createdAt: number; lastUsedAt: number | null }>;
+  recoveryCodesLeft: number;
 }
 
 export const AdminGoogleSignIn = v.object({ code: v.string(), redirectUri: v.pipe(v.string(), v.url()) });

@@ -7,6 +7,8 @@ import { adminConsoleRoutes } from "./admin-console.ts";
 import { adminGrowthRoutes } from "./admin-growth.ts";
 import { adminModerationRoutes } from "./admin-moderation.ts";
 import { adminOidcRoutes } from "./admin-oidc.ts";
+import { adminSecurityRoutes } from "./admin-security.ts";
+import { adminSoundRoutes } from "./admin-sounds.ts";
 import { adminTopicRoutes } from "./admin-topics.ts";
 
 /** Every staff route under /api/v1/admin (sign-in is apart, in auth.ts), behind the role check */
@@ -19,4 +21,6 @@ export const adminApp = router()
   .route("/", adminTopicRoutes)
   .route("/", adminAuditRoutes)
   .route("/", adminConsoleRoutes)
-  .route("/", adminGrowthRoutes);
+  .route("/", adminGrowthRoutes)
+  .route("/", adminSecurityRoutes)
+  .route("/", adminSoundRoutes);

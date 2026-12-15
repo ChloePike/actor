@@ -93,3 +93,9 @@ export function queueDay(ms: number, t: Translate): [string, string] {
     : new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric" }).format(ms);
   return [date, time];
 }
+
+/** m:ss of a voice message or a sound */
+export function formatDuration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}

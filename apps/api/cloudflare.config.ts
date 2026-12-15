@@ -64,6 +64,8 @@ export const worker = defineWorker({
     PAYMENT_WEBHOOK_SECRET: bindings.secret(),
     PLAYBACK_SECRET: bindings.secret(),
     LLM_API_KEY: bindings.secret(),
+    // Seals staff TOTP secrets and keys the recovery-code hashes; changing it voids every enrolled authenticator app
+    STAFF_2FA_KEY: bindings.secret(),
   },
 });
 

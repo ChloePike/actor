@@ -14,3 +14,5 @@ export * from "./vectors.ts";
 export * from "./webpush.ts";
 export * from "./geo.ts";
 export * from "./edge-cache.ts";
+export * from "./totp.ts";
+export * from "./webauthn.ts";

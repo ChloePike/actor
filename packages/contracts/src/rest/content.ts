@@ -279,22 +279,43 @@ export interface StoryView {
 export interface StorySoundView {
   id: string;
   title: string;
-  owner: AccountSummary;
+  /** null for an official sound */
+  owner: AccountSummary | null;
+  official: boolean;
+  artist: string | null;
   url: string;
   startMs: number;
 }
 
-/** GET /sounds/:id */
+/** GET /sounds/:id; also the cards of the music picker (GET /sounds) */
 export interface SoundView {
   id: string;
   title: string;
-  owner: AccountSummary;
+  /** The uploader; null for an official sound, which is the platform's */
+  owner: AccountSummary | null;
+  official: boolean;
+  /** Artist or credit line of an official sound */
+  artist: string | null;
+  cover: string | null;
   url: string;
   durationMs: number;
   /** Stories made with it */
   uses: number;
   createdAt: string;
 }
+
+export const SOUND_LISTS = ["official", "mine", "search"] as const;
+
+/**
+ * GET /sounds: the music picker. official: the platform's sounds; mine: the viewer's own uploads (or those of the
+ * Character `as` it manages); search: titles holding q. Newest first, cursor pages.
+ */
+export const SoundListQuery = v.object({
+  list: v.picklist(SOUND_LISTS),
+  q: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(60))),
+  as: v.optional(v.string()),
+  cursor: v.optional(v.string()),
+});
 
 /** GET /sounds/:id/stories: live Stories using the sound that the viewer may see, newest first */
 export interface SoundStoryView {

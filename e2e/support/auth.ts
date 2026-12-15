@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { BrowserContext } from "@playwright/test";
@@ -18,6 +19,10 @@ interface Stored {
   username: string;
   app?: string;
   admin?: string;
+  /** Console second factor this suite enrolled (staff.require_2fa is on by default): base32 TOTP secret and unused recovery codes */
+  totp?: string;
+  totpStep?: number;
+  recovery?: string[];
 }
 
 function readStore(): Record<string, Stored> {
@@ -83,6 +88,65 @@ async function authCall(path: string, body: unknown): Promise<Response> {
   }
 }
 
+/** RFC 6238 code (SHA-1, 6 digits, 30 s) for a base32 secret */
+function totpCode(secret: string, step: number): string {
+  const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const ch of secret.replace(/=+$/, "").toUpperCase()) bits += A.indexOf(ch).toString(2).padStart(5, "0");
+  const key = Buffer.from(bits.match(/.{8}/g)!.map((b) => parseInt(b, 2)));
+  const msg = Buffer.alloc(8);
+  msg.writeBigUInt64BE(BigInt(step));
+  const h = createHmac("sha1", key).update(msg).digest();
+  const o = h[h.length - 1]! & 15;
+  return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
+}
+
+/** A TOTP code for a step the API has not seen from this account yet (each step is accepted once) */
+async function nextTotp(email: string, secret: string): Promise<string> {
+  let step = Math.floor(Date.now() / 30_000);
+  const last = readStore()[email]?.totpStep ?? 0;
+  if (step <= last) {
+    await sleep((last + 1) * 30_000 - Date.now() + 200);
+    step = last + 1;
+  }
+  writeStored(email, { totpStep: step });
+  return totpCode(secret, step);
+}
+
+type SignIn = { accessToken: string; account: { id: string; username: string | null; needsSignup?: boolean } };
+
+/** Second factor after the console's email step: TOTP (enrolled here on first use), else a stored recovery code */
+async function staffSecondFactor(email: string, res: Response): Promise<{ res: Response; j: SignIn }> {
+  const first = (await res.json()) as SignIn | { twoFactor: { ticket: string; mode: "verify" | "enrol"; methods: string[] } };
+  if (!("twoFactor" in first)) return { res, j: first };
+  const { ticket, mode } = first.twoFactor;
+  const stored = readStore()[email];
+  let path: string;
+  let body: unknown;
+  if (mode === "enrol") {
+    const r = await authCall("/admin/auth/2fa/enrol/totp", { ticket });
+    if (!r.ok) await fail(r, "/admin/auth/2fa/enrol/totp");
+    const { secret } = (await r.json()) as { secret: string };
+    writeStored(email, { totp: secret, totpStep: 0, recovery: [] });
+    path = "/admin/auth/2fa/enrol/totp/confirm";
+    body = { ticket, code: await nextTotp(email, secret) };
+  } else if (stored?.totp) {
+    path = "/admin/auth/2fa/verify";
+    body = { ticket, method: "totp", code: await nextTotp(email, stored.totp) };
+  } else if (stored?.recovery?.length) {
+    path = "/admin/auth/2fa/verify";
+    body = { ticket, method: "recovery", code: stored.recovery[0] };
+    writeStored(email, { recovery: stored.recovery.slice(1) });
+  } else {
+    throw new Error(`${email} has console 2FA this suite did not enrol: have an admin reset it (Staff page) or turn off staff.require_2fa and remove the factor`);
+  }
+  const r = await authCall(path, body);
+  if (!r.ok) await fail(r, path);
+  const j = (await r.json()) as SignIn & { recoveryCodes?: string[] | null };
+  if (j.recoveryCodes) writeStored(email, { recovery: j.recoveryCodes });
+  return { res: r, j };
+}
+
 /** Email OTP sign-in through the API (app or admin console). */
 async function otpSignIn(email: string, admin = false) {
   const base = admin ? "/admin/auth" : "/auth";
@@ -92,7 +156,9 @@ async function otpSignIn(email: string, admin = false) {
   const code = await otpFor(email, from);
   res = await authCall(`${base}/email/verify`, { email, code });
   if (!res.ok) await fail(res, `${base}/email/verify`);
-  const j = (await res.json()) as { accessToken: string; account: { id: string; username: string | null; needsSignup?: boolean } };
+  let j: SignIn;
+  if (admin) ({ res, j } = await staffSecondFactor(email, res));
+  else j = (await res.json()) as SignIn;
   return { accessToken: j.accessToken, refresh: cookieValue(res, admin ? ADMIN_COOKIE : APP_COOKIE)!, account: j.account };
 }
 

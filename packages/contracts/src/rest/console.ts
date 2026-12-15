@@ -320,7 +320,9 @@ export interface StaffInboxCount { unread: number }
 
 // ---------- System ----------
 
-export interface StaffView { id: string; username: string | null; displayName: string; role: StaffRole; lastActiveAt: number | null }
+export interface StaffView { id: string; username: string | null; displayName: string; role: StaffRole; lastActiveAt: number | null; twoFactor: boolean }
+/** GET /admin/staff */
+export interface StaffList { items: StaffView[]; require2fa: boolean }
 export const SetStaffRole = v.object({
   /** Account id or @username */
   account: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)),
@@ -386,4 +388,37 @@ export interface FeatureFlags {
   characterComments: boolean;
   /** Off: no Character auto-posts */
   autopost: boolean;
+}
+
+// ---------- Official sounds ----------
+
+/** POST /admin/sounds: an audio upload (and an optional cover image) of the staff member's, as an official sound */
+export const OfficialSoundInput = v.object({
+  key: v.string(),
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
+  artist: v.pipe(v.string(), v.trim(), v.maxLength(80)),
+  coverKey: v.nullable(v.string()),
+  durationMs: v.pipe(v.number(), v.integer(), v.minValue(1)),
+});
+/** PUT /admin/sounds/:id */
+export const OfficialSoundEdit = v.object({
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
+  artist: v.pipe(v.string(), v.trim(), v.maxLength(80)),
+  coverKey: v.nullable(v.string()),
+});
+/** POST /admin/sounds/uploads */
+export const OfficialSoundUpload = v.object({ kind: v.picklist(["audio", "image"]), contentType: v.string(), bytes: v.pipe(v.number(), v.integer(), v.minValue(1)) });
+
+/** GET /admin/sounds: official sounds, newest first, taken-down ones included */
+export interface OfficialSoundView {
+  id: string;
+  title: string;
+  artist: string | null;
+  cover: string | null;
+  coverKey: string | null;
+  url: string;
+  durationMs: number;
+  uses: number;
+  removed: boolean;
+  createdAt: number;
 }

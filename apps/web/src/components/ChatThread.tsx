@@ -5,11 +5,12 @@ import { useT } from "@app/i18n/react";
 import { Avatar, Icon, MenuRow, MessageBubble, MessageMeta, MessageReactions, NameLine, NsfwMask, ReactionPicker, Sheet, UnreadBadge, type MessageStatus } from "@app/ui";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { clockTime } from "../lib/format.ts";
+import { clockTime, formatDuration } from "../lib/format.ts";
 import { useHls } from "../lib/hls.ts";
 import { useSession } from "../lib/session.tsx";
 import { StoryQuote, type StoryRef } from "./StoryQuote.tsx";
 import { ReportSheet } from "./Report.tsx";
+import { SoundCardBody } from "./SoundCard.tsx";
 import "./chat.css";
 
 export interface ChatMedia { url: string; width: number; height: number; kind: "image" | "video" | "audio"; durationMs?: number; posterUrl?: string | null; nsfw?: boolean }
@@ -524,25 +525,16 @@ function PlaceLine({ place }: { place: ChatPlace }) {
   );
 }
 
-/** A Story sound shared into the chat: its title and owner, linking to the sound page */
+/** A sound shared into the chat: its title and credit, linking to the sound page */
 function SharedSound({ sound }: { sound: { id: string; view: SoundView | null } }) {
   const t = useT();
   const s = sound.view;
   if (!s) return <div className="chat__post chat__muted">{t("chat.sound.unavailable")}</div>;
   return (
     <Link to={`/sounds/${s.id}`} className="chat__post chat__card">
-      <span className="chat__card-icon"><Icon name="music" size={20} /></span>
-      <span className="chat__card-text">
-        <b dir="auto">{s.title}</b>
-        <span className="chat__muted">{s.owner.displayName} · {formatDuration(s.durationMs)}</span>
-      </span>
+      <SoundCardBody sound={s} />
     </Link>
   );
-}
-
-export function formatDuration(ms: number): string {
-  const s = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 /** Bar heights of the voice message waveform (board Chat); the recording itself is not analysed. */
