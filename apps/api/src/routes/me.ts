@@ -111,7 +111,7 @@ export const meRoutes = router()
   })
   .post("/uploads/complete", async (c) => {
     const me = viewerOf(c);
-    const input = await body(c, v.object({ key: v.string(), kind: v.picklist(["image", "video", "audio"]), target: v.optional(v.object({ type: v.picklist(["post", "story", "episode"]), id: v.string() })) }));
+    const input = await body(c, v.object({ key: v.string(), kind: v.picklist(["image", "video", "audio"]), target: v.optional(v.object({ type: v.picklist(["post", "story"]), id: v.string() })) }));
     await media.complete(c.get("ctx"), me.id, input.key, input.kind, input.target ?? null);
     return c.body(null, 204);
   })

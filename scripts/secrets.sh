@@ -15,12 +15,12 @@ for w in sp-api sp-realtime; do cf workers secrets update TOKEN_SECRET --worker 
 PLAYBACK_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
 for w in sp-api sp-web; do cf workers secrets update PLAYBACK_SECRET --worker "$w" --text "$PLAYBACK_SECRET" --type secret_text; done
 
-for name in GOOGLE_CLIENT_SECRET TURNSTILE_SECRET PAYMENT_API_KEY; do put sp-api "$name"; done
-for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY PAYMENT_WEBHOOK_SECRET; do
+for name in GOOGLE_CLIENT_SECRET TURNSTILE_SECRET; do put sp-api "$name"; done
+# Jobs needs the payment key too: it sends approved payouts to the provider.
+for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY PAYMENT_API_KEY PAYMENT_WEBHOOK_SECRET; do
   read -r -s -p "$name: " value; echo
   for w in sp-api sp-jobs; do cf workers secrets update "$name" --worker "$w" --text "$value" --type secret_text; done
 done
-cf workers secrets update PAYMENT_API_KEY --worker sp-jobs --text "$(read -r -s -p 'PAYMENT_API_KEY for sp-jobs: ' v; echo "$v")" --type secret_text
 
 # OIDC signing key (ES256) for the identity provider.
 OIDC_JWK="$(node scripts/gen-oidc-key.mjs)"

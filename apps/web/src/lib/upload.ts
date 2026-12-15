@@ -51,6 +51,6 @@ export async function upload(file: File, meta: { width: number; height: number; 
   return { key: put.key, kind, ...meta };
 }
 
-export function completeUpload(media: UploadedMedia, target: { type: "post" | "story" | "episode"; id: string }): Promise<void> {
+export function completeUpload(media: UploadedMedia, target: { type: "post" | "story"; id: string }): Promise<void> {
   return api("/me/uploads/complete", { method: "POST", body: { key: media.key, kind: media.kind, target } });
 }

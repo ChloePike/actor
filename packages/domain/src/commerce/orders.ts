@@ -41,12 +41,12 @@ export async function createOrder(ctx: Ctx, accountId: string, item: OrderItem, 
   if (item.kind === "points") {
     const pack = packs.find((p) => p.sku === item.sku);
     if (!pack) throw new AppError("not_found");
-    [sku, quantity, amountMinor, currency] = [pack.sku, pack.points, pack.priceMinor, pack.currency];
+    [sku, quantity, amountMinor, currency] = [pack.sku, pack.points, pack.priceMinor, pack.currency.toUpperCase()];
     description = opts.describe({ kind: "points", points: pack.points });
   } else {
     const plan = plans.find((p) => p.id === item.planId);
     if (!plan) throw new AppError("not_found");
-    [sku, quantity, amountMinor, currency] = [plan.id, plan.periodDays, plan.priceMinor, plan.currency];
+    [sku, quantity, amountMinor, currency] = [plan.id, plan.periodDays, plan.priceMinor, plan.currency.toUpperCase()];
     description = opts.describe({ kind: "subscription", tier: plan.tier, period: plan.period });
   }
 
@@ -86,7 +86,7 @@ async function applyOrderEvent(ctx: Ctx, provider: string, evt: Extract<PaymentE
   }
   if (evt.status === "paid") {
     if (order.status === "paid" || order.status === "refunded") return;
-    if (evt.amountMinor !== order.amount_minor || evt.currency !== order.currency) {
+    if (evt.amountMinor !== order.amount_minor || evt.currency.toUpperCase() !== order.currency.toUpperCase()) {
       ctx.log.error("payment.amount_mismatch", { orderId: order.id, expected: order.amount_minor, got: evt.amountMinor, currency: evt.currency });
       return;
     }
@@ -123,11 +123,24 @@ async function fulfill(ctx: Ctx, order: OrderRow): Promise<void> {
   await syncTier(ctx, order.account_id);
 }
 
-/** Refund: take back what is left of a top-up (points already spent stay spent) or end the period now */
+/**
+ * Refund: take back what is left of a top-up (points already spent stay spent) or end the period now.
+ * Periods queued after a refunded one move up by the time it no longer covers, so membership has no gap.
+ */
 async function revoke(ctx: Ctx, order: OrderRow): Promise<void> {
   const db = ctx.db.primary("commerce");
   if (order.kind === "subscription") {
-    await run(db, "UPDATE subscriptions SET status = 'canceled', current_end = MIN(current_end, ?) WHERE id = ?", ctx.now, order.id);
+    const sub = await one<{ current_start: number; current_end: number }>(db, "SELECT current_start, current_end FROM subscriptions WHERE id = ? AND status = 'active'", order.id);
+    if (!sub) return;
+    const removed = Math.max(0, sub.current_end - Math.max(ctx.now, sub.current_start));
+    await batch(db, [
+      stmt(db, "UPDATE subscriptions SET status = 'canceled', current_end = MIN(current_end, ?) WHERE id = ?", ctx.now, order.id),
+      stmt(
+        db,
+        "UPDATE subscriptions SET current_start = current_start - ?1, current_end = current_end - ?1 WHERE account_id = ?2 AND status = 'active' AND id <> ?3 AND current_start >= ?4",
+        removed, order.account_id, order.id, sub.current_end,
+      ),
+    ]);
     await syncTier(ctx, order.account_id);
     return;
   }
@@ -169,10 +182,12 @@ export async function syncTier(ctx: Ctx, accountId: string): Promise<number> {
 /** Monthly points for running periods: yearly plans get one grant per 30 days */
 async function grantDue(ctx: Ctx, ids: string[] | null): Promise<void> {
   const db = ctx.db.primary("commerce");
+  // The last condition caps a period at one grant per full 30 days; CAST because bound numbers may arrive as REAL.
   const due = await many<{ id: string; account_id: string; tier: number; grants: number }>(
     db,
     `SELECT s.id, s.account_id, p.tier, s.grants FROM subscriptions s JOIN plans p ON p.id = s.plan_id
      WHERE s.status = 'active' AND s.current_start <= ?1 AND s.current_end > ?1 AND s.current_start + s.grants * ?2 <= ?1
+       AND s.grants < MAX(1, CAST((s.current_end - s.current_start) / ?2 AS INTEGER))
      ${ids ? `AND s.id IN (${ids.map(() => "?").join(", ")})` : ""} LIMIT 500`,
     ctx.now, GRANT_EVERY_MS, ...(ids ?? []),
   );

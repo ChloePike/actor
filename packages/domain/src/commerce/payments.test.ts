@@ -141,6 +141,32 @@ describe("subscriptions", () => {
     expect(verified()).toBe(null);
   });
 
+  it("a yearly plan grants twelve times", async () => {
+    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "blue_year" }, opts);
+    await applyPaymentEvent(ctx, "sandbox", paid(orderId, 7999));
+    for (let day = 1; day < 365; day++) await subscriptionTick(at(ctx.now + day * DAY));
+    expect((await balance(ctx, "u1")).balance).toBe(12 * 1000);
+  });
+
+  it("a refunded period pulls the queued one forward", async () => {
+    const first = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    await applyPaymentEvent(ctx, "sandbox", paid(first.orderId, 299));
+    const second = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    await applyPaymentEvent(ctx, "sandbox", paid(second.orderId, 299));
+    const later = at(ctx.now + 10 * DAY);
+    await applyPaymentEvent(later, "sandbox", { ...paid(first.orderId, 299, "r1"), status: "refunded" });
+    const subs = await subscriptionsOf(later, "u1");
+    expect(subs.map((s) => [s.start - later.now, s.end - later.now])).toEqual([[0, 30 * DAY]]);
+    expect(tier()).toBe(1);
+  });
+
+  it("matches the currency regardless of case", async () => {
+    commerce.raw.exec("UPDATE plans SET currency = 'usd' WHERE id = 'basic_month'");
+    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    await applyPaymentEvent(ctx, "sandbox", paid(orderId, 299));
+    expect(orderStatus(orderId)).toBe("paid");
+  });
+
   it("never touches a gold check", async () => {
     core.raw.exec("UPDATE accounts SET verified = 'gold' WHERE id = 'u1'");
     const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "blue_month" }, opts);

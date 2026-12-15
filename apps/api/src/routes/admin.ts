@@ -101,7 +101,7 @@ export const adminRoutes = router()
       period: v.picklist(["month", "year"]),
       periodDays: v.pipe(v.number(), v.integer(), v.minValue(1)),
       priceMinor: v.pipe(v.number(), v.integer(), v.minValue(1)),
-      currency: v.pipe(v.string(), v.length(3)),
+      currency: v.pipe(v.string(), v.length(3), v.toUpperCase()),
       active: v.boolean(),
     }));
     const ctx = c.get("ctx");

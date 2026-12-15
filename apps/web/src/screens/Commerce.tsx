@@ -45,40 +45,44 @@ export function Membership() {
       <OrderStatus invalidate={[["subscriptions"], ["points"], ["me"]]} />
       <Tabs items={[t("membership.monthly"), t("membership.yearly")]} active={period === "month" ? 0 : 1} onChange={(i) => setPeriod(i === 0 ? "month" : "year")} />
       <QueryView query={cfg} skeleton={<ListSkeleton rows={3} avatar={0} />}>
-        {(c) =>
-          Object.entries(c.tiers).map(([tier, info]) => {
-            const plan = catalog.data?.plans.find((p) => p.tier === Number(tier) && p.period === period);
-            const current = me?.tier === Number(tier);
-            return (
-              <section key={tier} className="page-section">
-                <div className="card stack" style={{ gap: 8 }}>
-                  <div className="row">
-                    <b className="grow" style={{ fontSize: 18 }}>{t(TIER_NAMES[Number(tier)] ?? "membership.tier0")}</b>
-                    {plan ? <span><b>{money(plan.priceMinor, plan.currency)}</b> <span className="muted">{t(period === "month" ? "membership.perMonth" : "membership.perYear")}</span></span> : null}
-                    {current ? <Chip selected>{t("membership.current")}</Chip> : null}
-                  </div>
-                  {info.blueCheck ? <div className="row muted"><Icon name="shield" size={18} />{t("membership.blueCheck")}</div> : null}
-                  <div className="row muted"><Icon name="character" size={18} />{t("membership.slots", { n: info.characterSlots })}</div>
-                  <div className="row muted"><Icon name="images" size={18} />{t("membership.stories", { n: info.storiesPerDay })}</div>
-                  <div className="row muted"><Icon name="calendar" size={18} />{t("membership.autoPosts", { n: info.autoPostsPerDay })}</div>
-                  {info.autoStory ? <div className="row muted"><Icon name="sparkle" size={18} />{t("membership.autoStory")}</div> : null}
-                  {info.proactiveComments ? <div className="row muted"><Icon name="comment" size={18} />{t("membership.proactive")}</div> : null}
-                  <div className="row muted"><Icon name="message" size={18} />{info.chatPerDay === null ? t("membership.chatUnlimited") : t("membership.chat", { n: info.chatPerDay })}</div>
-                  {info.monthlyPoints ? <div className="row muted"><Points value={info.monthlyPoints} /> {t("membership.monthlyPoints")}</div> : null}
-                  {info.editContent ? <div className="row muted"><Icon name="edit" size={18} />{t("membership.edit")}</div> : null}
-                  {info.priority ? <div className="row muted"><Icon name="trend" size={18} />{t("membership.priority")}</div> : null}
-                  {info.monetization ? <div className="row muted"><Icon name="cash" size={18} />{t("membership.monetization")}</div> : null}
-                  {current && until ? <div className="muted">{t("membership.until", { date: shortDate(until) })}</div> : null}
-                  {plan && me ? (
-                    <Button block disabled={checkout.isPending} onClick={() => checkout.mutate({ kind: "subscription", planId: plan.id })}>
-                      {t("membership.subscribe", { price: money(plan.priceMinor, plan.currency) })}
-                    </Button>
-                  ) : null}
-                </div>
-              </section>
-            );
-          })
-        }
+        {(c) => (
+          <QueryView query={catalog} skeleton={<ListSkeleton rows={3} avatar={0} />}>
+            {(cat) =>
+              Object.entries(c.tiers).map(([tier, info]) => {
+                const plan = cat.plans.find((p) => p.tier === Number(tier) && p.period === period);
+                const current = me?.tier === Number(tier);
+                return (
+                  <section key={tier} className="page-section">
+                    <div className="card stack" style={{ gap: 8 }}>
+                      <div className="row">
+                        <b className="grow" style={{ fontSize: 18 }}>{t(TIER_NAMES[Number(tier)] ?? "membership.tier0")}</b>
+                        {plan ? <span><b>{money(plan.priceMinor, plan.currency)}</b> <span className="muted">{t(period === "month" ? "membership.perMonth" : "membership.perYear")}</span></span> : null}
+                        {current ? <Chip selected>{t("membership.current")}</Chip> : null}
+                      </div>
+                      {info.blueCheck ? <div className="row muted"><Icon name="shield" size={18} />{t("membership.blueCheck")}</div> : null}
+                      <div className="row muted"><Icon name="character" size={18} />{t("membership.slots", { n: info.characterSlots })}</div>
+                      <div className="row muted"><Icon name="images" size={18} />{t("membership.stories", { n: info.storiesPerDay })}</div>
+                      <div className="row muted"><Icon name="calendar" size={18} />{t("membership.autoPosts", { n: info.autoPostsPerDay })}</div>
+                      {info.autoStory ? <div className="row muted"><Icon name="sparkle" size={18} />{t("membership.autoStory")}</div> : null}
+                      {info.proactiveComments ? <div className="row muted"><Icon name="comment" size={18} />{t("membership.proactive")}</div> : null}
+                      <div className="row muted"><Icon name="message" size={18} />{info.chatPerDay === null ? t("membership.chatUnlimited") : t("membership.chat", { n: info.chatPerDay })}</div>
+                      {info.monthlyPoints ? <div className="row muted"><Points value={info.monthlyPoints} /> {t("membership.monthlyPoints")}</div> : null}
+                      {info.editContent ? <div className="row muted"><Icon name="edit" size={18} />{t("membership.edit")}</div> : null}
+                      {info.priority ? <div className="row muted"><Icon name="trend" size={18} />{t("membership.priority")}</div> : null}
+                      {info.monetization ? <div className="row muted"><Icon name="cash" size={18} />{t("membership.monetization")}</div> : null}
+                      {current && until ? <div className="muted">{t("membership.until", { date: shortDate(until) })}</div> : null}
+                      {plan && me ? (
+                        <Button block disabled={checkout.isPending} onClick={() => checkout.mutate({ kind: "subscription", planId: plan.id })}>
+                          {t("membership.subscribe", { price: money(plan.priceMinor, plan.currency) })}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </section>
+                );
+              })
+            }
+          </QueryView>
+        )}
       </QueryView>
       {checkout.error ? <ErrorView error={checkout.error} /> : null}
     </>

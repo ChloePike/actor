@@ -1,5 +1,6 @@
 import { CreatePost, CreateStory } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
+import * as accounts from "@app/domain/accounts";
 import * as commerce from "@app/domain/commerce";
 import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
@@ -97,7 +98,9 @@ export const contentRoutes = router()
   })
   .get("/stories/quota", async (c) => {
     const me = viewerOf(c);
-    return c.json(await stories.quota(c.get("ctx"), c.req.query("as") ?? me.id));
+    const as = c.req.query("as") ?? me.id;
+    if (!(await accounts.canManage(c.get("ctx"), me.id, as))) throw new AppError("forbidden");
+    return c.json(await stories.quota(c.get("ctx"), as));
   })
   .get("/stories/u/:username", async (c) => {
     viewerOf(c);

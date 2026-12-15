@@ -3,7 +3,8 @@
  * Videos are then queued for transcoding: a container (ffmpeg) writes HLS back to R2.
  */
 import { AppError, newId } from "@app/core";
-import { run } from "@app/db";
+import { one, run } from "@app/db";
+import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 
 const LIMITS = {
@@ -23,9 +24,20 @@ export async function requestUpload(ctx: Ctx, ownerId: string, kind: keyof typeo
   return { key, ...put };
 }
 
-/** Called after upload: videos get transcoded, images get processed and scanned */
-export async function complete(ctx: Ctx, ownerId: string, key: string, kind: "image" | "video" | "audio", target: { type: "post" | "story" | "episode"; id: string } | null) {
+/**
+ * Called after upload: videos get transcoded, images get processed and scanned.
+ * The transcode result is written over the target's media, so the target must already reference this key and be
+ * manageable by the uploader. Episodes are attached only through partner ingest, never here.
+ */
+export async function complete(ctx: Ctx, ownerId: string, key: string, kind: "image" | "video" | "audio", target: { type: "post" | "story"; id: string } | null) {
   if (!key.startsWith(`u/${ownerId}/`)) throw new AppError("forbidden");
+  if (target) {
+    const row =
+      target.type === "story"
+        ? await one<{ author_id: string }>(ctx.db.get("content"), "SELECT author_id FROM stories WHERE id = ? AND json_extract(media, '$.key') = ?", target.id, key)
+        : await one<{ author_id: string }>(ctx.db.get("content"), "SELECT author_id FROM posts WHERE id = ? AND instr(media, ?) > 0", target.id, JSON.stringify(key));
+    if (!row || !(await accounts.canManage(ctx, ownerId, row.author_id))) throw new AppError("forbidden");
+  }
   if (kind === "video" && target) await ctx.jobs.dispatch({ type: "media.transcode", key, ownerId, target: target.type, refId: target.id });
   else await ctx.jobs.dispatch({ type: "media.image", key, ownerId });
   await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: key });
