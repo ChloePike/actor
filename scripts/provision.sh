@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# One-time resource creation in YOUR Cloudflare account. Run it yourself after `cf auth login`.
+# D1 databases are created with read replication enabled (replicas are free; reads use the Sessions API).
+set -euo pipefail
+
+LOCATION="${PRIMARY_LOCATION:-apac}"   # wnam | enam | weur | eeur | apac | oc
+
+for db in sp-core sp-content sp-commerce; do
+  cf d1 create --name "$db" --primary-location-hint "$LOCATION" --read-replication-mode auto
+done
+
+cf r2 buckets create --name sp-media --location-hint "$LOCATION"
+cf queues create --queue-name sp-jobs
+cf queues create --queue-name sp-jobs-dlq
+
+echo
+echo "Next: run scripts/migrate.sh, then set secrets (see README)."

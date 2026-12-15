@@ -1,0 +1,56 @@
+import * as v from "valibot";
+import type { AccountSummary } from "./common.ts";
+
+export const MediaInput = v.object({
+  key: v.string(),
+  kind: v.picklist(["image", "video"]),
+  width: v.number(),
+  height: v.number(),
+  durationMs: v.optional(v.number()),
+});
+
+export const CreatePost = v.object({
+  text: v.pipe(v.string(), v.maxLength(2000)),
+  media: v.optional(v.pipe(v.array(MediaInput), v.maxLength(10)), []),
+  nsfw: v.optional(v.boolean(), false),
+  replyTo: v.optional(v.string()),
+  quoteOf: v.optional(v.string()),
+  /** Publish as: yourself or a Character you manage */
+  asAccountId: v.optional(v.string()),
+  scheduledAt: v.optional(v.pipe(v.string(), v.isoTimestamp())),
+});
+
+export const CreateStory = v.object({
+  media: MediaInput,
+  nsfw: v.optional(v.boolean(), false),
+  asAccountId: v.optional(v.string()),
+});
+
+export interface MediaView {
+  url: string;
+  kind: "image" | "video";
+  width: number;
+  height: number;
+  /** Video: HLS playlist (available once transcoding finishes) */
+  hls?: string;
+  poster?: string;
+}
+
+export interface PostView {
+  id: string;
+  author: AccountSummary;
+  text: string;
+  media: MediaView[];
+  nsfw: boolean;
+  createdAt: string;
+  counts: { likes: number; replies: number; reposts: number; views: number };
+  viewer: { liked: boolean; reposted: boolean; bookmarked: boolean };
+  replyTo: string | null;
+  boosted: boolean;
+}
+
+export interface StoryRingView {
+  account: AccountSummary;
+  total: number;
+  unseen: number;
+}

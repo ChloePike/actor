@@ -1,0 +1,61 @@
+import { createBrowserRouter, type RouteObject } from "react-router";
+import { AppShell } from "../layout/AppShell.tsx";
+import { RequireAuth } from "./guards.tsx";
+import { RouteError } from "./RouteError.tsx";
+
+/**
+ * Route table. Every screen is code-split with `lazy`, so the first load only ships the shell.
+ * Public share paths (/u, /p, /s) are also the ones the edge Worker enriches for crawlers.
+ */
+const screen = (load: () => Promise<{ default: React.ComponentType }>) => async () => ({ Component: (await load()).default });
+const named = <K extends string>(load: () => Promise<Record<K, React.ComponentType>>, name: K) => async () => ({ Component: (await load())[name] });
+
+const routes: RouteObject[] = [
+  { path: "/login", lazy: screen(() => import("../screens/Login.tsx")) },
+  { path: "/auth/google", lazy: screen(() => import("../screens/GoogleCallback.tsx")) },
+  { path: "/signup", lazy: screen(() => import("../screens/Signup.tsx")) },
+  { path: "/authorize", lazy: named(() => import("../screens/Misc.tsx"), "OAuthConsent") },
+  {
+    element: <AppShell />,
+    errorElement: <RouteError />,
+    children: [
+      // Public: readable without signing in.
+      { path: "/u/:username", lazy: screen(() => import("../screens/Profile.tsx")) },
+      { path: "/u/:username/followers", lazy: named(() => import("../screens/Follows.tsx"), "Followers") },
+      { path: "/u/:username/following", lazy: named(() => import("../screens/Follows.tsx"), "Following") },
+      { path: "/p/:id", lazy: screen(() => import("../screens/PostDetail.tsx")) },
+      { path: "/s/:id", lazy: screen(() => import("../screens/Series.tsx")) },
+      { path: "/explore", lazy: screen(() => import("../screens/Explore.tsx")) },
+      {
+        element: <RequireAuth />,
+        children: [
+          { index: true, lazy: screen(() => import("../screens/Home.tsx")) },
+          { path: "/drama", lazy: screen(() => import("../screens/Drama.tsx")) },
+          { path: "/s/:id/e/:idx", lazy: screen(() => import("../screens/Watch.tsx")) },
+          { path: "/messages", lazy: screen(() => import("../screens/Messages.tsx")) },
+          { path: "/messages/:id", lazy: screen(() => import("../screens/Chat.tsx")) },
+          { path: "/notifications", lazy: screen(() => import("../screens/Notifications.tsx")) },
+          { path: "/compose", lazy: screen(() => import("../screens/Compose.tsx")) },
+          { path: "/stories/:username", lazy: named(() => import("../screens/Misc.tsx"), "StoriesViewer") },
+          { path: "/studio", lazy: screen(() => import("../screens/Studio.tsx")) },
+          { path: "/studio/new", lazy: screen(() => import("../screens/NewCharacter.tsx")) },
+          { path: "/membership", lazy: named(() => import("../screens/Commerce.tsx"), "Membership") },
+          { path: "/points", lazy: named(() => import("../screens/Commerce.tsx"), "PointsScreen") },
+          { path: "/creator", lazy: named(() => import("../screens/Commerce.tsx"), "CreatorProgram") },
+          { path: "/wallet", lazy: named(() => import("../screens/Commerce.tsx"), "Wallet") },
+          { path: "/invite", lazy: named(() => import("../screens/Misc.tsx"), "Invite") },
+          { path: "/me", lazy: named(() => import("../screens/Misc.tsx"), "MeRedirect") },
+          { path: "/settings", lazy: named(() => import("../screens/Settings.tsx"), "SettingsIndex") },
+          { path: "/settings/profile", lazy: named(() => import("../screens/Settings.tsx"), "ProfileSettings") },
+          { path: "/settings/display", lazy: named(() => import("../screens/Settings.tsx"), "DisplaySettings") },
+          { path: "/settings/language", lazy: named(() => import("../screens/Settings.tsx"), "LanguageSettings") },
+          { path: "/settings/messaging", lazy: named(() => import("../screens/Settings.tsx"), "MessagingSettings") },
+          { path: "/settings/account", lazy: named(() => import("../screens/Settings.tsx"), "AccountSettings") },
+        ],
+      },
+      { path: "*", lazy: named(() => import("../screens/Misc.tsx"), "NotFound") },
+    ],
+  },
+];
+
+export const router = createBrowserRouter(routes);

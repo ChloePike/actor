@@ -1,0 +1,96 @@
+import { useT } from "@app/i18n/react";
+import { Composer, MessageBubble, MessageMeta, type MessageStatus } from "@app/ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useParams } from "react-router";
+import { ErrorCode } from "@app/contracts/realtime";
+import { ListSkeleton } from "../components/States.tsx";
+import { clockTime } from "../lib/format.ts";
+import { useApi } from "../lib/hooks.ts";
+import { realtime } from "../lib/realtime.ts";
+import { useSession } from "../lib/session.tsx";
+import { PageHeader } from "../layout/AppShell.tsx";
+
+interface Msg { key: string; seq: number; senderId: string; text: string; createdAt: number; status?: MessageStatus }
+
+export default function Chat() {
+  const t = useT();
+  const { id = "" } = useParams();
+  const { me } = useSession();
+  const history = useApi<{ messages: Array<{ seq: number; id: string; senderId: string; text: string; createdAt: number }>; readUpTo: Record<string, number> }>(["chat", id], `/chat/conversations/${id}/messages`);
+  const [live, setLive] = useState<Msg[]>([]);
+  const [peerRead, setPeerRead] = useState(0);
+  const [payment, setPayment] = useState<number | null>(null);
+  const bottom = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!history.data || !me) return;
+    const others = Object.entries(history.data.readUpTo).filter(([k]) => k !== me.id).map(([, v]) => v);
+    setPeerRead(Math.max(0, ...others));
+  }, [history.data, me]);
+
+  useEffect(
+    () =>
+      realtime.on((f) => {
+        if (f.body.case === "chatMessage" && f.body.value.conversationId === id) {
+          const m = f.body.value;
+          setLive((list) => {
+            const rest = list.filter((x) => x.key !== m.clientId);
+            return [...rest, { key: m.messageId, seq: Number(m.seq), senderId: m.senderId, text: m.content?.text ?? "", createdAt: Number(m.createdAtMs) }];
+          });
+          realtime.send({ case: "markRead", value: { conversationId: id, upToSeq: m.seq } });
+        }
+        if (f.body.case === "readReceipt" && f.body.value.conversationId === id && f.body.value.readerId !== me?.id) setPeerRead(Number(f.body.value.upToSeq));
+      }),
+    [id, me?.id],
+  );
+
+  const messages = useMemo(() => {
+    const base: Msg[] = (history.data?.messages ?? []).map((m) => ({ key: m.id, seq: m.seq, senderId: m.senderId, text: m.text, createdAt: m.createdAt })).reverse();
+    const seen = new Set(base.map((m) => m.key));
+    return [...base, ...live.filter((m) => !seen.has(m.key))].sort((a, b) => (a.seq || Infinity) - (b.seq || Infinity));
+  }, [history.data, live]);
+
+  useEffect(() => bottom.current?.scrollIntoView({ block: "end" }), [messages.length]);
+
+  const send = async (text: string, maxPrice = 0) => {
+    const clientId = crypto.randomUUID();
+    setLive((l) => [...l, { key: clientId, seq: 0, senderId: me?.id ?? "", text, createdAt: Date.now(), status: "sending" }]);
+    try {
+      const f = await realtime.request({ case: "sendMessage", value: { conversationId: id, clientId, content: { text, maxPricePoints: maxPrice } } });
+      if (f.body.case === "messageAccepted") {
+        const a = f.body.value;
+        setLive((l) => l.map((m) => (m.key === clientId ? { ...m, key: a.messageId, seq: Number(a.seq), status: "sent" } : m)));
+      } else if (f.body.case === "error" && f.body.value.code === ErrorCode.PAYMENT_REQUIRED) {
+        setLive((l) => l.filter((m) => m.key !== clientId));
+        setPayment(Number(f.body.value.message.split(":")[1] ?? 0));
+      } else throw new Error("rejected");
+    } catch {
+      setLive((l) => l.map((m) => (m.key === clientId ? { ...m, status: "failed" } : m)));
+    }
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", minHeight: "100dvh" }}>
+      <PageHeader back title={t("messages.title")} />
+      <div className="grow" style={{ display: "flex", flexDirection: "column", gap: 4, padding: 16 }}>
+        {history.isPending ? <ListSkeleton rows={4} /> : null}
+        {messages.map((m) => {
+          const mine = m.senderId === me?.id;
+          const status: MessageStatus | undefined = mine ? m.status ?? (m.seq && m.seq <= peerRead ? "read" : "sent") : undefined;
+          return (
+            <MessageBubble key={m.key} mine={mine}>
+              {m.text} <MessageMeta time={clockTime(m.createdAt)} status={status} />
+            </MessageBubble>
+          );
+        })}
+        <div ref={bottom} />
+      </div>
+      {payment !== null ? (
+        <div className="page-section muted">{t("chat.paymentRequired", { n: payment })}</div>
+      ) : null}
+      <div style={{ position: "sticky", bottom: 0, background: "var(--bg)" }}>
+        <Composer onSend={(text) => void send(text, payment ?? 0)} />
+      </div>
+    </div>
+  );
+}

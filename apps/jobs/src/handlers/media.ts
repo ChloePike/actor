@@ -1,0 +1,49 @@
+import type { Job } from "@app/core";
+import type { Transcoder } from "../transcoder.ts";
+
+/** Transcode an uploaded video to HLS, then attach the result to its post, story or episode. */
+export async function transcode(env: Env, job: Extract<Job, { type: "media.transcode" }>, exec: ExecutionContext): Promise<void> {
+  // Loopback namespace for this Worker's own Durable Object class.
+  const transcoders = (exec.exports as { Transcoder: DurableObjectNamespace<Transcoder> }).Transcoder;
+  const prefix = job.key.replace(/\.[a-z0-9]+$/, "") + "/hls";
+  await env.DB_CONTENT.prepare("UPDATE media SET status = 'processing' WHERE key = ?").bind(job.key).run();
+  const r = await transcoders.getByName(job.key).run(job.key, prefix);
+  if (!r.ok) {
+    await env.DB_CONTENT.batch([
+      env.DB_CONTENT.prepare("UPDATE media SET status = 'failed' WHERE key = ?").bind(job.key),
+      ...(job.target === "episode" ? [env.DB_CONTENT.prepare("UPDATE episodes SET status = 'failed' WHERE id = ?").bind(job.refId)] : []),
+    ]);
+    throw new Error(`transcode failed: ${r.error}`); // retried by the queue, then dead-lettered
+  }
+  const stmts = [
+    env.DB_CONTENT.prepare("UPDATE media SET status = 'ready', hls_key = ?, width = ?, height = ?, duration_ms = ? WHERE key = ?").bind(r.playlistKey!, r.width ?? null, r.height ?? null, r.durationMs ?? null, job.key),
+  ];
+  if (job.target === "episode") {
+    stmts.push(
+      env.DB_CONTENT.prepare("UPDATE episodes SET hls_key = ?, poster_key = ?, duration_ms = COALESCE(?, duration_ms), status = CASE WHEN publish_at IS NULL OR publish_at <= ? THEN 'published' ELSE 'ready' END WHERE id = ?").bind(
+        r.playlistKey!,
+        r.posterKey ?? null,
+        r.durationMs ?? null,
+        Date.now(),
+        job.refId,
+      ),
+    );
+  }
+  await env.DB_CONTENT.batch(stmts);
+  if (job.target === "episode") await refreshSeries(env, job.refId);
+}
+
+/** Keep series.episodes / last_episode_at in step with published episodes and notify followers. */
+export async function refreshSeries(env: Env, episodeId: string): Promise<void> {
+  const e = await env.DB_CONTENT.prepare("SELECT series_id, status FROM episodes WHERE id = ?").bind(episodeId).first<{ series_id: string; status: string }>();
+  if (!e || e.status !== "published") return;
+  await env.DB_CONTENT.prepare(
+    "UPDATE series SET episodes = (SELECT COUNT(*) FROM episodes WHERE series_id = ?1 AND status = 'published'), last_episode_at = ?2, updated_at = ?2 WHERE id = ?1",
+  )
+    .bind(e.series_id, Date.now())
+    .run();
+  const s = await env.DB_CONTENT.prepare("SELECT lead_id FROM series WHERE id = ?").bind(e.series_id).first<{ lead_id: string }>();
+  const followers = await env.DB_CONTENT.prepare("SELECT account_id FROM series_follows WHERE series_id = ? LIMIT 5000").bind(e.series_id).all<{ account_id: string }>();
+  const jobs = followers.results.map((f) => ({ body: { type: "notify" as const, accountId: f.account_id, kind: "episode", actorId: s?.lead_id ?? "", subjectId: episodeId }, contentType: "json" as const }));
+  for (let i = 0; i < jobs.length; i += 100) await env.JOBS.sendBatch(jobs.slice(i, i + 100));
+}

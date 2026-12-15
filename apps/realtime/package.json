@@ -1,0 +1,25 @@
+{
+  "name": "@app/realtime",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cf dev",
+    "build": "cf build",
+    "deploy": "cf deploy",
+    "types": "cf workers types",
+    "typecheck": "cf workers types >/dev/null && tsc -p ."
+  },
+  "dependencies": {
+    "@app/contracts": "workspace:*",
+    "@app/core": "workspace:*",
+    "@app/db": "workspace:*",
+    "@bufbuild/protobuf": "^2.17.0",
+    "@app/domain": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.3",
+    "cf": "^1.1.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.3"
+  }
+}

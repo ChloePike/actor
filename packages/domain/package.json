@@ -1,0 +1,23 @@
+{
+  "name": "@app/domain",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./accounts": "./src/accounts/index.ts",
+    "./auth": "./src/auth/index.ts",
+    "./graph": "./src/graph/index.ts",
+    "./posts": "./src/posts/index.ts",
+    "./stories": "./src/stories/index.ts",
+    "./drama": "./src/drama/index.ts",
+    "./commerce": "./src/commerce/index.ts",
+    "./creator": "./src/creator/index.ts",
+    "./config": "./src/config/index.ts",
+    "./oidc": "./src/oidc/index.ts",
+    "./moderation": "./src/moderation/index.ts",
+    "./media": "./src/media/index.ts",
+    "./context": "./src/context.ts"
+  },
+  "scripts": { "typecheck": "tsc -p .", "test": "vitest run" },
+  "dependencies": { "@app/core": "workspace:*", "@app/db": "workspace:*", "@app/contracts": "workspace:*", "valibot": "^1.6.0" },
+  "devDependencies": { "@cloudflare/workers-types": "^5.20261211.1", "typescript": "^5.9.3", "vitest": "^5.1.2" }
+}

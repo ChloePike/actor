@@ -1,0 +1,109 @@
+/**
+ * HTTP client for /api/v1. Same origin, so no CORS preflights.
+ * - Access token lives in memory only; the refresh token is an httpOnly cookie.
+ * - D1 bookmarks are echoed back on every request so reads after writes are consistent.
+ */
+import type { MessageKey } from "@app/i18n";
+
+const BOOKMARK = "x-d1-bookmark";
+let accessToken: string | null = null;
+let bookmark: string | null = null;
+let refreshing: Promise<boolean> | null = null;
+const listeners = new Set<(signedIn: boolean) => void>();
+
+try {
+  bookmark = sessionStorage.getItem(BOOKMARK);
+} catch {
+  /* storage unavailable */
+}
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly code: string, message: string, readonly details?: unknown) {
+    super(message);
+  }
+  /** Catalog key for showing this error to the user. */
+  get messageKey(): MessageKey {
+    return `error.${this.code}` as MessageKey;
+  }
+}
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+  for (const l of listeners) l(!!token);
+}
+
+export function onAuthChange(fn: (signedIn: boolean) => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function isSignedIn(): boolean {
+  return !!accessToken;
+}
+
+export async function refresh(): Promise<boolean> {
+  refreshing ??= (async () => {
+    try {
+      const r = await fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" });
+      if (!r.ok) {
+        setAccessToken(null);
+        return false;
+      }
+      const j = (await r.json()) as { accessToken: string };
+      setAccessToken(j.accessToken);
+      return true;
+    } finally {
+      refreshing = null;
+    }
+  })();
+  return refreshing;
+}
+
+export interface RequestOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  idempotencyKey?: string;
+  signal?: AbortSignal;
+}
+
+/** Call an endpoint under /api/v1. */
+export function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  return request<T>(`/api/v1${path}`, opts);
+}
+
+/** Call any same-origin endpoint (e.g. /oauth/*) with auth, bookmarks and error handling. */
+export async function request<T>(url: string, opts: RequestOptions = {}, retried = false): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (accessToken) headers.authorization = `Bearer ${accessToken}`;
+  if (bookmark) headers[BOOKMARK] = bookmark;
+  if (opts.body !== undefined) headers["content-type"] = "application/json";
+  if (opts.idempotencyKey) headers["idempotency-key"] = opts.idempotencyKey;
+  const res = await fetch(url, {
+    method: opts.method ?? "GET",
+    headers,
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    credentials: "same-origin",
+    signal: opts.signal,
+  });
+  const bm = res.headers.get(BOOKMARK);
+  if (bm) {
+    bookmark = bm;
+    try {
+      sessionStorage.setItem(BOOKMARK, bm);
+    } catch {
+      /* ignore */
+    }
+  }
+  if (res.status === 401 && !retried && (await refresh())) return request<T>(url, opts, true);
+  if (!res.ok) {
+    let err: { code: string; message: string; details?: unknown } = { code: "internal", message: res.statusText };
+    try {
+      err = ((await res.json()) as { error: typeof err }).error;
+    } catch {
+      /* non-JSON error */
+    }
+    throw new ApiError(res.status, err.code, err.message, err.details);
+  }
+  if (res.status === 204 || res.status === 202) return undefined as T;
+  return (await res.json()) as T;
+}

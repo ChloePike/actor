@@ -1,0 +1,167 @@
+/**
+ * Sign-in: Google or email OTP; there are no passwords.
+ * A new identity creates a pending account, which becomes active after birthday (age check) and username are set.
+ */
+import { AppError, ageOn, newId, numericCode, randomToken, safeEqual, sha256Hex, signToken } from "@app/core";
+import { batch, one, run, stmt } from "@app/db";
+import type { Ctx } from "../context.ts";
+
+export const ACCESS_TTL_SEC = 15 * 60;
+export const REFRESH_TTL_SEC = 60 * 24 * 3600;
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_RESEND_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+export async function startEmailOtp(ctx: Ctx, email: string, locale: string): Promise<void> {
+  const db = ctx.db.get("core");
+  const prev = await one<{ sent_at: number }>(db, "SELECT sent_at FROM email_otps WHERE email = ?", email);
+  if (prev && ctx.now - prev.sent_at < OTP_RESEND_MS) throw new AppError("rate_limited", "try again later");
+  const code = numericCode(6);
+  await run(
+    db,
+    `INSERT INTO email_otps (email, code_hash, attempts, expires_at, sent_at) VALUES (?, ?, 0, ?, ?)
+     ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, attempts = 0, expires_at = excluded.expires_at, sent_at = excluded.sent_at`,
+    email,
+    await sha256Hex(`${email}:${code}`),
+    ctx.now + OTP_TTL_MS,
+    ctx.now,
+  );
+  // Sending is queued: the request returns immediately and failures are retried
+  await ctx.jobs.dispatch({ type: "email.otp", email, code, locale });
+}
+
+/** Verify an OTP and return the account ID (a new email creates a pending account) */
+export async function verifyEmailOtp(ctx: Ctx, email: string, code: string): Promise<string> {
+  const db = ctx.db.get("core");
+  const row = await one<{ code_hash: string; attempts: number; expires_at: number }>(db, "SELECT code_hash, attempts, expires_at FROM email_otps WHERE email = ?", email);
+  if (!row || row.expires_at < ctx.now) throw new AppError("bad_request", "code expired");
+  if (row.attempts >= OTP_MAX_ATTEMPTS) throw new AppError("rate_limited", "too many attempts, request a new code");
+  const ok = safeEqual(row.code_hash, await sha256Hex(`${email}:${code}`));
+  if (!ok) {
+    await run(db, "UPDATE email_otps SET attempts = attempts + 1 WHERE email = ?", email);
+    throw new AppError("bad_request", "wrong code");
+  }
+  await run(db, "DELETE FROM email_otps WHERE email = ?", email);
+  return linkIdentity(ctx, "email", email, email);
+}
+
+/** Google: exchange the authorization code from the client for an id_token and validate it */
+export async function signInWithGoogle(ctx: Ctx, input: { code: string; redirectUri: string; clientId: string; clientSecret: string }): Promise<string> {
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ code: input.code, client_id: input.clientId, client_secret: input.clientSecret, redirect_uri: input.redirectUri, grant_type: "authorization_code" }),
+  });
+  if (!res.ok) throw new AppError("unauthorized", "Google sign-in failed");
+  const tok = (await res.json()) as { id_token?: string };
+  if (!tok.id_token) throw new AppError("unauthorized");
+  // The id_token comes straight from Google's TLS response, so only aud/iss/exp are checked
+  const payload = JSON.parse(atob(tok.id_token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { sub: string; email?: string; aud: string; iss: string; exp: number; email_verified?: boolean };
+  if (payload.aud !== input.clientId || !payload.iss.endsWith("accounts.google.com") || payload.exp * 1000 < ctx.now) throw new AppError("unauthorized");
+  return linkIdentity(ctx, "google", payload.sub, payload.email_verified ? payload.email ?? null : null);
+}
+
+async function linkIdentity(ctx: Ctx, provider: "google" | "email", subject: string, email: string | null): Promise<string> {
+  const db = ctx.db.get("core");
+  const existing = await one<{ account_id: string }>(db, "SELECT account_id FROM identities WHERE provider = ? AND subject = ?", provider, subject);
+  if (existing) return existing.account_id;
+  const id = newId(ctx.now);
+  await batch(db, [
+    stmt(db, "INSERT INTO accounts (id, kind, status, created_at, updated_at) VALUES (?, 'human', 'pending', ?, ?)", id, ctx.now, ctx.now),
+    stmt(db, "INSERT INTO identities (provider, subject, account_id, email, created_at) VALUES (?, ?, ?, ?, ?)", provider, subject, id, email, ctx.now),
+  ]);
+  return id;
+}
+
+export async function completeSignup(
+  ctx: Ctx,
+  accountId: string,
+  input: { username: string; displayName: string; birthday: string; locale: string; inviteCode?: string },
+): Promise<void> {
+  const minAge = await ctx.config.get<number>("age.min_signup", 13);
+  if (ageOn(input.birthday, new Date(ctx.now)) < minAge) throw new AppError("age_restricted", "below minimum sign-up age");
+  const db = ctx.db.get("core");
+  const taken = await one(db, "SELECT 1 FROM accounts WHERE username = ? AND id <> ?", input.username, accountId);
+  if (taken) throw new AppError("conflict", "username taken");
+  const stmts = [
+    stmt(
+      db,
+      "UPDATE accounts SET username = ?, display_name = ?, birthday = ?, locale = ?, status = 'active', updated_at = ? WHERE id = ? AND status = 'pending'",
+      input.username,
+      input.displayName,
+      input.birthday,
+      input.locale,
+      ctx.now,
+      accountId,
+    ),
+  ];
+  if (input.inviteCode) {
+    stmts.push(stmt(db, "UPDATE invites SET invitee_id = ?, used_at = ? WHERE code = ? AND invitee_id IS NULL AND inviter_id <> ?", accountId, ctx.now, input.inviteCode, accountId));
+  }
+  await batch(db, stmts);
+}
+
+export interface IssuedSession {
+  accessToken: string;
+  refreshToken: string;
+  sessionId: string;
+  expiresIn: number;
+}
+
+export async function issueSession(ctx: Ctx, accountId: string, secret: string, meta: { userAgent?: string; country?: string }): Promise<IssuedSession> {
+  const acct = await one<{ tier: number; role: "admin" | "moderator" | null }>(ctx.db.get("core"), "SELECT tier, role FROM accounts WHERE id = ?", accountId);
+  const sid = newId(ctx.now);
+  const refresh = `${sid}.${randomToken(32)}`;
+  await run(
+    ctx.db.get("core"),
+    "INSERT INTO sessions (id, account_id, token_hash, user_agent, country, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    sid,
+    accountId,
+    await sha256Hex(refresh),
+    meta.userAgent?.slice(0, 200) ?? null,
+    meta.country ?? null,
+    ctx.now,
+    ctx.now,
+    ctx.now + REFRESH_TTL_SEC * 1000,
+  );
+  const accessToken = await signToken(
+    { sub: accountId, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: acct?.tier ?? 0, role: acct?.role ?? undefined },
+    secret,
+  );
+  return { accessToken, refreshToken: refresh, sessionId: sid, expiresIn: ACCESS_TTL_SEC };
+}
+
+/** Refresh with rotation: the old refresh token dies immediately, limiting the value of a stolen one */
+export async function refreshSession(ctx: Ctx, refreshToken: string, secret: string): Promise<IssuedSession & { accountId: string }> {
+  const sid = refreshToken.split(".")[0] ?? "";
+  const db = ctx.db.primary("core");
+  const row = await one<{ account_id: string; token_hash: string; expires_at: number; revoked_at: number | null }>(db, "SELECT account_id, token_hash, expires_at, revoked_at FROM sessions WHERE id = ?", sid);
+  if (!row || row.revoked_at || row.expires_at < ctx.now) throw new AppError("unauthorized");
+  if (!safeEqual(row.token_hash, await sha256Hex(refreshToken))) {
+    // Replay of a rotated token: revoke the whole session
+    await run(db, "UPDATE sessions SET revoked_at = ? WHERE id = ?", ctx.now, sid);
+    throw new AppError("unauthorized");
+  }
+  const acct = await one<{ tier: number; role: "admin" | "moderator" | null; status: string }>(db, "SELECT tier, role, status FROM accounts WHERE id = ?", row.account_id);
+  if (!acct || acct.status === "suspended" || acct.status === "deleted") throw new AppError("unauthorized");
+  const next = `${sid}.${randomToken(32)}`;
+  await run(db, "UPDATE sessions SET token_hash = ?, last_used_at = ? WHERE id = ?", await sha256Hex(next), ctx.now, sid);
+  const accessToken = await signToken(
+    { sub: row.account_id, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: acct.tier, role: acct.role ?? undefined },
+    secret,
+  );
+  return { accessToken, refreshToken: next, sessionId: sid, expiresIn: ACCESS_TTL_SEC, accountId: row.account_id };
+}
+
+export async function revokeSession(ctx: Ctx, accountId: string, sessionId: string): Promise<void> {
+  await run(ctx.db.get("core"), "UPDATE sessions SET revoked_at = ? WHERE id = ? AND account_id = ?", ctx.now, sessionId, accountId);
+}
+
+export async function revokeOtherSessions(ctx: Ctx, accountId: string, keepSessionId: string): Promise<void> {
+  await run(ctx.db.get("core"), "UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND id <> ? AND revoked_at IS NULL", ctx.now, accountId, keepSessionId);
+}
+
+/** Realtime ticket: valid 60 s, only usable to open a WebSocket */
+export async function realtimeTicket(accountId: string, sessionId: string, secret: string, nowMs: number): Promise<string> {
+  return signToken({ sub: accountId, sid: sessionId, aud: "rt", exp: Math.floor(nowMs / 1000) + 60 }, secret);
+}

@@ -1,0 +1,50 @@
+import { AppError } from "@app/core";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { contextMiddleware } from "./lib/context.ts";
+import type { AppEnv } from "./lib/app.ts";
+import { accountRoutes } from "./routes/accounts.ts";
+import { adminRoutes } from "./routes/admin.ts";
+import { authRoutes } from "./routes/auth.ts";
+import { characterRoutes } from "./routes/characters.ts";
+import { chatRoutes } from "./routes/chat.ts";
+import { configRoutes } from "./routes/config.ts";
+import { contentRoutes } from "./routes/content.ts";
+import { dramaRoutes } from "./routes/drama.ts";
+import { graphqlRoutes } from "./routes/graphql.ts";
+import { meRoutes } from "./routes/me.ts";
+import { oauthRoutes, wellKnownRoutes } from "./routes/oidc.ts";
+import { partnerRoutes } from "./routes/partner.ts";
+
+const app = new Hono<AppEnv>();
+
+// Only the admin console is cross-origin; every other client is same-origin and never preflights.
+app.use("/api/v1/admin/*", (c, next) => cors({ origin: c.env.ADMIN_ORIGIN, allowHeaders: ["authorization", "content-type"], maxAge: 86400 })(c, next));
+app.use("*", contextMiddleware);
+
+app.onError((err, c) => {
+  if (err instanceof AppError) return c.json({ error: { code: err.code, message: err.message, details: err.details } }, err.status as 400);
+  c.get("ctx")?.log.error("unhandled", { err: String(err), stack: err instanceof Error ? err.stack : undefined });
+  return c.json({ error: { code: "internal", message: "internal error" } }, 500);
+});
+app.notFound((c) => c.json({ error: { code: "not_found", message: "not found" } }, 404));
+
+const v1 = new Hono<AppEnv>()
+  .route("/auth", authRoutes)
+  .route("/accounts", accountRoutes)
+  .route("/characters", characterRoutes)
+  .route("/", contentRoutes)
+  .route("/drama", dramaRoutes)
+  .route("/chat", chatRoutes)
+  .route("/me", meRoutes)
+  .route("/config", configRoutes)
+  .route("/graphql", graphqlRoutes)
+  .route("/partner", partnerRoutes)
+  .route("/admin", adminRoutes);
+
+app.route("/api/v1", v1);
+app.route("/oauth", oauthRoutes);
+app.route("/.well-known", wellKnownRoutes);
+
+export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export type ApiApp = typeof v1;

@@ -1,0 +1,240 @@
+/**
+ * Conversation: one SQLite Durable Object per chat.
+ * Messages are stored by seq here and nowhere else (high volume, always read per chat).
+ * Paid messages are charged here against the D1 commerce primary, transactionally.
+ */
+import type { RealtimeEnv } from "./env.ts";
+import { own } from "./exports.ts";
+import { DurableObject } from "cloudflare:workers";
+import { create, toBinary } from "@bufbuild/protobuf";
+import { MessageContentSchema, ErrorCode } from "@app/contracts/realtime";
+import { AppError, newId } from "@app/core";
+import { one } from "@app/db";
+import * as commerce from "@app/domain/commerce";
+import type { RealtimePort } from "@app/domain/context";
+import { domainCtx } from "./ctx.ts";
+import { frame } from "./frames.ts";
+import { shardOf } from "./user-hub.ts";
+
+export interface OutgoingMessage {
+  clientId: string;
+  text: string;
+  media: Array<{ key: string; kind: number; width: number; height: number; durationMs: number; nsfw: boolean; placeholder: string }>;
+  maxPricePoints: number;
+  replyToId: string;
+}
+
+type SendResult = { messageId: string; seq: number; createdAt: number; charged: number } | { error: ErrorCode; message: string };
+
+interface Member {
+  account_id: string;
+  kind: "human" | "character";
+  last_read_seq: number;
+}
+
+export class Conversation extends DurableObject<RealtimeEnv> {
+  private sql: SqlStorage;
+
+  constructor(ctx: DurableObjectState, env: RealtimeEnv) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    ctx.blockConcurrencyWhile(async () => {
+      this.sql.exec(`
+        CREATE TABLE IF NOT EXISTS members (account_id TEXT PRIMARY KEY, kind TEXT NOT NULL, last_read_seq INTEGER NOT NULL DEFAULT 0, paid_start INTEGER NOT NULL DEFAULT 0);
+        CREATE TABLE IF NOT EXISTS messages (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          id TEXT NOT NULL UNIQUE,
+          sender_id TEXT NOT NULL,
+          client_id TEXT NOT NULL,
+          content BLOB NOT NULL,
+          charged INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          UNIQUE (sender_id, client_id)
+        );
+        CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+      `);
+    });
+  }
+
+  private realtimePort(): RealtimePort {
+    return {
+      toAccount: async () => {},
+      bumpCounter: async (postId, field, delta) => own(this.ctx).CounterShard.getByName(shardOf(postId)).bump(postId, field, delta),
+    };
+  }
+
+  /** Called once by the API when the chat is created */
+  init(members: Array<{ accountId: string; kind: "human" | "character" }>): void {
+    for (const m of members) this.sql.exec("INSERT OR IGNORE INTO members (account_id, kind) VALUES (?, ?)", m.accountId, m.kind);
+    this.sql.exec("INSERT OR IGNORE INTO meta (k, v) VALUES ('id', ?)", this.ctx.id.name ?? "");
+  }
+
+  private members(): Member[] {
+    return this.sql.exec("SELECT account_id, kind, last_read_seq FROM members").toArray() as unknown as Member[];
+  }
+
+  private conversationId(): string {
+    return this.ctx.id.name ?? (this.sql.exec("SELECT v FROM meta WHERE k = 'id'").toArray()[0]?.v as string) ?? "";
+  }
+
+  async send(senderId: string, msg: OutgoingMessage): Promise<SendResult> {
+    const members = this.members();
+    if (!members.some((m) => m.account_id === senderId)) return { error: ErrorCode.FORBIDDEN, message: "not a member" };
+    if (!msg.text.trim() && !msg.media.length) return { error: ErrorCode.BAD_FRAME, message: "empty" };
+
+    // Idempotent: a resend with the same clientId returns the original result
+    const dup = this.sql.exec("SELECT id, seq, created_at, charged FROM messages WHERE sender_id = ? AND client_id = ?", senderId, msg.clientId).toArray()[0];
+    if (dup) return { messageId: dup.id as string, seq: dup.seq as number, createdAt: dup.created_at as number, charged: dup.charged as number };
+
+    // Charge each recipient's price (in group chats usually only one charges)
+    let charged = 0;
+    const ctx = domainCtx(this.env, this.realtimePort(), { id: senderId, tier: 0 });
+    for (const m of members) {
+      if (m.account_id === senderId) continue;
+      const price = await this.priceFor(m.account_id, senderId);
+      if (price <= 0) continue;
+      if (price > msg.maxPricePoints) return { error: ErrorCode.PAYMENT_REQUIRED, message: `price:${price}` };
+      try {
+        await commerce.transfer(ctx, {
+          payerId: senderId,
+          payeeId: m.account_id,
+          points: price,
+          paidReason: "message_sent",
+          earnedReason: "message_received",
+          ref: { type: "message", id: `${this.conversationId()}:${msg.clientId}` },
+          idemKey: `msg:${this.conversationId()}:${senderId}:${msg.clientId}:${m.account_id}`,
+        });
+      } catch (e) {
+        if (e instanceof AppError && e.code === "payment_required") return { error: ErrorCode.PAYMENT_REQUIRED, message: "insufficient points" };
+        throw e;
+      }
+      charged += price;
+      this.sql.exec("UPDATE members SET paid_start = 1 WHERE account_id = ?", senderId);
+    }
+
+    const now = Date.now();
+    const id = newId(now);
+    const content = toBinary(MessageContentSchema, create(MessageContentSchema, { text: msg.text, media: msg.media, replyToId: msg.replyToId }));
+    this.sql.exec("INSERT INTO messages (id, sender_id, client_id, content, charged, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, senderId, msg.clientId, content, charged, now);
+    const seq = this.sql.exec("SELECT last_insert_rowid() AS s").one().s as number;
+    this.sql.exec("UPDATE members SET last_read_seq = ? WHERE account_id = ?", seq, senderId);
+
+    const conversationId = this.conversationId();
+    const bytes = frame({
+      case: "chatMessage",
+      value: { conversationId, messageId: id, seq: BigInt(seq), senderId, content: { text: msg.text, media: msg.media, replyToId: msg.replyToId }, createdAtMs: BigInt(now), clientId: msg.clientId },
+    });
+    const preview = msg.text || (msg.media.length ? "[media]" : "");
+    // Deliver to every member's UserHub, including the sender's other devices
+    const deliveries = members.map(async (m) => {
+      const hub = own(this.ctx).UserHub.getByName(m.account_id);
+      const peer = members.find((x) => x.account_id !== m.account_id)?.account_id ?? "";
+      await hub.conversationUpdated({ conversationId, lastSeq: seq, preview, peerId: peer, updatedAt: now, fromSelf: m.account_id === senderId });
+      await hub.deliver(bytes);
+    });
+    this.ctx.waitUntil(Promise.allSettled(deliveries));
+
+    // Character recipients: queue a reply (model + memory run in the jobs Worker)
+    const jobs = members
+      .filter((m) => m.kind === "character" && m.account_id !== senderId)
+      .map((m) => ({ type: "character.reply" as const, characterId: m.account_id, conversationId, messageId: id }));
+    if (jobs.length) await ctx.jobs.dispatchMany(jobs);
+
+    return { messageId: id, seq, createdAt: now, charged };
+  }
+
+  /** Recipient's price for this sender: start price for the first message, then per-message; free if the recipient follows the sender and exempts follows */
+  private async priceFor(recipientId: string, senderId: string): Promise<number> {
+    const p = await one<{ start_price: number; per_message: number; exempt_followed: number }>(
+      this.env.DB_CORE.withSession("first-unconstrained"),
+      "SELECT start_price, per_message, exempt_followed FROM message_pricing WHERE account_id = ?",
+      recipientId,
+    );
+    if (!p || (p.start_price <= 0 && p.per_message <= 0)) return 0;
+    if (p.exempt_followed) {
+      const f = await one(this.env.DB_CORE.withSession("first-unconstrained"), "SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?", recipientId, senderId);
+      if (f) return 0;
+    }
+    const started = (this.sql.exec("SELECT paid_start FROM members WHERE account_id = ?", senderId).toArray()[0]?.paid_start as number) ?? 0;
+    return started ? p.per_message : Math.max(p.start_price, p.per_message);
+  }
+
+  /** Catch-up after reconnect, returned as encoded frames */
+  history(accountId: string, afterSeq: number, limit: number): Uint8Array[] {
+    if (!this.members().some((m) => m.account_id === accountId)) return [];
+    const conversationId = this.conversationId();
+    const rows = this.sql.exec("SELECT seq, id, sender_id, client_id, content, created_at FROM messages WHERE seq > ? ORDER BY seq LIMIT ?", afterSeq, Math.min(limit, 500)).toArray();
+    return rows.map((r) =>
+      frame({
+        case: "chatMessage",
+        value: {
+          conversationId,
+          messageId: r.id as string,
+          seq: BigInt(r.seq as number),
+          senderId: r.sender_id as string,
+          content: fromBytes(r.content as ArrayBuffer),
+          createdAtMs: BigInt(r.created_at as number),
+          clientId: r.client_id as string,
+        },
+      }),
+    );
+  }
+
+  /** History page for scrolling up, newest first */
+  page(accountId: string, beforeSeq: number | null, limit: number) {
+    if (!this.members().some((m) => m.account_id === accountId)) return { messages: [], readUpTo: {} as Record<string, number> };
+    const rows = beforeSeq
+      ? this.sql.exec("SELECT seq, id, sender_id, content, charged, created_at FROM messages WHERE seq < ? ORDER BY seq DESC LIMIT ?", beforeSeq, limit).toArray()
+      : this.sql.exec("SELECT seq, id, sender_id, content, charged, created_at FROM messages ORDER BY seq DESC LIMIT ?", limit).toArray();
+    const readUpTo: Record<string, number> = {};
+    for (const m of this.members()) readUpTo[m.account_id] = m.last_read_seq;
+    return {
+      messages: rows.map((r) => {
+        const c = fromBytes(r.content as ArrayBuffer);
+        return { seq: r.seq as number, id: r.id as string, senderId: r.sender_id as string, text: c.text, media: c.media.map((m) => ({ key: m.key, kind: m.kind, width: m.width, height: m.height })), charged: r.charged as number, createdAt: r.created_at as number };
+      }),
+      readUpTo,
+    };
+  }
+
+  async markRead(accountId: string, upToSeq: number): Promise<void> {
+    const members = this.members();
+    if (!members.some((m) => m.account_id === accountId)) return;
+    this.sql.exec("UPDATE members SET last_read_seq = MAX(last_read_seq, ?) WHERE account_id = ?", upToSeq, accountId);
+    const conversationId = this.conversationId();
+    const receipt = frame({ case: "readReceipt", value: { conversationId, readerId: accountId, upToSeq: BigInt(upToSeq) } });
+    this.ctx.waitUntil(
+      Promise.allSettled(
+        members.map((m) => {
+          const hub = own(this.ctx).UserHub.getByName(m.account_id);
+          return m.account_id === accountId ? hub.conversationRead(conversationId, upToSeq) : hub.deliver(receipt);
+        }),
+      ),
+    );
+  }
+
+  /** Typing indicator: forwarded, never stored */
+  async typing(accountId: string): Promise<void> {
+    const conversationId = this.conversationId();
+    const bytes = frame({ case: "typing", value: { conversationId, accountId } });
+    for (const m of this.members()) {
+      if (m.account_id !== accountId) this.ctx.waitUntil(own(this.ctx).UserHub.getByName(m.account_id).deliver(bytes));
+    }
+  }
+
+  /** Write back a Character reply generated by the jobs Worker */
+  async postAsCharacter(characterId: string, text: string, media: OutgoingMessage["media"] = []): Promise<SendResult> {
+    return this.send(characterId, { clientId: newId(), text, media, maxPricePoints: 0, replyToId: "" });
+  }
+
+  /** Recent context for generating a Character reply */
+  recent(limit: number): Array<{ senderId: string; text: string }> {
+    const rows = this.sql.exec("SELECT sender_id, content FROM messages ORDER BY seq DESC LIMIT ?", limit).toArray();
+    return rows.reverse().map((r) => ({ senderId: r.sender_id as string, text: fromBytes(r.content as ArrayBuffer).text }));
+  }
+}
+
+import { fromBinary } from "@bufbuild/protobuf";
+function fromBytes(buf: ArrayBuffer) {
+  return fromBinary(MessageContentSchema, new Uint8Array(buf));
+}

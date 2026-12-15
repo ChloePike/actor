@@ -1,0 +1,74 @@
+import type { ConfigSource } from "@app/core";
+import { many, one, run, stmt, batch } from "@app/db";
+
+/**
+ * Defaults for admin-tunable config. Values stored in D1 override them.
+ * Numbers are reasonable placeholders; all are editable in the admin console and apply immediately.
+ */
+export const CONFIG_DEFAULTS = {
+  /** US cents per point (display and payout conversion) */
+  "points.usd_cents_per_point": 1,
+  /** Platform fee percentage on tips, paid messages and drama unlocks */
+  "commerce.platform_fee_pct": 20,
+  /** Minimum payout, in points */
+  "payout.min_points": 5000,
+  /** Entitlements per tier: 0 free / 1 basic / 2 plus / 3 premium */
+  "tiers": {
+    "0": { characterSlots: 1, storiesPerDay: 1, autoPost: false, autoStory: false, blueCheck: false, monthlyPoints: 0 },
+    "1": { characterSlots: 3, storiesPerDay: 5, autoPost: true, autoStory: false, blueCheck: true, monthlyPoints: 200 },
+    "2": { characterSlots: 10, storiesPerDay: 20, autoPost: true, autoStory: true, blueCheck: true, monthlyPoints: 800 },
+    "3": { characterSlots: 30, storiesPerDay: 50, autoPost: true, autoStory: true, blueCheck: true, monthlyPoints: 2500 },
+  },
+  /** Price of an extra Character slot, in points */
+  "character.extra_slot_points": 500,
+  /** Boost price per hour, in points */
+  "boost.points_per_hour": 20,
+  /** Invite reward in points (both sides) */
+  "invite.reward_points": 100,
+  /** Minimum ages for sign-up and for NSFW */
+  "age.min_signup": 13,
+  "age.min_nsfw": 18,
+  /** Story lifetime in hours */
+  "story.ttl_hours": 24,
+  /** Upper bound on the probability of a Character commenting proactively (0-1) */
+  "character.proactive_comment_rate": 0.15,
+} as const;
+
+export type ConfigKey = keyof typeof CONFIG_DEFAULTS;
+export type TierEntitlements = (typeof CONFIG_DEFAULTS)["tiers"]["0"];
+
+export function d1ConfigSource(db: D1Database | D1DatabaseSession): ConfigSource {
+  return {
+    async version() {
+      const r = await one<{ version: number }>(db, "SELECT version FROM config_version WHERE id = 1");
+      return r?.version ?? 0;
+    },
+    async loadAll() {
+      const rows = await many<{ key: string; value: string }>(db, "SELECT key, value FROM config");
+      const out: Record<string, unknown> = { ...CONFIG_DEFAULTS };
+      for (const r of rows) {
+        try {
+          out[r.key] = JSON.parse(r.value);
+        } catch {
+          out[r.key] = r.value;
+        }
+      }
+      return out;
+    },
+  };
+}
+
+/** Admin config write: value + version bump in one atomic batch. Returns the new version. */
+export async function setConfig(db: D1Database | D1DatabaseSession, key: string, value: unknown, actorId: string, now: number): Promise<number> {
+  await batch(db, [
+    stmt(db, "INSERT INTO config (key, value, updated_at, updated_by) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by", key, JSON.stringify(value), now, actorId),
+    stmt(db, "UPDATE config_version SET version = version + 1 WHERE id = 1"),
+  ]);
+  const r = await one<{ version: number }>(db, "SELECT version FROM config_version WHERE id = 1");
+  return r?.version ?? 0;
+}
+
+export async function deleteConfig(db: D1Database | D1DatabaseSession, key: string): Promise<void> {
+  await run(db, "DELETE FROM config WHERE key = ?", key);
+  await run(db, "UPDATE config_version SET version = version + 1 WHERE id = 1");
+}

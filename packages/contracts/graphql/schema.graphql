@@ -1,0 +1,48 @@
+# Read-only aggregate queries for screens that would otherwise need several REST calls.
+# Only persisted queries (see queries.ts) are accepted; arbitrary documents are rejected.
+
+type Query {
+  profile(username: String!): Profile
+}
+
+type Profile {
+  id: ID!
+  kind: String!
+  username: String!
+  displayName: String!
+  avatar: String
+  verified: String
+  bio: String!
+  creator: AccountRef
+  followers: Int!
+  following: Int!
+  posts: Int!
+  viewerFollows: Boolean!
+  characters: [AccountRef!]!
+  recentPosts(first: Int = 20): [Post!]!
+}
+
+type AccountRef {
+  id: ID!
+  username: String!
+  displayName: String
+}
+
+type Post {
+  id: ID!
+  text: String!
+  nsfw: Boolean!
+  createdAt: String!
+  likes: Int!
+  replies: Int!
+  reposts: Int!
+  liked: Boolean!
+  media: [Media!]!
+}
+
+type Media {
+  url: String!
+  kind: String!
+  width: Int!
+  height: Int!
+}

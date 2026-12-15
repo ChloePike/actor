@@ -1,0 +1,87 @@
+import { Username } from "@app/contracts";
+import { AppError } from "@app/core";
+import * as accounts from "@app/domain/accounts";
+import * as graph from "@app/domain/graph";
+import * as posts from "@app/domain/posts";
+import * as v from "valibot";
+import { router } from "../lib/app.ts";
+import { viewerOf } from "../lib/guards.ts";
+import { body, limitOf } from "../lib/validate.ts";
+
+const ProfilePatch = v.partial(
+  v.object({
+    displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(50)),
+    bio: v.pipe(v.string(), v.maxLength(300)),
+    avatarKey: v.nullable(v.string()),
+    bannerKey: v.nullable(v.string()),
+    link: v.nullable(v.pipe(v.string(), v.url())),
+    location: v.nullable(v.pipe(v.string(), v.maxLength(60))),
+    isPrivate: v.boolean(),
+    showNsfw: v.boolean(),
+    locale: v.string(),
+  }),
+);
+
+async function resolve(ctx: Parameters<typeof accounts.byUsername>[0], username: string) {
+  const a = await accounts.byUsername(ctx, username.toLowerCase());
+  if (!a) throw new AppError("not_found");
+  return a;
+}
+
+export const accountRoutes = router()
+  .get("/me", async (c) => {
+    const me = viewerOf(c);
+    const a = await accounts.byId(c.get("ctx"), me.id);
+    if (!a) throw new AppError("not_found");
+    return c.json({ id: a.id, username: a.username, displayName: a.display_name, tier: a.tier, verified: a.verified, status: a.status, role: a.role });
+  })
+  .patch("/:id/profile", async (c) => {
+    const me = viewerOf(c);
+    await accounts.updateProfile(c.get("ctx"), me.id, c.req.param("id"), await body(c, ProfilePatch));
+    return c.body(null, 204);
+  })
+  .get("/check-username/:username", async (c) => {
+    const r = v.safeParse(Username, c.req.param("username"));
+    if (!r.success) return c.json({ available: false, reason: "invalid" });
+    return c.json({ available: await accounts.usernameAvailable(c.get("ctx"), r.output) });
+  })
+  .get("/u/:username", async (c) => {
+    const ctx = c.get("ctx");
+    const a = await resolve(ctx, c.req.param("username"));
+    const [summary] = [...(await accounts.summaries(ctx, [a.id])).values()];
+    const followed = ctx.viewer ? (await graph.isFollowing(ctx, ctx.viewer.id, [a.id])).has(a.id) : false;
+    return c.json({
+      ...summary,
+      bio: a.bio,
+      banner: a.banner_key ? ctx.media.publicUrl(a.banner_key) : null,
+      counts: { followers: a.followers, following: a.following, posts: a.posts },
+      isPrivate: !!a.is_private,
+      viewer: { following: followed, isSelf: ctx.viewer?.id === a.id },
+      createdAt: new Date(a.created_at).toISOString(),
+    });
+  })
+  .get("/u/:username/posts", async (c) => {
+    const ctx = c.get("ctx");
+    const a = await resolve(ctx, c.req.param("username"));
+    return c.json(await posts.byAuthor(ctx, a.id, c.req.query("cursor"), limitOf(c)));
+  })
+  .get("/u/:username/likes", async (c) => {
+    const ctx = c.get("ctx");
+    const a = await resolve(ctx, c.req.param("username"));
+    return c.json(await posts.likedBy(ctx, a.id, c.req.query("cursor"), limitOf(c)));
+  })
+  .get("/u/:username/:dir{followers|following}", async (c) => {
+    const ctx = c.get("ctx");
+    const a = await resolve(ctx, c.req.param("username"));
+    const page = await graph.list(ctx, a.id, c.req.param("dir") as "followers" | "following", c.req.query("cursor"), limitOf(c));
+    const s = await accounts.summaries(ctx, page.items);
+    return c.json({ items: page.items.map((id) => s.get(id)).filter(Boolean), next: page.next });
+  })
+  .put("/:id/follow", async (c) => {
+    await graph.follow(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
+  })
+  .delete("/:id/follow", async (c) => {
+    await graph.unfollow(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
+  });

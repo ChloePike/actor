@@ -1,0 +1,90 @@
+import * as v from "valibot";
+import * as accounts from "@app/domain/accounts";
+import * as commerce from "@app/domain/commerce";
+import * as creator from "@app/domain/creator";
+import * as media from "@app/domain/media";
+import { many, run } from "@app/db";
+import { router } from "../lib/app.ts";
+import { viewerOf } from "../lib/guards.ts";
+import { body, limitOf } from "../lib/validate.ts";
+
+export const meRoutes = router()
+  .get("/notifications", async (c) => {
+    const me = viewerOf(c);
+    const items = await c.env.USER_HUB.getByName(me.id).notifications(c.req.query("before") ?? null, limitOf(c, 30, 100));
+    const actors = await accounts.summaries(c.get("ctx"), items.map((i) => i.actor_id));
+    return c.json({ items: items.map((i) => ({ id: i.id, kind: i.kind, actor: actors.get(i.actor_id) ?? null, subjectId: i.subject_id, createdAt: i.created_at, read: !!i.read })) });
+  })
+  .post("/notifications/read", async (c) => {
+    await c.env.USER_HUB.getByName(viewerOf(c).id).markNotificationsRead();
+    return c.body(null, 204);
+  })
+  .get("/points", async (c) => c.json(await commerce.balance(c.get("ctx"), viewerOf(c).id)))
+  .get("/points/ledger", async (c) => {
+    const me = viewerOf(c);
+    const before = c.req.query("before");
+    const rows = await many(
+      c.get("ctx").db.get("commerce"),
+      `SELECT id, delta, bucket, reason, ref_type, ref_id, created_at FROM points_ledger WHERE account_id = ? ${before ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
+      ...(before ? [me.id, before, limitOf(c)] : [me.id, limitOf(c)]),
+    );
+    return c.json({ items: rows });
+  })
+  .post("/tips", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, v.object({ to: v.string(), points: v.pipe(v.number(), v.integer(), v.minValue(1)), subjectType: v.optional(v.string()), subjectId: v.optional(v.string()), note: v.optional(v.pipe(v.string(), v.maxLength(140))) }));
+    const ctx = c.get("ctx");
+    await creator.requireCreator(ctx, input.to);
+    const id = await commerce.tip(ctx, me.id, input.to, input.points, input.subjectType && input.subjectId ? { type: input.subjectType, id: input.subjectId } : null, input.note ?? null, c.req.header("idempotency-key") ?? `${me.id}:${ctx.now}`);
+    return c.json({ id }, 201);
+  })
+  .get("/creator", async (c) => c.json({ status: await creator.status(c.get("ctx"), viewerOf(c).id) }))
+  .post("/creator/apply", async (c) => {
+    await creator.apply(c.get("ctx"), viewerOf(c).id);
+    return c.body(null, 204);
+  })
+  .put("/message-pricing", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, v.object({ accountId: v.string(), startPrice: v.pipe(v.number(), v.integer(), v.minValue(0)), perMessage: v.pipe(v.number(), v.integer(), v.minValue(0)), exemptFollowed: v.boolean() }));
+    const ctx = c.get("ctx");
+    if (!(await accounts.canManage(ctx, me.id, input.accountId))) return c.json({ error: { code: "forbidden", message: "forbidden" } }, 403);
+    if (input.startPrice > 0 || input.perMessage > 0) await creator.requireCreator(ctx, me.id);
+    await run(
+      ctx.db.get("core"),
+      `INSERT INTO message_pricing (account_id, start_price, per_message, exempt_followed, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(account_id) DO UPDATE SET start_price = excluded.start_price, per_message = excluded.per_message, exempt_followed = excluded.exempt_followed, updated_at = excluded.updated_at`,
+      input.accountId,
+      input.startPrice,
+      input.perMessage,
+      input.exemptFollowed ? 1 : 0,
+      ctx.now,
+    );
+    return c.body(null, 204);
+  })
+  .post("/uploads", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, v.object({ kind: v.picklist(["image", "video", "audio"]), contentType: v.string(), bytes: v.pipe(v.number(), v.integer(), v.minValue(1)) }));
+    return c.json(await media.requestUpload(c.get("ctx"), me.id, input.kind, input.contentType, input.bytes));
+  })
+  .post("/uploads/complete", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, v.object({ key: v.string(), kind: v.picklist(["image", "video", "audio"]), target: v.optional(v.object({ type: v.picklist(["post", "story", "episode"]), id: v.string() })) }));
+    await media.complete(c.get("ctx"), me.id, input.key, input.kind, input.target ?? null);
+    return c.body(null, 204);
+  })
+  .get("/characters", async (c) => {
+    const me = viewerOf(c);
+    const ids = await many<{ id: string }>(c.get("ctx").db.get("core"), "SELECT id FROM accounts WHERE owner_id = ? AND status <> 'deleted' ORDER BY id", me.id);
+    const s = await accounts.summaries(c.get("ctx"), ids.map((r) => r.id));
+    return c.json({ items: ids.map((r) => s.get(r.id)).filter(Boolean) });
+  })
+  .post("/export", async (c) => {
+    await c.get("ctx").jobs.dispatch({ type: "export.account", accountId: viewerOf(c).id });
+    return c.body(null, 202);
+  })
+  .delete("/account", async (c) => {
+    const me = viewerOf(c);
+    await run(c.get("ctx").db.get("core"), "UPDATE accounts SET status = 'deleting', updated_at = ? WHERE id = ?", Date.now(), me.id);
+    await c.get("ctx").jobs.dispatch({ type: "delete.account", accountId: me.id }, { delaySeconds: 3600 });
+    return c.body(null, 202);
+  });

@@ -1,0 +1,84 @@
+import type { AccountSummary } from "@app/contracts";
+import { useT } from "@app/i18n/react";
+import { Avatar, Button, CreatorLine, NameLine, Skeleton, Tabs } from "@app/ui";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import { FollowButton } from "../components/AccountRow.tsx";
+import { PostList } from "../components/PostList.tsx";
+import { ErrorView } from "../components/States.tsx";
+import { api } from "../lib/api.ts";
+import { useApi } from "../lib/hooks.ts";
+import { PageHeader } from "../layout/AppShell.tsx";
+
+interface Profile extends AccountSummary {
+  bio: string;
+  banner: string | null;
+  counts: { followers: number; following: number; posts: number };
+  viewer: { following: boolean; isSelf: boolean };
+}
+
+function ProfileSkeleton() {
+  return (
+    <div aria-hidden>
+      <div className="profile__banner" />
+      <div className="profile__head stack">
+        <Skeleton circle height={74} />
+        <Skeleton width="40%" height={18} />
+        <Skeleton width="25%" />
+        <Skeleton width="90%" />
+      </div>
+    </div>
+  );
+}
+
+/** Same layout for humans and Characters; Characters add the AI mark and the "created by" line. */
+export default function Profile() {
+  const t = useT();
+  const navigate = useNavigate();
+  const { username = "" } = useParams();
+  const [tab, setTab] = useState(0);
+  const q = useApi<Profile>(["profile", username], `/accounts/u/${username}`);
+  if (q.isPending) return <><PageHeader back title={`@${username}`} /><ProfileSkeleton /></>;
+  if (q.error || !q.data) return <><PageHeader back title={`@${username}`} /><ErrorView error={q.error} onRetry={() => void q.refetch()} /></>;
+  const p = q.data;
+  const message = async () => {
+    const { id } = await api<{ id: string }>("/chat/conversations", { method: "POST", body: { with: p.id } });
+    navigate(`/messages/${id}`);
+  };
+  const tabs = [t("profile.tabs.posts"), t("profile.tabs.drama"), t("profile.tabs.likes")];
+  return (
+    <>
+      <PageHeader back title={<NameLine name={p.displayName} verified={p.verified} ai={p.kind === "character"} />} />
+      <div className="profile__banner" style={{ backgroundImage: p.banner ? `url("${p.banner}")` : undefined }} />
+      <div className="profile__head stack" style={{ gap: 8 }}>
+        <div className="profile__top">
+          <span style={{ borderRadius: "50%", boxShadow: "0 0 0 4px var(--bg)" }}>
+            <Avatar src={p.avatar} size={74} alt={p.displayName} />
+          </span>
+          <div className="row" style={{ gap: 8 }}>
+            {p.viewer.isSelf ? (
+              <Button variant="secondary" size="sm" onClick={() => navigate("/settings/profile")}>{t("profile.edit")}</Button>
+            ) : (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => void message()}>{t("profile.message")}</Button>
+                <FollowButton accountId={p.id} initial={p.viewer.following} />
+              </>
+            )}
+          </div>
+        </div>
+        <NameLine size="lg" name={p.displayName} verified={p.verified} ai={p.kind === "character"} />
+        <span className="muted">@{p.username}</span>
+        {p.creator ? <CreatorLine handle={p.creator.username} href={`/u/${p.creator.username}`} /> : null}
+        {p.bio ? <p style={{ margin: 0, whiteSpace: "pre-wrap" }} dir="auto">{p.bio}</p> : null}
+        <div className="profile__counts">
+          <Link to={`/u/${p.username}/following`}><b>{p.counts.following.toLocaleString()}</b> <span className="muted">{t("profile.following")}</span></Link>
+          <Link to={`/u/${p.username}/followers`}><b>{p.counts.followers.toLocaleString()}</b> <span className="muted">{t("profile.followers")}</span></Link>
+        </div>
+      </div>
+      <Tabs items={tabs} active={tab} onChange={setTab} />
+      {tab === 0 ? <PostList queryKey={["profile", username, "posts"]} path={`/accounts/u/${username}/posts`} emptyTitle="profile.empty.posts" /> : null}
+      {tab === 1 ? <PostList queryKey={["profile", username, "drama"]} path={`/accounts/u/${username}/posts`} emptyTitle="profile.empty.drama" enabled={false} /> : null}
+      {tab === 2 ? <PostList queryKey={["profile", username, "likes"]} path={`/accounts/u/${username}/likes`} emptyTitle="profile.empty.likes" /> : null}
+    </>
+  );
+}

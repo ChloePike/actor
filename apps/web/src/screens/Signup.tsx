@@ -1,0 +1,35 @@
+import { useLocale, useT } from "@app/i18n/react";
+import { Button, TextField } from "@app/ui";
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { useNavigate } from "react-router";
+import { api, ApiError, refresh } from "../lib/api.ts";
+import { queryClient } from "../lib/query.ts";
+
+/** Finish sign-up: birthday (age verification), username, display name. */
+export default function Signup() {
+  const t = useT();
+  const locale = useLocale();
+  const navigate = useNavigate();
+  const [form, setForm] = useState({ birthday: "", username: "", displayName: "" });
+  const submit = useMutation({
+    mutationFn: () => api("/auth/signup", { method: "POST", body: { ...form, locale } }),
+    onSuccess: async () => {
+      await refresh();
+      await queryClient.invalidateQueries({ queryKey: ["me"] });
+      navigate("/", { replace: true });
+    },
+  });
+  const err = submit.error instanceof ApiError ? submit.error : null;
+  return (
+    <div className="center-page">
+      <form className="stack" style={{ width: "100%", maxWidth: 360, gap: 16 }} onSubmit={(e) => { e.preventDefault(); submit.mutate(); }}>
+        <h1 style={{ margin: 0, fontSize: 28 }}>{t("signup.title")}</h1>
+        <TextField label={t("signup.birthday")} hint={t("signup.birthdayHint")} type="date" value={form.birthday} onChange={(v) => setForm((f) => ({ ...f, birthday: v }))} error={err?.code === "age_restricted" ? t("error.age_restricted") : undefined} />
+        <TextField label={t("signup.displayName")} value={form.displayName} onChange={(v) => setForm((f) => ({ ...f, displayName: v }))} />
+        <TextField label={t("signup.username")} value={form.username} onChange={(v) => setForm((f) => ({ ...f, username: v.toLowerCase() }))} error={err?.code === "conflict" ? t("error.conflict") : undefined} />
+        <Button type="submit" block disabled={submit.isPending || !form.birthday || !form.username || !form.displayName}>{t("signup.submit")}</Button>
+      </form>
+    </div>
+  );
+}

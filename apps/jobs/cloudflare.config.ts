@@ -1,0 +1,56 @@
+import { bindings, defineConfig, defineContainer, defineWorker, exports, triggers } from "cf/config";
+import { COMPAT_DATE, COMPAT_FLAGS, D1, QUEUES, R2, SAMPLING, WORKERS } from "../../infra/resources.ts";
+import { worker as realtime } from "../realtime/cloudflare.config.ts";
+import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
+
+/** ffmpeg in a container, started on demand by the Transcoder Durable Object and stopped when idle. */
+const transcoder = defineContainer({
+  name: "sp-transcoder",
+  schedulingPolicy: "durable-object",
+  images: { ffmpeg: { dockerfile: "./container/Dockerfile", buildContext: "./container" } },
+});
+
+/**
+ * Background Worker: queue consumer (batches of up to 100) plus cron triggers.
+ * Nothing here is on a user's request path.
+ */
+export const worker = defineWorker({
+  name: WORKERS.jobs,
+  compatibilityDate: COMPAT_DATE,
+  compatibilityFlags: COMPAT_FLAGS,
+  entrypoint,
+  triggers: [
+    triggers.queue({ name: QUEUES.jobs, maxBatchSize: 100, maxBatchTimeout: 2, maxRetries: 5, deadLetterQueue: QUEUES.jobsDlq }),
+    // Every minute: scheduled posts, episode releases. Every 10 minutes: trending scores, expiry sweeps.
+    triggers.scheduled({ schedule: "* * * * *" }),
+    triggers.scheduled({ schedule: "*/10 * * * *" }),
+  ],
+  observability: {
+    enabled: true,
+    logs: { enabled: true, headSamplingRate: SAMPLING.logs, invocationLogs: false },
+    traces: { enabled: true, headSamplingRate: SAMPLING.traces },
+  },
+  exports: {
+    Transcoder: exports.durableObject({ storage: "sqlite", container: transcoder }),
+  },
+  env: {
+    DB_CORE: bindings.d1({ name: D1.core }),
+    DB_CONTENT: bindings.d1({ name: D1.content }),
+    DB_COMMERCE: bindings.d1({ name: D1.commerce }),
+    MEDIA: bindings.r2({ name: R2.media }),
+    MEDIA_BUCKET: bindings.text(R2.media),
+    MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
+    JOBS: bindings.queue<import("@app/core").Job>({ name: QUEUES.jobs }),
+    USER_HUB: bindings.durableObject({ worker: realtime, exportName: "UserHub" }),
+    CONVERSATION: bindings.durableObject({ worker: realtime, exportName: "Conversation" }),
+    AI: bindings.ai(),
+    EMAIL: bindings.sendEmail(),
+    MAIL_FROM: bindings.text(process.env.MAIL_FROM ?? "no-reply@example.com"),
+    R2_ACCESS_KEY_ID: bindings.secret(),
+    R2_SECRET_ACCESS_KEY: bindings.secret(),
+    R2_ACCOUNT_ID: bindings.secret(),
+    PAYMENT_API_KEY: bindings.secret(),
+  },
+});
+
+export default defineConfig({ worker, containers: [transcoder] });

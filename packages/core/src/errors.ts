@@ -1,0 +1,37 @@
+export type ErrorCode =
+  | "bad_request"
+  | "unauthorized"
+  | "forbidden"
+  | "not_found"
+  | "conflict"
+  | "rate_limited"
+  | "payment_required"
+  | "creator_program_required"
+  | "age_restricted"
+  | "internal";
+
+const STATUS: Record<ErrorCode, number> = {
+  bad_request: 400,
+  unauthorized: 401,
+  forbidden: 403,
+  not_found: 404,
+  conflict: 409,
+  rate_limited: 429,
+  payment_required: 402,
+  creator_program_required: 403,
+  age_restricted: 403,
+  internal: 500,
+};
+
+/** Domain error with a stable code; clients switch on the code, never on the message */
+export class AppError extends Error {
+  readonly status: number;
+  constructor(readonly code: ErrorCode, message?: string, readonly details?: unknown) {
+    super(message ?? code);
+    this.status = STATUS[code];
+  }
+}
+
+export const fail = (code: ErrorCode, message?: string, details?: unknown): never => {
+  throw new AppError(code, message, details);
+};

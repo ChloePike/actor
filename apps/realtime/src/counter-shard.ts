@@ -1,0 +1,66 @@
+/**
+ * CounterShard merges like/reply/repost/view deltas.
+ * Each bump is a local SQLite write; every 5 s one D1 batch flushes the shard,
+ * so even a viral post costs one D1 write per shard per interval.
+ */
+import type { RealtimeEnv } from "./env.ts";
+import { DurableObject } from "cloudflare:workers";
+import { createLogger } from "@app/core";
+
+const FLUSH_MS = 5_000;
+const log = createLogger({ do: "CounterShard" });
+type Field = "likes" | "replies" | "reposts" | "views";
+const FIELDS: Field[] = ["likes", "replies", "reposts", "views"];
+
+export class CounterShard extends DurableObject<RealtimeEnv> {
+  private sql: SqlStorage;
+
+  constructor(ctx: DurableObjectState, env: RealtimeEnv) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    ctx.blockConcurrencyWhile(async () => {
+      this.sql.exec("CREATE TABLE IF NOT EXISTS pending (post_id TEXT PRIMARY KEY, likes INTEGER NOT NULL DEFAULT 0, replies INTEGER NOT NULL DEFAULT 0, reposts INTEGER NOT NULL DEFAULT 0, views INTEGER NOT NULL DEFAULT 0)");
+    });
+  }
+
+  async bump(postId: string, field: Field, delta: number): Promise<void> {
+    if (!FIELDS.includes(field)) return;
+    this.sql.exec(`INSERT INTO pending (post_id, ${field}) VALUES (?, ?) ON CONFLICT(post_id) DO UPDATE SET ${field} = ${field} + excluded.${field}`, postId, delta);
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + FLUSH_MS);
+  }
+
+  /** Current count = value in D1 + pending delta */
+  async get(postId: string): Promise<Record<Field, number>> {
+    const base = await this.env.DB_CONTENT.withSession("first-unconstrained")
+      .prepare("SELECT likes, replies, reposts, views FROM posts WHERE id = ?")
+      .bind(postId)
+      .first<Record<Field, number>>();
+    const p = this.sql.exec("SELECT likes, replies, reposts, views FROM pending WHERE post_id = ?", postId).toArray()[0] as Record<Field, number> | undefined;
+    const out = { likes: 0, replies: 0, reposts: 0, views: 0 };
+    for (const f of FIELDS) out[f] = Math.max(0, (base?.[f] ?? 0) + (p?.[f] ?? 0));
+    return out;
+  }
+
+  override async alarm(): Promise<void> {
+    const rows = this.sql.exec("SELECT post_id, likes, replies, reposts, views FROM pending LIMIT 500").toArray() as Array<{ post_id: string } & Record<Field, number>>;
+    if (!rows.length) return;
+    const db = this.env.DB_CONTENT;
+    const stmts = rows.map((r) =>
+      db
+        .prepare("UPDATE posts SET likes = MAX(likes + ?, 0), replies = MAX(replies + ?, 0), reposts = MAX(reposts + ?, 0), views = MAX(views + ?, 0) WHERE id = ?")
+        .bind(r.likes, r.replies, r.reposts, r.views, r.post_id),
+    );
+    try {
+      await db.batch(stmts);
+      // Subtract only what was flushed (new deltas may have arrived meanwhile)
+      for (const r of rows) {
+        this.sql.exec("UPDATE pending SET likes = likes - ?, replies = replies - ?, reposts = reposts - ?, views = views - ? WHERE post_id = ?", r.likes, r.replies, r.reposts, r.views, r.post_id);
+      }
+      this.sql.exec("DELETE FROM pending WHERE likes = 0 AND replies = 0 AND reposts = 0 AND views = 0");
+    } catch (e) {
+      log.error("flush.failed", { err: String(e), rows: rows.length });
+    }
+    const left = this.sql.exec("SELECT COUNT(*) AS n FROM pending").one().n as number;
+    if (left) await this.ctx.storage.setAlarm(Date.now() + FLUSH_MS);
+  }
+}

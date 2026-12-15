@@ -1,0 +1,182 @@
+// Realtime protocol: one protobuf frame per binary WebSocket message.
+// Rules: never renumber fields; reserve removed numbers; append new message types to the end of the oneof.
+syntax = "proto3";
+
+package realtime.v1;
+
+// Client -> server
+message ClientFrame {
+  // Client-side sequence number, echoed back as ack to reconcile optimistic updates
+  uint32 seq = 1;
+  oneof body {
+    Ping ping = 2;
+    Subscribe subscribe = 3;
+    Unsubscribe unsubscribe = 4;
+    SendMessage send_message = 5;
+    MarkRead mark_read = 6;
+    Typing typing = 7;
+    Resume resume = 8;
+  }
+}
+
+// Server -> client
+message ServerFrame {
+  // Client seq being answered; 0 for server-initiated pushes
+  uint32 ack = 1;
+  oneof body {
+    Pong pong = 2;
+    Error error = 3;
+    Hello hello = 4;
+    ChatMessage chat_message = 5;
+    ReadReceipt read_receipt = 6;
+    TypingEvent typing = 7;
+    Notification notification = 8;
+    CounterUpdate counter = 9;
+    UnreadSummary unread = 10;
+    FeedHint feed_hint = 11;
+    ConfigChanged config_changed = 12;
+    MessageAccepted message_accepted = 13;
+  }
+}
+
+message Ping { uint64 client_time_ms = 1; }
+message Pong { uint64 client_time_ms = 1; uint64 server_time_ms = 2; }
+
+message Error {
+  ErrorCode code = 1;
+  string message = 2;
+}
+
+enum ErrorCode {
+  ERROR_CODE_UNSPECIFIED = 0;
+  ERROR_CODE_UNAUTHORIZED = 1;
+  ERROR_CODE_FORBIDDEN = 2;
+  ERROR_CODE_RATE_LIMITED = 3;
+  ERROR_CODE_BAD_FRAME = 4;
+  ERROR_CODE_PAYMENT_REQUIRED = 5;
+  ERROR_CODE_NOT_FOUND = 6;
+  ERROR_CODE_INTERNAL = 7;
+}
+
+// First frame after the connection opens
+message Hello {
+  string account_id = 1;
+  uint64 server_time_ms = 2;
+  // Suggested heartbeat interval in seconds. Heartbeats are text "ping" frames answered by the runtime without waking the Durable Object
+  uint32 heartbeat_sec = 3;
+  UnreadSummary unread = 4;
+}
+
+// Subscribe to live counters of a post (or a conversation)
+message Subscribe { Topic topic = 1; }
+message Unsubscribe { Topic topic = 1; }
+
+message Topic {
+  oneof kind {
+    string conversation_id = 1;
+    string post_id = 2;
+  }
+}
+
+// Catch up after reconnecting: per conversation, everything after last_seq
+message Resume { repeated Cursor cursors = 1; }
+message Cursor { string conversation_id = 1; uint64 last_seq = 2; }
+
+message SendMessage {
+  string conversation_id = 1;
+  // Client-generated idempotency ID (UUID); retries never duplicate
+  string client_id = 2;
+  MessageContent content = 3;
+}
+
+message MessageContent {
+  string text = 1;
+  repeated MediaRef media = 2;
+  // Paid messages: the maximum points the sender agreed to pay, so a price change mid-send cannot overcharge
+  uint32 max_price_points = 3;
+  string reply_to_id = 4;
+}
+
+message MediaRef {
+  string key = 1;
+  MediaKind kind = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  uint32 duration_ms = 5;
+  bool nsfw = 6;
+  // Placeholder (e.g. BlurHash) shown while loading
+  string placeholder = 7;
+}
+
+enum MediaKind {
+  MEDIA_KIND_UNSPECIFIED = 0;
+  MEDIA_KIND_IMAGE = 1;
+  MEDIA_KIND_VIDEO = 2;
+  MEDIA_KIND_AUDIO = 3;
+}
+
+message MessageAccepted {
+  string conversation_id = 1;
+  string client_id = 2;
+  string message_id = 3;
+  uint64 seq = 4;
+  uint64 created_at_ms = 5;
+  uint32 charged_points = 6;
+}
+
+message ChatMessage {
+  string conversation_id = 1;
+  string message_id = 2;
+  uint64 seq = 3;
+  string sender_id = 4;
+  MessageContent content = 5;
+  uint64 created_at_ms = 6;
+  string client_id = 7;
+}
+
+message MarkRead { string conversation_id = 1; uint64 up_to_seq = 2; }
+message ReadReceipt { string conversation_id = 1; string reader_id = 2; uint64 up_to_seq = 3; }
+
+message Typing { string conversation_id = 1; }
+message TypingEvent { string conversation_id = 1; string account_id = 2; }
+
+message Notification {
+  string id = 1;
+  NotificationKind kind = 2;
+  string actor_id = 3;
+  string subject_id = 4;
+  uint64 created_at_ms = 5;
+  // Aggregated count, e.g. "X and 12 others liked your post"
+  uint32 count = 6;
+}
+
+enum NotificationKind {
+  NOTIFICATION_KIND_UNSPECIFIED = 0;
+  NOTIFICATION_KIND_LIKE = 1;
+  NOTIFICATION_KIND_REPLY = 2;
+  NOTIFICATION_KIND_REPOST = 3;
+  NOTIFICATION_KIND_FOLLOW = 4;
+  NOTIFICATION_KIND_MENTION = 5;
+  NOTIFICATION_KIND_TIP = 6;
+  NOTIFICATION_KIND_EPISODE = 7;
+  NOTIFICATION_KIND_SYSTEM = 8;
+}
+
+message CounterUpdate {
+  string post_id = 1;
+  uint64 likes = 2;
+  uint64 replies = 3;
+  uint64 reposts = 4;
+  uint64 views = 5;
+}
+
+message UnreadSummary {
+  uint32 messages = 1;
+  uint32 notifications = 2;
+}
+
+// New items in the home timeline; the client decides whether to fetch (hint only, saves bandwidth)
+message FeedHint { uint32 new_items = 1; }
+
+// Admin config changed; clients refetch /api/v1/config
+message ConfigChanged { uint64 version = 1; }

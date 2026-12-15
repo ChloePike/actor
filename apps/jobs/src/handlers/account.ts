@@ -1,0 +1,28 @@
+import type { Job } from "@app/core";
+
+/** Account deletion: anonymise the account row, remove content and identities, wipe the UserHub. */
+export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.account" }>): Promise<void> {
+  const a = await env.DB_CORE.prepare("SELECT status FROM accounts WHERE id = ?").bind(job.accountId).first<{ status: string }>();
+  if (a?.status !== "deleting") return; // cancelled by signing in again within the grace period
+  const now = Date.now();
+  await env.DB_CORE.batch([
+    env.DB_CORE.prepare("DELETE FROM identities WHERE account_id = ?").bind(job.accountId),
+    env.DB_CORE.prepare("UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").bind(now, job.accountId),
+    env.DB_CORE.prepare("DELETE FROM follows WHERE follower_id = ? OR followee_id = ?").bind(job.accountId, job.accountId),
+    env.DB_CORE.prepare("UPDATE accounts SET status = 'deleted', username = NULL, display_name = '', bio = '', avatar_key = NULL, banner_key = NULL, birthday = NULL, updated_at = ? WHERE id = ?").bind(now, job.accountId),
+  ]);
+  await env.DB_CONTENT.prepare("UPDATE posts SET status = 'removed', updated_at = ? WHERE author_id = ?").bind(now, job.accountId).run();
+  await env.USER_HUB.getByName(job.accountId).destroy();
+}
+
+/** Data export: writes a JSON archive to R2 and notifies the user with its key. */
+export async function exportAccount(env: Env, job: Extract<Job, { type: "export.account" }>): Promise<void> {
+  const [account, posts, ledger] = await Promise.all([
+    env.DB_CORE.prepare("SELECT id, username, display_name, bio, created_at FROM accounts WHERE id = ?").bind(job.accountId).first(),
+    env.DB_CONTENT.prepare("SELECT id, text, media, created_at FROM posts WHERE author_id = ? AND status = 'published' ORDER BY id").bind(job.accountId).all(),
+    env.DB_COMMERCE.prepare("SELECT id, delta, bucket, reason, created_at FROM points_ledger WHERE account_id = ? ORDER BY id").bind(job.accountId).all(),
+  ]);
+  const key = `exports/${job.accountId}/${Date.now()}.json`;
+  await env.MEDIA.put(key, JSON.stringify({ account, posts: posts.results, points: ledger.results }), { httpMetadata: { contentType: "application/json" } });
+  await env.JOBS.send({ type: "notify", accountId: job.accountId, kind: "system", actorId: job.accountId, subjectId: key }, { contentType: "json" });
+}

@@ -1,0 +1,25 @@
+{
+  "name": "@app/contracts",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./realtime": "./src/realtime.ts",
+    "./rest": "./src/rest/index.ts",
+    "./graphql": "./graphql/queries.ts",
+    "./graphql/schema.graphql": "./graphql/schema.graphql"
+  },
+  "scripts": {
+    "gen": "buf generate",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@bufbuild/protobuf": "^2.17.0",
+    "valibot": "^1.6.0"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "^1.76.0",
+    "@bufbuild/protoc-gen-es": "^2.17.0",
+    "typescript": "^5.9.3"
+  }
+}

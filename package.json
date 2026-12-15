@@ -1,0 +1,33 @@
+{
+  "name": "social-platform",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.0.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "gen": "pnpm -r --if-present gen",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "build": "pnpm -r --if-present build",
+    "check:boundaries": "node scripts/check-boundaries.mjs",
+    "dev:web": "pnpm --filter @app/web dev",
+    "dev:api": "pnpm --filter @app/api dev",
+    "dev:realtime": "pnpm --filter @app/realtime dev",
+    "dev:jobs": "pnpm --filter @app/jobs dev",
+    "check": "pnpm check:boundaries && pnpm typecheck && pnpm test"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "@types/node": "^22.10.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd",
+      "sharp",
+      "@bufbuild/buf"
+    ]
+  }
+}

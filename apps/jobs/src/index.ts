@@ -1,0 +1,55 @@
+import { createLogger, type Job } from "@app/core";
+import { deleteAccount, exportAccount } from "./handlers/account.ts";
+import * as character from "./handlers/character.ts";
+import { sendOtp } from "./handlers/email.ts";
+import { fanoutPost } from "./handlers/fanout.ts";
+import { transcode } from "./handlers/media.ts";
+import { scan } from "./handlers/moderation.ts";
+import { notify } from "./handlers/notify.ts";
+import { indexForSearch } from "./handlers/search.ts";
+import { everyMinute, everyTenMinutes } from "./scheduled.ts";
+
+export { Transcoder } from "./transcoder.ts";
+
+const log = createLogger({ worker: "jobs" });
+
+type Handlers = { [K in Job["type"]]: (env: Env, job: Extract<Job, { type: K }>, exec: ExecutionContext) => Promise<void> };
+
+const handlers: Handlers = {
+  "fanout.post": fanoutPost,
+  notify,
+  "email.otp": sendOtp,
+  "search.index": indexForSearch,
+  "moderation.scan": scan,
+  "media.transcode": transcode,
+  "media.image": async () => {},
+  "character.reply": character.reply,
+  "character.comment": character.comment,
+  "character.autopost": character.autopost,
+  "export.account": exportAccount,
+  "delete.account": deleteAccount,
+  "payout.process": async (_env, job) => log.warn("payout.pending_provider", { payoutId: job.payoutId }),
+  "webhook.payment": async (_env, job) => log.warn("payment.pending_provider", { eventId: job.eventId }),
+};
+
+export default {
+  async queue(batch, env, exec): Promise<void> {
+    // Messages in a batch are independent; run them concurrently and retry failures individually.
+    await Promise.all(
+      batch.messages.map(async (msg) => {
+        const job = msg.body;
+        try {
+          await (handlers[job.type] as (env: Env, job: Job, exec: ExecutionContext) => Promise<void>)(env, job, exec);
+          msg.ack();
+        } catch (e) {
+          log.error("job.failed", { type: job.type, attempts: msg.attempts, err: String(e) });
+          msg.retry({ delaySeconds: Math.min(300, 5 * 2 ** msg.attempts) });
+        }
+      }),
+    );
+  },
+  async scheduled(controller, env, ctx): Promise<void> {
+    if (controller.cron === "*/10 * * * *") ctx.waitUntil(everyTenMinutes(env));
+    else ctx.waitUntil(everyMinute(env));
+  },
+} satisfies ExportedHandler<Env, Job>;

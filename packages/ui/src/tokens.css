@@ -1,0 +1,84 @@
+/* Generated from tokens.json (design system). Change colors in the design system and re-export. */
+:root {
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --radius-bubble: 20px;
+  --radius-pill: 999px;
+  --control-height: 40px;
+  --touch-target: 44px;
+  --icon: 22px;
+  --avatar-sm: 36px;
+  --avatar-md: 52px;
+  --avatar-lg: 74px;
+  --story-ring: 3px;
+  --ai-mark: 17px;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-slow: 320ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --ease-pop: cubic-bezier(0.34, 1.56, 0.64, 1);
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #16161a;
+  --placeholder: #1c1c1f;
+  --text: #f5f5f5;
+  --text-muted: #8e8e93;
+  --line: #1f1f22;
+  --border: #3a3a3e;
+  --primary: #f5f5f5;
+  --on-primary: #000000;
+  --accent: #7cd4ff;
+  --accent-link: #7cd4ff;
+  --verified: #1d9bf0;
+  --verified-gold: #e5b400;
+  --unread: #ff3b30;
+  --like: #f91880;
+  --scrim: rgba(0,0,0,0.35);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f1f1f3;
+  --placeholder: #ececef;
+  --text: #0f0f10;
+  --text-muted: #65656b;
+  --line: #ebebed;
+  --border: #cfcfd4;
+  --primary: #0f0f10;
+  --on-primary: #ffffff;
+  --accent: #38b6ff;
+  --accent-link: #0b78c2;
+  --verified: #1d9bf0;
+  --verified-gold: #c99700;
+  --unread: #ff3b30;
+  --like: #f91880;
+  --scrim: rgba(0,0,0,0.35);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #f1f1f3;
+    --placeholder: #ececef;
+    --text: #0f0f10;
+    --text-muted: #65656b;
+    --line: #ebebed;
+    --border: #cfcfd4;
+    --primary: #0f0f10;
+    --on-primary: #ffffff;
+    --accent: #38b6ff;
+    --accent-link: #0b78c2;
+    --verified: #1d9bf0;
+    --verified-gold: #c99700;
+    --unread: #ff3b30;
+    --like: #f91880;
+    --scrim: rgba(0,0,0,0.35);
+  }
+}

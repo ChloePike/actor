@@ -1,0 +1,74 @@
+import { newId } from "@app/core";
+import { deleteConfig, setConfig } from "@app/domain/config";
+import * as creator from "@app/domain/creator";
+import * as moderation from "@app/domain/moderation";
+import { many, run } from "@app/db";
+import * as v from "valibot";
+import { router } from "../lib/app.ts";
+import { adminOf } from "../lib/guards.ts";
+import { body, limitOf } from "../lib/validate.ts";
+
+async function audit(db: D1DatabaseSession, actorId: string, action: string, target: string, detail: unknown) {
+  await run(db, "INSERT INTO audit_log (id, actor_id, action, target, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(), actorId, action, target, JSON.stringify(detail), Date.now());
+}
+
+export const adminRoutes = router()
+  .get("/config", async (c) => {
+    adminOf(c);
+    return c.json({ items: await many(c.get("ctx").db.primary("core"), "SELECT key, value, updated_at, updated_by FROM config ORDER BY key") });
+  })
+  .put("/config/:key", async (c) => {
+    const me = adminOf(c);
+    const { value } = await body(c, v.object({ value: v.unknown() }));
+    const ctx = c.get("ctx");
+    const db = ctx.db.primary("core");
+    const version = await setConfig(db, c.req.param("key"), value, me.id, ctx.now);
+    ctx.config.invalidate();
+    await audit(db, me.id, "config.set", c.req.param("key"), value);
+    // Other isolates revalidate within the ConfigCache TTL; clients refetch /api/v1/config on focus and every few minutes.
+    return c.json({ version });
+  })
+  .delete("/config/:key", async (c) => {
+    const me = adminOf(c);
+    const db = c.get("ctx").db.primary("core");
+    await deleteConfig(db, c.req.param("key"));
+    c.get("ctx").config.invalidate();
+    await audit(db, me.id, "config.delete", c.req.param("key"), null);
+    return c.body(null, 204);
+  })
+  .put("/accounts/:id/verified", async (c) => {
+    const me = adminOf(c);
+    const { verified } = await body(c, v.object({ verified: v.nullable(v.picklist(["blue", "gold"])) }));
+    const db = c.get("ctx").db.primary("core");
+    await run(db, "UPDATE accounts SET verified = ? WHERE id = ?", verified, c.req.param("id"));
+    await audit(db, me.id, "account.verified", c.req.param("id"), verified);
+    return c.body(null, 204);
+  })
+  .put("/accounts/:id/status", async (c) => {
+    const me = adminOf(c, "moderator");
+    const { status } = await body(c, v.object({ status: v.picklist(["active", "suspended"]) }));
+    const db = c.get("ctx").db.primary("core");
+    await run(db, "UPDATE accounts SET status = ? WHERE id = ?", status, c.req.param("id"));
+    await audit(db, me.id, "account.status", c.req.param("id"), status);
+    return c.body(null, 204);
+  })
+  .get("/creator-applications", async (c) => {
+    adminOf(c);
+    return c.json({ items: await many(c.get("ctx").db.get("core"), "SELECT account_id, status, applied_at FROM creator_program WHERE status = 'applied' ORDER BY applied_at LIMIT ?", limitOf(c, 50, 200)) });
+  })
+  .post("/creator-applications/:id", async (c) => {
+    const me = adminOf(c);
+    const { approve, note } = await body(c, v.object({ approve: v.boolean(), note: v.optional(v.string()) }));
+    await creator.decide(c.get("ctx"), me.id, c.req.param("id"), approve, note);
+    return c.body(null, 204);
+  })
+  .get("/reports", async (c) => {
+    adminOf(c, "moderator");
+    return c.json({ items: await moderation.openReports(c.get("ctx"), c.req.query("after") ?? null, limitOf(c, 50, 200)) });
+  })
+  .post("/reports/:id", async (c) => {
+    adminOf(c, "moderator");
+    const { action } = await body(c, v.object({ action: v.picklist(["actioned", "dismissed"]) }));
+    await moderation.resolve(c.get("ctx"), c.req.param("id"), action);
+    return c.body(null, 204);
+  });

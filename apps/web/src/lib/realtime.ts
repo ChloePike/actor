@@ -1,0 +1,120 @@
+/**
+ * Realtime connection: one WebSocket per tab, binary protobuf frames.
+ * - Authenticates with a short-lived ticket from the API.
+ * - Text "ping" heartbeats are answered by the server runtime without waking the Durable Object.
+ * - Reconnects with jittered backoff and resumes chats from the last seen seq.
+ * - Compression (permessage-deflate) is negotiated by the browser automatically.
+ */
+import { REALTIME_SUBPROTOCOL, decodeServer, encodeClient, type ServerFrame } from "@app/contracts/realtime";
+import type { MessageInitShape } from "@bufbuild/protobuf";
+import type { ClientFrameSchema } from "@app/contracts/realtime";
+import { api } from "./api.ts";
+
+type Body = NonNullable<MessageInitShape<typeof ClientFrameSchema>["body"]>;
+type Listener = (frame: ServerFrame) => void;
+
+export class RealtimeClient {
+  private ws: WebSocket | null = null;
+  private seq = 0;
+  private attempts = 0;
+  private heartbeat: ReturnType<typeof setInterval> | null = null;
+  private listeners = new Set<Listener>();
+  private pending = new Map<number, { resolve: (f: ServerFrame) => void; reject: (e: Error) => void }>();
+  private cursors = new Map<string, bigint>();
+  private stopped = true;
+
+  start(): void {
+    if (!this.stopped) return;
+    this.stopped = false;
+    void this.connect();
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.heartbeat) clearInterval(this.heartbeat);
+    this.ws?.close(1000);
+    this.ws = null;
+  }
+
+  on(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Send a frame; resolves with the server's reply (matched by seq). */
+  request(body: Body, timeoutMs = 10_000): Promise<ServerFrame> {
+    const seq = ++this.seq;
+    return new Promise((resolve, reject) => {
+      if (this.ws?.readyState !== WebSocket.OPEN) return reject(new Error("offline"));
+      const timer = setTimeout(() => {
+        this.pending.delete(seq);
+        reject(new Error("timeout"));
+      }, timeoutMs);
+      this.pending.set(seq, {
+        resolve: (f) => {
+          clearTimeout(timer);
+          resolve(f);
+        },
+        reject,
+      });
+      this.ws.send(encodeClient({ seq, body }));
+    });
+  }
+
+  /** Fire-and-forget frame (typing, read receipts). */
+  send(body: Body): void {
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(encodeClient({ seq: ++this.seq, body }));
+  }
+
+  private async connect(): Promise<void> {
+    if (this.stopped) return;
+    let ticket: string;
+    try {
+      ticket = (await api<{ ticket: string }>("/auth/realtime-ticket", { method: "POST" })).ticket;
+    } catch {
+      return this.retry();
+    }
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${proto}://${location.host}/rt/connect?t=${encodeURIComponent(ticket)}`, [REALTIME_SUBPROTOCOL]);
+    ws.binaryType = "arraybuffer";
+    this.ws = ws;
+    ws.onopen = () => {
+      this.attempts = 0;
+      if (this.heartbeat) clearInterval(this.heartbeat);
+      this.heartbeat = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send("ping"), 30_000);
+      if (this.cursors.size) this.send({ case: "resume", value: { cursors: [...this.cursors].map(([conversationId, lastSeq]) => ({ conversationId, lastSeq })) } });
+    };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === "string") return; // heartbeat reply
+      const frame = decodeServer(new Uint8Array(ev.data as ArrayBuffer));
+      if (frame.body.case === "chatMessage") {
+        const m = frame.body.value;
+        const prev = this.cursors.get(m.conversationId) ?? 0n;
+        if (m.seq > prev) this.cursors.set(m.conversationId, m.seq);
+      }
+      if (frame.ack) {
+        const p = this.pending.get(frame.ack);
+        if (p) {
+          this.pending.delete(frame.ack);
+          p.resolve(frame);
+        }
+      }
+      for (const l of this.listeners) l(frame);
+    };
+    ws.onclose = (ev) => {
+      if (this.heartbeat) clearInterval(this.heartbeat);
+      for (const p of this.pending.values()) p.reject(new Error("closed"));
+      this.pending.clear();
+      if (ev.code === 4001 || ev.code === 4002) this.stopped = true; // session revoked / account deleted
+      this.retry();
+    };
+  }
+
+  private retry(): void {
+    if (this.stopped) return;
+    const delay = Math.min(30_000, 500 * 2 ** this.attempts++) * (0.5 + Math.random() / 2);
+    setTimeout(() => void this.connect(), delay);
+  }
+}
+
+export const realtime = new RealtimeClient();
