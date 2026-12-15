@@ -69,9 +69,12 @@ export const characterRoutes = router()
     const owner = await one<{ owner_id: string }>(ctx.db.get("core"), "SELECT owner_id FROM accounts WHERE id = ? AND kind = 'character'", id);
     if (!owner || owner.owner_id !== me.id) throw new AppError("forbidden");
     const input = await body(c, UpdateCharacter);
-    if (input.autopost) {
+    if (input.autopost || input.proactive) {
       const tiers = await ctx.config.get<Record<string, TierEntitlements>>("tiers", {});
-      if (!tiers[String(me.tier)]?.autoPost) throw new AppError("payment_required", "auto-posting requires a higher tier");
+      const ent = tiers[String(me.tier)];
+      const perDay = Number(input.autopost?.postsPerDay ?? 0);
+      if (perDay > (ent?.autoPostsPerDay ?? 0)) throw new AppError("payment_required", "auto-post cap exceeded for this tier");
+      if (input.proactive && !ent?.proactiveComments) throw new AppError("payment_required", "proactive comments require a higher tier");
     }
     const sets: string[] = [];
     const vals: unknown[] = [];

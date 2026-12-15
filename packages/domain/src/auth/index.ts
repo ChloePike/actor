@@ -4,6 +4,7 @@
  */
 import { AppError, ageOn, newId, numericCode, randomToken, safeEqual, sha256Hex, signToken } from "@app/core";
 import { batch, one, run, stmt } from "@app/db";
+import { effectiveTier } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
 export const ACCESS_TTL_SEC = 15 * 60;
@@ -109,7 +110,7 @@ export interface IssuedSession {
 }
 
 export async function issueSession(ctx: Ctx, accountId: string, secret: string, meta: { userAgent?: string; country?: string }): Promise<IssuedSession> {
-  const acct = await one<{ tier: number; role: "admin" | "moderator" | null }>(ctx.db.get("core"), "SELECT tier, role FROM accounts WHERE id = ?", accountId);
+  const acct = await one<{ tier: number; verified: string | null; role: "admin" | "moderator" | null }>(ctx.db.get("core"), "SELECT tier, verified, role FROM accounts WHERE id = ?", accountId);
   const sid = newId(ctx.now);
   const refresh = `${sid}.${randomToken(32)}`;
   await run(
@@ -125,7 +126,7 @@ export async function issueSession(ctx: Ctx, accountId: string, secret: string, 
     ctx.now + REFRESH_TTL_SEC * 1000,
   );
   const accessToken = await signToken(
-    { sub: accountId, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: acct?.tier ?? 0, role: acct?.role ?? undefined },
+    { sub: accountId, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: acct ? effectiveTier(acct.tier, acct.verified) : 0, role: acct?.role ?? undefined },
     secret,
   );
   return { accessToken, refreshToken: refresh, sessionId: sid, expiresIn: ACCESS_TTL_SEC };
@@ -142,12 +143,12 @@ export async function refreshSession(ctx: Ctx, refreshToken: string, secret: str
     await run(db, "UPDATE sessions SET revoked_at = ? WHERE id = ?", ctx.now, sid);
     throw new AppError("unauthorized");
   }
-  const acct = await one<{ tier: number; role: "admin" | "moderator" | null; status: string }>(db, "SELECT tier, role, status FROM accounts WHERE id = ?", row.account_id);
+  const acct = await one<{ tier: number; verified: string | null; role: "admin" | "moderator" | null; status: string }>(db, "SELECT tier, verified, role, status FROM accounts WHERE id = ?", row.account_id);
   if (!acct || acct.status === "suspended" || acct.status === "deleted") throw new AppError("unauthorized");
   const next = `${sid}.${randomToken(32)}`;
   await run(db, "UPDATE sessions SET token_hash = ?, last_used_at = ? WHERE id = ?", await sha256Hex(next), ctx.now, sid);
   const accessToken = await signToken(
-    { sub: row.account_id, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: acct.tier, role: acct.role ?? undefined },
+    { sub: row.account_id, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: effectiveTier(acct.tier, acct.verified), role: acct.role ?? undefined },
     secret,
   );
   return { accessToken, refreshToken: next, sessionId: sid, expiresIn: ACCESS_TTL_SEC, accountId: row.account_id };

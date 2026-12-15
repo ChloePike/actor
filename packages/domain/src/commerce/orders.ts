@@ -5,6 +5,7 @@
  */
 import { AppError, newId, type PaymentEvent } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
+import type { TierEntitlements } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 import { credit } from "./index.ts";
 import { settlePayout } from "./payouts.ts";
@@ -148,7 +149,15 @@ export async function syncTier(ctx: Ctx, accountId: string): Promise<number> {
     accountId, ctx.now, ctx.now,
   );
   const tier = r?.tier ?? 0;
-  await run(ctx.db.primary("core"), "UPDATE accounts SET tier = ?, updated_at = ? WHERE id = ? AND tier <> ?", tier, ctx.now, accountId, tier);
+  const tiers = await ctx.config.get<Record<string, TierEntitlements>>("tiers", {});
+  const blue = tiers[String(tier)]?.blueCheck ? "blue" : null;
+  // The blue check follows the subscription; the gold check is set by admins and never touched here
+  await run(
+    ctx.db.primary("core"),
+    `UPDATE accounts SET tier = ?1, verified = CASE WHEN verified = 'gold' THEN 'gold' ELSE ?2 END, updated_at = ?3
+     WHERE id = ?4 AND (tier <> ?1 OR (verified IS NOT 'gold' AND verified IS NOT ?2))`,
+    tier, blue, ctx.now, accountId,
+  );
   return tier;
 }
 
@@ -163,7 +172,7 @@ async function grantDue(ctx: Ctx, ids: string[] | null): Promise<void> {
     ctx.now, GRANT_EVERY_MS, ...(ids ?? []),
   );
   if (!due.length) return;
-  const tiers = await ctx.config.get<Record<string, { monthlyPoints?: number }>>("tiers", {});
+  const tiers = await ctx.config.get<Record<string, TierEntitlements>>("tiers", {});
   for (const s of due) {
     const points = tiers[String(s.tier)]?.monthlyPoints ?? 0;
     if (points > 0) await credit(ctx, s.account_id, points, "subscription_grant", { type: "subscription", id: s.id }, `grant:${s.id}:${s.grants}`);

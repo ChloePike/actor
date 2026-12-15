@@ -22,12 +22,14 @@ export const CONFIG_DEFAULTS = {
   "payout.currency": "USD",
   /** Payout fee, percent of the amount */
   "payout.fee_pct": 0,
-  /** Entitlements per tier: 0 free / 1 basic / 2 plus / 3 premium */
+  /**
+   * Entitlements per tier, from the functional spec: 0 not subscribed / 1 Basic / 2 Blue.
+   * chatPerDay null = unlimited. Gold check accounts get Blue entitlements (see BLUE_TIER).
+   */
   "tiers": {
-    "0": { characterSlots: 1, storiesPerDay: 1, autoPost: false, autoStory: false, blueCheck: false, monthlyPoints: 0 },
-    "1": { characterSlots: 3, storiesPerDay: 5, autoPost: true, autoStory: false, blueCheck: true, monthlyPoints: 200 },
-    "2": { characterSlots: 10, storiesPerDay: 20, autoPost: true, autoStory: true, blueCheck: true, monthlyPoints: 800 },
-    "3": { characterSlots: 30, storiesPerDay: 50, autoPost: true, autoStory: true, blueCheck: true, monthlyPoints: 2500 },
+    "0": { characterSlots: 1, storiesPerDay: 1, autoPostsPerDay: 1, autoStory: false, proactiveComments: false, chatPerDay: 50 as number | null, monthlyPoints: 50, editContent: false, priority: false, monetization: false, blueCheck: false },
+    "1": { characterSlots: 3, storiesPerDay: 5, autoPostsPerDay: 3, autoStory: false, proactiveComments: false, chatPerDay: 300 as number | null, monthlyPoints: 300, editContent: true, priority: false, monetization: false, blueCheck: false },
+    "2": { characterSlots: 10, storiesPerDay: 20, autoPostsPerDay: 10, autoStory: true, proactiveComments: true, chatPerDay: null as number | null, monthlyPoints: 1000, editContent: true, priority: true, monetization: true, blueCheck: true },
   },
   /** Price of an extra Character slot, in points */
   "character.extra_slot_points": 500,
@@ -46,6 +48,14 @@ export const CONFIG_DEFAULTS = {
 
 export type ConfigKey = keyof typeof CONFIG_DEFAULTS;
 export type TierEntitlements = (typeof CONFIG_DEFAULTS)["tiers"]["0"];
+
+/** The tier that carries the blue check; gold check accounts get its entitlements */
+export const BLUE_TIER = 2;
+
+/** Tier used for entitlements (and carried in access tokens) */
+export function effectiveTier(tier: number, verified: string | null): number {
+  return verified === "gold" ? Math.max(tier, BLUE_TIER) : tier;
+}
 
 export function d1ConfigSource(db: D1Database | D1DatabaseSession): ConfigSource {
   return {

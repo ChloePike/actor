@@ -75,6 +75,7 @@ beforeEach(() => {
 });
 
 const tier = () => (core.raw.prepare("SELECT tier FROM accounts WHERE id = 'u1'").get() as { tier: number }).tier;
+const verified = () => (core.raw.prepare("SELECT verified FROM accounts WHERE id = 'u1'").get() as { verified: string | null }).verified;
 const orderStatus = (id: string) => (commerce.raw.prepare("SELECT status FROM orders WHERE id = ?").get(id) as { status: string }).status;
 const paid = (orderId: string, amountMinor: number, eventId = `e_${orderId}`) => ({ kind: "order" as const, eventId, orderId, status: "paid" as const, amountMinor, currency: "USD" });
 
@@ -119,21 +120,33 @@ describe("subscriptions", () => {
     expect(tier()).toBe(1);
     let subs = await subscriptionsOf(ctx, "u1");
     expect(subs.map((s) => [s.start - ctx.now, s.end - ctx.now])).toEqual([[0, 30 * DAY], [30 * DAY, 60 * DAY]]);
-    expect((await balance(ctx, "u1")).balance).toBe(200);
+    expect((await balance(ctx, "u1")).balance).toBe(300);
+    expect(verified()).toBe(null);
 
     await buy("blue_year", 7999);
     expect(tier()).toBe(2);
+    expect(verified()).toBe("blue");
     subs = await subscriptionsOf(ctx, "u1");
     expect(subs.find((s) => s.planId === "blue_year")?.start).toBe(ctx.now);
 
     // 31 days on: second basic period and the blue year's second month both grant
     await subscriptionTick(at(ctx.now + 31 * DAY));
-    expect((await balance(ctx, "u1")).balance).toBe(200 + 800 + 200 + 800);
+    expect((await balance(ctx, "u1")).balance).toBe(300 + 1000 + 300 + 1000);
     await subscriptionTick(at(ctx.now + 31 * DAY));
-    expect((await balance(ctx, "u1")).balance).toBe(2000);
+    expect((await balance(ctx, "u1")).balance).toBe(2600);
 
     await subscriptionTick(at(ctx.now + 366 * DAY));
     expect(tier()).toBe(0);
+    expect(verified()).toBe(null);
+  });
+
+  it("never touches a gold check", async () => {
+    core.raw.exec("UPDATE accounts SET verified = 'gold' WHERE id = 'u1'");
+    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "blue_month" }, () => "");
+    await applyPaymentEvent(ctx, "sandbox", paid(orderId, 799));
+    expect([tier(), verified()]).toEqual([2, "gold"]);
+    await subscriptionTick(at(ctx.now + 31 * DAY));
+    expect([tier(), verified()]).toEqual([0, "gold"]);
   });
 });
 

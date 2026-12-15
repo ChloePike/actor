@@ -63,13 +63,12 @@ function ReportsPanel() {
 function VerificationPanel() {
   const t = useT();
   const [id, setId] = useState("");
-  const set = useMutation({ mutationFn: (verified: "blue" | "gold" | null) => adminApi(`/accounts/${id}/verified`, { method: "PUT", body: { verified } }) });
+  const set = useMutation({ mutationFn: (verified: "gold" | null) => adminApi(`/accounts/${id}/verified`, { method: "PUT", body: { verified } }) });
   return (
     <div className="stack" style={{ padding: 16, gap: 12 }}>
       <TextField label={t("admin.accountId")} value={id} onChange={setId} />
       <div className="row">
         <Button onClick={() => set.mutate("gold")} disabled={!id}>{t("badge.gold")}</Button>
-        <Button variant="secondary" onClick={() => set.mutate("blue")} disabled={!id}>{t("badge.verified")}</Button>
         <Button variant="secondary" onClick={() => set.mutate(null)} disabled={!id}>{t("admin.removeBadge")}</Button>
       </div>
     </div>

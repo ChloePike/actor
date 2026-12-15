@@ -1,6 +1,7 @@
 /** Creator program: gates wallet, payouts, tips, paid messages and drama pricing. */
 import { AppError } from "@app/core";
 import { one, run } from "@app/db";
+import type { TierEntitlements } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
 export type CreatorStatus = "none" | "applied" | "approved" | "rejected" | "suspended";
@@ -21,9 +22,12 @@ export async function requireCanWithdraw(ctx: Ctx, accountId: string): Promise<v
   if (s !== "approved" && s !== "suspended") throw new AppError("creator_program_required", "creator program required");
 }
 
+/** Joining requires a tier with monetization (Blue); the other criteria are checked in manual review */
 export async function apply(ctx: Ctx, accountId: string): Promise<void> {
   const s = await status(ctx, accountId);
   if (s === "approved" || s === "applied") return;
+  const tiers = await ctx.config.get<Record<string, TierEntitlements>>("tiers", {});
+  if (!tiers[String(ctx.viewer?.tier ?? 0)]?.monetization) throw new AppError("payment_required", "creator program requires a higher tier");
   await run(
     ctx.db.get("core"),
     `INSERT INTO creator_program (account_id, status, applied_at) VALUES (?, 'applied', ?)

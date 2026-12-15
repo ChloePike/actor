@@ -11,7 +11,7 @@ import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-interface TierInfo { characterSlots: number; storiesPerDay: number; autoPost: boolean; autoStory: boolean; blueCheck: boolean; monthlyPoints: number }
+interface TierInfo { characterSlots: number; storiesPerDay: number; autoPostsPerDay: number; autoStory: boolean; proactiveComments: boolean; chatPerDay: number | null; monthlyPoints: number; editContent: boolean; priority: boolean; monetization: boolean; blueCheck: boolean }
 
 interface Pack { sku: string; points: number; priceMinor: number; currency: string }
 interface Plan { id: string; tier: number; period: "month" | "year"; periodDays: number; priceMinor: number; currency: string }
@@ -26,7 +26,7 @@ function useCheckout() {
   });
 }
 
-const TIER_NAMES: MessageKey[] = ["membership.tier0", "membership.tier1", "membership.tier2", "membership.tier3"];
+const TIER_NAMES: MessageKey[] = ["membership.tier0", "membership.tier1", "membership.tier2"];
 
 export function Membership() {
   const t = useT();
@@ -55,12 +55,17 @@ export function Membership() {
                     {plan ? <span><b>{money(plan.priceMinor, plan.currency)}</b> <span className="muted">{t(period === "month" ? "membership.perMonth" : "membership.perYear")}</span></span> : null}
                     {current ? <Chip selected>{t("membership.current")}</Chip> : null}
                   </div>
+                  {info.blueCheck ? <div className="row muted"><Icon name="shield" size={18} />{t("membership.blueCheck")}</div> : null}
                   <div className="row muted"><Icon name="character" size={18} />{t("membership.slots", { n: info.characterSlots })}</div>
                   <div className="row muted"><Icon name="images" size={18} />{t("membership.stories", { n: info.storiesPerDay })}</div>
-                  {info.autoPost ? <div className="row muted"><Icon name="calendar" size={18} />{t("membership.autoPost")}</div> : null}
+                  <div className="row muted"><Icon name="calendar" size={18} />{t("membership.autoPosts", { n: info.autoPostsPerDay })}</div>
                   {info.autoStory ? <div className="row muted"><Icon name="sparkle" size={18} />{t("membership.autoStory")}</div> : null}
-                  {info.blueCheck ? <div className="row muted"><Icon name="shield" size={18} />{t("membership.blueCheck")}</div> : null}
+                  {info.proactiveComments ? <div className="row muted"><Icon name="comment" size={18} />{t("membership.proactive")}</div> : null}
+                  <div className="row muted"><Icon name="message" size={18} />{info.chatPerDay === null ? t("membership.chatUnlimited") : t("membership.chat", { n: info.chatPerDay })}</div>
                   {info.monthlyPoints ? <div className="row muted"><Points value={info.monthlyPoints} /> {t("membership.monthlyPoints")}</div> : null}
+                  {info.editContent ? <div className="row muted"><Icon name="edit" size={18} />{t("membership.edit")}</div> : null}
+                  {info.priority ? <div className="row muted"><Icon name="trend" size={18} />{t("membership.priority")}</div> : null}
+                  {info.monetization ? <div className="row muted"><Icon name="cash" size={18} />{t("membership.monetization")}</div> : null}
                   {current && until ? <div className="muted">{t("membership.until", { date: shortDate(until) })}</div> : null}
                   {plan && me ? (
                     <Button block disabled={checkout.isPending} onClick={() => checkout.mutate({ kind: "subscription", planId: plan.id })}>

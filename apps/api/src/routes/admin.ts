@@ -39,9 +39,12 @@ export const adminRoutes = router()
   })
   .put("/accounts/:id/verified", async (c) => {
     const me = adminOf(c);
-    const { verified } = await body(c, v.object({ verified: v.nullable(v.picklist(["blue", "gold"])) }));
-    const db = c.get("ctx").db.primary("core");
+    // Only the gold check is set by hand; the blue check follows the subscription (re-derived on revoke)
+    const { verified } = await body(c, v.object({ verified: v.nullable(v.literal("gold")) }));
+    const ctx = c.get("ctx");
+    const db = ctx.db.primary("core");
     await run(db, "UPDATE accounts SET verified = ? WHERE id = ?", verified, c.req.param("id"));
+    if (!verified) await commerce.syncTier(ctx, c.req.param("id"));
     await audit(db, me.id, "account.verified", c.req.param("id"), verified);
     return c.body(null, 204);
   })
