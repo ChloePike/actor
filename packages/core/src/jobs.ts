@@ -88,6 +88,9 @@ export interface JobBus {
   dispatchMany(jobs: Job[]): Promise<void>;
 }
 
+/** Redeliveries of a failed job before it goes to the dead-letter queue (the jobs consumer's maxRetries) */
+export const JOB_MAX_RETRIES = 5;
+
 /** Queues adapter; sendBatch accepts at most 100 messages */
 export function queueJobBus(queue: Queue<Job>): JobBus {
   return {

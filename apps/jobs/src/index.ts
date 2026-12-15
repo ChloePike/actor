@@ -1,5 +1,5 @@
 import { createLogger, type Job } from "@app/core";
-import { JOB_MAX_RETRIES } from "../../../infra/resources.ts";
+import { JOB_MAX_RETRIES } from "@app/core";
 import { deleteAccount, exportAccount, postPrivacy, postPrivacyBackfill } from "./handlers/account.ts";
 import * as character from "./handlers/character.ts";
 import * as content from "./handlers/character-content.ts";

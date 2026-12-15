@@ -60,9 +60,6 @@ export const QUEUES = {
   jobsDlq: "sp-jobs-dlq",
 } as const;
 
-/** Redeliveries of a failed job before it goes to the dead-letter queue */
-export const JOB_MAX_RETRIES = 5;
-
 /** Same-origin routes: API and realtime live under the site host, so browsers never send CORS preflights (each preflight is a billed invocation). */
 export const ROUTES = {
   api: `${HOST}/api/*`,
