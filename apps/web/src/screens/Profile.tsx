@@ -45,8 +45,14 @@ export default function Profile() {
       <div className="profile__banner" style={{ backgroundImage: p.banner ? `url("${p.banner}")` : undefined }} />
       <div className="profile__head stack" style={{ gap: 8 }}>
         <div className="profile__top">
-          <span style={{ borderRadius: "50%", boxShadow: "0 0 0 4px var(--bg)" }}>
-            <Avatar src={p.avatar} size={74} alt={p.displayName} />
+          <span style={{ borderRadius: "50%", boxShadow: "0 0 0 4px var(--bg)", background: "var(--bg)" }}>
+            {p.stories ? (
+              <Link to={`/stories/${p.username}`} aria-label={t("stories.open", { name: p.displayName })} style={{ display: "flex" }}>
+                <Avatar src={p.avatar} size={74} stories={p.stories.total} unseen={p.stories.unseen} />
+              </Link>
+            ) : (
+              <Avatar src={p.avatar} size={74} alt={p.displayName} />
+            )}
           </span>
           <div className="row" style={{ gap: 8 }}>
             {p.viewer.isSelf ? (

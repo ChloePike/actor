@@ -1,9 +1,13 @@
-import type { StoryReelView, StoryView } from "@app/contracts";
+import type { StoryReelView, StoryView, StoryViewerView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Dialog, Icon, IconButton, NameLine, NsfwMask, Skeleton, StoryProgress } from "@app/ui";
+import { Avatar, Button, Dialog, Icon, IconButton, NameLine, NsfwMask, Sheet, Skeleton, StoryProgress } from "@app/ui";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { relativeTime } from "../lib/format.ts";
+import { AccountRow } from "./AccountRow.tsx";
+import { PagedList } from "./PagedList.tsx";
+import { Empty, ListSkeleton } from "./States.tsx";
 
 const IMAGE_MS = 5000;
 const HOLD_MS = 200;
@@ -64,11 +68,12 @@ export function StoryViewer({ reel, onSeen, onPrev, onNext, onDelete }: { reel: 
   const [ready, setReady] = useState(false);
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
   const [confirming, setConfirming] = useState(false);
+  const [viewersOpen, setViewersOpen] = useState(false);
   const video = useRef<HTMLVideoElement>(null);
   const press = useRef<{ timer: number; held: boolean } | null>(null);
   const story = items[Math.min(index, items.length - 1)]!;
   const masked = story.nsfw && !revealed.has(story.id);
-  const paused = held || masked || confirming || !ready;
+  const paused = held || masked || confirming || viewersOpen || !ready;
 
   const go = (step: 1 | -1) => {
     const n = index + step;
@@ -184,10 +189,13 @@ export function StoryViewer({ reel, onSeen, onPrev, onNext, onDelete }: { reel: 
       </div>
       {reel.canManage ? (
         <div className="story__foot">
-          <span className="grow">{t("stories.views", { n: story.views ?? 0 })}</span>
+          <button type="button" className="story__views grow" aria-haspopup="dialog" onClick={() => setViewersOpen(true)}>
+            {t("stories.views", { n: story.views ?? 0 })}
+          </button>
           <IconButton variant="plain" icon="delete" label={t("stories.delete")} onClick={() => setConfirming(true)} />
         </div>
       ) : null}
+      {viewersOpen ? <StoryViewers storyId={story.id} views={story.views ?? 0} onClose={() => setViewersOpen(false)} /> : null}
       {confirming ? (
         <Dialog title={t("stories.deleteConfirm")} onClose={() => setConfirming(false)}>
           <Button onClick={() => onDelete(story.id)}>{t("stories.delete")}</Button>
@@ -195,5 +203,28 @@ export function StoryViewer({ reel, onSeen, onPrev, onNext, onDelete }: { reel: 
         </Dialog>
       ) : null}
     </>
+  );
+}
+
+/**
+ * Who viewed one Story (owners and managers only). Portaled to the body so the sheet takes the app theme instead of
+ * the Story stage's forced white text.
+ */
+function StoryViewers({ storyId, views, onClose }: { storyId: string; views: number; onClose: () => void }) {
+  const t = useT();
+  return createPortal(
+    <Sheet title={t("stories.views", { n: views })} label={t("stories.viewers")} onClose={onClose}>
+      <div className="story-viewers">
+        <PagedList<StoryViewerView>
+          queryKey={["stories", "viewers", storyId]}
+          path={`/stories/${storyId}/viewers`}
+          skeleton={<ListSkeleton rows={4} avatar={44} lines={1} />}
+          empty={<Empty icon="profile" title="stories.viewersEmpty" />}
+        >
+          {(v) => <AccountRow key={v.account.id} account={v.account} trailing={<span className="muted" style={{ fontSize: 13 }}>{relativeTime(v.viewedAt)}</span>} />}
+        </PagedList>
+      </div>
+    </Sheet>,
+    document.body,
   );
 }
