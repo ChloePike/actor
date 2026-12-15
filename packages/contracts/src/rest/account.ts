@@ -12,6 +12,10 @@ export interface MeView {
   status: "pending" | "active" | "suspended" | "deleting" | "deleted";
   role: "admin" | "moderator" | null;
   isPrivate: boolean;
+  /** IANA time zone; null until the first sign-in that sends one */
+  timeZone: string | null;
+  /** Characters may send the first text their night wrote */
+  textFirst: boolean;
 }
 
 /** GET /accounts/u/:username */
@@ -120,6 +124,18 @@ export interface ChatHistory {
   messages: ChatMessageView[];
   readUpTo: Record<string, number>;
   peer: AccountSummary | null;
+}
+
+/**
+ * GET /chat/conversations/:id/previously: the "previously on" card of a chat with a Character, shown when the viewer
+ * comes back after a while. `recap` is the newest night's bullets; `dream` what the Character dreamt since they last wrote.
+ */
+export interface PreviouslyView {
+  show: boolean;
+  /** Whole hours since the viewer last wrote */
+  awayHours: number;
+  recap: string[];
+  dream: string | null;
 }
 
 /** POST /oauth/authorize/validate */

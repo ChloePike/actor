@@ -75,7 +75,7 @@ export const CONFIG_DEFAULTS = {
   "ai.pacing": HARNESS_DEFAULTS.pacing,
   "ai.safety": HARNESS_DEFAULTS.safety,
   "memory.settings": HARNESS_DEFAULTS.memory,
-  /** Time zone for a person's local day and clock until accounts keep one */
+  /** Time zone for the local day and clock of an account that has none set (accounts.time_zone) */
   "ai.default_timezone": "UTC",
   /** Recommendation ranking weights; each feature is scaled to 0..1 (see recommend/README.md) */
   "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4 },

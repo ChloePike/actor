@@ -143,6 +143,9 @@ importers:
       vite:
         specifier: ^8.4.3
         version: 8.4.3(@types/node@22.20.8)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@22.20.8)(vite@8.4.3(@types/node@22.20.8))
 
   apps/realtime:
     dependencies:

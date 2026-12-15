@@ -63,6 +63,7 @@ const routes: RouteObject[] = [
           { path: "/settings/profile", lazy: named(() => import("../screens/Settings.tsx"), "ProfileSettings") },
           { path: "/settings/display", lazy: named(() => import("../screens/Settings.tsx"), "DisplaySettings") },
           { path: "/settings/language", lazy: named(() => import("../screens/Settings.tsx"), "LanguageSettings") },
+          { path: "/settings/character-chats", lazy: named(() => import("../screens/Settings.tsx"), "CharacterChatSettings") },
           { path: "/settings/messaging", lazy: named(() => import("../screens/Settings.tsx"), "MessagingSettings") },
           { path: "/settings/account", lazy: named(() => import("../screens/Settings.tsx"), "AccountSettings") },
           { path: "/settings/sessions", lazy: screen(() => import("../screens/Sessions.tsx")) },

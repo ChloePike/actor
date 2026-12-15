@@ -32,6 +32,8 @@ import { textingStyle } from "./texting";
 import { planLimits, replyShape } from "./shape";
 import { conversationLanguage, lineLanguage, typedByThem } from "./language";
 import { classify, modeLines } from "./turn";
+import feelingMd from "../data/prompts/reply/feeling.md?raw";
+import { feelingText, type FeelingNow } from "../memory/feeling";
 
 export interface ReplyContextInput {
   character: CharacterProfile;
@@ -48,6 +50,12 @@ export interface ReplyContextInput {
   relationshipSummary: string | null;
   /** The story so far, rewritten by the nightly pass (memory/night.ts). */
   storySummary: string | null;
+  /** The newest nightly recaps, oldest first. */
+  episodes?: { day: string; bullets: string[] }[];
+  /** What is still fresh of how the Character feels (memory/feeling.ts). Shown on a normal turn only. */
+  feeling?: FeelingNow;
+  /** What the Character planned last night to do or say next (memory/night.ts); cleared once it has replied. */
+  intentions?: string[];
   /** Oldest first, already windowed (see `historyWindowStart`). The last line is normally the user's new message. */
   recent: ChatLine[];
   now: Date;
@@ -121,7 +129,9 @@ export function buildReplyPrompt(input: ReplyContextInput): ChatMessage[] {
   if (rel.length || input.relationshipSummary) system.push(byMonth(`What only you (${c.displayName}) remember about the two of you, real and in your story`, rel, input.relationshipSummary ? [input.relationshipSummary] : []));
   const ownNotes = settled(input.ownWords);
   if (ownNotes.length) system.push(section("What you have told them about yourself and promised them (stay consistent with it; your card wins)", lines(ownNotes)));
+  if (input.intentions?.length) system.push(section("Things you planned to do or say next", input.intentions));
   if (input.storySummary) system.push(`## The story so far\n${input.storySummary}`);
+  if (input.episodes?.length) system.push(section("Recent days (what happened, by date)", input.episodes.map((e) => `${e.day}: ${e.bullets.join(" ")}`)));
   // A Character's posts are what it did in public: a reply that contradicts one reads as a lie. Older ones sit in the
   // prefix; today's go in "Right now", since one can be posted mid-chat.
   const pastPosts = (input.ownPosts ?? []).filter((p) => p.day !== today);
@@ -142,6 +152,8 @@ export function buildReplyPrompt(input: ReplyContextInput): ChatMessage[] {
   const held = t.mode === "crisis" || t.mode === "heavy" || t.mode === "banned";
   const candidates = held ? [] : (input.recalledMemories ?? []);
   if (candidates.length) live.push(fill(recallMd, { candidates: candidates.map((m) => candidateLine(m, today, input.now)).join("\n") }));
+  // Mood colours what comes back: the feeling sits beside the pool, on a normal turn only.
+  if (candidates.length && t.mode === "normal" && input.feeling?.lately) live.push(`What comes back to you is coloured by how you feel about them lately: ${input.feeling.lately}.`);
   // Memory's own "Right now" lines (memory/alive.ts): their games and lines, and what today is the day for. Held back
   // where the candidates are: on a crisis, heavy or banned turn a game only changes the subject.
   const alive = held ? [] : [...globals, ...rel, ...ownNotes, ...fresh];
@@ -172,12 +184,17 @@ export function buildReplyPrompt(input: ReplyContextInput): ChatMessage[] {
   if (!offRole && input.stage) {
     const romantic = input.viewerMinor ? "acquainted" : input.stage.romance;
     live.push(stageHint(input.stage.stage, romantic, !!input.stage.movedUp));
-    // A new chat's first texts only: most people who left after their first texts got a sign-off.
-    if (input.stage.stage === "stranger" && typedByThem(input.recent).length <= config.harness.firstChatTurns) live.push(fill(firstChatMd));
+    // A new chat's first texts only: most people who left after their first texts got a sign-off. A chat with no nightly
+    // recap yet counts as new too: in Emberlit its first replies otherwise left them nothing to answer.
+    const newChat = input.stage.stage === "stranger" || !input.episodes?.length;
+    if (newChat && typedByThem(input.recent).length <= config.harness.firstChatTurns) live.push(fill(firstChatMd));
     // Their small hours, in a romance.
     const lateNight = hour >= config.lateNight.fromHour || hour < config.lateNight.toHour;
     if (lateNight && (romantic === "flirting" || romantic === "partners")) live.push(fill(lateNightMd));
   }
+  // Its own mood, on a normal turn only: never beside anything heavy, a crisis or a refusal. It is here and not in the
+  // prefix because it comes and goes with the turn.
+  if (free && input.feeling) live.push(fill(feelingMd, { feeling: feelingText(input.feeling) }));
   const chat = conversationLanguage(input);
   const language = chat.language === "latin" ? null : chat.language;
   // The language of their newest message alone, when it isn't the chat's: one "why" or "ok" in a Chinese chat.

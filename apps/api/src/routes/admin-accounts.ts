@@ -79,4 +79,13 @@ export const adminAccountRoutes = router()
     await ctx.jobs.dispatch({ type: "search.accounts_backfill" });
     await audit(ctx.db.primary("core"), me.id, "maintenance.account_search", "accounts", null);
     return c.body(null, 202);
+  })
+  // One-off backfill of relationships.conversation_id (and the next night of pairs active in the last day) for pairs
+  // with no Character reply since migration core/0014 (idempotent; safe to run again)
+  .post("/maintenance/relationship-chats", async (c) => {
+    const me = adminOf(c);
+    const ctx = c.get("ctx");
+    await ctx.jobs.dispatch({ type: "memory.conversation_backfill" });
+    await audit(ctx.db.primary("core"), me.id, "maintenance.relationship_chats", "relationships", null);
+    return c.body(null, 202);
   });

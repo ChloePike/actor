@@ -164,3 +164,13 @@ span.story-ov__option { cursor: default; }
 .chat__as { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--text-muted); }
 .radio { flex: none; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--border); }
 .radio--on { border: 6px solid var(--text); }
+
+/* "Previously on" card at the top of a chat with a Character (components/Previously.tsx) */
+.previously { display: flex; flex-direction: column; gap: 10px; margin: 8px 16px 0; padding: 12px 8px 12px 14px; border-radius: 16px; background: var(--surface); }
+.previously__hello { display: flex; align-items: center; gap: 10px; }
+.previously__hello p { margin: 0; font-size: 13px; }
+.previously__part { display: flex; flex-direction: column; gap: 6px; padding-right: 6px; }
+.previously__head { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; text-transform: uppercase; color: var(--text-muted); }
+.previously__bullets { margin: 0; padding-inline-start: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.previously__bullets li::marker { color: var(--text-muted); }
+.previously__dream { margin: 0; font-size: 14px; font-style: italic; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }

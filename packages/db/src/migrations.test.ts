@@ -15,7 +15,7 @@ describe("migrations", () => {
     });
   }
 
-  it("deleting a note a gist was folded from deletes the gist and queues its vector delete", () => {
+  it("deleting a note a gist was folded from deletes the gist, queues its vector delete and brings the rest back", () => {
     const db = new DatabaseSync(":memory:");
     for (const f of readdirSync(root + MIGRATION_DIRS.core).sort()) db.exec(readFileSync(`${root}${MIGRATION_DIRS.core}/${f}`, "utf8"));
     // No accounts rows: only the triggers are under test.
@@ -25,12 +25,33 @@ describe("migrations", () => {
     note.run("b", "Had ramen for dinner.", null);
     note.run("other", "Owns a bike.", null);
     note.run("gist", "Had ramen for lunch and dinner.", JSON.stringify(["a", "b"]));
+    const outbox = () => db.prepare("SELECT memory_id, op FROM vector_outbox ORDER BY memory_id").all();
+    // Folded into the gist, the originals' vectors go.
+    expect(outbox()).toEqual([
+      { memory_id: "a", op: "delete" },
+      { memory_id: "b", op: "delete" },
+      { memory_id: "gist", op: "put" },
+      { memory_id: "other", op: "put" },
+    ]);
+    db.exec("DELETE FROM vector_outbox");
+    // Folded again: the new gist covers them, so the old gist going brings nothing back.
+    note.run("gist2", "Had ramen twice; owns a bike.", JSON.stringify(["a", "b", "other"]));
+    db.exec("DELETE FROM memories WHERE id = 'gist'");
+    expect(outbox()).toEqual([
+      { memory_id: "a", op: "delete" },
+      { memory_id: "b", op: "delete" },
+      { memory_id: "gist", op: "delete" },
+      { memory_id: "gist2", op: "put" },
+      { memory_id: "other", op: "delete" },
+    ]);
     db.exec("DELETE FROM vector_outbox");
     db.exec("DELETE FROM memories WHERE id = 'a'");
     expect(db.prepare("SELECT id FROM memories ORDER BY id").all()).toEqual([{ id: "b" }, { id: "other" }]);
-    expect(db.prepare("SELECT memory_id, op FROM vector_outbox ORDER BY memory_id").all()).toEqual([
+    expect(outbox()).toEqual([
       { memory_id: "a", op: "delete" },
-      { memory_id: "gist", op: "delete" },
+      { memory_id: "b", op: "put" },
+      { memory_id: "gist2", op: "delete" },
+      { memory_id: "other", op: "put" },
     ]);
   });
 

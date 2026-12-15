@@ -53,3 +53,35 @@ export function todayFor(now: Date, timeZone: string): string {
   }
   return `${weekday} ${localDay(now, timeZone)}`;
 }
+
+/** True for a time zone Intl knows ("Europe/London"). */
+export function isTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Minutes since local midnight for an instant in an IANA time zone. */
+function localMinutes(at: Date, timeZone: string): number {
+  const [h, m] = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "numeric", hourCycle: "h23" }).format(at).split(":").map(Number);
+  return h! * 60 + m!;
+}
+
+/**
+ * The next instant after `now` that is `hour`:`minute` local time in `timeZone` (UTC for an unknown zone). Off by the
+ * clock change on the night one falls, at most a few hours either way, which a nightly job does not mind.
+ */
+export function nextLocalTime(now: Date, timeZone: string, hour: number, minute = 0): Date {
+  const tz = isTimeZone(timeZone) ? timeZone : "UTC";
+  const midnight = now.getTime() - localMinutes(now, tz) * 60_000 - (now.getTime() % 60_000);
+  const on = (days: number): number => {
+    const want = hour * 60 + minute;
+    const at = midnight + (days * 1440 + want) * 60_000;
+    return at + (((want - localMinutes(new Date(at), tz) + 2160) % 1440) - 720) * 60_000;
+  };
+  const first = on(0);
+  return new Date(first > now.getTime() ? first : on(1));
+}

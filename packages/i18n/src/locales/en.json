@@ -871,5 +871,20 @@
   "admin.drama.takeDownTitle": "Take down \"{title}\"?",
   "admin.drama.takeDownText": "The series disappears everywhere and every unlock is refunded to its buyer. Restoring it later does not charge anyone again.",
   "admin.drama.restoreTitle": "Restore \"{title}\"?",
-  "admin.drama.restoreText": "The series is shown again as ongoing. Viewers who were refunded unlock again to watch."
+  "admin.drama.restoreText": "The series is shown again as ongoing. Viewers who were refunded unlock again to watch.",
+  "previously.welcome": "Welcome back",
+  "previously.awayDays": "You were away for {n} day.|You were away for {n} days.",
+  "previously.awayHours": "You were away for {n} hour.|You were away for {n} hours.",
+  "previously.title": "Previously",
+  "previously.dream": "{name} had a dream",
+  "previously.quoted": "“{text}”",
+  "settings.characterChats": "Chats with Characters",
+  "settings.characterChatsHint": "Time zone, texting first",
+  "settings.textFirst": "Characters can text me first",
+  "settings.textFirstHint": "The morning after you chat, a Character may send you one text",
+  "settings.timeZone": "Time zone",
+  "settings.timeZoneHint": "Characters go by your local day and time",
+  "settings.timeZoneNone": "Not set",
+  "settings.timeZoneDevice": "Use this device's time zone ({zone})",
+  "settings.timeZoneSearch": "Search time zones"
 }

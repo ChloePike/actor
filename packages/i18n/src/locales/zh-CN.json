@@ -871,5 +871,20 @@
   "admin.drama.takeDownTitle": "下架《{title}》？",
   "admin.drama.takeDownText": "下架后这部剧在所有地方都看不到，已解锁的积分原路退回。之后恢复也不会重新扣费。",
   "admin.drama.restoreTitle": "恢复《{title}》？",
-  "admin.drama.restoreText": "这部剧会重新以连载中显示。已退款的观众需要重新解锁。"
+  "admin.drama.restoreText": "这部剧会重新以连载中显示。已退款的观众需要重新解锁。",
+  "previously.welcome": "欢迎回来",
+  "previously.awayDays": "你离开了 {n} 天。",
+  "previously.awayHours": "你离开了 {n} 小时。",
+  "previously.title": "前情回顾",
+  "previously.dream": "{name} 做了个梦",
+  "previously.quoted": "“{text}”",
+  "settings.characterChats": "与角色聊天",
+  "settings.characterChatsHint": "时区、主动发消息",
+  "settings.textFirst": "允许角色先给我发消息",
+  "settings.textFirstHint": "聊过天的第二天早上，角色可能会先发一条消息",
+  "settings.timeZone": "时区",
+  "settings.timeZoneHint": "角色按你的当地日期和时间来",
+  "settings.timeZoneNone": "未设置",
+  "settings.timeZoneDevice": "使用本设备的时区（{zone}）",
+  "settings.timeZoneSearch": "搜索时区"
 }
