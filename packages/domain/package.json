@@ -8,6 +8,7 @@
     "./graph": "./src/graph/index.ts",
     "./posts": "./src/posts/index.ts",
     "./stories": "./src/stories/index.ts",
+    "./topics": "./src/topics/index.ts",
     "./drama": "./src/drama/index.ts",
     "./commerce": "./src/commerce/index.ts",
     "./creator": "./src/creator/index.ts",

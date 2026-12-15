@@ -11,6 +11,7 @@ import { chatRoutes } from "./routes/chat.ts";
 import { configRoutes } from "./routes/config.ts";
 import { contentRoutes } from "./routes/content.ts";
 import { dramaRoutes } from "./routes/drama.ts";
+import { exploreRoutes } from "./routes/explore.ts";
 import { graphqlRoutes } from "./routes/graphql.ts";
 import { meRoutes } from "./routes/me.ts";
 import { oauthRoutes, wellKnownRoutes } from "./routes/oidc.ts";
@@ -35,6 +36,7 @@ const v1 = new Hono<AppEnv>()
   .route("/accounts", accountRoutes)
   .route("/characters", characterRoutes)
   .route("/", contentRoutes)
+  .route("/", exploreRoutes)
   .route("/drama", dramaRoutes)
   .route("/chat", chatRoutes)
   .route("/me", meRoutes)

@@ -59,7 +59,10 @@ export const characterRoutes = router()
       stmt(core, "INSERT INTO characters (account_id, persona, greeting, nsfw, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)", id, input.persona, input.greeting, input.nsfw ? 1 : 0, ctx.now, ctx.now),
     ]);
     // User-created Characters are reviewed by AI before they can post or chat proactively.
-    await ctx.jobs.dispatch({ type: "moderation.scan", subject: "character", id });
+    await ctx.jobs.dispatchMany([
+      { type: "moderation.scan", subject: "character", id },
+      { type: "search.index", postId: `account:${id}` },
+    ]);
     return c.json({ id }, 201);
   })
   .patch("/:id", async (c) => {

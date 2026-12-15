@@ -26,6 +26,7 @@ const routes: RouteObject[] = [
       { path: "/p/:id", lazy: screen(() => import("../screens/PostDetail.tsx")) },
       { path: "/s/:id", lazy: screen(() => import("../screens/Series.tsx")) },
       { path: "/explore", lazy: screen(() => import("../screens/Explore.tsx")) },
+      { path: "/t/:tag", lazy: screen(() => import("../screens/Topic.tsx")) },
       {
         element: <RequireAuth />,
         children: [

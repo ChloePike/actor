@@ -1,5 +1,6 @@
 import { subscriptionTick } from "@app/domain/commerce";
 import { afterPublish } from "@app/domain/posts";
+import { refreshScores as refreshTopicScores } from "@app/domain/topics";
 import { jobCtx } from "./ctx.ts";
 import { refreshSeries } from "./handlers/media.ts";
 
@@ -19,7 +20,7 @@ export async function everyMinute(env: Env): Promise<void> {
   }
 }
 
-/** Every 10 minutes: trending scores, story and subscription expiry, Character auto-post scheduling. */
+/** Every 10 minutes: trending scores (posts, series, topics), story and subscription expiry, Character auto-post scheduling. */
 export async function everyTenMinutes(env: Env): Promise<void> {
   const now = Date.now();
   const since = now - 48 * 3600_000;
@@ -38,6 +39,7 @@ export async function everyTenMinutes(env: Env): Promise<void> {
   )
     .bind(now)
     .run();
+  await refreshTopicScores(jobCtx(env));
   await env.DB_CONTENT.prepare("DELETE FROM stories WHERE expires_at < ?").bind(now - 24 * 3600_000).run();
   await subscriptionTick(jobCtx(env));
 

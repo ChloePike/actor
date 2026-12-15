@@ -2,9 +2,9 @@
  * Drama: a series belongs to one lead Character (plus supporting cast). Episodes are not generated here:
  * the external studio, authorized via OIDC (scope drama:write), delivers them through ingestEpisode.
  */
-import type { SeriesView } from "@app/contracts";
+import type { Page, SeriesCard, SeriesView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
-import { batch, many, one, run, stmt } from "@app/db";
+import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
 import * as creator from "../creator/index.ts";
@@ -109,12 +109,8 @@ export async function follow(ctx: Ctx, accountId: string, seriesId: string, on: 
 
 interface SeriesRow { id: string; title: string; synopsis: string; cover_key: string | null; lead_id: string; episodes: number; pricing: string; score: number; last_episode_at: number | null }
 
-async function toViews(ctx: Ctx, rows: SeriesRow[]): Promise<SeriesView[]> {
+async function toCards(ctx: Ctx, rows: SeriesRow[]): Promise<SeriesCard[]> {
   const leads = await accounts.summaries(ctx, rows.map((r) => r.lead_id));
-  const viewer = ctx.viewer?.id;
-  const followed = viewer && rows.length
-    ? new Set((await many<{ series_id: string }>(ctx.db.get("content"), `SELECT series_id FROM series_follows WHERE account_id = ? AND series_id IN (${rows.map(() => "?").join(",")})`, viewer, ...rows.map((r) => r.id))).map((r) => r.series_id))
-    : new Set<string>();
   return rows.map((r) => {
     const lead = leads.get(r.lead_id);
     return {
@@ -125,24 +121,45 @@ async function toViews(ctx: Ctx, rows: SeriesRow[]): Promise<SeriesView[]> {
       lead: { id: r.lead_id, username: lead?.username ?? "", displayName: lead?.displayName ?? "" },
       episodes: r.episodes,
       pricing: JSON.parse(r.pricing) as Pricing,
-      following: followed.has(r.id),
     };
   });
 }
 
-/** Shelf (theater tab), by score */
-export async function shelf(ctx: Ctx, cursor: string | undefined, limit: number): Promise<{ items: SeriesView[]; next: string | null }> {
+async function toViews(ctx: Ctx, rows: SeriesRow[]): Promise<SeriesView[]> {
+  const viewer = ctx.viewer?.id;
+  const [cards, followed] = await Promise.all([
+    toCards(ctx, rows),
+    viewer && rows.length
+      ? many<{ series_id: string }>(ctx.db.get("content"), `SELECT series_id FROM series_follows WHERE account_id = ? AND series_id IN (${placeholders(rows.length)})`, viewer, ...rows.map((r) => r.id)).then((fs) => new Set(fs.map((f) => f.series_id)))
+      : Promise.resolve(new Set<string>()),
+  ]);
+  return cards.map((c) => ({ ...c, following: followed.has(c.id) }));
+}
+
+/** Visible series by score. Cursor = (score, id) */
+async function byScore(ctx: Ctx, cursor: string | undefined, limit: number): Promise<{ rows: SeriesRow[]; next: string | null }> {
   const c = decodeCursor(cursor);
   const rows = await many<SeriesRow>(
     ctx.db.get("content"),
-    `SELECT id, title, synopsis, cover_key, lead_id, episodes, pricing, score, last_episode_at FROM series INDEXED BY series_shelf
+    `SELECT id, title, synopsis, cover_key, lead_id, episodes, pricing, score, last_episode_at FROM series INDEXED BY series_rank
       WHERE status IN ('ongoing', 'completed') ${c ? "AND (score, id) < (?, ?)" : ""} ORDER BY score DESC, id DESC LIMIT ?`,
     ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
   );
-  const more = rows.length > limit;
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
-  return { items: await toViews(ctx, page), next: more && last ? encodeCursor([last.score, last.id]) : null };
+  return { rows: page, next: rows.length > limit && last ? encodeCursor([last.score, last.id]) : null };
+}
+
+/** Shelf (theater tab), by score, with the viewer's follow state */
+export async function shelf(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<SeriesView>> {
+  const { rows, next } = await byScore(ctx, cursor, limit);
+  return { items: await toViews(ctx, rows), next };
+}
+
+/** Explore "Drama" ranking: same order as the shelf, without viewer state so it can be cached publicly */
+export async function ranking(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<SeriesCard>> {
+  const { rows, next } = await byScore(ctx, cursor, limit);
+  return { items: await toCards(ctx, rows), next };
 }
 
 /** Following tab: series I follow, most recently updated first */

@@ -24,3 +24,8 @@ export function money(minor: number, currency: string, locale = document.documen
 export function shortDate(ms: number, locale = document.documentElement.lang || undefined): string {
   return new Intl.DateTimeFormat(locale, { year: "numeric", month: "short", day: "numeric" }).format(ms);
 }
+
+/** Counts in lists ("1.2K", locale-specific units) */
+export function compactNumber(n: number, locale = document.documentElement.lang || undefined): string {
+  return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n);
+}

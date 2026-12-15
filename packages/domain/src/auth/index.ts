@@ -100,6 +100,7 @@ export async function completeSignup(
     stmts.push(stmt(db, "UPDATE invites SET invitee_id = ?, used_at = ? WHERE code = ? AND invitee_id IS NULL AND inviter_id <> ?", accountId, ctx.now, input.inviteCode, accountId));
   }
   await batch(db, stmts);
+  await ctx.jobs.dispatch({ type: "search.index", postId: `account:${accountId}` });
 }
 
 export interface IssuedSession {

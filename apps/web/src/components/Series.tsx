@@ -1,9 +1,9 @@
-import type { SeriesView } from "@app/contracts";
+import type { SeriesCard as SeriesCardData } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Skeleton } from "@app/ui";
 import { Link } from "react-router";
 
-export function SeriesCard({ series }: { series: SeriesView }) {
+export function SeriesCard({ series }: { series: SeriesCardData }) {
   const t = useT();
   return (
     <Link to={`/s/${series.id}`}>
@@ -16,7 +16,7 @@ export function SeriesCard({ series }: { series: SeriesView }) {
   );
 }
 
-export function SeriesGrid({ items }: { items: SeriesView[] }) {
+export function SeriesGrid({ items }: { items: SeriesCardData[] }) {
   return (
     <div className="series-grid">
       {items.map((s) => (

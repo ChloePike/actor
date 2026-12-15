@@ -80,7 +80,8 @@ The jobs build needs Docker (transcoder image). Everything else builds without i
 Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts/likes/bookmarks/boost, feeds,
 stories, follows, chat over WS with paid messages and read receipts, notifications, drama shelf/series/unlock,
 points ledger, creator program, OIDC provider, admin basics, transcoding pipeline, i18n zh-CN/en,
-payments (provider-agnostic, see below).
+payments (Stripe, see below), stories (viewer, composer with direct R2 uploads),
+explore (Character/topic/drama rankings, topic pages from hashtags, account search; `ftsQuery` in `@app/db` sanitizes MATCH input).
 
 ### Payments (how it works)
 
@@ -111,13 +112,16 @@ Open items (roughly in priority order):
    enforced: chat per day, editing, priority placement.
 2. Signed playback URLs for paid episodes (currently public media-origin URLs).
 3. HLS playback outside Safari (load hls.js on demand in `screens/Watch.tsx`), vertical swipe drama feed for the "For you" tab.
-4. Story viewer and story composer with uploads (`/me/uploads` presign -> direct R2 PUT -> `/me/uploads/complete`).
+4. Story follow-ups: viewers list, Highlights, stickers/polls/replies, the composer's library/AI/camera tabs, the
+   Story ring on profiles, cleanup of `story_views` for expired Stories, server-side 60 s video cap.
 5. Character settings screen (`/studio/:id`), content queue, agency members, publish-mode handling.
 6. Memory system adapter (`MemoryProvider` port; currently `noMemory`), image moderation, `media.image` job.
 7. Fan-in on read for very large accounts instead of fan-out on write.
 8. Admin console: real sign-in instead of pasted token, full panels (accounts, characters, content, orders, plans,
    payouts, OIDC clients). The payout/order/plan endpoints exist; the UI does not.
-9. Explore tabs (Characters, Topics, Drama) need endpoints; search for accounts (`accounts_fts` is populated but unused).
+9. Explore follow-ups: the Characters ranking is by total followers (a growth ranking needs a per-day follow counter);
+   no series search; display-name search needs 3+ characters (trigram), so 2-character CJK names only match by username;
+   topic page has only "Latest"; admin topic blocking.
 10. Settings: sessions/devices, blocked accounts, notification preferences, privacy.
 
 Known issues:

@@ -1,7 +1,8 @@
-import type { AccountSummary } from "@app/contracts";
-import { AppError } from "@app/core";
-import { many, one, placeholders, run } from "@app/db";
+import type { AccountCard, AccountSearchKind, AccountSummary, Page } from "@app/contracts";
+import { AppError, decodeCursor, encodeCursor } from "@app/core";
+import { ftsQuery, many, one, placeholders, run } from "@app/db";
 import type { Ctx } from "../context.ts";
+import * as graph from "../graph/index.ts";
 
 export interface AccountRow {
   id: string;
@@ -34,13 +35,16 @@ type SummaryRow = Pick<AccountRow, "id" | "kind" | "username" | "display_name" |
  */
 export async function summaries(ctx: Ctx, ids: string[]): Promise<Map<string, AccountSummary>> {
   const uniq = [...new Set(ids)];
+  if (!uniq.length) return new Map();
+  const rows = await many<SummaryRow>(ctx.db.get("core"), `SELECT ${SUMMARY_COLS} FROM accounts WHERE id IN (${placeholders(uniq.length)})`, ...uniq);
+  return toSummaries(ctx, rows);
+}
+
+async function toSummaries(ctx: Ctx, rows: SummaryRow[]): Promise<Map<string, AccountSummary>> {
   const out = new Map<string, AccountSummary>();
-  if (!uniq.length) return out;
-  const db = ctx.db.get("core");
-  const rows = await many<SummaryRow>(db, `SELECT ${SUMMARY_COLS} FROM accounts WHERE id IN (${placeholders(uniq.length)})`, ...uniq);
   const ownerIds = [...new Set(rows.map((r) => r.owner_id).filter((x): x is string => !!x))];
   const owners = ownerIds.length
-    ? await many<{ id: string; username: string }>(db, `SELECT id, username FROM accounts WHERE id IN (${placeholders(ownerIds.length)})`, ...ownerIds)
+    ? await many<{ id: string; username: string }>(ctx.db.get("core"), `SELECT id, username FROM accounts WHERE id IN (${placeholders(ownerIds.length)})`, ...ownerIds)
     : [];
   const ownerMap = new Map(owners.map((o) => [o.id, o]));
   for (const r of rows) {
@@ -56,6 +60,65 @@ export async function summaries(ctx: Ctx, ids: string[]): Promise<Map<string, Ac
     });
   }
   return out;
+}
+
+type CardRow = SummaryRow & Pick<AccountRow, "bio" | "followers">;
+const CARD_COLS = SUMMARY_COLS.split(", ").map((c) => `a.${c}`).join(", ") + ", a.bio, a.followers";
+
+/** Rows (already filtered and ordered) to cards, plus the viewer's follow state in one extra query */
+async function toCards(ctx: Ctx, rows: CardRow[]): Promise<AccountCard[]> {
+  if (!rows.length) return [];
+  const viewer = ctx.viewer?.id;
+  const [sums, followed] = await Promise.all([toSummaries(ctx, rows), viewer ? graph.isFollowing(ctx, viewer, rows.map((r) => r.id)) : Promise.resolve(null)]);
+  return rows.map((r) => ({ ...sums.get(r.id)!, bio: r.bio, followers: r.followers, following: followed && r.id !== viewer ? followed.has(r.id) : null }));
+}
+
+// Characters only become visible in Explore and search once approved.
+const LISTABLE = "a.status = 'active' AND (a.kind = 'human' OR EXISTS (SELECT 1 FROM characters c WHERE c.account_id = a.id AND c.review_status = 'approved'))";
+
+/** Explore "Characters" tab: approved public Characters by followers. Cursor = (followers, id) */
+export async function popularCharacters(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<AccountCard>> {
+  const c = decodeCursor(cursor);
+  const rows = await many<CardRow>(
+    ctx.db.get("core"),
+    `SELECT ${CARD_COLS} FROM accounts a INDEXED BY accounts_character_rank
+      WHERE a.kind = 'character' AND a.status = 'active' AND a.is_private = 0 AND ${LISTABLE}
+      ${c ? "AND (a.followers, a.id) < (?, ?)" : ""} ORDER BY a.followers DESC, a.id DESC LIMIT ?`,
+    ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return { items: await toCards(ctx, page), next: rows.length > limit && last ? encodeCursor([last.followers, last.id]) : null };
+}
+
+const HANDLE = /^@?([a-z0-9_]{1,20})$/i;
+
+/**
+ * Account search, best matches first (no pagination: it is a top-N list).
+ * "@handle" and inputs too short for the trigram index use a username prefix range on the unique index;
+ * everything else goes through accounts_fts (content DB, keyed by the accounts rowid) and is re-checked here
+ * so suspended, deleted and unapproved accounts never show up even if the index is stale.
+ */
+export async function search(ctx: Ctx, q: string, kind: AccountSearchKind | undefined, limit: number): Promise<AccountCard[]> {
+  const core = ctx.db.get("core");
+  const input = q.trim();
+  const handle = HANDLE.exec(input)?.[1]?.toLowerCase();
+  const kindSql = kind ? "AND a.kind = ?" : "";
+  const kindArg = kind ? [kind] : [];
+  if (handle && (input.startsWith("@") || handle.length < 3)) {
+    // Usernames are [a-z0-9_], all of which sort below "~".
+    const rows = await many<CardRow>(core, `SELECT ${CARD_COLS} FROM accounts a WHERE a.username >= ? AND a.username < ? AND ${LISTABLE} ${kindSql} ORDER BY a.username LIMIT ?`, handle, `${handle}~`, ...kindArg, limit);
+    return toCards(ctx, rows);
+  }
+  const match = ftsQuery(input);
+  if (!match) return [];
+  // Over-fetch so the status/kind filter still leaves a full page; 100 is the IN-list cap.
+  const hits = await many<{ rowid: number }>(ctx.db.get("content"), "SELECT rowid FROM accounts_fts WHERE accounts_fts MATCH ? ORDER BY rank LIMIT 100", match);
+  if (!hits.length) return [];
+  const rows = await many<CardRow & { r: number }>(core, `SELECT a.rowid AS r, ${CARD_COLS} FROM accounts a WHERE a.rowid IN (${placeholders(hits.length)}) AND ${LISTABLE} ${kindSql}`, ...hits.map((h) => h.rowid), ...kindArg);
+  const byRowid = new Map(rows.map((r) => [r.r, r]));
+  const ordered = hits.map((h) => byRowid.get(h.rowid)).filter((r): r is CardRow & { r: number } => !!r).slice(0, limit);
+  return toCards(ctx, ordered);
 }
 
 export async function byUsername(ctx: Ctx, username: string): Promise<AccountRow | null> {
