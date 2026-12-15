@@ -12,7 +12,7 @@ import { PageHeader } from "../layout/AppShell.tsx";
 
 const TABS: Array<{ label: MessageKey; kinds: string[] | null }> = [
   { label: "notifications.tabs.all", kinds: null },
-  { label: "notifications.tabs.mentions", kinds: ["mention", "reply"] },
+  { label: "notifications.tabs.mentions", kinds: ["mention", "reply", "story_mention"] },
   { label: "notifications.tabs.follows", kinds: ["follow", "follow_request", "follow_accepted"] },
 ];
 
@@ -24,6 +24,7 @@ function target(i: NotificationView): string {
   if (i.kind === "story_too_long") return "/compose/story";
   if (i.kind === "media_blocked") return "/notifications";
   if (i.kind === "post_flagged") return i.actor ? `/studio/queue?c=${encodeURIComponent(i.actor.id)}` : "/studio";
+  if (i.kind === "story_mention" && i.actor) return `/stories/${i.actor.username}`;
   return `/p/${i.subjectId}`;
 }
 

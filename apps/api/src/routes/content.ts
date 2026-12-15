@@ -1,5 +1,6 @@
-import { CreatePost, CreateStory, EditPost } from "@app/contracts";
-import { AppError } from "@app/core";
+import { CreateHighlight, CreatePost, CreateStory, EditPost, PollVote, ReorderHighlights, StoryReply, UpdateHighlight } from "@app/contracts";
+import { ErrorCode } from "@app/contracts/realtime";
+import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as commerce from "@app/domain/commerce";
 import * as moderation from "@app/domain/moderation";
@@ -8,6 +9,7 @@ import * as stories from "@app/domain/stories";
 import { many } from "@app/db";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
+import { openDm } from "../lib/dm.ts";
 import { limit, viewerOf } from "../lib/guards.ts";
 import { body, limitOf } from "../lib/validate.ts";
 
@@ -92,8 +94,36 @@ export const contentRoutes = router()
     const me = viewerOf(c);
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreateStory);
-    const id = await stories.create(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, media: input.media, nsfw: input.nsfw });
+    const id = await stories.create(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, media: input.media, library: input.library, overlays: input.overlays, nsfw: input.nsfw });
     return c.json({ id }, 201);
+  })
+  .get("/stories/library", async (c) => c.json(await stories.library(c.get("ctx"), viewerOf(c).id, c.req.query("cursor"), limitOf(c, 30, 60))))
+  .get("/stories/highlights/u/:username", async (c) => c.json({ items: await stories.highlights(c.get("ctx"), c.req.param("username")) }))
+  .get("/stories/highlights/:id", async (c) => {
+    viewerOf(c);
+    return c.json(await stories.highlightReel(c.get("ctx"), c.req.param("id")));
+  })
+  .post("/stories/highlights", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, CreateHighlight);
+    const id = await stories.createHighlight(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, title: input.title, storyIds: input.storyIds, coverStoryId: input.coverStoryId });
+    return c.json({ id }, 201);
+  })
+  .put("/stories/highlights/order", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, ReorderHighlights);
+    await stories.reorderHighlights(c.get("ctx"), me.id, input.asAccountId ?? me.id, input.ids);
+    return c.body(null, 204);
+  })
+  .patch("/stories/highlights/:id", async (c) => {
+    const input = await body(c, UpdateHighlight);
+    await stories.updateHighlight(c.get("ctx"), viewerOf(c).id, c.req.param("id"), input);
+    return c.body(null, 204);
+  })
+  .delete("/stories/highlights/:id", async (c) => {
+    await stories.deleteHighlight(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
   })
   .get("/stories/rings", async (c) => {
     const me = viewerOf(c);
@@ -115,6 +145,44 @@ export const contentRoutes = router()
   .put("/stories/:id/seen", async (c) => {
     await stories.markSeen(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.body(null, 204);
+  })
+  .put("/stories/:id/like", async (c) => {
+    await stories.like(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
+    return c.body(null, 204);
+  })
+  .delete("/stories/:id/like", async (c) => {
+    await stories.like(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
+    return c.body(null, 204);
+  })
+  .post("/stories/:id/vote", async (c) => {
+    const { option } = await body(c, PollVote);
+    return c.json(await stories.vote(c.get("ctx"), viewerOf(c).id, c.req.param("id"), option));
+  })
+  /** A reply is a DM to the author quoting the Story; paid-message pricing and the Character chat cap apply as in chat. */
+  .post("/stories/:id/reply", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, StoryReply);
+    const ctx = c.get("ctx");
+    const storyId = c.req.param("id");
+    const target = await stories.replyTarget(ctx, me.id, storyId);
+    const conversationId = await openDm(c, me.id, target.authorId);
+    const r = await c.env.CONVERSATION.getByName(conversationId).send(me.id, {
+      clientId: input.clientId,
+      text: input.text,
+      media: [],
+      maxPricePoints: input.maxPricePoints,
+      replyToId: "",
+      story: { storyId, authorId: target.authorId, previewUrl: target.preview, nsfw: target.nsfw },
+    });
+    if ("error" in r) {
+      const n = Number(r.message.split(":")[1] ?? 0);
+      if (r.error === ErrorCode.PAYMENT_REQUIRED) throw new AppError("payment_required", undefined, r.message.startsWith("price:") ? { price: n } : undefined);
+      if (r.error === ErrorCode.CHAT_LIMIT) throw new AppError("chat_limit", undefined, { limit: n });
+      throw new AppError(r.error === ErrorCode.FORBIDDEN ? "forbidden" : "bad_request");
+    }
+    await stories.markReplied(ctx, me.id, storyId);
+    return c.json({ conversationId, messageId: r.messageId }, 201);
   })
   .delete("/stories/:id", async (c) => {
     await stories.remove(c.get("ctx"), viewerOf(c).id, c.req.param("id"));

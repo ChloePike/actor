@@ -26,7 +26,8 @@ export function probe(file: File): Promise<{ width: number; height: number; dura
     if (mediaKind(file) === "video") {
       const v = document.createElement("video");
       v.preload = "metadata";
-      v.onloadedmetadata = () => resolve(done({ width: v.videoWidth, height: v.videoHeight, durationMs: Math.round(v.duration * 1000) }));
+      // Recorded WebM often reports an infinite duration; the transcode job measures the real one.
+      v.onloadedmetadata = () => resolve(done({ width: v.videoWidth, height: v.videoHeight, durationMs: Number.isFinite(v.duration) ? Math.round(v.duration * 1000) : undefined }));
       v.onerror = () => reject(done(new ApiError(400, "bad_request", "unreadable video")));
       v.src = url;
     } else {

@@ -1,26 +1,41 @@
-import type { StoryQuotaView, StudioCharacter } from "@app/contracts";
+import type { LibraryItemView, StoryOverlayInput, StoryQuotaView, StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, EmptyState, Icon, Skeleton } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, EmptyState, Icon, type IconName, Sheet, Skeleton, Tabs } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { completeUpload, mediaKind, probe, upload } from "../lib/upload.ts";
+import { PagedList } from "./PagedList.tsx";
+import { Empty } from "./States.tsx";
+import { StoryCamera } from "./StoryCamera.tsx";
+import { OverlayEditor, OverlayForm, type OverlayKind } from "./StoryOverlays.tsx";
 
 const MAX_VIDEO_S = 60;
+const MAX_OVERLAYS = 10;
 
-interface Picked {
-  file: File;
-  url: string;
-  meta: { width: number; height: number; durationMs?: number };
-}
+type Picked =
+  | { source: "file"; file: File; url: string; meta: { width: number; height: number; durationMs?: number } }
+  | { source: "library"; item: LibraryItemView };
+
+const TOOLS: Array<{ kind: OverlayKind; icon: IconName; label: MessageKey }> = [
+  { kind: "text", icon: "type", label: "stories.overlay.text" },
+  { kind: "emoji", icon: "smile", label: "stories.overlay.emoji" },
+  { kind: "mention", icon: "at-sign", label: "stories.overlay.mention" },
+  { kind: "link", icon: "link", label: "stories.overlay.link" },
+  { kind: "poll", icon: "poll", label: "stories.overlay.poll" },
+];
 
 /**
- * Story composer: pick an image or short video, preview it, publish as yourself or a managed Character.
- * Upload order: presign -> PUT to R2 -> create the story -> complete (queues transcode/scan for that story).
+ * Story composer: take the media from the device (album), from earlier uploads (library) or the camera, add
+ * overlays, publish as yourself or a managed Character. The AI tab of the design is left out: this platform does
+ * not generate media.
+ * Upload order: presign -> PUT to R2 -> create the story -> complete (queues transcode/scan for that story). Library
+ * picks are already processed and skip the upload.
  * The daily cap is checked before uploading so a capped user never uploads a file that cannot be posted.
  */
 export function StoryComposer({ onDone }: { onDone: (username: string) => void }) {
@@ -32,6 +47,9 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
   const [asId, setAsId] = useState<string | null>(null);
   const quota = useApi<StoryQuotaView>(["stories", "quota", asId], `/stories/quota${asId ? `?as=${encodeURIComponent(asId)}` : ""}`);
   const [picked, setPicked] = useState<Picked | null>(null);
+  const [tab, setTab] = useState(0);
+  const [overlays, setOverlays] = useState<StoryOverlayInput[]>([]);
+  const [tool, setTool] = useState<OverlayKind | null>(null);
   const [nsfw, setNsfw] = useState(false);
   const [problem, setProblem] = useState<MessageKey | null>(null);
   const [limitOpen, setLimitOpen] = useState(false);
@@ -41,7 +59,7 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
   const username = author?.username ?? me?.username ?? "";
   const capped = !!quota.data && quota.data.used >= quota.data.limit;
 
-  useEffect(() => () => void (picked && URL.revokeObjectURL(picked.url)), [picked]);
+  useEffect(() => () => void (picked?.source === "file" && URL.revokeObjectURL(picked.url)), [picked]);
 
   const choose = async (file: File | undefined) => {
     setProblem(null);
@@ -50,7 +68,7 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
     try {
       const meta = await probe(file);
       if (meta.durationMs && meta.durationMs > MAX_VIDEO_S * 1000) return setProblem("stories.videoTooLong");
-      setPicked({ file, url: URL.createObjectURL(file), meta });
+      setPicked({ source: "file", file, url: URL.createObjectURL(file), meta });
     } catch (e) {
       setProblem(e instanceof ApiError ? e.messageKey : "error.bad_request");
     }
@@ -58,8 +76,10 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
 
   const publish = useMutation({
     mutationFn: async (p: Picked) => {
+      const common = { overlays, nsfw, asAccountId: asId ?? undefined };
+      if (p.source === "library") return void (await api("/stories", { method: "POST", body: { library: p.item.key, ...common } }));
       const media = await upload(p.file, p.meta);
-      const { id } = await api<{ id: string }>("/stories", { method: "POST", body: { media, nsfw, asAccountId: asId ?? undefined } });
+      const { id } = await api<{ id: string }>("/stories", { method: "POST", body: { media, ...common } });
       await completeUpload(media, { type: "story", id });
     },
     onSuccess: () => {
@@ -95,6 +115,7 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
   ) : null;
 
   if (!picked) {
+    const tabs: MessageKey[] = ["stories.tabs.album", "stories.tabs.library", "stories.tabs.camera"];
     return (
       <div className="stack" style={{ paddingTop: 12 }}>
         {chars.data?.items.length ? (
@@ -106,10 +127,15 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
             ))}
           </div>
         ) : null}
-        <EmptyState icon="images" title={t("stories.pick")} text={t("stories.pickText", { s: MAX_VIDEO_S })}>
-          <Button onClick={() => input.current?.click()}>{t("stories.pick")}</Button>
-          <span className="muted">{quotaLine}</span>
-        </EmptyState>
+        <Tabs items={tabs.map((k) => t(k))} active={tab} onChange={setTab} />
+        {tab === 0 ? (
+          <EmptyState icon="images" title={t("stories.pick")} text={t("stories.pickText", { s: MAX_VIDEO_S })}>
+            <Button onClick={() => input.current?.click()}>{t("stories.pick")}</Button>
+            <span className="muted">{quotaLine}</span>
+          </EmptyState>
+        ) : null}
+        {tab === 1 ? <StoryLibrary onPick={(item) => (setProblem(null), setPicked({ source: "library", item }))} /> : null}
+        {tab === 2 ? <StoryCamera maxSeconds={MAX_VIDEO_S} onCapture={(f) => void choose(f)} /> : null}
         {alert}
         {fileInput}
         {limitDialog}
@@ -117,19 +143,28 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
     );
   }
 
+  const video = picked.source === "file" ? mediaKind(picked.file) === "video" : false;
   return (
     <>
       <div className="story-compose">
-        {mediaKind(picked.file) === "video" ? (
+        {picked.source === "library" ? (
+          <img className="story__media" src={picked.item.thumb ?? undefined} alt="" />
+        ) : video ? (
           <video className="story__media" src={picked.url} autoPlay muted loop playsInline />
         ) : (
           <img className="story__media" src={picked.url} alt="" />
         )}
+        <OverlayEditor overlays={overlays} onChange={setOverlays} />
         <div className="story-compose__top">
-          <button type="button" className="story-compose__btn" aria-label={t("common.close")} onClick={() => setPicked(null)} disabled={publish.isPending}>
+          <button type="button" className="story-compose__btn" aria-label={t("common.close")} onClick={() => (setPicked(null), setOverlays([]))} disabled={publish.isPending}>
             <Icon name="close" size={20} />
           </button>
           <span className="grow" />
+          {TOOLS.filter((x) => x.kind !== "poll" || !overlays.some((o) => o.type === "poll")).map((x) => (
+            <button key={x.kind} type="button" className="story-compose__btn" aria-label={t(x.label)} disabled={overlays.length >= MAX_OVERLAYS || publish.isPending} onClick={() => setTool(x.kind)}>
+              <Icon name={x.icon} size={20} />
+            </button>
+          ))}
           <button type="button" className="story-compose__btn" aria-label={t("compose.nsfw")} aria-pressed={nsfw} onClick={() => setNsfw(!nsfw)}>
             <Icon name="eye-off" size={20} />
           </button>
@@ -147,8 +182,44 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
           <Button onClick={share} disabled={publish.isPending}>{t(publish.isPending ? "stories.uploading" : "stories.share")}</Button>
         </div>
       </div>
+      {tool
+        ? createPortal(
+            <Sheet title={t(TOOLS.find((x) => x.kind === tool)!.label)} onClose={() => setTool(null)}>
+              <OverlayForm
+                kind={tool}
+                onAdd={(o) => {
+                  setOverlays([...overlays, o]);
+                  setTool(null);
+                }}
+              />
+            </Sheet>,
+            document.body,
+          )
+        : null}
       {alert}
       {limitDialog}
     </>
+  );
+}
+
+/** Library tab: the viewer's earlier uploads, newest first, paged */
+function StoryLibrary({ onPick }: { onPick: (item: LibraryItemView) => void }) {
+  const t = useT();
+  return (
+    <div className="story-library">
+      <PagedList<LibraryItemView>
+        queryKey={["stories", "library"]}
+        path="/stories/library"
+        skeleton={[0, 1, 2, 3, 4, 5].map((i) => <span key={`s${i}`} className="story-library__skel"><Skeleton height={12} width="60%" /></span>)}
+        empty={<div style={{ gridColumn: "1 / -1" }}><Empty icon="images" title="stories.libraryEmpty" text="stories.libraryEmptyText" /></div>}
+      >
+        {(item) => (
+          <button key={item.key} type="button" className="story-library__item" aria-label={t(item.kind === "video" ? "stories.libraryVideo" : "stories.libraryImage")} onClick={() => onPick(item)}>
+            {item.thumb ? <img src={item.thumb} alt="" loading="lazy" /> : null}
+            {item.kind === "video" ? <Icon name="play" size={18} /> : null}
+          </button>
+        )}
+      </PagedList>
+    </div>
   );
 }

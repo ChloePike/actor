@@ -30,7 +30,10 @@ export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan"
     const mod = imageModerator(model);
     const blocked = await blockingLabels(ctx, await mod.check({ kind: "image", content: dataUrl }));
     if (episode) await (blocked.length ? takeDownEpisode(ctx, job.id, blocked) : markEpisodeClean(ctx, job.id));
-    else await (blocked.length ? takeDownMedia(ctx, job.id, blocked) : markMediaClean(ctx, job.id));
+    else if (blocked.length) {
+      const { message } = await takeDownMedia(ctx, job.id, blocked);
+      if (message) await env.CONVERSATION.getByName(message.conversationId).removeMedia(message.messageId, job.id);
+    } else await markMediaClean(ctx, job.id);
     return;
   }
   const mod = moderator(model);

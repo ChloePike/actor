@@ -3,7 +3,7 @@
  * Videos are then queued for transcoding: a container (ffmpeg) writes HLS back to R2.
  */
 import { AppError, episodeSourcePrefix, newId } from "@app/core";
-import { one, run } from "@app/db";
+import { batch, many, one, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 
@@ -63,4 +63,32 @@ export async function complete(ctx: Ctx, ownerId: string, key: string, kind: "im
 export async function recordImage(ctx: Ctx, key: string, info: { width: number; height: number } | null): Promise<void> {
   if (info) await run(ctx.db.get("content"), "UPDATE media SET status = 'ready', width = ?, height = ? WHERE key = ?", info.width, info.height, key);
   else await run(ctx.db.get("content"), "UPDATE media SET status = 'failed' WHERE key = ?", key);
+}
+
+/** Registry ref of a chat message's media; conversation ids never contain ':' */
+export const messageRef = (conversationId: string, messageId: string) => `message:${conversationId}:${messageId}`;
+
+/**
+ * Chat images. Each must be the sender's own image upload, not used elsewhere and not blocked. It is claimed for the
+ * message, so a moderation block can find the message, and queued for the image scan like a Story upload unless it
+ * already passed. On a refusal nothing stays claimed.
+ */
+export async function claimForMessage(ctx: Ctx, senderId: string, ref: string, keys: string[]): Promise<void> {
+  if (!keys.length) return;
+  const db = ctx.db.get("content");
+  const results = await batch(
+    db,
+    keys.map((key) => stmt(db, "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = 'image' AND ref IS NULL AND (moderation IS NULL OR moderation = 'ok')", ref, key, senderId)),
+  );
+  if (results.some((r) => r.meta.changes !== 1)) {
+    await releaseMessage(ctx, ref);
+    throw new AppError("media_in_use");
+  }
+  const unscanned = await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ? AND moderation IS NULL", ref);
+  if (unscanned.length) await ctx.jobs.dispatchMany(unscanned.map((m) => ({ type: "moderation.scan" as const, subject: "media" as const, id: m.key })));
+}
+
+/** Undo claimForMessage when the message is not stored after all */
+export async function releaseMessage(ctx: Ctx, ref: string): Promise<void> {
+  await run(ctx.db.get("content"), "UPDATE media SET ref = NULL WHERE ref = ?", ref);
 }
