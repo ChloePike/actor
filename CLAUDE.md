@@ -325,6 +325,19 @@ add `seriesPrice`: unlock episode 0 buys the whole series at full price.
   `commerce.gold_cuts`) and `tiers` instead of raw JSON, plus the list of per-account cut overrides.
 - Growth endpoints in the console: Boosts list (`GET /admin/boosts`); the account panel sets cut overrides
   (`PUT /admin/accounts/:id/cuts`) and shows and applies penalties (`/admin/accounts/:id/penalties`).
+- Console extras (content/0028, core/0028, commerce/0011): moderation pending counts (`/moderation/counts`, nav
+  badge) and a Done tab (`/reports/done`; reports record `resolved_by`/`resolved_at`); stat cards on Orders, Payouts
+  and Boosts (`/orders/stats`, `/payouts/stats`, `/boosts/stats`); staff stop a boost (`POST /boosts/:id/stop`,
+  refunded like a cancel); drama list with cover, lead, 7-day unlock revenue and the price rules inline; "last saved"
+  header meta from the audit log (`/config/saved`); custom day ranges on dashboard and costs (`/costs?from&to`);
+  live chart order with scores (`/charts/:chart/ranking`, posts by the explore trending score); copy overrides
+  JSON export and import (`PUT /copy/import`); announcements may also go out as a push when they start
+  (`announcement.push` job, pages of subscribed accounts through `push.plan`, category system), and count views and
+  dismissals per device (`POST /announcements/:id/seen`, CounterShard stat keys `ann_view_<id>`/`ann_dismiss_<id>`).
+  Staff have no 2FA (not built). Moderation: restoring an AI-blocked post or comment overturns its pending block;
+  quarantined media previews through `quarantineUrl` in the queue; an overturn or appeal reversal lifts the automatic
+  spam restriction it triggered unless the remaining blocks still reach `antispam.auto_restrict_after`; a creation
+  picture released while its job runs is kept when the job finishes.
 
 Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
 - Onboarding after signup: `/welcome/interests` (topics, stored in `account_interests`, each new one a `recommend.signal`

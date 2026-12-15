@@ -928,12 +928,27 @@ export class Conversation extends DurableObject<RealtimeEnv> {
    * conversation the reporter is in (reporterId null = filed by the system), so a forged report cannot expose
    * someone else's chat even to staff.
    */
-  reportedMessage(messageId: string, reporterId: string | null): { id: string; senderId: string; text: string; media: Array<{ key: string; kind: number }>; createdAt: number } | null {
+  reportedMessage(
+    messageId: string,
+    reporterId: string | null,
+  ): { id: string; senderId: string; text: string; media: Array<{ key: string; kind: number }>; held: Array<{ key: string; kind: number }>; createdAt: number } | null {
     if (reporterId !== null && !this.sql.exec("SELECT 1 FROM members WHERE account_id = ?", reporterId).toArray().length) return null;
     const r = this.sql.exec("SELECT id, sender_id, content, created_at FROM messages WHERE id = ?", messageId).toArray()[0];
     if (!r) return null;
     const c = fromBytes(r.content as ArrayBuffer);
-    return { id: r.id as string, senderId: r.sender_id as string, text: c.text, media: c.media.map((m) => ({ key: m.key, kind: m.kind })), createdAt: r.created_at as number };
+    // Media an AI block took out of the message, still waiting for review
+    const held = this.sql
+      .exec("SELECT item FROM held_media WHERE message_id = ? ORDER BY pos", messageId)
+      .toArray()
+      .map((h) => fromBinary(MediaRefSchema, new Uint8Array(h.item as ArrayBuffer)));
+    return {
+      id: r.id as string,
+      senderId: r.sender_id as string,
+      text: c.text,
+      media: c.media.map((m) => ({ key: m.key, kind: m.kind })),
+      held: held.map((m) => ({ key: m.key, kind: m.kind })),
+      createdAt: r.created_at as number,
+    };
   }
 
   /**

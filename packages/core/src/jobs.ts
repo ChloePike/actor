@@ -9,6 +9,8 @@ export type Job =
   | { type: "push.send"; accountId: string; kind: string; actorId: string; subjectId: string }
   /** The summary push at the end of the account's quiet hours */
   | { type: "push.digest"; accountId: string }
+  /** An announcement's Web Push, one page of subscribed accounts per run (after = last account id) */
+  | { type: "announcement.push"; id: string; after?: string }
   /** A paid subscription: the inviter's reward if this account was referred */
   | { type: "referral.subscribed"; accountId: string }
   | { type: "media.transcode"; key: string; ownerId: string; target: "post" | "story" | "episode" | "chat"; refId: string }

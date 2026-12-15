@@ -3,7 +3,8 @@ import * as chat from "../chat/index.ts";
 import type { Ctx } from "../context.ts";
 import * as posts from "../posts/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { blocks, decideAppeal, expireQuarantine, fileAppeal, heldObjects, holdGenerated, reviewBlock, takeDownEpisode, takeDownMedia } from "./index.ts";
+import { finish } from "../creation/index.ts";
+import { blocks, decideAppeal, expireQuarantine, fileAppeal, heldObjects, holdGenerated, queue, reviewBlock, setRemoved, takeDownEpisode, takeDownMedia } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -194,4 +195,77 @@ describe("other AI blocks under review", () => {
     expect(env.content.prepare("SELECT status, poster_moderation FROM episodes WHERE id = 'e1'").get()).toEqual({ status: "published", poster_moderation: "ok" });
     expect(env.content.prepare("SELECT status FROM reports WHERE subject = 'episode'").get()).toEqual({ status: "dismissed" });
   });
+
+  it("a picture released while its job still runs joins the results when the job finishes", async () => {
+    env.core.prepare("INSERT INTO ai_generations (id, account_id, prompt, aspect, count, points, status, items, created_at) VALUES ('g1', 'bo', 'x', '1:1', 2, 6, 'running', '[]', 0)").run();
+    await holdGenerated(as(null), { generationId: "g1", ownerId: "bo", item: { key: "u/bo/gen-1.jpg", width: 8, height: 8 }, bytes: 10 }, ["hate"]);
+    await reviewBlock(as("mod1"), "mod1", block().id, "overturn");
+    expect(env.core.prepare("SELECT status FROM ai_generations WHERE id = 'g1'").get()).toEqual({ status: "running" });
+    env.jobs.length = 0;
+    await finish(as(null), "g1", [{ key: "u/bo/gen-2.jpg", width: 8, height: 8 }]);
+    const g = env.core.prepare("SELECT status, items, refunded FROM ai_generations WHERE id = 'g1'").get() as { status: string; items: string; refunded: number };
+    expect(g.status).toBe("done");
+    expect((JSON.parse(g.items) as Array<{ key: string }>).map((i) => i.key).sort()).toEqual(["u/bo/gen-1.jpg", "u/bo/gen-2.jpg"]);
+    // The released picture was blocked when the job ended, so it is refunded like any blocked one
+    expect(g.refunded).toBe(3);
+    expect(notices()).toEqual(["bo:ai_images_ready:g1"]);
+  });
 });
+
+describe("the reports queue and AI blocks", () => {
+  it("restoring an AI-blocked post from the queue overturns its pending block", async () => {
+    const id = await posts.create(as("bo"), "bo", { authorId: "bo", text: "hello", media: [], nsfw: false });
+    await posts.applyScan(as(null), id, ["hate"]);
+    const b = block();
+    await setRemoved(as("mod1"), "post", id, false);
+    expect(postStatus(id)).toBe("published");
+    expect(block()).toMatchObject({ status: "overturned", reviewed_by: "mod1" });
+    expect(penalty(b.penalty_id!).reversed_at).toBe(NOW);
+    expect(env.content.prepare("SELECT status FROM reports WHERE subject = 'post' AND subject_id = ?").get(id)).toEqual({ status: "dismissed" });
+  });
+
+  it("shows a quarantined upload through its signed link", async () => {
+    env.content.prepare("INSERT INTO posts (id, author_id, media, created_at, updated_at) VALUES ('p1', 'bo', ?, 0, 0)").run(JSON.stringify([{ key: "u/bo/a.jpg", kind: "image" }]));
+    upload("u/bo/a.jpg", "bo", "post:p1");
+    await takeDownMedia(as(null), "u/bo/a.jpg", ["hate"]);
+    env.content.prepare("INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES ('r1', 'ann', 'post', 'p1', 'hate', 0)").run();
+    expect((await queue(as("mod1"), undefined, 10)).items[0]?.target).toMatchObject({ mediaUrl: "https://m.test/q/u/bo/a.jpg", removed: true });
+    await reviewBlock(as("mod1"), "mod1", block().id, "confirm");
+    expect((await queue(as("mod1"), undefined, 10)).items[0]?.target).toMatchObject({ mediaUrl: "https://m.test/u/bo/a.jpg" });
+  });
+});
+
+describe("automatic spam rate limits follow their blocks", () => {
+  const restricted = () => (env.core.prepare("SELECT restricted_until FROM accounts WHERE id = 'bo'").get() as { restricted_until: number | null }).restricted_until;
+  const autoLimit = () => env.core.prepare("SELECT reversed_at FROM account_penalties WHERE kind = 'restrict'").get() as { reversed_at: number | null };
+
+  async function spamPosts(n: number): Promise<string[]> {
+    env.config["antispam.auto_restrict_after"] = 2;
+    const ids: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const id = await posts.create(as("bo", NOW + i), "bo", { authorId: "bo", text: `buy now ${i}`, media: [], nsfw: false });
+      await posts.applyScan(as(null, NOW + i), id, ["spam"]);
+      ids.push(id);
+    }
+    return ids;
+  }
+  const blockOf = (postId: string) => env.content.prepare("SELECT id, penalty_id FROM moderation_blocks WHERE subject_id = ?").get(postId) as { id: string; penalty_id: string };
+
+  it("an overturn lifts the limit when the blocks left no longer reach the threshold", async () => {
+    const [a] = await spamPosts(2);
+    expect(restricted()).toBeGreaterThan(NOW);
+    await reviewBlock(as("mod1", NOW + 10), "mod1", blockOf(a!).id, "overturn");
+    expect(restricted()).toBeNull();
+    expect(autoLimit().reversed_at).toBe(NOW + 10);
+  });
+
+  it("stays while other blocks keep the count over, and an appeal reversal lifts it the same way", async () => {
+    const [a, b] = await spamPosts(3);
+    await reviewBlock(as("mod1", NOW + 10), "mod1", blockOf(a!).id, "overturn");
+    expect(restricted()).toBeGreaterThan(NOW);
+    const appeal = await fileAppeal(as("bo", NOW + 11), "bo", blockOf(b!).penalty_id, "not spam");
+    await decideAppeal(as("mod2", NOW + 12), "mod2", appeal.appeal!.id, "reversed", null);
+    expect(restricted()).toBeNull();
+  });
+});
+

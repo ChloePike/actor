@@ -8,7 +8,7 @@ import { Confirm } from "../components/Confirm.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
-import { dateTime } from "../lib/format.ts";
+import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 
 const TABS = ["applications", "approved", "suspended"] as const;
@@ -32,6 +32,7 @@ export default function Creators() {
 
 function Applications() {
   const t = useT();
+  const short = useShortDate();
   const locale = useLocale();
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["creators"], queryFn: () => adminApi<{ items: CreatorApplication[] }>("/creator-applications") });
@@ -50,7 +51,7 @@ function Applications() {
               rowKey={(a) => a.accountId}
               columns={[
                 { key: "account", header: t("admin.col.account"), render: (a) => <Link to={`/accounts?id=${a.accountId}`}>{a.username ? `@${a.username}` : a.accountId}</Link> },
-                { key: "applied", header: t("admin.creators.applied"), render: (a) => dateTime(a.appliedAt, locale) },
+                { key: "applied", header: t("admin.creators.applied"), render: (a) => short(a.appliedAt) },
                 {
                   key: "actions",
                   header: t("admin.col.actions"),
@@ -73,6 +74,7 @@ function Applications() {
 /** Approved members can be removed, removed ones reinstated; both need a reason (audit log). */
 function Members({ status }: { status: "approved" | "suspended" }) {
   const t = useT();
+  const short = useShortDate();
   const locale = useLocale();
   const qc = useQueryClient();
   const list = usePaged(["creator-members", status], (cursor) => adminApi<Page<CreatorMember>>("/creators", { query: { status, cursor } }));
@@ -95,7 +97,7 @@ function Members({ status }: { status: "approved" | "suspended" }) {
               rowKey={(m) => m.accountId}
               columns={[
                 { key: "account", header: t("admin.col.account"), render: (m) => <Link to={`/accounts?id=${m.accountId}`}>{m.username ? `@${m.username}` : m.accountId}</Link> },
-                { key: "decided", header: t("admin.creators.decided"), render: (m) => (m.decidedAt ? dateTime(m.decidedAt, locale) : "") },
+                { key: "decided", header: t("admin.creators.decided"), render: (m) => (m.decidedAt ? short(m.decidedAt) : "") },
                 { key: "note", header: t("admin.creators.reason"), render: (m) => m.note ?? "" },
                 {
                   key: "actions",

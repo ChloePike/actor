@@ -1,5 +1,5 @@
 /** Admin console lookups. Staff-only, so they read from the primary: a moderator acting on stale data is worse than a slower page. */
-import type { AdminAccountDetail, AdminAccountRow, AuditEntryView, Page } from "@app/contracts";
+import type { AdminAccountDetail, AdminAccountRow, AuditEntryView, ConfigSaved, Page } from "@app/contracts";
 import { decodeCursor, encodeCursor } from "@app/core";
 import { many, one, placeholders } from "@app/db";
 import type { Ctx } from "../context.ts";
@@ -150,4 +150,15 @@ export async function auditLog(ctx: Ctx, f: { actor?: string; action?: string },
     items: page.map((r) => ({ id: r.id, actorId: r.actor_id, actorUsername: names.get(r.actor_id) ?? null, action: r.action, target: r.target, detail: r.detail, createdAt: r.created_at })),
     next: rows.length > limit && last ? encodeCursor([last.id]) : null,
   };
+}
+
+/** The latest audited change ("config.set" or "config.delete") of any of these config keys, for a page's "saved" line */
+export async function configSaved(ctx: Ctx, keys: string[]): Promise<ConfigSaved | null> {
+  const r = await one<{ actor_id: string; created_at: number }>(
+    ctx.db.primary("core"),
+    `SELECT actor_id, created_at FROM audit_log INDEXED BY audit_log_action WHERE action IN ('config.set', 'config.delete') ${keys.length ? `AND target IN (${placeholders(keys.length)})` : ""} ORDER BY id DESC LIMIT 1`,
+    ...keys,
+  );
+  if (!r) return null;
+  return { at: r.created_at, by: { id: r.actor_id, username: (await usernames(ctx, [r.actor_id])).get(r.actor_id) ?? null } };
 }

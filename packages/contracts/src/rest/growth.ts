@@ -43,7 +43,13 @@ export interface BoostView extends BoostSummary {
   results: { followers: number; likes: number; replies: number; reposts: number; views: number; chats: number };
   daily: Array<{ day: string; impressions: number }>;
 }
-export interface AdminBoostRow extends BoostSummary { account: AccountSummary | null }
+export interface AdminBoostRow extends BoostSummary {
+  account: AccountSummary | null;
+  /** null once the post is gone */
+  post: { text: string; thumb: string | null } | null;
+}
+/** Boosts page header: running boosts and today's (UTC) promoted impressions and points used */
+export interface BoostStats { active: number; servedToday: number; spentToday: number; pointsPer1000: number }
 
 // ---------- Creator program ----------
 

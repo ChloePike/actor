@@ -1,4 +1,4 @@
-import { AdminAppealQuery, AdminSeriesQuery, BlockQuery, ContentAction, DecideAppeal, ModeratedKind, PageQuery, ResolveReport, ReviewBlock, parseMessageReportId, type AdminAppealView, type AdminSeriesView, type DramaPriceBounds, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
+import { AdminAppealQuery, AdminSeriesQuery, BlockQuery, ContentAction, DecideAppeal, DoneReportQuery, ModeratedKind, PageQuery, ResolveReport, ReviewBlock, parseMessageReportId, type AdminAppealView, type AdminSeriesView, type DoneReportView, type DramaPriceBounds, type ModerationBlockView, type ModerationCounts, type Page, type ReportView } from "@app/contracts";
 import { MediaKind } from "@app/contracts/realtime";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -25,17 +25,24 @@ async function withChats(c: Context<AppEnv>, items: ReportView[]): Promise<Repor
       return ref ? { message: await c.env.CONVERSATION.getByName(ref.conversationId).reportedMessage(ref.messageId, r.reporterId) } : null;
     }),
   );
-  const names = await accounts.usernames(
-    ctx,
-    loaded.flatMap((l) => (l?.message ? [l.message.senderId] : l?.group ? [...(l.group.ownerId ? [l.group.ownerId] : []), ...l.group.lines.map((x) => x.senderId)] : [])),
-  );
+  // An image an AI block took out of the message is shown from quarantine while its objects are held there
+  const heldImages = loaded.map((l) => l?.message?.held.find((x) => x.kind === MediaKind.IMAGE)?.key ?? null);
+  const [names, held] = await Promise.all([
+    accounts.usernames(
+      ctx,
+      loaded.flatMap((l) => (l?.message ? [l.message.senderId] : l?.group ? [...(l.group.ownerId ? [l.group.ownerId] : []), ...l.group.lines.map((x) => x.senderId)] : [])),
+    ),
+    moderation.quarantined(ctx, heldImages.filter((k): k is string => !!k)),
+  ]);
+  const quarantineUrls = await Promise.all(heldImages.map((k) => (k && held.has(k) ? ctx.media.quarantineUrl(k) : null)));
   const author = (id: string | null) => (id ? { id, username: names.get(id) ?? null } : null);
   return items.map((r, i): ReportView => {
     const l = loaded[i];
     if (l?.message) {
       const m = l.message;
       const image = m.media.find((x) => x.kind === MediaKind.IMAGE);
-      return { ...r, target: { kind: "message", id: r.subjectId, author: author(m.senderId), text: m.text, mediaUrl: image ? ctx.media.publicUrl(image.key) : null, removed: false } };
+      const mediaUrl = image ? ctx.media.publicUrl(image.key) : (quarantineUrls[i] ?? null);
+      return { ...r, target: { kind: "message", id: r.subjectId, author: author(m.senderId), text: m.text, mediaUrl, removed: false } };
     }
     if (l?.group) {
       const g = l.group;
@@ -62,6 +69,16 @@ export const adminModerationRoutes = router()
     const { cursor, limit } = query(c, PageQuery);
     const page = await moderation.queue(c.get("ctx"), cursor, limit);
     return c.json({ ...page, items: await withChats(c, page.items) });
+  })
+  // Closed reports; chat targets are not loaded from their Conversation objects here
+  .get("/reports/done", async (c) => {
+    staffOf(c);
+    const { status, cursor, limit } = query(c, DoneReportQuery);
+    return c.json((await moderation.doneReports(c.get("ctx"), status, cursor, limit)) satisfies Page<DoneReportView>);
+  })
+  .get("/moderation/counts", async (c) => {
+    staffOf(c);
+    return c.json((await moderation.counts(c.get("ctx"))) satisfies ModerationCounts);
   })
   .get("/moderation/blocks", async (c) => {
     staffOf(c);

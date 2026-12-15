@@ -1,6 +1,6 @@
-import { CHARTS, FEATURED_PLACEMENTS, FEATURED_SUBJECT, type AdminContentKind, type AdminContentRow, type Chart, type ChartHiddenView, type FeaturedPlacement, type FeaturedSlotView, type FeaturedSubject, type Page } from "@app/contracts";
+import { FEATURED_PLACEMENTS, FEATURED_SUBJECT, RANKED_CHARTS, type AdminContentKind, type AdminContentRow, type ChartEntryView, type ChartHiddenView, type RankedChart, type FeaturedPlacement, type FeaturedSlotView, type FeaturedSubject, type Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Tag, TextField } from "@app/ui";
+import { Avatar, Button, Chip, DataTable, SearchField, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -9,7 +9,7 @@ import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
-import { dateTime } from "../lib/format.ts";
+import { dateTime, useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 
 const KINDS: AdminContentKind[] = ["post", "story", "series"];
@@ -30,6 +30,7 @@ export default function Content() {
 function Search() {
   const t = useT();
   const locale = useLocale();
+  const short = useShortDate();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const kind = (KINDS as string[]).includes(params.get("kind") ?? "") ? (params.get("kind") as AdminContentKind) : "post";
@@ -79,7 +80,7 @@ function Search() {
                   ),
                 },
                 { key: "views", header: t("admin.content.views"), render: (r) => r.views.toLocaleString(locale) },
-                { key: "created", header: t("admin.col.created"), render: (r) => dateTime(r.createdAt, locale) },
+                { key: "created", header: t("admin.col.created"), render: (r) => short(r.createdAt) },
                 {
                   key: "actions",
                   header: t("admin.col.actions"),
@@ -161,39 +162,92 @@ function Charts() {
   const t = useT();
   const locale = useLocale();
   const qc = useQueryClient();
-  const [chart, setChart] = useState<Chart>("characters");
+  const short = useShortDate();
+  const [chart, setChart] = useState<RankedChart>("characters");
   const [id, setId] = useState("");
-  const q = useQuery({ queryKey: ["chart-hidden", chart], queryFn: () => adminApi<{ items: ChartHiddenView[] }>(`/charts/${chart}/hidden`) });
+  const ranking = usePaged(["chart-ranking", chart], (cursor) => adminApi<Page<ChartEntryView>>(`/charts/${chart}/ranking`, { query: { cursor } }));
+  const q = useQuery({ queryKey: ["chart-hidden", chart], queryFn: () => adminApi<{ items: ChartHiddenView[] }>(`/charts/${chart}/hidden`), enabled: chart !== "posts" });
   const set = useMutation({
     mutationFn: ({ subject, hidden }: { subject: string; hidden: boolean }) => adminApi(`/charts/${chart}/${encodeURIComponent(subject)}`, { method: "PUT", body: { hidden } }),
-    onSuccess: () => { setId(""); void qc.invalidateQueries({ queryKey: ["chart-hidden", chart] }); },
+    onSuccess: () => {
+      setId("");
+      void qc.invalidateQueries({ queryKey: ["chart-hidden", chart] });
+      void qc.invalidateQueries({ queryKey: ["chart-ranking", chart] });
+    },
   });
+  const score = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   return (
     <>
       <div className="adm-toolbar">
-        {CHARTS.map((c) => <Chip key={c} selected={chart === c} onClick={() => setChart(c)}>{t(`admin.charts.${c}`)}</Chip>)}
+        {RANKED_CHARTS.map((c) => <Chip key={c} selected={chart === c} onClick={() => setChart(c)}>{t(`admin.charts.${c}`)}</Chip>)}
       </div>
-      <p className="adm-note">{t("admin.charts.hint")}</p>
-      <div className="adm-section adm-inline">
-        <TextField label={t(chart === "drama" ? "admin.charts.seriesId" : "admin.charts.accountId")} value={id} onChange={setId} />
-        <Button disabled={!id.trim() || set.isPending} onClick={() => set.mutate({ subject: id.trim(), hidden: true })}>{t("admin.charts.hide")}</Button>
-      </div>
-      <ErrorLine error={set.error} />
-      <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="trend" title="admin.charts.empty" />}>
-        {(d) => (
+      <p className="adm-note">{t(chart === "posts" ? "admin.charts.postsHint" : "admin.charts.hint")}</p>
+      <PagedView query={ranking} skeleton={<TableSkeleton />} empty={<Empty icon="trend" title="admin.charts.emptyRanking" />}>
+        {(rows) => (
           <div className="adm-table-pad">
             <DataTable
-              rows={d.items}
-              rowKey={(h) => h.subjectId}
+              rows={rows}
+              rowKey={(e) => e.id}
               columns={[
-                { key: "item", header: t("admin.featured.item"), render: (h) => h.label ?? <span className="adm-mono">{h.subjectId}</span> },
-                { key: "created", header: t("admin.col.created"), render: (h) => dateTime(h.createdAt, locale) },
-                { key: "actions", header: t("admin.col.actions"), render: (h) => <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ subject: h.subjectId, hidden: false })}>{t("admin.charts.show")}</Button> },
+                { key: "rank", header: t("admin.charts.rank"), render: (e) => (e.hidden ? "—" : rows.filter((x) => !x.hidden).indexOf(e) + 1) },
+                {
+                  key: "item",
+                  header: t("admin.featured.item"),
+                  render: (e) => (
+                    <span className="adm-thumbline" title={e.username ? `@${e.username}` : e.id}>
+                      {chart === "drama" ? <span role="img" aria-label={t("admin.drama.cover")} className="adm-cover" style={e.avatar ? { backgroundImage: `url("${e.avatar}")` } : undefined} /> : <Avatar src={e.avatar} size={28} />}
+                      <span className="adm-ellipsis" dir="auto">{chart === "posts" ? e.label || t("admin.content.media") : e.label}</span>
+                      {chart === "posts" && e.username ? <span className="muted">@{e.username}</span> : null}
+                    </span>
+                  ),
+                },
+                { key: "score", header: t(`admin.charts.score.${chart}`), render: (e) => score.format(e.score) },
+                ...(chart === "posts"
+                  ? []
+                  : [
+                      {
+                        key: "actions",
+                        header: t("admin.col.actions"),
+                        render: (e: ChartEntryView) => (
+                          <span className="row" style={{ gap: 8 }}>
+                            {e.hidden ? <Tag>{t("admin.charts.hidden")}</Tag> : null}
+                            <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ subject: e.id, hidden: !e.hidden })}>{t(e.hidden ? "admin.charts.show" : "admin.charts.hide")}</Button>
+                          </span>
+                        ),
+                      },
+                    ]),
               ]}
             />
           </div>
         )}
-      </QueryView>
+      </PagedView>
+      <ErrorLine error={set.error} />
+      {chart !== "posts" ? (
+        <>
+          <section className="adm-section">
+            <h2>{t("admin.charts.hiddenList")}</h2>
+            <div className="adm-inline">
+              <TextField label={t(chart === "drama" ? "admin.charts.seriesId" : "admin.charts.accountId")} value={id} onChange={setId} />
+              <Button disabled={!id.trim() || set.isPending} onClick={() => set.mutate({ subject: id.trim(), hidden: true })}>{t("admin.charts.hide")}</Button>
+            </div>
+          </section>
+          <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="trend" title="admin.charts.empty" />}>
+            {(d) => (
+              <div className="adm-table-pad">
+                <DataTable
+                  rows={d.items}
+                  rowKey={(h) => h.subjectId}
+                  columns={[
+                    { key: "item", header: t("admin.featured.item"), render: (h) => h.label ?? <span className="adm-mono">{h.subjectId}</span> },
+                    { key: "created", header: t("admin.col.created"), render: (h) => short(h.createdAt) },
+                    { key: "actions", header: t("admin.col.actions"), render: (h) => <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ subject: h.subjectId, hidden: false })}>{t("admin.charts.show")}</Button> },
+                  ]}
+                />
+              </div>
+            )}
+          </QueryView>
+        </>
+      ) : null}
     </>
   );
 }

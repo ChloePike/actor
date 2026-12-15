@@ -30,6 +30,8 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "POST /characters": "curation",
 
   "GET /reports": "moderation",
+  "GET /reports/done": "moderation",
+  "GET /moderation/counts": "moderation",
   "POST /reports/:id": "moderation",
   "GET /moderation/blocks": "moderation",
   "POST /moderation/blocks/:id": "moderation",
@@ -46,6 +48,7 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "POST /featured": "curation",
   "DELETE /featured/:id": "curation",
   "GET /charts/:chart/hidden": "curation",
+  "GET /charts/:chart/ranking": "curation",
   "PUT /charts/:chart/:id": "curation",
   "GET /drama/categories/:key": "curation",
   "GET /series/:id/categories": "curation",
@@ -54,7 +57,11 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "PUT /topics/:tag/blocked": "curation",
 
   "GET /boosts": "boosts",
+  "GET /boosts/stats": "boosts",
+  "POST /boosts/:id/stop": "boosts",
   "GET /orders": "orders",
+  "GET /orders/stats": "orders",
+  "GET /payouts/stats": "payouts",
   "POST /orders/:id/refund": "orders",
   "GET /subscriptions": "subscriptions",
   "GET /subscriptions/summary": "subscriptions",
@@ -67,6 +74,7 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
 
   "GET /config": "config",
   "GET /config-values": "config",
+  "GET /config/saved": "config",
   "PUT /config/:key": "config",
   "DELETE /config/:key": "config",
   "GET /costs": "costs",
@@ -77,6 +85,7 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "DELETE /announcements/:id": "announcements",
   "GET /copy": "copy",
   "PUT /copy": "copy",
+  "PUT /copy/import": "copy",
 
   "GET /inbox": "inbox",
   "GET /inbox/unread": "inbox",

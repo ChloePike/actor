@@ -41,8 +41,8 @@ describe("admin route permissions", () => {
       [
         "GET /accounts", "GET /accounts/:id", "PUT /accounts/:id/status", "GET /accounts/:id/penalties", "POST /accounts/:id/penalties",
         "GET /characters", "PUT /characters/:id/paused",
-        "GET /reports", "POST /reports/:id", "GET /moderation/blocks", "POST /moderation/blocks/:id", "GET /content", "POST /content/group/:id", "POST /content/:kind/:id", "PUT /content/:kind/:id/nsfw",
-        "GET /series", "GET /series/rules", "GET /appeals", "POST /appeals/:id", "GET /boosts",
+        "GET /reports", "GET /reports/done", "GET /moderation/counts", "POST /reports/:id", "GET /moderation/blocks", "POST /moderation/blocks/:id", "GET /content", "POST /content/group/:id", "POST /content/:kind/:id", "PUT /content/:kind/:id/nsfw",
+        "GET /series", "GET /series/rules", "GET /appeals", "POST /appeals/:id", "GET /boosts", "GET /boosts/stats", "POST /boosts/:id/stop",
         "GET /inbox", "GET /inbox/unread", "POST /inbox/read",
       ].sort(),
     );
@@ -51,17 +51,17 @@ describe("admin route permissions", () => {
   it("gives finance money and config the settings, and neither moderation nor system", () => {
     expect(allowed("finance")).toEqual(
       [
-        "GET /dashboard", "GET /dashboard/export", "GET /accounts", "GET /accounts/:id", "PUT /accounts/:id/cuts", "GET /cuts", "GET /boosts",
-        "GET /orders", "POST /orders/:id/refund", "GET /subscriptions", "GET /subscriptions/summary", "GET /payouts", "POST /payouts/:id",
+        "GET /dashboard", "GET /dashboard/export", "GET /accounts", "GET /accounts/:id", "PUT /accounts/:id/cuts", "GET /cuts", "GET /boosts", "GET /boosts/stats", "POST /boosts/:id/stop",
+        "GET /orders", "GET /orders/stats", "POST /orders/:id/refund", "GET /subscriptions", "GET /subscriptions/summary", "GET /payouts", "GET /payouts/stats", "POST /payouts/:id",
         "GET /tips", "GET /plans", "PUT /plans/:id",
         "GET /inbox", "GET /inbox/unread", "POST /inbox/read",
       ].sort(),
     );
     expect(allowed("config")).toEqual(
       [
-        "GET /config", "GET /config-values", "PUT /config/:key", "DELETE /config/:key", "GET /plans", "PUT /plans/:id",
+        "GET /config", "GET /config-values", "GET /config/saved", "PUT /config/:key", "DELETE /config/:key", "GET /plans", "PUT /plans/:id",
         "GET /costs", "POST /costs/alerts/:day/:scope/dismiss",
-        "GET /announcements", "POST /announcements", "PUT /announcements/:id", "DELETE /announcements/:id", "GET /copy", "PUT /copy",
+        "GET /announcements", "POST /announcements", "PUT /announcements/:id", "DELETE /announcements/:id", "GET /copy", "PUT /copy", "PUT /copy/import",
         "GET /inbox", "GET /inbox/unread", "POST /inbox/read",
       ].sort(),
     );

@@ -3,6 +3,7 @@ import { useLocale, useT } from "@app/i18n/react";
 import { Button, Chip, DataTable, Switch, TextField } from "@app/ui";
 import { useState } from "react";
 import { tierKey } from "../components/AccountPanel.tsx";
+import { SavedMeta } from "../components/SavedMeta.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Link } from "react-router";
 import { ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
@@ -10,7 +11,7 @@ import { adminApi } from "../lib/api.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
 import { useConfigValues, useSaveConfig } from "../lib/config.ts";
-import { dateTime, money } from "../lib/format.ts";
+import { money, useShortDate } from "../lib/format.ts";
 
 interface Pack { sku: string; points: number; priceMinor: number; currency: string }
 type Tiers = Record<string, Record<string, number | boolean | null>>;
@@ -23,7 +24,7 @@ export default function Pricing() {
   const cuts = useCan("cuts");
   return (
     <>
-      <PageHeader />
+      <PageHeader meta={config ? <SavedMeta keys={[...RATE_KEYS, "points.packs", "tiers", ...CUT_KEYS, "payout.crypto.networks"]} /> : undefined} />
       <div className="adm-cols">
         <div>
           {config ? <Rates /> : null}
@@ -232,6 +233,7 @@ function Cuts() {
 /** Per-account cut overrides; they are set from the account panel. */
 function CutOverrides() {
   const t = useT();
+  const short = useShortDate();
   const locale = useLocale();
   const list = usePaged(["cuts"], (cursor) => adminApi<Page<CutOverrideView>>("/cuts", { query: { cursor } }));
   return (
@@ -247,7 +249,7 @@ function CutOverrides() {
               { key: "c", header: t("admin.pricing.category"), render: (r) => t(`admin.cut.${r.category}`) },
               { key: "p", header: t("admin.cut.pct"), render: (r) => `${r.pct}%` },
               { key: "n", header: t("admin.note"), render: (r) => r.note ?? "—" },
-              { key: "u", header: t("admin.config.updated"), render: (r) => dateTime(r.updatedAt, locale) },
+              { key: "u", header: t("admin.config.updated"), render: (r) => short(r.updatedAt) },
             ]}
           />
         )}

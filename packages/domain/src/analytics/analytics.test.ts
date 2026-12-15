@@ -22,7 +22,8 @@ describe("model cost", () => {
     const usd = (n: number) => call({ usage: { inputTokens: 10, outputTokens: 10, costUsd: n } });
     await flushUsage(ctx, [{ call: usd(0.4), characterId: "c1", at: T0 }, { call: usd(0.3), characterId: "c1", at: T0 }]);
     await flushUsage(ctx, [{ call: usd(0.6), characterId: "c2", at: T0 }, { call: call({ ok: false }), at: T0 }]);
-    const report = await costReport(ctx, 1);
+    const today = new Date(T0).toISOString().slice(0, 10);
+    const report = await costReport(ctx, today, today);
     expect(report.byRoute).toEqual([{ purpose: "reply", model: "m", calls: 4, failures: 1, inputTokens: 30, outputTokens: 30, cost: 130 }]);
     expect(report.topCharacters.map((c) => [c.character.id, c.cost])).toEqual([["c1", 70], ["c2", 60]]);
 

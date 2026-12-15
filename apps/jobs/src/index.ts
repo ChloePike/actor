@@ -10,7 +10,7 @@ import { fanoutPost } from "./handlers/fanout.ts";
 import { deleteObjects, hold, image, refreshSeries, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
-import { pushDigest, pushSend } from "./handlers/push.ts";
+import { announcementPush, pushDigest, pushSend } from "./handlers/push.ts";
 import * as recommend from "./handlers/recommend.ts";
 import { conversationBackfill, extract, night, nightScan, queueNight, syncVectors } from "./handlers/memory.ts";
 import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
@@ -33,6 +33,7 @@ const handlers: Handlers = {
   notify,
   "push.send": pushSend,
   "push.digest": pushDigest,
+  "announcement.push": announcementPush,
   "referral.subscribed": (env, job) => referralSubscribed(jobCtx(env), job.accountId),
   "email.otp": sendOtp,
   "email.staff_alert": staffAlert,

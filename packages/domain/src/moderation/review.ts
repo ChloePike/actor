@@ -202,8 +202,10 @@ async function closeScanReports(ctx: Ctx, b: BlockRow, status: "actioned" | "dis
   if (!subject) return;
   await run(
     ctx.db.primary("content"),
-    "UPDATE reports SET status = ? WHERE subject = ? AND subject_id = ? AND status = 'open' AND reporter_id = ?",
+    "UPDATE reports SET status = ?, resolved_by = ?, resolved_at = ? WHERE subject = ? AND subject_id = ? AND status = 'open' AND reporter_id = ?",
     status,
+    ctx.viewer?.id ?? null,
+    ctx.now,
     subject,
     held?.episode ?? b.subject_id,
     SYSTEM_REPORTER,

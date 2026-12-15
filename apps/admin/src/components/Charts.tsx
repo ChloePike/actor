@@ -1,7 +1,8 @@
 import { useT } from "@app/i18n/react";
 import type { MessageKey } from "@app/i18n";
 import { Chip } from "@app/ui";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { utcDay } from "../lib/config.ts";
 
 /** Headline number with a short caption (dashboard and cost pages) */
 export function Stat({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }) {
@@ -50,13 +51,33 @@ export const RANGES = [
   { days: 30, label: "admin.range.30d" },
 ] as const satisfies ReadonlyArray<{ days: number; label: MessageKey }>;
 
-export function RangeChips({ days, onChange }: { days: number; onChange: (d: 1 | 7 | 30) => void }) {
+const DAY_MS = 86_400_000;
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * A range of UTC days: the last 1, 7 or 30 days, or custom dates (at most maxDays, as the API allows).
+ * from/to are null while custom dates are incomplete or out of bounds; the picker goes in the page header.
+ */
+export function useDayRange(maxDays: number) {
   const t = useT();
-  return (
+  const [preset, setPreset] = useState<1 | 7 | 30 | "custom">(7);
+  const today = utcDay(Date.now());
+  const [custom, setCustom] = useState({ from: utcDay(Date.now() - 29 * DAY_MS), to: today });
+  const span = (Date.parse(custom.to) - Date.parse(custom.from)) / DAY_MS;
+  const customOk = DAY_RE.test(custom.from) && DAY_RE.test(custom.to) && span >= 0 && span < maxDays;
+  const range = preset === "custom" ? (customOk ? custom : null) : { from: utcDay(Date.now() - (preset - 1) * DAY_MS), to: today };
+  const picker = (
     <>
-      {RANGES.map((r) => (
-        <Chip key={r.days} selected={days === r.days} onClick={() => onChange(r.days)}>{t(r.label)}</Chip>
-      ))}
+      {RANGES.map((r) => <Chip key={r.days} selected={preset === r.days} onClick={() => setPreset(r.days)}>{t(r.label)}</Chip>)}
+      <Chip selected={preset === "custom"} onClick={() => setPreset("custom")}>{t("admin.range.custom")}</Chip>
+      {preset === "custom" ? (
+        <span className="adm-dates">
+          <input type="date" className="adm-date" aria-label={t("admin.export.from")} value={custom.from} max={custom.to} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
+          <span aria-hidden>–</span>
+          <input type="date" className="adm-date" aria-label={t("admin.export.to")} value={custom.to} min={custom.from} max={today} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
+        </span>
+      ) : null}
     </>
   );
+  return { from: range?.from ?? null, to: range?.to ?? null, picker };
 }

@@ -213,13 +213,28 @@ export async function adminList(ctx: Ctx, status: SeriesStatus | "all" | "report
     );
   }
   const page = rows.slice(0, limit);
-  const names = await accounts.usernames(ctx, page.flatMap((r) => [r.lead_id, r.owner_id]));
+  const ids = page.map((r) => r.id);
+  const [names, leads, revenue] = await Promise.all([
+    accounts.usernames(ctx, page.map((r) => r.owner_id)),
+    accounts.summaries(ctx, page.map((r) => r.lead_id)),
+    ids.length
+      ? many<{ series_id: string; points: number }>(
+          ctx.db.get("commerce"),
+          `SELECT series_id, SUM(points) AS points FROM unlocks INDEXED BY unlocks_series WHERE series_id IN (${placeholders(ids.length)}) AND refunded_at IS NULL AND created_at >= ? GROUP BY series_id`,
+          ...ids,
+          ctx.now - 7 * 86_400_000,
+        )
+      : [],
+  ]);
+  const earned = new Map(revenue.map((r) => [r.series_id, r.points]));
   const last = page[page.length - 1];
   return {
     items: page.map((r) => ({
       id: r.id,
       title: r.title,
-      lead: { id: r.lead_id, username: names.get(r.lead_id) ?? null },
+      cover: r.cover_key ? ctx.media.publicUrl(r.cover_key) : null,
+      lead: ((l) => ({ id: r.lead_id, username: l?.username || null, displayName: l?.displayName ?? "", avatar: l?.avatar ?? null, verified: l?.verified ?? null }))(leads.get(r.lead_id)),
+      revenue7d: earned.get(r.id) ?? 0,
       owner: { id: r.owner_id, username: names.get(r.owner_id) ?? null },
       status: r.status,
       episodes: r.episodes,

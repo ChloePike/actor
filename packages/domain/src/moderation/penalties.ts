@@ -150,6 +150,55 @@ export async function recordTakedown(ctx: Ctx, ownerId: string, t: { reason: str
   return id;
 }
 
+/** Sets the account's rate limit to what is left: the longest running one after the last lift, other than reversed ones */
+export async function syncRestriction(ctx: Ctx, accountId: string): Promise<void> {
+  const core = ctx.db.primary("core");
+  const left = await one<{ until: number | null }>(
+    core,
+    `SELECT MAX(until) AS until FROM account_penalties WHERE account_id = ?1 AND kind = 'restrict' AND reversed_at IS NULL AND until > ?2
+       AND created_at > COALESCE((SELECT MAX(created_at) FROM account_penalties WHERE account_id = ?1 AND kind = 'lift'), 0)`,
+    accountId, ctx.now,
+  );
+  const until = left?.until ?? null;
+  await run(core, "UPDATE accounts SET restricted_until = ? WHERE id = ?", until, accountId);
+  await ctx.rate?.restrict(accountId, until);
+}
+
+/**
+ * An automated spam takedown was reversed (overturned block or appeal): automatic rate limits it helped trigger (set
+ * within a day after it) are reversed too, unless the spam blocks left still reach antispam.auto_restrict_after within
+ * a day at the limit's start or later (a later block would have set the limit itself). Staff rate limits stay.
+ */
+export async function liftAutoRestriction(ctx: Ctx, takedown: PenaltyRow): Promise<void> {
+  if (takedown.reason !== "spam" || takedown.actor_id !== null) return;
+  const core = ctx.db.primary("core");
+  const limits = await many<{ id: string; created_at: number }>(
+    core,
+    `SELECT id, created_at FROM account_penalties INDEXED BY account_penalties_account WHERE account_id = ? AND created_at >= ? AND created_at <= ?
+       AND kind = 'restrict' AND reason = 'spam' AND actor_id IS NULL AND reversed_at IS NULL AND until > ?`,
+    takedown.account_id, takedown.created_at, takedown.created_at + DAY, ctx.now,
+  );
+  if (!limits.length) return;
+  const after = await ctx.config.get<number>("antispam.auto_restrict_after", CONFIG_DEFAULTS["antispam.auto_restrict_after"]);
+  const from = Math.min(...limits.map((l) => l.created_at)) - DAY;
+  const times = (
+    await many<{ created_at: number }>(
+      core,
+      `SELECT created_at FROM account_penalties INDEXED BY account_penalties_account WHERE account_id = ? AND created_at >= ?
+         AND kind = 'takedown' AND reason = 'spam' AND actor_id IS NULL AND reversed_at IS NULL ORDER BY created_at`,
+      takedown.account_id, from,
+    )
+  ).map((r) => r.created_at);
+  // Whether `after` blocks fall within one day ending at a block at or after `start`
+  const reached = (start: number) => times.some((t, i) => t >= start && i + 1 - times.findIndex((x) => x >= t - DAY) >= after);
+  let lifted = 0;
+  for (const l of limits) {
+    if (after > 0 && reached(l.created_at)) continue;
+    lifted += (await run(core, "UPDATE account_penalties SET reversed_at = ? WHERE id = ? AND reversed_at IS NULL", ctx.now, l.id)).meta.changes;
+  }
+  if (lifted) await syncRestriction(ctx, takedown.account_id);
+}
+
 /** The account's own view: the current rate limit and its penalty history, newest first */
 export async function standing(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<AccountStanding & { next: string | null }> {
   const [a, page] = await Promise.all([

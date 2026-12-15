@@ -9,7 +9,6 @@ import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import type { ModelCall } from "@app/model";
 import type { Ctx } from "../context.ts";
 
-const DAY_MS = 86_400_000;
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 /** micro-USD to USD cents */
 const cents = (micros: number) => Math.round(micros / 10_000);
@@ -129,19 +128,20 @@ export async function dismissAlert(ctx: Ctx, alertDay: string, scope: string): P
   await run(ctx.db.get("core"), "UPDATE cost_alerts SET dismissed_at = ? WHERE day = ? AND scope = ?", ctx.now, alertDay, scope);
 }
 
-export async function costReport(ctx: Ctx, days: number): Promise<CostReport> {
+/** Cost over the UTC days from..to (inclusive) */
+export async function costReport(ctx: Ctx, from: string, to: string): Promise<CostReport> {
   const db = ctx.db.get("core");
-  const from = day(ctx.now - (days - 1) * DAY_MS);
   const [daily, byRoute, top, dau, open] = await Promise.all([
-    many<{ day: string; cost: number; calls: number }>(db, "SELECT day, SUM(cost_micros) AS cost, SUM(calls) AS calls FROM model_usage_daily WHERE day >= ? GROUP BY day ORDER BY day", from),
+    many<{ day: string; cost: number; calls: number }>(db, "SELECT day, SUM(cost_micros) AS cost, SUM(calls) AS calls FROM model_usage_daily WHERE day >= ? AND day <= ? GROUP BY day ORDER BY day", from, to),
     many<{ purpose: string; model: string; calls: number; failures: number; input: number; output: number; cost: number }>(
       db,
       `SELECT purpose, model, SUM(calls) AS calls, SUM(failures) AS failures, SUM(input_tokens) AS input, SUM(output_tokens) AS output, SUM(cost_micros) AS cost
-         FROM model_usage_daily WHERE day >= ? GROUP BY purpose, model ORDER BY cost DESC, calls DESC`,
+         FROM model_usage_daily WHERE day >= ? AND day <= ? GROUP BY purpose, model ORDER BY cost DESC, calls DESC`,
       from,
+      to,
     ),
-    many<{ character_id: string; cost: number }>(db, "SELECT character_id, SUM(cost_micros) AS cost FROM character_cost_daily WHERE day >= ? GROUP BY character_id ORDER BY cost DESC LIMIT 20", from),
-    one<{ n: number | null }>(db, "SELECT AVG(value) AS n FROM stats_daily WHERE metric = 'dau' AND day >= ?", from),
+    many<{ character_id: string; cost: number }>(db, "SELECT character_id, SUM(cost_micros) AS cost FROM character_cost_daily WHERE day >= ? AND day <= ? GROUP BY character_id ORDER BY cost DESC LIMIT 20", from, to),
+    one<{ n: number | null }>(db, "SELECT AVG(value) AS n FROM stats_daily WHERE metric = 'dau' AND day >= ? AND day <= ?", from, to),
     alerts(ctx, from),
   ]);
   const names = top.length ? new Map((await many<{ id: string; username: string | null }>(db, `SELECT id, username FROM accounts WHERE id IN (${placeholders(top.length)})`, ...top.map((t) => t.character_id))).map((a) => [a.id, a.username])) : new Map<string, string | null>();
