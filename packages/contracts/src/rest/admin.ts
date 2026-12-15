@@ -299,6 +299,8 @@ export const ContentAction = v.object({ action: v.picklist(["remove", "restore"]
 /** "reported": series with open reports on their episodes or episode comments */
 export const AdminSeriesQuery = v.object({
   status: v.optional(v.picklist(["all", "ongoing", "completed", "draft", "reported", "removed"]), "all"),
+  /** Title words, or "@username" / an account id for the series that account runs or leads */
+  q: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(80)), ""),
   cursor: v.optional(v.string()),
 });
 
@@ -316,6 +318,7 @@ export interface AdminSeriesView {
   openReports: number | null;
   /** Points paid for unlocks in the last 7 days, refunded ones left out */
   revenue7d: number;
+  nsfw: boolean;
 }
 
 // ---------- Topics ----------

@@ -3122,5 +3122,18 @@
   "admin.invite.stat.subscribed": "Of them subscribed",
   "admin.invite.stat.rewards": "Rewards paid",
   "admin.invite.stat.capped": "No reward paid",
-  "admin.invite.stat.cappedNote": "Over the cap or too many sign-ups from one network"
+  "admin.invite.stat.cappedNote": "Over the cap or too many sign-ups from one network",
+  "admin.drama.rules.unlockCut": "Platform cut on unlocks",
+  "admin.drama.rules.unlockCutNote": "Change it under platform cuts in Pricing",
+  "admin.drama.search": "Search title, lead or operator (@username)",
+  "admin.drama.feature": "Feature",
+  "admin.drama.categories": "Categories",
+  "admin.drama.categoriesTitle": "Categories of \"{title}\"",
+  "admin.drama.categoriesNone": "No categories yet; add them under Content > Categories",
+  "admin.drama.markNsfw": "Mark NSFW",
+  "admin.drama.dismiss": "Dismiss reports",
+  "admin.drama.dismissTitle": "Dismiss every report on \"{title}\"?",
+  "admin.drama.dismissText": "Open reports on the series, its episodes and their comments are closed and the reporters are told.",
+  "admin.drama.nsfwTitle": "Mark \"{title}\" as NSFW?",
+  "admin.drama.nsfwText": "The series is shown as NSFW and its operator is told."
 }

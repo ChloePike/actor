@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
-import { report, resolve, setRemoved } from "../moderation/index.ts";
+import { dismissSeriesReports, report, resolve, setRemoved } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import {
   adminList,
@@ -241,6 +241,26 @@ describe("admin reported filter", () => {
     expect((await adminList(as(null), "reported", undefined, 10)).items).toEqual([]);
     const plan = JSON.stringify(env.content.prepare("EXPLAIN QUERY PLAN SELECT subject_id FROM reports INDEXED BY reports_open_subject WHERE subject = 'episode' AND status = 'open'").all());
     expect(plan).toContain("reports_open_subject");
+  });
+});
+
+describe("admin search and report dismissal", () => {
+  it("finds drafts by title words, series by operator or lead, and dismisses a series' reports together", async () => {
+    const other = await upsertSeries(as("rival", NOW + 1), "rival", { ...base, title: "Harbor Lights", leadCharacterId: "ren" });
+    expect((await adminList(as(null), "all", undefined, 10, "pier letters")).items.map((s) => s.id)).toEqual([seriesId]);
+    expect((await adminList(as(null), "draft", undefined, 10, "pier")).items.map((s) => s.id)).toEqual([seriesId]);
+    expect((await adminList(as(null), "ongoing", undefined, 10, "pier")).items).toEqual([]);
+    expect((await adminList(as(null), "all", undefined, 10, "@ren")).items.map((s) => s.id)).toEqual([other]);
+    expect((await adminList(as(null), "all", undefined, 10, "@op")).items.map((s) => s.id)).toEqual([seriesId]);
+
+    env.content.prepare("INSERT INTO episodes (id, series_id, idx, title, source_key, status, created_at) VALUES ('e1', ?, 1, '', 'src', 'published', 0)").run(other);
+    await report(as("fan"), "fan", "episode", "e1", "spam");
+    await report(as("fan"), "fan", "series", other, "other");
+    expect((await adminList(as(null), "reported", undefined, 10)).items.map((s) => [s.id, s.openReports])).toEqual([[other, 2]]);
+    expect((await adminList(as(null), "reported", undefined, 10, "harbor")).items.map((s) => [s.id, s.openReports])).toEqual([[other, 2]]);
+    expect(await dismissSeriesReports(as("op"), other)).toBe(2);
+    expect((await adminList(as(null), "reported", undefined, 10)).items).toEqual([]);
+    expect(env.jobs.filter((j) => j.type === "notify" && "kind" in j && j.kind === "report_dismissed")).toHaveLength(1);
   });
 });
 

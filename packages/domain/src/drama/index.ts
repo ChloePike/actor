@@ -128,8 +128,8 @@ export async function updateSettings(ctx: Ctx, actorId: string, seriesId: string
   );
 }
 
-interface ListRow { id: string; title: string; cover_key: string | null; lead_id: string; owner_id: string; status: SeriesStatus; episodes: number; pricing: string; cadence: DramaCadence | null; planned_episodes: number | null; created_at: number }
-const LIST_COLS = "id, title, cover_key, lead_id, owner_id, status, episodes, pricing, cadence, planned_episodes, created_at";
+interface ListRow { id: string; title: string; cover_key: string | null; lead_id: string; owner_id: string; status: SeriesStatus; episodes: number; pricing: string; cadence: DramaCadence | null; planned_episodes: number | null; created_at: number; nsfw: number }
+const LIST_COLS = "id, title, cover_key, lead_id, owner_id, status, episodes, pricing, cadence, planned_episodes, created_at, nsfw";
 
 /** Studio "My dramas": every series the account owns, newest first, taken-down ones included. Cursor = id. */
 export async function mine(ctx: Ctx, ownerId: string, cursor: string | undefined, limit: number): Promise<Page<StudioSeries>> {
@@ -187,14 +187,16 @@ export async function mine(ctx: Ctx, ownerId: string, cursor: string | undefined
 }
 
 /**
- * Admin drama list, newest first: all, one status, or "reported" (series with open reports on their episodes or
- * episode comments, read from the open reports only). Cursor = id.
+ * Admin drama list, newest first: all, one status, or "reported" (series with open reports on themselves, their
+ * episodes or episode comments, read from the open reports only). Cursor = id.
  */
-export async function adminList(ctx: Ctx, status: SeriesStatus | "all" | "reported", cursor: string | undefined, limit: number): Promise<Page<AdminSeriesView>> {
+export async function adminList(ctx: Ctx, status: SeriesStatus | "all" | "reported", cursor: string | undefined, limit: number, q = ""): Promise<Page<AdminSeriesView>> {
   const c = decodeCursor(cursor);
   const db = ctx.db.get("content");
   let rows: Array<ListRow & { open_reports?: number }>;
-  if (status === "reported") {
+  if (q.trim()) {
+    rows = await adminSearch(ctx, q.trim(), status, c?.[0], limit);
+  } else if (status === "reported") {
     rows = await many<ListRow & { open_reports: number }>(
       db,
       `WITH open AS (
@@ -202,6 +204,8 @@ export async function adminList(ctx: Ctx, status: SeriesStatus | "all" | "report
          UNION ALL
          SELECT e.series_id FROM reports r INDEXED BY reports_open_subject JOIN episode_comments x ON x.id = r.subject_id JOIN episodes e ON e.id = x.episode_id
           WHERE r.subject = 'comment' AND r.status = 'open'
+         UNION ALL
+         SELECT r.subject_id FROM reports r INDEXED BY reports_open_subject WHERE r.subject = 'series' AND r.status = 'open'
        )
        SELECT ${LIST_COLS.split(", ").map((col) => `s.${col}`).join(", ")}, o.n AS open_reports
          FROM (SELECT series_id, COUNT(*) AS n FROM open GROUP BY series_id) o JOIN series s ON s.id = o.series_id
@@ -249,9 +253,65 @@ export async function adminList(ctx: Ctx, status: SeriesStatus | "all" | "report
       pricing: JSON.parse(r.pricing) as Pricing,
       createdAt: r.created_at,
       openReports: r.open_reports ?? null,
+      nsfw: !!r.nsfw,
     })),
     next: rows.length > limit && last ? encodeCursor([last.id]) : null,
   };
+}
+
+/**
+ * Admin search: "@name" or an account id lists the series that account runs or leads; anything else matches titles of
+ * every status through series_grams (the trigram index only holds visible series). Title hits are capped at
+ * GRAM_HITS and come as one page, newest first; a cursor only pages the account branch. "reported" keeps series with open reports.
+ */
+async function adminSearch(ctx: Ctx, q: string, status: SeriesStatus | "all" | "reported", after: string | undefined, limit: number): Promise<Array<ListRow & { open_reports?: number }>> {
+  const db = ctx.db.get("content");
+  const account = q.startsWith("@") || /^[0-9a-z]{20,}$/i.test(q) ? await accounts.resolveRef(ctx, q) : null;
+  let rows: Array<ListRow & { open_reports?: number }>;
+  if (account) {
+    rows = await many<ListRow>(
+      db,
+      `SELECT ${LIST_COLS} FROM series WHERE (owner_id = ? OR lead_id = ?) ${after ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
+      account.id,
+      account.id,
+      ...(after ? [after] : []),
+      GRAM_HITS,
+    );
+  } else {
+    const terms = [...new Set(fold(q).split(/[\s\p{Cc}]+/u).filter(Boolean))];
+    const gram = terms.flatMap((t) => (titleGrams(t).includes(t) ? [t] : titleGrams(t).slice(0, 1)))[0];
+    if (!gram || after) return [];
+    const hits = await many<ListRow>(
+      db,
+      `SELECT ${LIST_COLS} FROM series WHERE rowid IN (SELECT series_rowid FROM series_grams WHERE gram = ? LIMIT ?) ORDER BY id DESC`,
+      gram,
+      GRAM_HITS,
+    );
+    rows = hits.filter((r) => terms.every((t) => fold(r.title).includes(t)));
+  }
+  if (status !== "all" && status !== "reported") rows = rows.filter((r) => r.status === status);
+  if (status === "reported" && rows.length) {
+    const ids = rows.map((r) => r.id);
+    // json_each: up to GRAM_HITS ids would pass D1's bound-parameter limit
+    const open = await many<{ series_id: string; n: number }>(
+      db,
+      `SELECT e.series_id, COUNT(*) AS n FROM reports r INDEXED BY reports_open_subject JOIN episodes e ON e.id = r.subject_id
+        WHERE r.subject = 'episode' AND r.status = 'open' AND e.series_id IN (SELECT value FROM json_each(?)) GROUP BY e.series_id
+       UNION ALL
+       SELECT e.series_id, COUNT(*) AS n FROM reports r INDEXED BY reports_open_subject JOIN episode_comments x ON x.id = r.subject_id JOIN episodes e ON e.id = x.episode_id
+        WHERE r.subject = 'comment' AND r.status = 'open' AND e.series_id IN (SELECT value FROM json_each(?)) GROUP BY e.series_id
+       UNION ALL
+       SELECT r.subject_id, COUNT(*) AS n FROM reports r INDEXED BY reports_open_subject
+        WHERE r.subject = 'series' AND r.status = 'open' AND r.subject_id IN (SELECT value FROM json_each(?)) GROUP BY r.subject_id`,
+      JSON.stringify(ids),
+      JSON.stringify(ids),
+      JSON.stringify(ids),
+    );
+    const n = new Map<string, number>();
+    for (const o of open) n.set(o.series_id, (n.get(o.series_id) ?? 0) + o.n);
+    rows = rows.filter((r) => n.has(r.id)).map((r) => ({ ...r, open_reports: n.get(r.id) }));
+  }
+  return rows.slice(0, account ? limit + 1 : limit);
 }
 
 const REFUND_PAGE = 100;

@@ -3,7 +3,9 @@ import { useT } from "@app/i18n/react";
 import { Button, DataTable, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
+import { Link } from "react-router";
 import { adminApi } from "../lib/api.ts";
+import { useConfigValues } from "../lib/config.ts";
 import { ErrorLine, QueryView, TableSkeleton } from "./States.tsx";
 
 const int = (s: string) => (/^\d{1,6}$/.test(s) ? Number(s) : NaN);
@@ -28,6 +30,7 @@ export function DramaRules() {
 function RulesForm({ bounds }: { bounds: DramaPriceBounds }) {
   const t = useT();
   const qc = useQueryClient();
+  const cuts = useConfigValues<{ "commerce.cuts": Record<string, number> }>(["commerce.cuts"]);
   const [epMin, setEpMin] = useState(String(bounds.episodePrice.min));
   const [epMax, setEpMax] = useState(String(bounds.episodePrice.max));
   const [seMin, setSeMin] = useState(String(bounds.seriesPrice.min));
@@ -57,7 +60,7 @@ function RulesForm({ bounds }: { bounds: DramaPriceBounds }) {
       <span className="muted" style={{ fontSize: 13 }}>{t("common.points")}</span>
     </span>
   );
-  const rows: Array<{ key: string; rule: string; value: ReactNode; note: string }> = [
+  const rows: Array<{ key: string; rule: string; value: ReactNode; note: ReactNode }> = [
     {
       key: "episode",
       rule: t("admin.drama.rules.episodeRange"),
@@ -71,6 +74,12 @@ function RulesForm({ bounds }: { bounds: DramaPriceBounds }) {
       note: t("admin.drama.rules.rangeNote"),
     },
     { key: "free", rule: t("admin.drama.rules.maxFree"), value: num(t("admin.drama.rules.maxFree"), maxFree, setMaxFree, t("admin.drama.rules.unlimited")), note: t("admin.drama.rules.maxFreeHint") },
+    {
+      key: "cut",
+      rule: t("admin.drama.rules.unlockCut"),
+      value: cuts.data ? `${cuts.data["commerce.cuts"].drama ?? 0}%` : "—",
+      note: <Link to="/pricing">{t("admin.drama.rules.unlockCutNote")}</Link>,
+    },
   ];
   return (
     <>

@@ -276,6 +276,26 @@ export async function resolve(ctx: Ctx, reportId: string, action: "actioned" | "
   await notifyReporters(ctx, [r], action);
 }
 
+/** Staff dismissed every open report on a series, its episodes and their comments at once (board AdminDrama). */
+export async function dismissSeriesReports(ctx: Ctx, seriesId: string): Promise<number> {
+  const closed = await many<{ id: string; reporter_id: string }>(
+    ctx.db.primary("content"),
+    `UPDATE reports SET status = 'dismissed', resolved_by = ?, resolved_at = ?
+      WHERE status = 'open' AND (
+        (subject = 'series' AND subject_id = ?)
+        OR (subject = 'episode' AND subject_id IN (SELECT id FROM episodes WHERE series_id = ?))
+        OR (subject = 'comment' AND subject_id IN (SELECT x.id FROM episode_comments x JOIN episodes e ON e.id = x.episode_id WHERE e.series_id = ?)))
+      RETURNING id, reporter_id`,
+    ctx.viewer?.id ?? null,
+    ctx.now,
+    seriesId,
+    seriesId,
+    seriesId,
+  );
+  await notifyReporters(ctx, closed, "dismissed");
+  return closed.length;
+}
+
 export async function openReportCount(ctx: Ctx, subject: ReportSubject, subjectId: string): Promise<number> {
   const r = await one<{ n: number }>(ctx.db.get("content"), "SELECT COUNT(*) AS n FROM reports WHERE subject = ? AND subject_id = ? AND status = 'open'", subject, subjectId);
   return r?.n ?? 0;

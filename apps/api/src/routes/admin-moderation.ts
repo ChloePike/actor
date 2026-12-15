@@ -112,8 +112,15 @@ export const adminModerationRoutes = router()
   // Drama list for takedowns; removal and restore go through /content/series/:id like any moderated item.
   .get("/series", async (c) => {
     staffOf(c);
-    const { status, cursor } = query(c, AdminSeriesQuery);
-    return c.json((await drama.adminList(c.get("ctx"), status, cursor, limitOf(c, 50, 100))) satisfies Page<AdminSeriesView>);
+    const { status, q, cursor } = query(c, AdminSeriesQuery);
+    return c.json((await drama.adminList(c.get("ctx"), status, cursor, limitOf(c, 50, 100), q)) satisfies Page<AdminSeriesView>);
+  })
+  .post("/series/:id/reports/dismiss", async (c) => {
+    const me = staffOf(c);
+    const ctx = c.get("ctx");
+    const n = await moderation.dismissSeriesReports(ctx, c.req.param("id"));
+    await audit(ctx.db.primary("core"), me.id, "series.reports_dismissed", c.req.param("id"), { n });
+    return c.body(null, 204);
   })
   // A group lives in its Conversation Durable Object: the object refuses everything while removed, D1 keeps the reports.
   .post("/content/group/:id", async (c) => {

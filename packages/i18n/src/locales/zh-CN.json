@@ -3122,5 +3122,18 @@
   "admin.invite.stat.subscribed": "其中转为订阅",
   "admin.invite.stat.rewards": "发出的奖励",
   "admin.invite.stat.capped": "未发奖励",
-  "admin.invite.stat.cappedNote": "超过上限或同一网络注册过多"
+  "admin.invite.stat.cappedNote": "超过上限或同一网络注册过多",
+  "admin.drama.rules.unlockCut": "解锁平台抽成",
+  "admin.drama.rules.unlockCutNote": "在定价页的平台抽成中修改",
+  "admin.drama.search": "搜索剧名、主演、运营者 (@用户名)",
+  "admin.drama.feature": "推荐位",
+  "admin.drama.categories": "分类",
+  "admin.drama.categoriesTitle": "\"{title}\" 的分类",
+  "admin.drama.categoriesNone": "还没有分类，先在内容 > 分类中添加",
+  "admin.drama.markNsfw": "标记 NSFW",
+  "admin.drama.dismiss": "驳回举报",
+  "admin.drama.dismissTitle": "驳回 \"{title}\" 的全部举报？",
+  "admin.drama.dismissText": "剧集、各集和评论上的未处理举报都会关闭，举报人会收到通知。",
+  "admin.drama.nsfwTitle": "把 \"{title}\" 标记为 NSFW？",
+  "admin.drama.nsfwText": "剧集会按 NSFW 显示，运营者会收到通知。"
 }
