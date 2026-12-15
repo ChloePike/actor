@@ -663,3 +663,27 @@ button.notice { border-width: 0 0 1px; background: none; color: inherit; font: i
 .post-sound { gap: 4px; margin: 8px 0 0; padding: 4px 8px 4px 4px; border: 1px solid var(--line); border-radius: 12px; }
 .post-sound .chat__card { display: flex; min-width: 0; color: inherit; text-decoration: none; }
 .post-page__reply-policy { gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+
+/* Full-screen picture viewer */
+.image-viewer { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.92); touch-action: pan-y; }
+.image-viewer { animation: image-viewer-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+.image-viewer img { max-width: 100vw; max-height: 100vh; object-fit: contain; user-select: none; }
+@keyframes image-viewer-in { from { opacity: 0; transform: scale(0.92); } }
+@media (prefers-reduced-motion: reduce) { .image-viewer { animation-duration: 120ms; } @keyframes image-viewer-in { from { opacity: 0; } } }
+.image-viewer__close, .image-viewer__nav { position: absolute; display: grid; place-items: center; width: 40px; height: 40px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.12); color: #fff; cursor: pointer; }
+.image-viewer__close { top: 16px; left: 16px; }
+.image-viewer__nav { top: 50%; transform: translateY(-50%); }
+.image-viewer__nav--prev { left: 16px; }
+.image-viewer__nav--next { right: 16px; }
+.image-viewer__nav--next svg { transform: scaleX(-1); }
+.image-viewer__count { position: absolute; top: 24px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 14px; }
+/* Double-tap like on a post's media */
+/* Board Motion "double-tap like": pops in 320ms, then floats up and fades */
+.post__burst { position: absolute; inset: 0; display: grid; place-items: center; color: #f91880; pointer-events: none; animation: post-burst 640ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
+@keyframes post-burst { 0% { opacity: 0; transform: scale(0.4); } 50% { opacity: 1; transform: scale(1); } 100% { opacity: 0; transform: translateY(-40px) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .post__burst { animation: none; opacity: 0; } }
+/* Pull to refresh */
+.ptr { position: relative; }
+.ptr__spinner { position: absolute; top: 12px; left: 50%; width: 22px; height: 22px; margin-left: -11px; }
+.ptr__spinner i { display: block; width: 100%; height: 100%; box-sizing: border-box; border-radius: 50%; border: 2.5px solid var(--border); border-top-color: var(--text); animation: ptr-spin 800ms linear infinite; }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }

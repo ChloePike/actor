@@ -505,7 +505,7 @@ export async function forgetAuthor(ctx: Ctx, authorId: string): Promise<void> {
 }
 
 /** "Not interested" on a post in a feed, or a series (series menu); applied off the request path by the recommend.signal job. */
-export async function notInterested(ctx: Ctx, accountId: string, id: string, subject: Feed = "post"): Promise<void> {
+export async function notInterested(ctx: Ctx, accountId: string, id: string, subject: "post" | "series" = "post"): Promise<void> {
   await ctx.jobs.dispatch({ type: "recommend.signal", accountId, signal: "not_interested", subject, id });
 }
 

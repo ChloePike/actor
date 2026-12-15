@@ -2961,5 +2961,9 @@
   "shorts.publish.preview": "播放预览",
   "shorts.publish.again": "重新生成",
   "shorts.publish.againCost": "再消耗 {n} 积分",
-  "shorts.publish.used": "这段视频已经发布过了。"
+  "shorts.publish.used": "这段视频已经发布过了。",
+  "post.imageViewer": "查看图片",
+  "post.imagePrev": "上一张",
+  "post.imageNext": "下一张",
+  "common.refreshing": "正在刷新"
 }

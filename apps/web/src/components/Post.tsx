@@ -2,7 +2,7 @@ import { effectiveTier, type PostView, type PostVisibility, type ProfileView, ty
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Icon, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, TextField, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
@@ -11,7 +11,8 @@ import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { VISIBILITY_ICON } from "./ComposeExtras.tsx";
 import { FollowButton } from "./AccountRow.tsx";
-import { LikeButton } from "./Like.tsx";
+import { ImageViewer } from "./ImageViewer.tsx";
+import { LikeButton, useLikeState } from "./Like.tsx";
 import { SharePost } from "./SharePost.tsx";
 import { PostSound } from "./SoundCard.tsx";
 import { PostMenu, type PostGone } from "./PostMenu.tsx";
@@ -37,33 +38,61 @@ let native: boolean | undefined;
 /** Safari plays the HLS playlist; elsewhere the original mp4 plays */
 const hlsNative = () => (native ??= document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "");
 
-/** One image or video at its own ratio; several images in a two-column grid (the first spans both rows of three). */
-function Media({ post }: { post: PostView }) {
+/**
+ * One image or video at its own ratio; several images in a two-column grid (the first spans both rows of three).
+ * A tap on a picture opens the full-screen viewer; a double-tap likes the post (onDoubleTap) with a heart burst.
+ */
+function Media({ post, onDoubleTap }: { post: PostView; onDoubleTap?: () => void }) {
   const { me } = useSession();
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [burst, setBurst] = useState(0);
+  const tap = useRef<{ at: number; timer: number } | null>(null);
   const m = post.media[0];
   if (!m) return null;
   const masked = post.nsfw && me?.nsfwDisplay !== "show";
+  const images = post.media.filter((x) => x.kind === "image");
+  // A single tap waits for a possible second one before it opens the viewer
+  const onTap = (index: number) => {
+    const prev = tap.current;
+    if (prev && Date.now() - prev.at < 300) {
+      window.clearTimeout(prev.timer);
+      tap.current = null;
+      if (onDoubleTap) {
+        onDoubleTap();
+        setBurst((n) => n + 1);
+      }
+      return;
+    }
+    tap.current = { at: Date.now(), timer: window.setTimeout(() => ((tap.current = null), setViewing(index)), 300) };
+  };
+  const overlay = (
+    <>
+      {burst ? <span key={burst} className="post__burst" aria-hidden><Icon name="heart" size={88} filled /></span> : null}
+      {viewing !== null ? <ImageViewer urls={images.map((x) => x.url)} start={viewing} onClose={() => setViewing(null)} /> : null}
+    </>
+  );
   if (post.media.length === 1) {
     const body =
       m.kind === "video" ? (
         <video src={m.hls && hlsNative() ? m.hls : m.url} poster={m.poster} controls playsInline preload="none" />
       ) : (
-        <img src={m.url} alt="" loading="lazy" decoding="async" width={m.width} height={m.height} />
+        <img src={m.url} alt="" loading="lazy" decoding="async" width={m.width} height={m.height} onClick={() => onTap(0)} style={{ cursor: "zoom-in" }} />
       );
     return (
       <div className="post__media" style={{ aspectRatio: `${m.width || 4} / ${m.height || 3}`, maxHeight: 640 }}>
         {masked ? <NsfwMask>{body}</NsfwMask> : body}
+        {overlay}
       </div>
     );
   }
   const grid = (
     <div className={`post__grid post__grid--${post.media.length}`}>
-      {post.media.map((x) => (
-        <img key={x.url} src={x.url} alt="" loading="lazy" decoding="async" />
+      {post.media.map((x, i) => (
+        <img key={x.url} src={x.url} alt="" loading="lazy" decoding="async" onClick={() => onTap(i)} style={{ cursor: "zoom-in" }} />
       ))}
     </div>
   );
-  return <div className="post__media" style={{ aspectRatio: "16 / 10" }}>{masked ? <NsfwMask>{grid}</NsfwMask> : grid}</div>;
+  return <div className="post__media" style={{ aspectRatio: "16 / 10" }}>{masked ? <NsfwMask>{grid}</NsfwMask> : grid}{overlay}</div>;
 }
 
 const TOKEN = /(^|[^\p{L}\p{N}_@.&])([@#])([\p{L}\p{M}\p{N}_]{1,50})/gu;
@@ -228,6 +257,7 @@ export function PostCard({
     if (navigator.share) void navigator.share({ url });
     else void navigator.clipboard.writeText(url);
   };
+  const likeState = useLikeState(`/posts/${post.id}/like`, post.viewer.liked, post.counts.likes);
   if (gone) {
     return (
       <div className="post muted" role="status" style={{ padding: 16 }}>
@@ -282,7 +312,8 @@ export function PostCard({
       <RichText text={text} />
     </p>
   ) : null;
-  const like = <LikeButton path={`/posts/${post.id}/like`} liked={post.viewer.liked} count={post.counts.likes} showZero />;
+  const like = <LikeButton path={`/posts/${post.id}/like`} liked={post.viewer.liked} count={post.counts.likes} showZero state={likeState} />;
+  const likeByTap = me ? () => likeState.set(true) : undefined;
   const comment = onReply ? (
     <button type="button" className="post__action" aria-label={t("post.reply")} onClick={() => onReply(post)}>
       <Icon name="comment" size={20} />
@@ -323,7 +354,7 @@ export function PostCard({
           {replyingTo !== undefined ? <div className="post__replying">{t("post.replyingTo", { username: replyingTo })}</div> : null}
           {place}
           {body}
-          <Media post={post} />
+          <Media post={post} onDoubleTap={likeByTap} />
           {post.quote ? <QuoteCard quote={post.quote} /> : null}
           <div className="post__actions">
             {like}
@@ -376,7 +407,7 @@ export function PostCard({
       )}
       {place}
       {body}
-      <Media post={post} />
+      <Media post={post} onDoubleTap={likeByTap} />
       {post.sound ? <PostSound sound={post.sound} /> : null}
       {post.quote ? <QuoteCard quote={post.quote} /> : null}
       {detail ? (

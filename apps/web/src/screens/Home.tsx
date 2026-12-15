@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { PostList } from "../components/PostList.tsx";
+import { PullToRefresh } from "../components/PullToRefresh.tsx";
 import { StoryBar } from "../components/StoryBar.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 import { realtime } from "../lib/realtime.ts";
@@ -28,6 +29,10 @@ export default function Home() {
     window.scrollTo({ top: 0, behavior: "smooth" });
     void qc.resetQueries({ queryKey: ["feed", tab === 0 ? "for-you" : "following"] });
   };
+  const refresh = () => {
+    setFresh(0);
+    return Promise.all([qc.refetchQueries({ queryKey: ["feed", tab === 0 ? "for-you" : "following"] }), qc.refetchQueries({ queryKey: ["stories"] })]);
+  };
   const tabs = <Tabs items={[t("home.tabs.forYou"), t("home.tabs.following")]} active={tab} onChange={setTab} />;
   return (
     <>
@@ -47,12 +52,14 @@ export default function Home() {
           </div>
         ) : null}
       </PageHeader>
-      <StoryBar />
-      {tab === 0 ? (
-        <PostList queryKey={["feed", "for-you"]} path="/feed/for-you" emptyTitle="home.empty.title" emptyText="home.empty.text" />
-      ) : (
-        <PostList queryKey={["feed", "following"]} path="/feed/following" emptyTitle="home.empty.title" emptyText="home.empty.text" />
-      )}
+      <PullToRefresh onRefresh={refresh}>
+        <StoryBar />
+        {tab === 0 ? (
+          <PostList queryKey={["feed", "for-you"]} path="/feed/for-you" emptyTitle="home.empty.title" emptyText="home.empty.text" />
+        ) : (
+          <PostList queryKey={["feed", "following"]} path="/feed/following" emptyTitle="home.empty.title" emptyText="home.empty.text" />
+        )}
+      </PullToRefresh>
     </>
   );
 }

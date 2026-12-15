@@ -10,8 +10,10 @@ import { compactNumber } from "../lib/format.ts";
  * Counts are merged by CounterShard on the server, so the local count is only ever adjusted, never refetched.
  */
 /** showZero: post cards show "0" like the boards; other lists hide an empty count */
-export function LikeButton({ path, liked: initialLiked, count: initialCount, size = 20, showZero }: { path: string; liked: boolean; count: number; size?: number; showZero?: boolean }) {
-  const t = useT();
+export type LikeState = ReturnType<typeof useLikeState>;
+
+/** Like state shared by the button and other ways to like (double-tap on a post's media) */
+export function useLikeState(path: string, initialLiked: boolean, initialCount: number) {
   const [liked, setLiked] = useState(initialLiked);
   const [count, setCount] = useState(initialCount);
   // Board Motion: the heart pops only when the viewer likes it, not for posts that arrive liked
@@ -27,8 +29,20 @@ export function LikeButton({ path, liked: initialLiked, count: initialCount, siz
       setCount((n) => n - (on ? 1 : -1));
     },
   });
+  const set = (on: boolean) => {
+    if (on === liked || like.isPending) return;
+    setPlayed(true);
+    like.mutate(on);
+  };
+  return { liked, count, played, set };
+}
+
+export function LikeButton({ path, liked: initialLiked, count: initialCount, size = 20, showZero, state }: { path: string; liked: boolean; count: number; size?: number; showZero?: boolean; state?: LikeState }) {
+  const t = useT();
+  const own = useLikeState(path, initialLiked, initialCount);
+  const { liked, count, played, set } = state ?? own;
   return (
-    <button type="button" className={played ? "post__action post__action--like is-played" : "post__action post__action--like"} aria-label={t(liked ? "post.unlike" : "post.like")} aria-pressed={liked} onClick={() => (setPlayed(true), like.mutate(!liked))}>
+    <button type="button" className={played ? "post__action post__action--like is-played" : "post__action post__action--like"} aria-label={t(liked ? "post.unlike" : "post.like")} aria-pressed={liked} onClick={() => set(!liked)}>
       <Icon name="heart" size={size} filled={liked} />
       {count || showZero ? <span key={played ? count : undefined} className="post__count">{compactNumber(Math.max(0, count))}</span> : null}
     </button>
