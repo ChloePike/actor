@@ -315,7 +315,12 @@ add `seriesPrice`: unlock episode 0 buys the whole series at full price.
   entries (`chart_hidden`, characters/rising/drama); drama shelf categories (config `drama.categories`, assignments in
   `drama_categories`; curated, separate from a series' own genre).
 - Drama Theater tab: `GET /drama/sections` (featured, continue watching from the UserHub `watching` table, new
-  releases, categories); creator analytics `GET /drama/series/:id/analytics` on the studio series page.
+  releases, categories), the weekly top 3, and the shelf by genre (`GET /drama/shelf?genre=`). Weekly chart
+  (`GET /drama/chart`, `/drama/chart`): CounterShard episode plays also bump `series.views` and
+  `series_views_daily` (content/0030); the 10-minute cron sums the last 7 UTC days into `series.week_views`.
+  Series page: cast, plays and followers, resume episode (`watching`); unlocking opens an option sheet. The studio
+  list shows this UTC month's unlock earnings per series (ledger by ref); creator analytics
+  `GET /drama/series/:id/analytics` is its own screen, `/studio/drama/:id/stats`.
 - Subscriptions list and summary, tip ledger (fee and net per tip).
 - System: staff roles (any of the four; no self-change), announcements (banner in the web app, audience and
   locale filters), copy overrides (`copy_overrides`, merged over the bundled catalog by the web app through

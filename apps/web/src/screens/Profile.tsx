@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { AccountActions, shareLink, useBlockToggle } from "../components/AccountActions.tsx";
 import { FollowButton } from "../components/AccountRow.tsx";
-import { SeriesSearchRow } from "../components/Explore.tsx";
+import { SeriesListRow } from "../components/Series.tsx";
 import { HighlightsRow } from "../components/Highlights.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { PostList } from "../components/PostList.tsx";
@@ -153,7 +153,7 @@ function ProfileTab({ p, tab }: { p: ProfileView; tab: TabKey }) {
   if (tab === "drama") {
     return (
       <PagedList<SeriesView> queryKey={["profile", u, "series"]} path={`/accounts/u/${u}/series`} skeleton={<ListSkeleton lines={3} avatar={72} />} empty={<Empty icon="shorts" title="profile.empty.drama" />}>
-        {(s) => <SeriesSearchRow key={s.id} series={s} />}
+        {(s) => <SeriesListRow key={s.id} series={s} />}
       </PagedList>
     );
   }

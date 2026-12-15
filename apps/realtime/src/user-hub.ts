@@ -495,6 +495,11 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     this.sql.exec(`DELETE FROM watching WHERE series_id IN (SELECT series_id FROM watching ORDER BY updated_at DESC LIMIT -1 OFFSET ${WATCHING_CAP})`);
   }
 
+  watchLast(seriesId: string): number | null {
+    const r = this.sql.exec("SELECT episode FROM watching WHERE series_id = ?", seriesId).toArray()[0];
+    return r ? (r.episode as number) : null;
+  }
+
   watchRecent(limit: number): Array<{ seriesId: string; episode: number; at: number }> {
     return this.sql.exec("SELECT series_id, episode, updated_at FROM watching ORDER BY updated_at DESC LIMIT ?", limit).toArray().map((r) => ({ seriesId: r.series_id as string, episode: r.episode as number, at: r.updated_at as number }));
   }

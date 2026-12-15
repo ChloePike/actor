@@ -54,12 +54,23 @@ function target(key: string): { sql: string; id: string } {
   return { sql: "SELECT likes, replies, reposts, views FROM posts WHERE id = ?", id: key };
 }
 
-function flush(db: D1Database, r: { post_id: string } & Record<Field, number>): D1PreparedStatement {
+function flush(db: D1Database, r: { post_id: string } & Record<Field, number>): D1PreparedStatement[] {
   if (r.post_id.startsWith(EPISODE)) {
-    return db.prepare("UPDATE episodes SET likes = MAX(likes + ?, 0), comments = MAX(comments + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.views, r.post_id.slice(EPISODE.length));
+    const id = r.post_id.slice(EPISODE.length);
+    const out = [db.prepare("UPDATE episodes SET likes = MAX(likes + ?, 0), comments = MAX(comments + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.views, id)];
+    // Plays also count for the series: its total and the day's row of the weekly chart (content/0030)
+    if (r.views > 0) {
+      out.push(
+        db.prepare("UPDATE series SET views = views + ? WHERE id = (SELECT series_id FROM episodes WHERE id = ?)").bind(r.views, id),
+        db
+          .prepare("INSERT INTO series_views_daily (series_id, day, views) SELECT series_id, ?, ? FROM episodes WHERE id = ? ON CONFLICT(series_id, day) DO UPDATE SET views = views + excluded.views")
+          .bind(Math.floor(Date.now() / 86_400_000), r.views, id),
+      );
+    }
+    return out;
   }
-  if (r.post_id.startsWith(COMMENT)) return db.prepare("UPDATE episode_comments SET likes = MAX(likes + ?, 0) WHERE id = ?").bind(r.likes, r.post_id.slice(COMMENT.length));
-  return db.prepare("UPDATE posts SET likes = MAX(likes + ?, 0), replies = MAX(replies + ?, 0), reposts = MAX(reposts + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.reposts, r.views, r.post_id);
+  if (r.post_id.startsWith(COMMENT)) return [db.prepare("UPDATE episode_comments SET likes = MAX(likes + ?, 0) WHERE id = ?").bind(r.likes, r.post_id.slice(COMMENT.length))];
+  return [db.prepare("UPDATE posts SET likes = MAX(likes + ?, 0), replies = MAX(replies + ?, 0), reposts = MAX(reposts + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.reposts, r.views, r.post_id)];
 }
 
 function statFlush(db: D1Database, key: string, n: number): D1PreparedStatement {
@@ -99,7 +110,7 @@ export class CounterShard extends DurableObject<RealtimeEnv> {
     if (!rows.length) return;
     // Three databases, one batch each: each group's deltas are subtracted only once its own batch succeeded.
     const groups: Array<[D1Database, typeof rows, (db: D1Database, r: (typeof rows)[number]) => D1PreparedStatement[]]> = [
-      [this.env.DB_CONTENT, rows.filter((r) => !r.post_id.startsWith(BOOST) && !r.post_id.startsWith(STAT) && !r.post_id.startsWith(CHATS)), (db, r) => [flush(db, r)]],
+      [this.env.DB_CONTENT, rows.filter((r) => !r.post_id.startsWith(BOOST) && !r.post_id.startsWith(STAT) && !r.post_id.startsWith(CHATS)), flush],
       [this.env.DB_COMMERCE, rows.filter((r) => r.post_id.startsWith(BOOST) || r.post_id.startsWith(CHATS)), (db, r) => (r.post_id.startsWith(CHATS) ? flushChats(db, r) : flushBoost(db, r))],
       [this.env.DB_CORE, rows.filter((r) => r.post_id.startsWith(STAT)), (db, r) => [statFlush(db, r.post_id, r.views)]],
     ];

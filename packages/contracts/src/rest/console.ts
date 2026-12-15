@@ -198,8 +198,8 @@ export const SetSeriesCategories = v.object({ categories: v.pipe(v.array(v.pipe(
 /** GET /drama/sections: the Theater tab above the full ranking */
 export interface DramaShelfSections {
   featured: SeriesCard[];
-  /** Series the viewer watched recently, with the episode to resume; empty when signed out */
-  continueWatching: Array<{ series: SeriesCard; episode: number }>;
+  /** Series the viewer watched recently: the last episode played to the end and the one to resume; empty when signed out */
+  continueWatching: Array<{ series: SeriesCard; watched: number; episode: number }>;
   newReleases: SeriesCard[];
   categories: Array<{ key: string; name: string; items: SeriesCard[] }>;
 }
@@ -212,6 +212,8 @@ export interface SeriesAnalytics {
   followers: number;
   revenue: { episodes: number; wholeSeries: number; tips: number };
   unlocks: number;
+  /** Distinct viewers holding an open unlock */
+  payers: number;
   episodes: Array<{ idx: number; title: string; views: number; likes: number; comments: number; unlocks: number; points: number; retention: number | null }>;
 }
 

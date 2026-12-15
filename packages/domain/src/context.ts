@@ -17,6 +17,8 @@ export interface RealtimePort {
   watching?: {
     record(accountId: string, seriesId: string, episode: number, at: number): Promise<void>;
     recent(accountId: string, limit: number): Promise<Array<{ seriesId: string; episode: number; at: number }>>;
+    /** Last episode of the series the account played to the end, null if none is kept */
+    last(accountId: string, seriesId: string): Promise<number | null>;
   };
 }
 

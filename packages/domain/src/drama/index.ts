@@ -142,7 +142,8 @@ export async function mine(ctx: Ctx, ownerId: string, cursor: string | undefined
   );
   const page = rows.slice(0, limit);
   const ids = page.map((r) => r.id);
-  const [leads, counts] = await Promise.all([
+  const month = new Date(ctx.now);
+  const [leads, counts, cast, earned] = await Promise.all([
     accounts.summaries(ctx, page.map((r) => r.lead_id)),
     ids.length
       ? many<{ series_id: string; delivered: number; next_at: number | null }>(
@@ -153,8 +154,13 @@ export async function mine(ctx: Ctx, ownerId: string, cursor: string | undefined
           ...ids,
         )
       : Promise.resolve([]),
+    ids.length
+      ? many<{ series_id: string; n: number }>(db, `SELECT series_id, COUNT(*) AS n FROM series_cast WHERE series_id IN (${placeholders(ids.length)}) AND role = 'supporting' GROUP BY series_id`, ...ids)
+      : Promise.resolve([]),
+    commerce.seriesEarnings(ctx, ownerId, ids, Date.UTC(month.getUTCFullYear(), month.getUTCMonth(), 1)),
   ]);
   const bySeries = new Map(counts.map((r) => [r.series_id, r]));
+  const supporting = new Map(cast.map((r) => [r.series_id, r.n]));
   const last = page[page.length - 1];
   return {
     items: page.map((r) => {
@@ -172,6 +178,8 @@ export async function mine(ctx: Ctx, ownerId: string, cursor: string | undefined
         pricing: JSON.parse(r.pricing) as Pricing,
         cadence: r.cadence,
         nextEpisodeAt: n?.next_at ?? null,
+        supporting: supporting.get(r.id) ?? 0,
+        monthEarnings: earned.get(r.id) ?? 0,
       };
     }),
     next: rows.length > limit && last ? encodeCursor([last.id]) : null,
@@ -266,8 +274,25 @@ export async function follow(ctx: Ctx, accountId: string, seriesId: string, on: 
   }
 }
 
-interface SeriesRow { id: string; title: string; synopsis: string; cover_key: string | null; lead_id: string; owner_id: string; episodes: number; pricing: string; nsfw: number; score: number; last_episode_at: number | null }
-const SERIES_COLS = "id, title, synopsis, cover_key, lead_id, owner_id, episodes, pricing, nsfw, score, last_episode_at";
+interface SeriesRow {
+  id: string;
+  title: string;
+  synopsis: string;
+  cover_key: string | null;
+  lead_id: string;
+  owner_id: string;
+  episodes: number;
+  planned_episodes: number | null;
+  genre: DramaGenre | null;
+  status: SeriesStatus;
+  views: number;
+  week_views: number;
+  pricing: string;
+  nsfw: number;
+  score: number;
+  last_episode_at: number | null;
+}
+const SERIES_COLS = "id, title, synopsis, cover_key, lead_id, owner_id, episodes, planned_episodes, genre, status, views, week_views, pricing, nsfw, score, last_episode_at";
 
 interface EpisodeRow { id: string; idx: number; title: string; hls_key: string | null; poster_key: string | null; likes: number; comments: number }
 const EPISODE_COLS = "id, idx, title, hls_key, poster_key, likes, comments";
@@ -283,6 +308,10 @@ async function toCards(ctx: Ctx, rows: SeriesRow[], leads?: Map<string, AccountS
       cover: r.cover_key ? ctx.media.publicUrl(r.cover_key) : null,
       lead: { id: r.lead_id, username: lead?.username ?? "", displayName: lead?.displayName ?? "" },
       episodes: r.episodes,
+      plannedEpisodes: r.planned_episodes,
+      genre: r.genre,
+      status: r.status,
+      views: r.views,
       pricing: JSON.parse(r.pricing) as Pricing,
       nsfw: r.nsfw === 1,
     };
@@ -310,14 +339,19 @@ async function forViewer(ctx: Ctx, rows: SeriesRow[], browsing: boolean): Promis
   return rows.filter((r) => !vis.hidden.has(r.lead_id) && !(browsing && vis.filtered.has(r.lead_id)));
 }
 
-/** Visible series by score, filtered for the viewer. Cursor = (score, id) of the last row read, so pages can come back short. */
-async function byScore(ctx: Ctx, cursor: string | undefined, limit: number): Promise<{ rows: SeriesRow[]; next: string | null }> {
+/**
+ * Visible series by score, all or one genre, filtered for the viewer. Cursor = (score, id) of the last row read, so
+ * pages can come back short.
+ */
+async function byScore(ctx: Ctx, cursor: string | undefined, limit: number, genre?: DramaGenre): Promise<{ rows: SeriesRow[]; next: string | null }> {
   const c = decodeCursor(cursor);
   const rows = await many<SeriesRow>(
     ctx.db.get("content"),
-    `SELECT ${SERIES_COLS} FROM series INDEXED BY series_rank
-      WHERE status IN ('ongoing', 'completed') ${c ? "AND (score, id) < (?, ?)" : ""} ORDER BY score DESC, id DESC LIMIT ?`,
-    ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
+    `SELECT ${SERIES_COLS} FROM series INDEXED BY ${genre ? "series_genre_rank" : "series_rank"}
+      WHERE status IN ('ongoing', 'completed') ${genre ? "AND genre = ?" : ""} ${c ? "AND (score, id) < (?, ?)" : ""} ORDER BY score DESC, id DESC LIMIT ?`,
+    ...(genre ? [genre] : []),
+    ...(c ? [Number(c[0]), c[1]] : []),
+    limit + 1,
   );
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
@@ -342,10 +376,27 @@ export async function newReleases(ctx: Ctx, limit: number): Promise<SeriesCard[]
   return toCards(ctx, (await forViewer(ctx, rows, true)).slice(0, limit));
 }
 
-/** Shelf (theater tab), by score, with the viewer's follow state */
-export async function shelf(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<SeriesView>> {
-  const { rows, next } = await byScore(ctx, cursor, limit);
+/** Shelf (theater tab), by score, all or one genre, with the viewer's follow state */
+export async function shelf(ctx: Ctx, cursor: string | undefined, limit: number, genre?: DramaGenre): Promise<Page<SeriesView>> {
+  const { rows, next } = await byScore(ctx, cursor, limit, genre);
   return { items: await toViews(ctx, rows), next };
+}
+
+/**
+ * Weekly chart: visible series by episode plays over the last 7 days (series.week_views, kept by the 10-minute cron),
+ * with the viewer's follow state. Cursor = (week_views, id) of the last row read.
+ */
+export async function weeklyChart(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<SeriesView>> {
+  const c = decodeCursor(cursor);
+  const rows = await many<SeriesRow>(
+    ctx.db.get("content"),
+    `SELECT ${SERIES_COLS} FROM series INDEXED BY series_week
+      WHERE status IN ('ongoing', 'completed') AND week_views > 0 ${c ? "AND (week_views, id) < (?, ?)" : ""} ORDER BY week_views DESC, id DESC LIMIT ?`,
+    ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return { items: await toViews(ctx, await forViewer(ctx, page, true)), next: rows.length > limit && last ? encodeCursor([last.week_views, last.id]) : null };
 }
 
 /**
@@ -380,7 +431,7 @@ export async function ranking(ctx: Ctx, cursor: string | undefined, limit: numbe
 export async function following(ctx: Ctx, accountId: string): Promise<SeriesView[]> {
   const rows = await many<SeriesRow>(
     ctx.db.get("content"),
-    `SELECT s.id, s.title, s.synopsis, s.cover_key, s.lead_id, s.owner_id, s.episodes, s.pricing, s.nsfw, s.score, s.last_episode_at
+    `SELECT ${SERIES_COLS.split(", ").map((col) => `s.${col}`).join(", ")}
        FROM series_follows f JOIN series s ON s.id = f.series_id
       WHERE f.account_id = ? AND s.status IN ('ongoing', 'completed') ORDER BY s.last_episode_at DESC LIMIT 100`,
     accountId,
@@ -429,31 +480,47 @@ async function viewerUnlocked(ctx: Ctx, seriesId: string, pricing: Pricing, idx:
  */
 export async function series(ctx: Ctx, id: string, opts: { draftsFor?: string } = {}): Promise<SeriesDetail | null> {
   const db = ctx.db.get("content");
-  const row = await one<SeriesRow & { cadence: DramaCadence | null; genre: DramaGenre | null; planned_episodes: number | null; status: SeriesStatus }>(
-    db,
-    `SELECT ${SERIES_COLS}, cadence, genre, planned_episodes, status FROM series WHERE id = ? AND status <> 'removed'`,
-    id,
-  );
+  const row = await one<SeriesRow & { cadence: DramaCadence | null; followers: number }>(db, `SELECT ${SERIES_COLS}, cadence, followers FROM series WHERE id = ? AND status <> 'removed'`, id);
   if (!row || !(await forViewer(ctx, [row], false)).length) return null;
   if (row.status === "draft" && row.owner_id !== ctx.viewer?.id && !(opts.draftsFor && (await accounts.canManage(ctx, opts.draftsFor, row.lead_id)))) return null;
   const viewer = ctx.viewer?.id;
   const pricing = JSON.parse(row.pricing) as Pricing;
-  const [[view], eps, next, tippable, seriesUnlocked] = await Promise.all([
+  const [[view], eps, next, tippable, seriesUnlocked, castRows, watched] = await Promise.all([
     toViews(ctx, [row]),
     many<EpisodeRow>(db, `SELECT ${EPISODE_COLS} FROM episodes WHERE series_id = ? AND status = 'published' ORDER BY idx`, id),
     one<{ idx: number; publish_at: number }>(db, "SELECT idx, publish_at FROM episodes WHERE series_id = ? AND status = 'ready' AND publish_at > ? ORDER BY publish_at LIMIT 1", id, ctx.now),
     creator.approvedAmong(ctx, [row.owner_id]),
     viewer && seriesPriceOf(pricing) !== null ? commerce.hasUnlocked(ctx, viewer, id, 0) : Promise.resolve(false),
+    many<{ character_id: string }>(db, "SELECT character_id FROM series_cast WHERE series_id = ? AND role = 'supporting' LIMIT 10", id),
+    viewer && ctx.realtime.watching ? ctx.realtime.watching.last(viewer, id) : Promise.resolve(null),
   ]);
-  const [liked, [tipperFree]] = await Promise.all([likedByViewer(ctx, eps.map((e) => e.id)), tippersFree(ctx, ctx.viewer?.id, [{ pricing, owner_id: row.owner_id, lead_id: row.lead_id }])]);
+  // Supporting Characters the viewer may not see are left out of the cast
+  const supportingIds = castRows.map((r) => r.character_id);
+  const vis = supportingIds.length ? await graph.visibility(ctx, supportingIds) : null;
+  const [liked, [tipperFree], people] = await Promise.all([
+    likedByViewer(ctx, eps.map((e) => e.id)),
+    tippersFree(ctx, ctx.viewer?.id, [{ pricing, owner_id: row.owner_id, lead_id: row.lead_id }]),
+    accounts.summaries(ctx, [row.lead_id, row.owner_id, ...supportingIds.filter((x) => !vis?.hidden.has(x))]),
+  ]);
   const episodeList = await Promise.all(eps.map(async (e) => episodeView(ctx, e, priceOf(pricing, e.idx).price, seriesUnlocked || (await viewerUnlocked(ctx, id, pricing, e.idx, tipperFree!)), liked.has(e.id))));
+  const lead = people.get(row.lead_id);
+  const cast = [
+    ...(lead ? [{ account: lead, role: "lead" as const }] : []),
+    ...supportingIds.flatMap((x) => {
+      const a = !vis?.hidden.has(x) && people.get(x);
+      return a ? [{ account: a, role: "supporting" as const }] : [];
+    }),
+  ];
+  const latest = eps[eps.length - 1]?.idx ?? 0;
   return {
     ...view!,
     episodeList,
     cadence: row.cadence,
-    genre: row.genre,
-    plannedEpisodes: row.planned_episodes,
-    status: row.status,
+    followers: row.followers,
+    cast,
+    owner: { id: row.owner_id, username: people.get(row.owner_id)?.username ?? "" },
+    // Resume at the next episode unless the last one watched was the latest
+    resumeEpisode: watched === null || !latest ? null : Math.min(watched + 1, latest),
     seriesUnlocked,
     nextEpisode: next ? { idx: next.idx, at: next.publish_at } : null,
     tippable: tippable.has(row.owner_id),

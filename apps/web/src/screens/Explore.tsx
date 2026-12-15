@@ -6,7 +6,8 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { FollowButton } from "../components/AccountRow.tsx";
 import { PostGrid } from "../components/ProfileParts.tsx";
-import { AccountCardRow, SeriesRankRow, SeriesSearchRow, TopicRow } from "../components/Explore.tsx";
+import { AccountCardRow, SeriesRankRow, TopicRow } from "../components/Explore.tsx";
+import { SeriesListRow } from "../components/Series.tsx";
 import { FeaturedExplore } from "../components/Featured.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { PostCard, PostSkeleton } from "../components/Post.tsx";
@@ -194,7 +195,11 @@ function SearchResults({ q, tab, onTab }: { q: string; tab: number; onTab: (i: n
   const tags = wantTopics ? topics.data?.items ?? [] : [];
   if (!accounts.length && !shows.length && !found.length && !tags.length) {
     return (
-      <EmptyState icon="search" title={t("explore.noResultsFor", { q })} text={t("explore.noResultsText")}>
+      <EmptyState
+        icon="search"
+        title={tab === DRAMA ? t("explore.noResultsDrama") : t("explore.noResultsFor", { q })}
+        text={tab === DRAMA ? t("explore.noResultsDramaText") : t("explore.noResultsText")}
+      >
         {tab === DRAMA ? <Button variant="secondary" onClick={() => navigate("/drama", { state: { tab: "shelf" } })}>{t("explore.searchDramaBrowse")}</Button> : null}
       </EmptyState>
     );
@@ -222,7 +227,7 @@ function SearchResults({ q, tab, onTab }: { q: string; tab: number; onTab: (i: n
       {shows.length ? (
         <section>
           {head("explore.section.drama", shows.length === TOP_SERIES ? DRAMA : null)}
-          {shows.map((s) => <SeriesSearchRow key={s.id} series={s} />)}
+          {shows.map((s) => <SeriesListRow key={s.id} series={s} />)}
           {tab === TOP ? <div className="explore-sep" /> : null}
         </section>
       ) : null}

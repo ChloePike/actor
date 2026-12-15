@@ -1,7 +1,7 @@
 import type { DramaCadence, PointsBalance, SeriesDetail, SeriesView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Button, Icon, Points, Skeleton, type IconName } from "@app/ui";
+import { Button, Icon, Points, Sheet, Skeleton, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
@@ -83,69 +83,136 @@ export function LoadFailed({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-/**
- * Locked episode: per-episode or whole-series unlock, depending on the creator's pricing. Per-episode pricing with a
- * series price offers both.
- */
-export function UnlockPanel({ seriesId, pricing, idx, price, onUnlocked }: { seriesId: string; pricing: SeriesView["pricing"]; idx: number; price: number; onUnlocked: () => void }) {
-  const t = useT();
-  const qc = useQueryClient();
-  const seriesPrice = pricing.mode === "free" ? undefined : pricing.seriesPrice;
-  const unlock = useMutation({
-    mutationFn: (whole: boolean) => api(`/drama/series/${seriesId}/unlock`, { method: "POST", body: { episode: whole ? 0 : idx } }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["points"] });
-      void qc.invalidateQueries({ queryKey: ["series", seriesId] });
-      onUnlocked();
-    },
+/** A template with `{name}` placeholders rendered as point amounts */
+function withPoints(template: string, values: Record<string, number>): React.ReactNode {
+  return template.split(/(\{\w+\})/).map((part, i) => {
+    const v = /^\{(\w+)\}$/.exec(part)?.[1];
+    return v !== undefined && values[v] !== undefined ? <Points key={i} value={values[v]} size={14} /> : part;
   });
-  const wholeAttempt = pricing.mode === "series_only" || unlock.variables === true;
-  if (unlock.error instanceof ApiError && unlock.error.code === "payment_required") {
-    return <NoPoints idx={idx} whole={wholeAttempt} price={wholeAttempt ? (seriesPrice ?? price) : price} onDismiss={() => unlock.reset()} />;
-  }
-  const error = unlock.error ? (unlock.error instanceof ApiError ? t(unlock.error.messageKey) : t("common.error.title")) : null;
+}
+
+type UnlockSeries = Pick<SeriesView, "id" | "pricing" | "episodes" | "plannedEpisodes">;
+type UnlockChoice = "episode" | "series";
+
+/**
+ * Locked episode (board DramaLocked): per-episode or whole-series unlock, depending on the creator's pricing. Either
+ * button opens the option sheet with that option chosen.
+ */
+export function UnlockPanel({ series, idx, price, onUnlocked }: { series: UnlockSeries; idx: number; price: number; onUnlocked: () => void }) {
+  const t = useT();
+  const [sheet, setSheet] = useState<UnlockChoice | null>(null);
+  const { pricing } = series;
+  const seriesPrice = pricing.mode === "free" ? undefined : pricing.seriesPrice;
   return (
-    <EpisodeOverlay
-      icon="lock"
-      title={t("drama.lockedTitle", { n: idx })}
-      text={pricing.mode === "per_episode" ? t("drama.lockedText.perEpisode", { n: pricing.freeEpisodes }) : t("drama.lockedText.series")}
-    >
-      {pricing.mode === "series_only" ? null : (
-        <Button disabled={unlock.isPending} onClick={() => unlock.mutate(false)}>
-          {t("drama.unlockEpisode", { n: idx })} · <Points value={price} />
-        </Button>
-      )}
-      {seriesPrice === undefined ? null : (
-        <Button variant={pricing.mode === "series_only" ? "primary" : "secondary"} disabled={unlock.isPending} onClick={() => unlock.mutate(true)}>
-          {t("drama.unlockSeries")} · <Points value={seriesPrice} />
-        </Button>
-      )}
-      {error ? <div role="alert" className="episode__overlay-text">{error}</div> : null}
-    </EpisodeOverlay>
+    <>
+      <EpisodeOverlay
+        icon="lock"
+        title={t("drama.lockedTitle", { n: idx })}
+        text={pricing.mode === "per_episode" ? withPoints(t(seriesPrice === undefined ? "drama.lockedText.perEpisode" : "drama.lockedText.perEpisodeOrSeries", { n: pricing.freeEpisodes }), { price }) : t("drama.lockedText.series")}
+      >
+        {pricing.mode === "series_only" ? null : (
+          <Button onClick={() => setSheet("episode")}>
+            {t("drama.unlockEpisode", { n: idx })} · <Points value={price} />
+          </Button>
+        )}
+        {seriesPrice === undefined ? null : (
+          <Button variant={pricing.mode === "series_only" ? "primary" : "secondary"} onClick={() => setSheet("series")}>
+            {t("drama.unlockSeries")} · <Points value={seriesPrice} />
+          </Button>
+        )}
+      </EpisodeOverlay>
+      {sheet ? <UnlockSheet series={series} episode={pricing.mode === "series_only" ? null : { idx, price }} initial={sheet} onClose={() => setSheet(null)} onUnlocked={onUnlocked} /> : null}
+    </>
   );
 }
 
-/** Unlock refused for a short balance: how much is missing, with a way to top up. */
-function NoPoints({ idx, whole, price, onDismiss }: { idx: number; whole: boolean; price: number; onDismiss: () => void }) {
+/**
+ * Board DramaUnlock: this episode or the whole series, with the balance, then confirm. `episode` null offers the
+ * whole series only (the series page, series-only pricing). A short balance turns the sheet into board
+ * DramaUnlockNoPoints.
+ */
+export function UnlockSheet({ series, episode, initial, onClose, onUnlocked }: {
+  series: UnlockSeries;
+  episode: { idx: number; price: number } | null;
+  initial: UnlockChoice;
+  onClose: () => void;
+  onUnlocked: () => void;
+}) {
   const t = useT();
+  const qc = useQueryClient();
   const navigate = useNavigate();
+  const { pricing } = series;
+  const seriesPrice = pricing.mode === "free" ? undefined : pricing.seriesPrice;
+  const [choice, setChoice] = useState<UnlockChoice>(episode ? initial : "series");
   const balance = useApi<PointsBalance>(["points"], "/me/points");
+  const unlock = useMutation({
+    mutationFn: (c: UnlockChoice) => api(`/drama/series/${series.id}/unlock`, { method: "POST", body: { episode: c === "series" || !episode ? 0 : episode.idx } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["points"] });
+      void qc.invalidateQueries({ queryKey: ["series", series.id] });
+      onClose();
+      onUnlocked();
+    },
+  });
+  const price = choice === "series" ? (seriesPrice ?? 0) : (episode?.price ?? 0);
   const have = balance.data?.balance;
+
+  if (unlock.error instanceof ApiError && unlock.error.code === "payment_required") {
+    const vars = { price, balance: have ?? 0, short: Math.max(price - (have ?? 0), 0) };
+    return (
+      <Sheet title={t("drama.noPoints.title")} onClose={onClose}>
+        <div className="unlock-sheet__text">
+          {withPoints(t(choice === "series" ? "drama.noPoints.textSeries" : "drama.noPoints.text", { n: episode?.idx ?? 0 }), vars)}
+        </div>
+        <div className="unlock-sheet__actions">
+          <Button onClick={() => navigate("/points")}>{t("drama.noPoints.topup")}</Button>
+          <Button variant="secondary" onClick={onClose}>{t("drama.noPoints.later")}</Button>
+        </div>
+      </Sheet>
+    );
+  }
+
+  // Per-episode pricing: what the episodes still to unlock would cost one by one, over the planned length if known
+  const total = Math.max(series.episodes, series.plannedEpisodes ?? 0);
+  const saving = pricing.mode === "per_episode" && seriesPrice !== undefined ? (total - pricing.freeEpisodes) * pricing.pricePerEpisode - seriesPrice : 0;
+  const option = (c: UnlockChoice, title: string, hint: React.ReactNode, amount: number) => (
+    <label className={`unlock-option${choice === c ? " unlock-option--on" : ""}`}>
+      <input type="radio" name="unlock" className="unlock-option__input" checked={choice === c} onChange={() => setChoice(c)} />
+      <span className="unlock-option__text">
+        <span className="unlock-option__title">{title}</span>
+        <span className="unlock-option__hint">{hint}</span>
+      </span>
+      <span className="unlock-option__price"><Points value={amount} /></span>
+      <span className="unlock-option__radio" aria-hidden />
+    </label>
+  );
+  const error = unlock.error ? (unlock.error instanceof ApiError ? t(unlock.error.messageKey) : t("common.error.title")) : null;
   return (
-    <EpisodeOverlay
-      icon="points"
-      title={t("drama.noPoints.title")}
-      text={
-        have === undefined ? (
-          <Skeleton width={200} />
-        ) : (
-          t(whole ? "drama.noPoints.textSeries" : "drama.noPoints.text", { n: idx, price, balance: have, short: Math.max(price - have, 0) })
-        )
-      }
-    >
-      <Button onClick={() => navigate("/points")}>{t("drama.noPoints.topup")}</Button>
-      <Button variant="secondary" onClick={onDismiss}>{t("drama.noPoints.later")}</Button>
-    </EpisodeOverlay>
+    <Sheet title={t("drama.unlock.title")} onClose={onClose}>
+      <div className="unlock-sheet" role="radiogroup" aria-label={t("drama.unlock.title")}>
+        {episode ? option("episode", t("drama.unlockEpisode", { n: episode.idx }), t("drama.unlock.episodeHint"), episode.price) : null}
+        {seriesPrice === undefined
+          ? null
+          : option(
+              "series",
+              t("drama.unlockSeries"),
+              <>
+                {t("drama.unlock.seriesHint", { n: series.episodes })}
+                {saving > 0 ? withPoints(t("drama.unlock.saving"), { price: saving }) : null}
+              </>,
+              seriesPrice,
+            )}
+        <div className="unlock-sheet__note">
+          {have === undefined ? <Skeleton width={160} /> : withPoints(t("drama.unlock.balance"), { balance: have })}
+        </div>
+      </div>
+      {error ? <div role="alert" className="unlock-sheet__text">{error}</div> : null}
+      <div className="unlock-sheet__actions">
+        <Button disabled={unlock.isPending} onClick={() => unlock.mutate(choice)}>
+          {t("drama.unlock.confirm")} · <Points value={price} />
+        </Button>
+      </div>
+    </Sheet>
   );
 }
 
