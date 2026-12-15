@@ -1,6 +1,6 @@
 import { expect, test } from "../support/fixtures.ts";
 import { exact, t } from "../support/i18n.ts";
-import { libraryImage } from "../support/seed.ts";
+import { ensurePoints, libraryImage } from "../support/seed.ts";
 import { sheet } from "../support/ui.ts";
 
 test.describe("post actions", () => {
@@ -140,7 +140,8 @@ test.describe("post actions", () => {
 
   test("a tap on a picture opens the viewer, a double-tap likes the post", async ({ as, user, uniq }) => {
     const me = await user("reader");
-    const author = await user("author");
+    const author = await user("pictured");
+    await ensurePoints(author, 10);
     const text = `picture ${uniq("p")}`;
     const { id } = await author.api<{ id: string }>("POST", "/posts", { text, media: [await libraryImage(author)] });
     const page = await as(me);
