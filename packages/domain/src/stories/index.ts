@@ -1,6 +1,6 @@
-import type { MediaView, StoryQuotaView, StoryReelView, StoryRingView, StoryView } from "@app/contracts";
-import { AppError, newId } from "@app/core";
-import { batch, many, one, placeholders, run, stmt } from "@app/db";
+import type { MediaView, Page, StoryQuotaView, StoryReelView, StoryRingView, StoryView, StoryViewerView } from "@app/contracts";
+import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
+import { batch, many, one, placeholders, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { TierEntitlements } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
@@ -28,26 +28,37 @@ export async function quota(ctx: Ctx, authorId: string): Promise<StoryQuotaView>
   return { limit: tiers[String(ctx.viewer?.tier ?? 0)]?.storiesPerDay ?? 1, used: used?.n ?? 0, ttlHours };
 }
 
-/** Post a story, limited per day by subscription tier (free tier: 1). */
+/**
+ * Post a story, limited per day by subscription tier (free tier: 1). The upload is claimed for this Story in the
+ * media registry, so a key that was not issued to the actor, or that another Story already uses, is refused.
+ */
 export async function create(ctx: Ctx, actorId: string, input: { authorId: string; media: Omit<StoredMedia, "hls" | "poster">; nsfw: boolean }): Promise<string> {
   if (!(await accounts.canManage(ctx, actorId, input.authorId))) throw new AppError("forbidden");
   // Upload keys are namespaced by uploader (see media.requestUpload); only your own uploads can be posted.
   if (!input.media.key.startsWith(`u/${actorId}/`)) throw new AppError("forbidden");
+  const { key, kind, width, height, durationMs } = input.media;
+  // The client's duration is only a first check; the transcode job enforces the cap on the real duration.
+  const maxSeconds = await ctx.config.get<number>("story.max_video_seconds", 60);
+  if (kind === "video" && durationMs !== undefined && durationMs > maxSeconds * 1000) throw new AppError("story_video_too_long", undefined, { seconds: maxSeconds });
   const q = await quota(ctx, input.authorId);
   if (q.used >= q.limit) throw new AppError("story_limit", "daily story limit reached", { limit: q.limit });
   const id = newId(ctx.now);
-  const { key, kind, width, height, durationMs } = input.media;
-  await run(
-    ctx.db.get("content"),
-    "INSERT INTO stories (id, author_id, posted_by, media, nsfw, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    id,
-    input.authorId,
-    actorId === input.authorId ? null : actorId,
-    JSON.stringify({ key, kind, width, height, durationMs }),
-    input.nsfw ? 1 : 0,
-    ctx.now + q.ttlHours * 3600_000,
-    ctx.now,
-  );
+  const db = ctx.db.get("content");
+  const [, inserted] = await batch(db, [
+    stmt(db, "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = ? AND ref IS NULL", `story:${id}`, key, actorId, kind),
+    stmt(
+      db,
+      "INSERT INTO stories (id, author_id, posted_by, media, nsfw, expires_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE changes() = 1",
+      id,
+      input.authorId,
+      actorId === input.authorId ? null : actorId,
+      JSON.stringify({ key, kind, width, height, durationMs }),
+      input.nsfw ? 1 : 0,
+      ctx.now + q.ttlHours * 3600_000,
+      ctx.now,
+    ),
+  ]);
+  if (!inserted?.meta.changes) throw new AppError("media_in_use");
   return id;
 }
 
@@ -74,20 +85,46 @@ export async function rings(ctx: Ctx, followeeIds: string[]): Promise<StoryRingV
     .sort((a, b) => Number(b.unseen > 0) - Number(a.unseen > 0));
 }
 
+/**
+ * Whether the viewer may see the author's Stories: managers always; blocked viewers never; private accounts only
+ * their followers. null = hidden.
+ */
+async function access(ctx: Ctx, author: { id: string; is_private: number }): Promise<{ canManage: boolean } | null> {
+  const viewer = ctx.viewer?.id ?? "";
+  if (viewer && (await accounts.canManage(ctx, viewer, author.id))) return { canManage: true };
+  const [blocked, follows] = await Promise.all([
+    viewer ? one(ctx.db.get("core"), "SELECT 1 FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'", author.id, viewer) : null,
+    author.is_private ? one(ctx.db.get("core"), "SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?", viewer, author.id) : true,
+  ]);
+  return blocked || !follows ? null : { canManage: false };
+}
+
+/** Profile avatar ring: the author's live Stories and how many the viewer has not seen; null when there is nothing to show. */
+export async function ringOf(ctx: Ctx, author: { id: string; is_private: number }): Promise<{ total: number; unseen: number } | null> {
+  const [allowed, row] = await Promise.all([
+    access(ctx, author),
+    one<{ total: number; seen: number }>(
+      ctx.db.get("content"),
+      `SELECT COUNT(*) AS total, COUNT(v.viewer_id) AS seen
+         FROM stories s LEFT JOIN story_views v ON v.story_id = s.id AND v.viewer_id = ?
+        WHERE s.author_id = ? AND s.expires_at > ?`,
+      ctx.viewer?.id ?? "",
+      author.id,
+      ctx.now,
+    ),
+  ]);
+  if (!allowed || !row?.total) return null;
+  return { total: row.total, unseen: row.total - row.seen };
+}
+
 /** One account's live stories for the viewer, oldest first, with per-story seen state. */
 export async function reel(ctx: Ctx, username: string): Promise<StoryReelView> {
   const author = await accounts.byUsername(ctx, username);
   if (!author) throw new AppError("not_found");
+  const allowed = await access(ctx, author);
+  if (!allowed) throw new AppError("not_found");
+  const { canManage } = allowed;
   const viewer = ctx.viewer?.id ?? "";
-  const canManage = viewer ? await accounts.canManage(ctx, viewer, author.id) : false;
-  if (!canManage) {
-    // Blocked viewers see nothing; private accounts show stories to followers only.
-    const [blocked, follows] = await Promise.all([
-      one(ctx.db.get("core"), "SELECT 1 FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'", author.id, viewer),
-      author.is_private ? one(ctx.db.get("core"), "SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?", viewer, author.id) : Promise.resolve(true),
-    ]);
-    if (blocked || !follows) throw new AppError("not_found");
-  }
   const [summaries, rows] = await Promise.all([
     accounts.summaries(ctx, [author.id]),
     many<{ id: string; media: string; nsfw: number; views: number; created_at: number; seen: number }>(
@@ -137,10 +174,111 @@ export async function markSeen(ctx: Ctx, viewerId: string, storyId: string): Pro
   ]);
 }
 
-export async function remove(ctx: Ctx, actorId: string, storyId: string): Promise<void> {
+/** Who viewed a Story, most recent first; managers of the author only. The author's own view is left out. */
+export async function viewers(ctx: Ctx, actorId: string, storyId: string, cursor: string | undefined, limit: number): Promise<Page<StoryViewerView>> {
   const db = ctx.db.get("content");
   const s = await one<{ author_id: string }>(db, "SELECT author_id FROM stories WHERE id = ?", storyId);
   if (!s) throw new AppError("not_found");
   if (!(await accounts.canManage(ctx, actorId, s.author_id))) throw new AppError("forbidden");
-  await batch(db, [stmt(db, "DELETE FROM story_views WHERE story_id = ?", storyId), stmt(db, "DELETE FROM stories WHERE id = ?", storyId)]);
+  const c = decodeCursor(cursor);
+  const rows = await many<{ viewer_id: string; created_at: number }>(
+    db,
+    `SELECT viewer_id, created_at FROM story_views INDEXED BY story_views_recent
+      WHERE story_id = ? AND viewer_id <> ? ${c ? "AND (created_at, viewer_id) < (?, ?)" : ""}
+      ORDER BY created_at DESC, viewer_id DESC LIMIT ?`,
+    storyId,
+    s.author_id,
+    ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  const summaries = await accounts.summaries(ctx, page.map((r) => r.viewer_id));
+  return {
+    items: page.flatMap((r) => {
+      const account = summaries.get(r.viewer_id);
+      return account ? [{ account, viewedAt: new Date(r.created_at).toISOString() }] : [];
+    }),
+    next: rows.length > limit && last ? encodeCursor([last.created_at, last.viewer_id]) : null,
+  };
+}
+
+export async function remove(ctx: Ctx, actorId: string, storyId: string): Promise<void> {
+  const s = await one<{ author_id: string }>(ctx.db.get("content"), "SELECT author_id FROM stories WHERE id = ?", storyId);
+  if (!s) throw new AppError("not_found");
+  if (!(await accounts.canManage(ctx, actorId, s.author_id))) throw new AppError("forbidden");
+  await purge(ctx, [storyId]);
+}
+
+/** HLS output prefix of a video upload; the transcode job writes there */
+export function hlsPrefix(key: string): string {
+  return key.replace(/\.[a-z0-9]+$/, "") + "/hls";
+}
+
+/**
+ * Delete Stories with their views and the uploads they claimed, in one batch. The R2 objects (the upload and, for
+ * videos, its HLS output) are deleted by a media.delete job.
+ */
+export async function purge(ctx: Ctx, storyIds: string[]): Promise<void> {
+  if (!storyIds.length) return;
+  const db = ctx.db.get("content");
+  const ids = placeholders(storyIds.length);
+  const refs = storyIds.map((id) => `story:${id}`);
+  const media = await many<{ key: string; kind: string }>(db, `SELECT key, kind FROM media WHERE ref IN (${ids})`, ...refs);
+  await batch(db, [
+    stmt(db, `DELETE FROM story_views WHERE story_id IN (${ids})`, ...storyIds),
+    stmt(db, `DELETE FROM stories WHERE id IN (${ids})`, ...storyIds),
+    stmt(db, `DELETE FROM media WHERE ref IN (${ids})`, ...refs),
+  ]);
+  if (media.length) await ctx.jobs.dispatch({ type: "media.delete", keys: media.map((m) => m.key), prefixes: media.filter((m) => m.kind === "video").map((m) => `${hlsPrefix(m.key)}/`) });
+}
+
+/**
+ * Expiry sweep for the cron: purges Stories that expired more than a day ago (the reel already hides them; the grace
+ * keeps a slow transcode from writing into the prefix of a Story that is already gone). One call is one batch,
+ * sized by the stored view counts so it deletes roughly at most maxViews view rows; `more` tells the caller to loop.
+ */
+export async function sweepExpired(ctx: Ctx, opts: { maxStories?: number; maxViews?: number } = {}): Promise<{ purged: number; more: boolean }> {
+  const maxStories = opts.maxStories ?? 100;
+  const maxViews = opts.maxViews ?? 20_000;
+  const rows = await many<{ id: string; views: number }>(
+    ctx.db.get("content"),
+    "SELECT id, views FROM stories INDEXED BY stories_expiry WHERE expires_at < ? ORDER BY expires_at LIMIT ?",
+    ctx.now - DAY,
+    maxStories,
+  );
+  const ids: string[] = [];
+  let views = 0;
+  for (const r of rows) {
+    if (ids.length && views + r.views > maxViews) break;
+    ids.push(r.id);
+    views += r.views;
+  }
+  await purge(ctx, ids);
+  return { purged: ids.length, more: ids.length < rows.length || rows.length === maxStories };
+}
+
+/**
+ * Called once transcoding reports the real duration. A Story video over the cap is removed rather than trimmed:
+ * browsers without native HLS play the original upload, so trimming only the HLS output would not cap playback.
+ * The poster is told why. Returns whether the Story was removed.
+ */
+export async function enforceVideoCap(ctx: Ctx, storyId: string, durationMs: number): Promise<boolean> {
+  const maxSeconds = await ctx.config.get<number>("story.max_video_seconds", 60);
+  // One second of slack: the container's probe and the browser can round the same file differently.
+  if (durationMs <= maxSeconds * 1000 + 1000) return false;
+  const s = await one<{ author_id: string; posted_by: string | null }>(ctx.db.get("content"), "SELECT author_id, posted_by FROM stories WHERE id = ?", storyId);
+  if (!s) return false;
+  await purge(ctx, [storyId]);
+  await ctx.jobs.dispatch({ type: "notify", accountId: s.posted_by ?? s.author_id, kind: "story_too_long", actorId: "", subjectId: storyId });
+  return true;
+}
+
+/** The Story that claimed an upload, if any */
+export async function byMedia(ctx: Ctx, key: string): Promise<{ id: string; authorId: string; postedBy: string | null } | null> {
+  const s = await one<{ id: string; author_id: string; posted_by: string | null }>(
+    ctx.db.get("content"),
+    "SELECT s.id, s.author_id, s.posted_by FROM media m JOIN stories s ON s.id = substr(m.ref, 7) WHERE m.key = ? AND m.ref LIKE 'story:%'",
+    key,
+  );
+  return s && { id: s.id, authorId: s.author_id, postedBy: s.posted_by };
 }

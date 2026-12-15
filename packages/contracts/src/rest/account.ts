@@ -20,6 +20,8 @@ export interface ProfileView extends AccountSummary {
   isPrivate: boolean;
   viewer: { following: boolean; isSelf: boolean };
   createdAt: string;
+  /** Live Stories for the avatar ring (unseen = not yet seen by the viewer); null when none are visible */
+  stories: { total: number; unseen: number } | null;
 }
 
 /** GET /config: public client config */

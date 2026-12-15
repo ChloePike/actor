@@ -1,5 +1,6 @@
 import { subscriptionTick } from "@app/domain/commerce";
 import { afterPublish } from "@app/domain/posts";
+import { sweepExpired } from "@app/domain/stories";
 import { refreshScores as refreshTopicScores } from "@app/domain/topics";
 import { jobCtx } from "./ctx.ts";
 import { refreshSeries } from "./handlers/media.ts";
@@ -40,7 +41,7 @@ export async function everyTenMinutes(env: Env): Promise<void> {
     .bind(now)
     .run();
   await refreshTopicScores(jobCtx(env));
-  await env.DB_CONTENT.prepare("DELETE FROM stories WHERE expires_at < ?").bind(now - 24 * 3600_000).run();
+  await sweepStories(env);
   await subscriptionTick(jobCtx(env));
 
   const chars = await env.DB_CORE.prepare("SELECT account_id, autopost FROM characters WHERE review_status = 'approved' AND autopost <> '{}' LIMIT 500").all<{ account_id: string; autopost: string }>();
@@ -52,6 +53,18 @@ export async function everyTenMinutes(env: Env): Promise<void> {
     if (perDay > 0 && hashSlot(c.account_id, now) % Math.floor(144 / perDay) === 0) jobs.push({ body: { type: "character.autopost" as const, characterId: c.account_id, kind: "post" as const }, contentType: "json" as const });
   }
   for (let i = 0; i < jobs.length; i += 100) await env.JOBS.sendBatch(jobs.slice(i, i + 100));
+}
+
+/**
+ * Purge expired Stories with their views and media, a bounded batch at a time so one run stays well inside the cron's
+ * CPU and D1 limits; whatever is left is picked up by the next run.
+ */
+async function sweepStories(env: Env): Promise<void> {
+  const ctx = jobCtx(env);
+  for (let i = 0; i < 10; i++) {
+    const r = await sweepExpired(ctx);
+    if (!r.more) return;
+  }
 }
 
 function hashSlot(id: string, now: number): number {

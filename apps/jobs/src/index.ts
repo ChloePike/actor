@@ -3,7 +3,7 @@ import { deleteAccount, exportAccount } from "./handlers/account.ts";
 import * as character from "./handlers/character.ts";
 import { sendOtp } from "./handlers/email.ts";
 import { fanoutPost } from "./handlers/fanout.ts";
-import { transcode } from "./handlers/media.ts";
+import { deleteObjects, image, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
 import { indexForSearch } from "./handlers/search.ts";
@@ -24,7 +24,8 @@ const handlers: Handlers = {
   "search.index": indexForSearch,
   "moderation.scan": scan,
   "media.transcode": transcode,
-  "media.image": async () => {},
+  "media.image": image,
+  "media.delete": deleteObjects,
   "character.reply": character.reply,
   "character.comment": character.comment,
   "character.autopost": character.autopost,

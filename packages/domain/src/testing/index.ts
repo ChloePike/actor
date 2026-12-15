@@ -1,0 +1,70 @@
+/** Test-only harness: the real migrations on node:sqlite behind a minimal D1 surface, and a Ctx around them. */
+import { readdirSync, readFileSync } from "node:fs";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
+import type { ConfigCache, DbSessions, Job, JobBus, Logger, MediaStore, PaymentProvider } from "@app/core";
+import { MIGRATION_DIRS } from "@app/db";
+import type { Ctx, RealtimePort } from "../context.ts";
+
+const migrations = new URL("../../../db/", import.meta.url).pathname;
+
+/** batch() runs in one transaction on one connection, like D1, so changes() carries across its statements */
+export function d1(db: DatabaseSync) {
+  const prepare = (sql: string) => {
+    let params: SQLInputValue[] = [];
+    const s = {
+      bind: (...p: unknown[]) => ((params = p as SQLInputValue[]), s),
+      first: async () => (db.prepare(sql).get(...params) as unknown) ?? null,
+      all: async () => ({ results: db.prepare(sql).all(...params) }),
+      run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...params).changes) } }),
+    };
+    return s;
+  };
+  return {
+    prepare,
+    batch: async (stmts: Array<{ run: () => Promise<unknown> }>) => {
+      db.exec("BEGIN");
+      const out = [];
+      for (const st of stmts) out.push(await st.run());
+      db.exec("COMMIT");
+      return out;
+    },
+  };
+}
+
+export function openDb(name: keyof typeof MIGRATION_DIRS): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
+  const dir = migrations + MIGRATION_DIRS[name];
+  for (const f of readdirSync(dir).sort()) db.exec(readFileSync(`${dir}/${f}`, "utf8"));
+  return db;
+}
+
+export interface TestEnv {
+  core: DatabaseSync;
+  content: DatabaseSync;
+  /** Every job dispatched through any ctx built from this env */
+  jobs: Job[];
+  config: Record<string, unknown>;
+}
+
+export function testEnv(config: Record<string, unknown> = {}): TestEnv {
+  return { core: openDb("core"), content: openDb("content"), jobs: [], config };
+}
+
+export function testCtx(env: TestEnv, viewer: Ctx["viewer"], now: number): Ctx {
+  const dbs = { core: d1(env.core), content: d1(env.content) };
+  const jobs: JobBus = {
+    dispatch: async (j) => void env.jobs.push(j),
+    dispatchMany: async (js) => void env.jobs.push(...js),
+  };
+  return {
+    db: { get: (n: "core" | "content") => dbs[n], primary: (n: "core" | "content") => dbs[n] } as unknown as DbSessions,
+    config: { get: async (k: string, fb: unknown) => env.config[k] ?? fb } as unknown as ConfigCache,
+    media: { publicUrl: (k: string) => `https://m.test/${k}` } as MediaStore,
+    jobs,
+    realtime: {} as RealtimePort,
+    payments: {} as PaymentProvider,
+    log: {} as Logger,
+    now,
+    viewer,
+  };
+}

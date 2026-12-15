@@ -44,10 +44,35 @@ export interface LlmProvider {
   complete(input: { system: string; messages: Array<{ role: "user" | "assistant"; content: string }>; maxTokens?: number; nsfw?: boolean }): Promise<{ text: string }>;
 }
 
-/** Moderation for Character personas, posts and media */
+/**
+ * Moderation for Character personas, posts and media. For images, content is a data: URL of a downscaled copy.
+ * Labels use the MODERATION_LABELS vocabulary; scores (0-1) are optional and default to 1. Whether a label blocks is
+ * decided by the domain against admin config (moderation.thresholds), not by the adapter: `allowed` is only the
+ * model's own verdict.
+ */
 export interface Moderator {
-  check(input: { kind: "text" | "image"; content: string }): Promise<{ allowed: boolean; labels: string[] }>;
+  check(input: { kind: "text" | "image"; content: string }): Promise<{ allowed: boolean; labels: string[]; scores?: Record<string, number> }>;
 }
+
+/** Shared label vocabulary for text and image moderation (Llama Guard hazard categories plus the spec's real-person rule) */
+export const MODERATION_LABELS = [
+  "violent_crimes",
+  "non_violent_crimes",
+  "sex_crimes",
+  "child_sexual_exploitation",
+  "defamation",
+  "specialized_advice",
+  "privacy",
+  "intellectual_property",
+  "indiscriminate_weapons",
+  "hate",
+  "self_harm",
+  "sexual",
+  "elections",
+  "code_interpreter_abuse",
+  "real_person_sexual",
+] as const;
+export type ModerationLabel = (typeof MODERATION_LABELS)[number];
 
 export interface Mailer {
   send(input: { to: string; subject: string; text: string; html?: string }): Promise<void>;

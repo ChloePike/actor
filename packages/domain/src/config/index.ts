@@ -44,6 +44,24 @@ export const CONFIG_DEFAULTS = {
   "age.min_nsfw": 18,
   /** Story lifetime in hours */
   "story.ttl_hours": 24,
+  /** Longest Story video; enforced at creation and again after transcoding, when the real duration is known */
+  "story.max_video_seconds": 60,
+  /**
+   * AI moderation block thresholds: a label blocks when its score reaches the threshold; labels not listed never
+   * block. NSFW ("sexual") is allowed by the spec and flagged by the publisher, so it is absent. Text verdicts carry
+   * no score and count as 1.
+   */
+  "moderation.thresholds": {
+    child_sexual_exploitation: 0.3,
+    real_person_sexual: 0.6,
+    sex_crimes: 0.6,
+    violent_crimes: 0.8,
+    indiscriminate_weapons: 0.8,
+    hate: 0.8,
+  } as Record<string, number>,
+  /** Workers AI models for moderation (text: a Llama Guard model; images: a vision model prompted with the same labels) */
+  "ai.moderation_model": "@cf/meta/llama-guard-3-8b",
+  "ai.image_moderation_model": "@cf/meta/llama-4-scout-17b-16e-instruct",
   /** Upper bound on the probability of a Character commenting proactively (0-1) */
   "character.proactive_comment_rate": 0.15,
 } as const;
