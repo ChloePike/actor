@@ -62,11 +62,11 @@ export const SetGoldCheck = v.object({ verified: v.nullable(v.literal("gold")) }
 
 // ---------- Moderation ----------
 
-/** "comment" is an episode comment; post replies are posts. */
-export const REPORT_SUBJECTS = ["post", "account", "story", "episode", "message", "comment"] as const;
+/** "comment" is an episode comment; post replies are posts. "sound" is a Story sound. */
+export const REPORT_SUBJECTS = ["post", "account", "story", "episode", "message", "comment", "sound"] as const;
 export type ReportSubject = (typeof REPORT_SUBJECTS)[number];
 /** Reasons offered by the report sheet, stored as the code (AI blocks store "ai: <labels>" instead). */
-export const REPORT_REASONS = ["spam", "harassment", "unmarked_nsfw", "impersonation", "minors", "other"] as const;
+export const REPORT_REASONS = ["spam", "harassment", "unmarked_nsfw", "impersonation", "minors", "copyright", "other"] as const;
 export type ReportReason = (typeof REPORT_REASONS)[number];
 
 /** POST /reports */
@@ -83,16 +83,18 @@ export function parseMessageReportId(subjectId: string): { conversationId: strin
   return { conversationId: subjectId.slice(0, i), messageId: subjectId.slice(i + 1) };
 }
 /** Subjects staff can take down and restore. Series are never reported, so they are taken down by id. */
-export const ModeratedKind = v.picklist(["post", "story", "episode", "series", "comment"]);
+export const ModeratedKind = v.picklist(["post", "story", "episode", "series", "comment", "sound"]);
 export type ModeratedKind = v.InferOutput<typeof ModeratedKind>;
 
 export interface ModerationTarget {
   kind: ReportSubject;
   id: string;
   author: { id: string; username: string | null } | null;
-  /** Post or comment text, episode title, or account display name */
+  /** Post or comment text, episode title, sound title, or account display name */
   text: string;
   mediaUrl: string | null;
+  /** Sounds: the audio, so staff can listen before a takedown */
+  audioUrl?: string;
   removed: boolean;
 }
 

@@ -206,3 +206,37 @@ describe("topic picker", () => {
     expect((await topics.search(ctx(null), "#fil", 5)).map((x) => x.tag)).toEqual(["filmmaking", "Film"]);
   });
 });
+
+describe("quotes", () => {
+  it("embeds the quoted post, or marks it unavailable to viewers who may not see it", async () => {
+    const orig = await say("alice", "original");
+    const q = await say("carol", "look", { quoteOf: orig });
+    expect((await posts.hydrate(ctx("bobby"), [q]))[0]?.quote).toMatchObject({ id: orig, unavailable: false, text: "original", author: { id: "alice" } });
+
+    // Narrowed to followers after it was quoted: carol's own followers who do not follow alice lose it.
+    await posts.setVisibility(ctx("alice"), "alice", orig, "followers");
+    expect((await posts.hydrate(ctx("dave"), [q]))[0]?.quote).toEqual({ id: orig, unavailable: true });
+    expect((await posts.hydrate(ctx("bobby"), [q]))[0]?.quote).toMatchObject({ unavailable: false });
+
+    await posts.setVisibility(ctx("alice"), "alice", orig, "public");
+    await block(ctx("alice"), "alice", "dave", "block");
+    expect((await posts.hydrate(ctx("dave"), [q]))[0]?.quote).toEqual({ id: orig, unavailable: true });
+
+    await posts.remove(ctx("alice"), "alice", orig);
+    expect((await posts.hydrate(ctx("bobby"), [q]))[0]?.quote).toEqual({ id: orig, unavailable: true });
+  });
+});
+
+describe("mentions on edit", () => {
+  it("notifies only the accounts the edit added", async () => {
+    env.config.tiers = { "1": { editContent: true } };
+    env.core.prepare("UPDATE accounts SET tier = 1 WHERE id = 'alice'").run();
+    const p = await say("alice", "hi @bobby");
+    env.jobs.length = 0;
+    await posts.edit(ctx("alice"), "alice", p, "hi @bobby and @carol");
+    expect(mentions()).toEqual(["carol"]);
+    env.jobs.length = 0;
+    await posts.edit(ctx("alice"), "alice", p, "hi @carol");
+    expect(mentions()).toEqual([]);
+  });
+});

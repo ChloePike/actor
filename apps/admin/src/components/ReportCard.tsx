@@ -7,7 +7,7 @@ import { adminApi } from "../lib/api.ts";
 import { dateTime } from "../lib/format.ts";
 import { ErrorLine } from "./States.tsx";
 
-const MODERATED = new Set(["post", "story", "episode", "comment"]);
+const MODERATED = new Set(["post", "story", "episode", "comment", "sound"]);
 const REASONS = new Set<string>(REPORT_REASONS);
 
 /** One open report: what was reported, by whom, and the actions on it. `onDone` refreshes the queue. */
@@ -35,6 +35,7 @@ export function ReportCard({ report: r, onDone }: { report: ReportView; onDone: 
               <Link to={`/accounts?id=${target.author.id}`} className="adm-strong">{target.author.username ? `@${target.author.username}` : target.author.id}</Link>
             ) : null}
             {target.text ? <div className="adm-card__text">{target.text}</div> : null}
+            {target.audioUrl ? <audio src={target.audioUrl} controls preload="none" /> : null}
           </>
         ) : r.subject === "message" ? (
           // Deleted conversation, or a report from someone outside the conversation: only the reference is shown

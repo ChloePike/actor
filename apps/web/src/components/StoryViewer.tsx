@@ -66,7 +66,8 @@ export function StorySkeleton() {
  * Images run for IMAGE_MS, videos for their own length. Leaving either end hands over to the caller
  * (previous / next account). Starts at the first unseen story. Viewers can like, vote, answer the Q&A sticker,
  * react, tip and reply; managers see views and answers and manage the Story (and, when playing a Highlight, the
- * Highlight).
+ * Highlight). A Story's sound plays from its start offset for as long as the Story shows, in place of a video's own
+ * audio; the mute button holds for the whole reel.
  */
 export function StoryViewer({
   reel,
@@ -111,6 +112,8 @@ export function StoryViewer({
   // Local results of likes, votes, answers and reactions, so the reel does not refetch mid-play
   const [local, setLocal] = useState<Record<string, Partial<Local>>>({});
   const video = useRef<HTMLVideoElement>(null);
+  const audio = useRef<HTMLAudioElement>(null);
+  const [muted, setMuted] = useState(false);
   const press = useRef<{ timer: number; held: boolean } | null>(null);
   const current = items[Math.min(index, items.length - 1)]!;
   const story = { ...current, ...local[current.id] };
@@ -186,6 +189,14 @@ export function StoryViewer({
   }, [paused, ready, story.id]);
 
   useEffect(() => {
+    const a = audio.current;
+    if (!a) return;
+    if (paused) a.pause();
+    // Refused autoplay (no recent gesture) shows as muted; the mute button then starts it.
+    else void a.play().catch(() => setMuted(true));
+  }, [paused, story.id, muted]);
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === "ArrowLeft") goRef.current(-1);
@@ -217,13 +228,23 @@ export function StoryViewer({
   const m = story.media;
   const media =
     m.kind === "video" ? (
-      <video key={`media-${story.id}`} ref={video} className="story__media" src={videoSrc(m)} poster={m.poster} playsInline preload="auto" onLoadedData={() => setReady(true)} onEnded={() => goRef.current(1)} />
+      <video key={`media-${story.id}`} ref={video} className="story__media" src={videoSrc(m)} poster={m.poster} muted={!!story.sound} playsInline preload="auto" onLoadedData={() => setReady(true)} onEnded={() => goRef.current(1)} />
     ) : (
       <img key={`media-${story.id}`} className="story__media" src={m.url} alt="" draggable={false} onLoad={() => setReady(true)} onError={() => setReady(true)} />
     );
 
   return (
     <>
+      {story.sound ? (
+        <audio
+          key={`sound-${story.id}`}
+          ref={audio}
+          src={story.sound.url}
+          muted={muted}
+          preload="auto"
+          onLoadedMetadata={(e) => (e.currentTarget.currentTime = story.sound!.startMs / 1000)}
+        />
+      ) : null}
       {story.nsfw ? <NsfwMask revealed={!masked} onReveal={() => setRevealed(new Set(revealed).add(story.id))}>{media}</NsfwMask> : media}
       <div className="story__shade" aria-hidden />
       <div
@@ -251,12 +272,23 @@ export function StoryViewer({
           <NameLine name={account.displayName} verified={account.verified} ai={account.kind === "character"} />
         </Link>
         <span className="story__time">{highlight ? highlight.title : relativeTime(story.createdAt)}</span>
-        {reel.canManage ? null : (
+        {story.sound ? (
           <span style={{ marginInlineStart: "auto" }}>
+            <IconButton variant="plain" icon={muted ? "volume-off" : "volume"} label={t(muted ? "stories.unmute" : "stories.mute")} aria-pressed={muted} onClick={() => setMuted(!muted)} />
+          </span>
+        ) : null}
+        {reel.canManage ? null : (
+          <span style={{ marginInlineStart: story.sound ? undefined : "auto" }}>
             <IconButton variant="plain" icon="more" label={t("report.action")} aria-haspopup="dialog" onClick={() => setReporting(true)} />
           </span>
         )}
       </div>
+      {story.sound ? (
+        <Link to={`/sounds/${story.sound.id}`} className="story__sound">
+          <Icon name="music" size={14} />
+          {story.sound.title} · {story.sound.owner.displayName}
+        </Link>
+      ) : null}
       {reel.canManage ? (
         <div className="story__foot">
           <button type="button" className="story__views grow" aria-haspopup="dialog" onClick={() => setViewersOpen(true)}>

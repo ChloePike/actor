@@ -106,7 +106,9 @@ else `ai.default_timezone`), notifications and preferences,
 Stories (report from the viewer, viewer, composer with album/library/camera, overlays, polls, Q&A sticker (answers pass the AI text check
 after the fact and a blocked one leaves the author's list; the author can share an answer to a new Story as an
 `answer` overlay holding the question and the text, never the answerer), likes, quick reactions (kept on the
-view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
+view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap, sounds: user-uploaded
+audio, reusable via "use this sound", sound page `/sounds/:id`, clip start offset, played for the Story's length, mute,
+no AI scan for audio, `copyright` report reason and staff takedown of subject `sound` that mutes the Stories using it), drama (shelf, series, unlock,
 playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
 takedown refunds), comments (post replies are posts; episode comments have likes via CounterShard key `c:<id>`,
 owner and like notifications, the AI check after the fact, reports and staff takedown as subject `comment`; deleting
@@ -210,9 +212,9 @@ Open items (roughly in priority order):
    `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
 2. Drama analytics (board DramaStats: plays, follows, unlock revenue, per-episode retention, revenue sources) and the
    admin drama featured slots and categories.
-3. Story music: user-uploaded audio (user decision), not built yet; voice/TTS deferred by the user.
-4. Posts: location is a free-text label (a place search needs a geocoding service); quoted posts are stored
-   (`quoteOf`) but not rendered; mentions added by a later edit do not notify.
+3. Voice/TTS deferred by the user.
+4. Posts: location is a free-text label (a place search needs a geocoding service); quotes are rendered (embedded card,
+   "unavailable" when the viewer cannot see the quoted post) but no board shows a Quote action, so they are API-only.
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see

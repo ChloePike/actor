@@ -1,9 +1,10 @@
 import { POST_MEDIA_MAX, type DraftView, type PostVisibility, type StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Icon, IconButton, Switch } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, Icon, IconButton, Switch } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { useBlocker } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { useActing } from "../lib/acting.ts";
 import { plannedTime } from "../lib/format.ts";
@@ -32,6 +33,8 @@ type Sheet = "visibility" | "location" | "schedule" | null;
  * suggestions, up to POST_MEDIA_MAX images, NSFW flag, audience, location and publish time, plus Save draft.
  * `draftId` resumes one of the viewer's drafts or scheduled posts. Replies (compact) take text and images only; they
  * inherit the parent's audience.
+ * Leaving the full composer with unsaved content asks to save a draft (board ComposeLeave); closing the dialog keeps
+ * editing.
  */
 export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: string; compact?: boolean; draftId?: string; onDone?: (saved: "posted" | "draft") => void }) {
   const t = useT();
@@ -53,6 +56,10 @@ export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: st
   const [problem, setProblem] = useState<{ key: MessageKey; n?: number } | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
+  // Set once a submit succeeded, so the navigation that follows is not held back.
+  const finished = useRef(false);
+  const snapshot = JSON.stringify([asId, text, nsfw, visibility, location, scheduledAt, images.map((im) => im.id)]);
+  const [baseline, setBaseline] = useState(snapshot);
 
   const loaded = draft.data;
   useEffect(() => {
@@ -64,7 +71,14 @@ export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: st
     setLocation(loaded.location ?? "");
     setScheduledAt(loaded.publishAt ? Date.parse(loaded.publishAt) : null);
     setImages(loaded.media.map((m) => ({ id: m.key, preview: m.url, uploaded: { key: m.key, kind: "image", width: m.width, height: m.height } })));
+    const author = loaded.author.id === me?.id ? null : loaded.author.id;
+    setBaseline(JSON.stringify([author, loaded.text, loaded.nsfw, loaded.visibility, loaded.location ?? "", loaded.publishAt ? Date.parse(loaded.publishAt) : null, loaded.media.map((m) => m.key)]));
   }, [loaded, me?.id]);
+
+  const unsaved = !compact && !replyTo && (!!text.trim() || images.length > 0) && snapshot !== baseline;
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => unsaved && !finished.current && currentLocation.pathname !== nextLocation.pathname);
+  const blockerRef = useRef(blocker);
+  blockerRef.current = blocker;
 
   const submit = useMutation({
     mutationFn: async (mode: "posted" | "draft") => {
@@ -88,15 +102,20 @@ export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: st
     },
     onMutate: () => setProblem(null),
     onSuccess: (_r, mode) => {
+      finished.current = true;
       setText("");
       setImages([]);
       setLocation("");
       setScheduledAt(null);
       void qc.invalidateQueries({ queryKey: mode === "draft" ? ["drafts"] : replyTo ? ["replies", replyTo] : ["feed"] });
       if (draftId) void qc.invalidateQueries({ queryKey: ["drafts"] });
-      onDone?.(mode);
+      if (blockerRef.current.state === "blocked") blockerRef.current.proceed();
+      else onDone?.(mode);
     },
-    onError: (e) => setProblem({ key: e instanceof ApiError ? e.messageKey : "common.error.title" }),
+    onError: (e) => {
+      if (blockerRef.current.state === "blocked") blockerRef.current.reset();
+      setProblem({ key: e instanceof ApiError ? e.messageKey : "common.error.title" });
+    },
   });
 
   const pick = async (list: FileList | null) => {
@@ -205,6 +224,12 @@ export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: st
       {sheet === "visibility" ? <VisibilitySheet value={visibility} onChange={setVisibility} onClose={() => setSheet(null)} /> : null}
       {sheet === "location" ? <LocationSheet value={location} onChange={setLocation} onClose={() => setSheet(null)} /> : null}
       {sheet === "schedule" ? <ScheduleSheet value={scheduledAt} onChange={setScheduledAt} onClose={() => setSheet(null)} /> : null}
+      {blocker.state === "blocked" ? (
+        <Dialog title={t("compose.leaveTitle")} text={t("compose.leaveText")} onClose={() => blocker.reset()}>
+          <Button disabled={submit.isPending} onClick={() => submit.mutate("draft")}>{t("compose.leaveSave")}</Button>
+          <Button variant="secondary" disabled={submit.isPending} onClick={() => blocker.proceed()}>{t("compose.leaveDiscard")}</Button>
+        </Dialog>
+      ) : null}
     </div>
   );
 }

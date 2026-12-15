@@ -6,15 +6,16 @@ import { api, ApiError } from "./api.ts";
 
 export interface UploadedMedia {
   key: string;
-  kind: "image" | "video";
+  kind: "image" | "video" | "audio";
   width: number;
   height: number;
   durationMs?: number;
 }
 
-export function mediaKind(file: File): "image" | "video" | null {
+export function mediaKind(file: File): "image" | "video" | "audio" | null {
   if (file.type.startsWith("image/")) return "image";
   if (file.type.startsWith("video/")) return "video";
+  if (file.type.startsWith("audio/")) return "audio";
   return null;
 }
 

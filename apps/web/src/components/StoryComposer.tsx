@@ -1,4 +1,4 @@
-import type { LibraryItemView, StoryQuotaView, StudioCharacter } from "@app/contracts";
+import type { LibraryItemView, SoundView, StoryQuotaView, StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, EmptyState, Icon, type IconName, Sheet, Skeleton, Tabs } from "@app/ui";
@@ -14,9 +14,12 @@ import { completeUpload, mediaKind, probe, upload } from "../lib/upload.ts";
 import { PagedList } from "./PagedList.tsx";
 import { Empty } from "./States.tsx";
 import { StoryCamera } from "./StoryCamera.tsx";
+import { type PickedSound, SoundSheet, soundInput, soundTitle } from "./StorySound.tsx";
 import { type ComposerOverlay, OverlayEditor, OverlayForm, type OverlayKind, overlayInput } from "./StoryOverlays.tsx";
 
 const MAX_VIDEO_S = 60;
+/** How long the viewer shows an image Story (StoryViewer IMAGE_MS), so the length of an image Story's sound clip */
+const IMAGE_MS = 5000;
 const MAX_OVERLAYS = 10;
 
 /** An answer to one of the author's Q&A stickers, shared to a new Story by that author */
@@ -49,8 +52,9 @@ const TOOLS: Array<{ kind: OverlayKind; icon: IconName; label: MessageKey }> = [
  * picks are already processed and skip the upload.
  * The daily cap is checked before uploading so a capped user never uploads a file that cannot be posted.
  * Sharing a Q&A answer starts with its sticker placed and the author fixed to the account that was asked.
+ * A sound (an audio upload, or `sound` from "use this sound") is uploaded on share, before the Story is created.
  */
-export function StoryComposer({ answer, onDone }: { answer?: SharedAnswer; onDone: (username: string) => void }) {
+export function StoryComposer({ answer, sound: reused, onDone }: { answer?: SharedAnswer; sound?: SoundView; onDone: (username: string) => void }) {
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -67,6 +71,8 @@ export function StoryComposer({ answer, onDone }: { answer?: SharedAnswer; onDon
   const [overlays, setOverlays] = useState(initial);
   const [tool, setTool] = useState<OverlayKind | null>(null);
   const [nsfw, setNsfw] = useState(false);
+  const [sound, setSound] = useState<PickedSound | null>(reused ? { source: "existing", sound: reused, startMs: 0 } : null);
+  const [soundOpen, setSoundOpen] = useState(false);
   const [problem, setProblem] = useState<MessageKey | null>(null);
   const [limitOpen, setLimitOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -80,7 +86,8 @@ export function StoryComposer({ answer, onDone }: { answer?: SharedAnswer; onDon
   const choose = async (file: File | undefined) => {
     setProblem(null);
     if (!file) return;
-    if (!mediaKind(file)) return setProblem("error.bad_request");
+    const kind = mediaKind(file);
+    if (kind !== "image" && kind !== "video") return setProblem("error.bad_request");
     try {
       const meta = await probe(file);
       if (meta.durationMs && meta.durationMs > MAX_VIDEO_S * 1000) return setProblem("stories.videoTooLong");
@@ -92,7 +99,7 @@ export function StoryComposer({ answer, onDone }: { answer?: SharedAnswer; onDon
 
   const publish = useMutation({
     mutationFn: async (p: Picked) => {
-      const common = { overlays: overlays.map(overlayInput), nsfw, asAccountId: asId ?? undefined };
+      const common = { overlays: overlays.map(overlayInput), nsfw, asAccountId: asId ?? undefined, sound: sound ? await soundInput(sound, asId ?? undefined) : undefined };
       if (p.source === "library") return void (await api("/stories", { method: "POST", body: { library: p.item.key, ...common } }));
       const media = await upload(p.file, p.meta);
       const { id } = await api<{ id: string }>("/stories", { method: "POST", body: { media, ...common } });
@@ -159,13 +166,14 @@ export function StoryComposer({ answer, onDone }: { answer?: SharedAnswer; onDon
     );
   }
 
-  const video = picked.source === "file" ? mediaKind(picked.file) === "video" : false;
+  const video = picked.source === "file" ? mediaKind(picked.file) === "video" : picked.item.kind === "video";
+  const clipMs = video ? Math.min((picked.source === "file" ? picked.meta.durationMs : picked.item.durationMs) ?? MAX_VIDEO_S * 1000, MAX_VIDEO_S * 1000) : IMAGE_MS;
   return (
     <>
       <div className="story-compose">
         {picked.source === "library" ? (
           <img className="story__media" src={picked.item.thumb ?? undefined} alt="" />
-        ) : video ? (
+        ) : video && picked.source === "file" ? (
           <video className="story__media" src={picked.url} autoPlay muted loop playsInline />
         ) : (
           <img className="story__media" src={picked.url} alt="" />
@@ -181,10 +189,19 @@ export function StoryComposer({ answer, onDone }: { answer?: SharedAnswer; onDon
               <Icon name={x.icon} size={20} />
             </button>
           ))}
+          <button type="button" className="story-compose__btn" aria-label={t("stories.sound.add")} aria-pressed={!!sound} disabled={publish.isPending} onClick={() => setSoundOpen(true)}>
+            <Icon name="music" size={20} />
+          </button>
           <button type="button" className="story-compose__btn" aria-label={t("compose.nsfw")} aria-pressed={nsfw} onClick={() => setNsfw(!nsfw)}>
             <Icon name="eye-off" size={20} />
           </button>
         </div>
+        {sound ? (
+          <button type="button" className="story__sound" style={{ background: "none", border: 0, padding: 0, cursor: "pointer", top: 64, left: 16 }} onClick={() => setSoundOpen(true)}>
+            <Icon name="music" size={16} />
+            {soundTitle(sound)}
+          </button>
+        ) : null}
         <div className="story-compose__bottom">
           <span className="story-compose__who">
             <span style={{ display: "flex", borderRadius: "50%", boxShadow: "0 0 0 2px #fff" }}>
@@ -212,6 +229,7 @@ export function StoryComposer({ answer, onDone }: { answer?: SharedAnswer; onDon
             document.body,
           )
         : null}
+      {soundOpen ? <SoundSheet value={sound} clipMs={clipMs} onChange={setSound} onClose={() => setSoundOpen(false)} /> : null}
       {alert}
       {limitDialog}
     </>

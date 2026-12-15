@@ -8,11 +8,13 @@ import type { Ctx } from "../context.ts";
 import * as creator from "../creator/index.ts";
 import * as graph from "../graph/index.ts";
 import { access, DAY, hlsPrefix, mediaView, STORY_SELECT, storyViews, tippable, type StoredMedia, type StoryRow } from "./shared.ts";
+import { useSound } from "./sounds.ts";
 
 export { hlsPrefix };
 
 export { createHighlight, deleteHighlight, highlightReel, highlights, reorderHighlights, updateHighlight } from "./highlights.ts";
 export { library } from "./library.ts";
+export { createSound, sound, soundLimits, soundStories } from "./sounds.ts";
 
 /** Daily cap from the poster's tier; the window is the last 24 hours, not the calendar day. */
 export async function quota(ctx: Ctx, authorId: string): Promise<StoryQuotaView> {
@@ -29,11 +31,12 @@ export async function quota(ctx: Ctx, authorId: string): Promise<StoryQuotaView>
  * media registry, so a key that was not issued to the actor, or that another Story already uses, is refused; the
  * Story then owns the object and deletes it when it goes. A library pick reuses one of the actor's earlier uploads
  * that no Story or message owns (post images, avatars, unattached uploads) without claiming it, so it outlives the Story.
+ * A sound is checked by sounds.useSound and its use counted in the insert batch.
  */
 export async function create(
   ctx: Ctx,
   actorId: string,
-  input: { authorId: string; media?: Omit<StoredMedia, "hls" | "poster">; library?: string; overlays?: StoryOverlayInput[]; nsfw: boolean },
+  input: { authorId: string; media?: Omit<StoredMedia, "hls" | "poster">; library?: string; overlays?: StoryOverlayInput[]; nsfw: boolean; sound?: { id: string; startMs: number } },
 ): Promise<string> {
   if (!(await accounts.canManage(ctx, actorId, input.authorId))) throw new AppError("forbidden");
   const maxSeconds = await ctx.config.get<number>("story.max_video_seconds", 60);
@@ -69,10 +72,11 @@ export async function create(
   const poll = overlays.find((o) => o.type === "poll");
   const q = await quota(ctx, input.authorId);
   if (q.used >= q.limit) throw new AppError("story_limit", "daily story limit reached", { limit: q.limit });
+  const countUse = input.sound ? [await useSound(ctx, actorId, input.sound.id, input.sound.startMs)] : [];
   const id = newId(ctx.now);
   const insert = stmt(
     db,
-    `INSERT INTO stories (id, author_id, posted_by, media, nsfw, overlays, poll_counts, expires_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? ${input.library === undefined ? "WHERE changes() = 1" : ""}`,
+    `INSERT INTO stories (id, author_id, posted_by, media, nsfw, overlays, poll_counts, sound_id, sound_start_ms, expires_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? ${input.library === undefined ? "WHERE changes() = 1" : ""}`,
     id,
     input.authorId,
     actorId === input.authorId ? null : actorId,
@@ -80,13 +84,15 @@ export async function create(
     input.nsfw ? 1 : 0,
     overlays.length ? JSON.stringify(overlays) : null,
     poll ? JSON.stringify(poll.options.map(() => 0)) : null,
+    input.sound?.id ?? null,
+    input.sound?.startMs ?? null,
     ctx.now + q.ttlHours * 3600_000,
     ctx.now,
   );
   if (input.library === undefined) {
-    const [, inserted] = await batch(db, [stmt(db, "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = ? AND ref IS NULL", `story:${id}`, media.key, actorId, media.kind), insert]);
+    const [, inserted] = await batch(db, [stmt(db, "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = ? AND ref IS NULL", `story:${id}`, media.key, actorId, media.kind), insert, ...countUse]);
     if (!inserted?.meta.changes) throw new AppError("media_in_use");
-  } else await batch(db, [insert]);
+  } else await batch(db, [insert, ...countUse]);
   const mentioned = [...new Set(overlays.flatMap((o) => (o.type === "mention" && o.accountId !== input.authorId ? [o.accountId] : [])))];
   if (mentioned.length) await ctx.jobs.dispatchMany(mentioned.map((accountId) => ({ type: "notify" as const, accountId, kind: "story_mention", actorId: input.authorId, subjectId: id })));
   return id;

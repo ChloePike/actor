@@ -1,4 +1,4 @@
-import { CreateHighlight, CreatePost, CreateReport, CreateStory, EditPost, parseMessageReportId, PollVote, PostTip, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
+import { CreateHighlight, CreatePost, CreateReport, CreateSound, CreateStory, EditPost, parseMessageReportId, PollVote, PostTip, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
 import { ErrorCode } from "@app/contracts/realtime";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -155,8 +155,23 @@ export const contentRoutes = router()
     const me = viewerOf(c);
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreateStory);
-    const id = await stories.create(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, media: input.media, library: input.library, overlays: input.overlays, nsfw: input.nsfw });
+    const id = await stories.create(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, media: input.media, library: input.library, overlays: input.overlays, nsfw: input.nsfw, sound: input.sound });
     return c.json({ id }, 201);
+  })
+  .post("/sounds", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, CreateSound);
+    const id = await stories.createSound(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, key: input.key, title: input.title, durationMs: input.durationMs });
+    return c.json({ id }, 201);
+  })
+  .get("/sounds/:id", async (c) => {
+    viewerOf(c);
+    return c.json(await stories.sound(c.get("ctx"), c.req.param("id")));
+  })
+  .get("/sounds/:id/stories", async (c) => {
+    viewerOf(c);
+    return c.json(await stories.soundStories(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c, 30, 60)));
   })
   .get("/stories/library", async (c) => c.json(await stories.library(c.get("ctx"), viewerOf(c).id, c.req.query("cursor"), limitOf(c, 30, 60))))
   .get("/stories/highlights/u/:username", async (c) => c.json({ items: await stories.highlights(c.get("ctx"), c.req.param("username")) }))

@@ -1,4 +1,4 @@
-import type { DraftView, MediaView, Page, PostDetailView, PostView, PostVisibility, QueueItem, QueueTab } from "@app/contracts";
+import type { DraftView, MediaView, Page, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -257,11 +257,12 @@ export async function remove(ctx: Ctx, actorId: string, postId: string): Promise
 /**
  * Text edit of a published or scheduled post, a membership entitlement (tiers[n].editContent) of the acting account.
  * Search, topics (search.index diffs the hashtags) and moderation run again on the new text. Only edits of a
- * published post are marked: a scheduled post has not been seen yet.
+ * published post are marked: a scheduled post has not been seen yet. Accounts the edit newly mentions are notified;
+ * a scheduled post notifies everyone it mentions when it is published.
  */
 export async function edit(ctx: Ctx, actorId: string, postId: string, text: string): Promise<void> {
   const db = ctx.db.get("content");
-  const p = await one<{ author_id: string; kind: PostRow["kind"]; media: string; status: string }>(db, "SELECT author_id, kind, media, status FROM posts WHERE id = ?", postId);
+  const p = await one<{ author_id: string; kind: PostRow["kind"]; text: string; media: string; status: string }>(db, "SELECT author_id, kind, text, media, status FROM posts WHERE id = ?", postId);
   if (!p || (p.status !== "published" && p.status !== "scheduled") || p.kind === "repost") throw new AppError("not_found");
   if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
   if (!(await entitlementsOf(ctx, actorId))?.editContent) throw new AppError("tier_required", "editing requires membership");
@@ -276,6 +277,7 @@ export async function edit(ctx: Ctx, actorId: string, postId: string, text: stri
       { type: "search.index", postId },
       { type: "moderation.scan", subject: "post", id: postId },
     ]);
+    await notifyMentions(ctx, postId, p.author_id, p.text);
   }
 }
 
@@ -348,10 +350,13 @@ type HydrateRow = PostRow & { root_author: string | null };
 const HYDRATE_SELECT = `SELECT ${COLS.split(", ").map((c) => `p.${c}`).join(", ")}, ${ROOT_AUTHOR} FROM posts p`;
 
 /**
- * Turn post IDs into views with at most 8 queries (posts, reposted originals, authors, visibility, my likes, my
- * bookmarks, my reposts, my content filter: NSFW display, muted words, hidden kinds), all replica-safe. Input order is
- * preserved; removed posts and posts the viewer may not see (graph.visibility, the post's audience) are skipped. A
- * repost entry becomes its original with `repostedBy` set; the content filter applies to the original.
+ * Turn post IDs into views with at most 9 queries (posts, reposted originals, quoted posts, authors, visibility, my
+ * likes, my bookmarks, my reposts, my content filter: NSFW display, muted words, hidden kinds), all replica-safe. Input
+ * order is preserved; removed posts and posts the viewer may not see (graph.visibility, the post's audience) are
+ * skipped. A repost entry becomes its original with `repostedBy` set; the content filter applies to the original.
+ * A quoted post is embedded when the viewer may see it (blocks and its audience; mutes do not hide it, the viewer
+ * chose to read the quoting post) and marked unavailable otherwise, when it is gone, or when it is NSFW and the
+ * viewer hides NSFW.
  * Lists also drop authors the viewer blocked or muted; `direct` (one post, or the author's own profile) keeps them.
  * Lists exclude most of these in SQL already (author_private, visibility, graph.excludedAuthors) and go through
  * collect(), so this filter is a safety net for followers of private accounts, stale privacy flags and capped
@@ -366,9 +371,14 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
   if (missing.length) {
     for (const r of await many<HydrateRow>(db, `${HYDRATE_SELECT} WHERE p.id IN (${placeholders(missing.length)}) AND p.status = 'published'`, ...missing)) byId.set(r.id, r);
   }
+  const quoted = [...new Set([...byId.values()].flatMap((r) => (r.quote_of && !byId.has(r.quote_of) ? [r.quote_of] : [])))];
+  const quotes = new Map<string, HydrateRow>();
+  if (quoted.length) {
+    for (const r of await many<HydrateRow>(db, `${HYDRATE_SELECT} WHERE p.id IN (${placeholders(quoted.length)}) AND p.status = 'published'`, ...quoted)) quotes.set(r.id, r);
+  }
   const all = [...byId.values()];
   const shown = all.filter((r) => r.kind !== "repost").map((r) => r.id);
-  const people = [...new Set(all.flatMap((r) => (r.root_author ? [r.author_id, r.root_author] : [r.author_id])))];
+  const people = [...new Set([...all, ...quotes.values()].flatMap((r) => (r.root_author ? [r.author_id, r.root_author] : [r.author_id])))];
   const viewer = ctx.viewer?.id;
   const mine = (sql: string) => (viewer && shown.length ? many<{ post_id: string }>(db, sql.replace("$IDS", placeholders(shown.length)), viewer, ...shown) : Promise.resolve([]));
   const [authors, vis, liked, saved, reposted, filter] = await Promise.all([
@@ -382,9 +392,14 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
   const likedSet = new Set(liked.map((r) => r.post_id));
   const savedSet = new Set(saved.map((r) => r.post_id));
   const repostedSet = new Set(reposted.map((r) => r.post_id));
-  const visible = (r: HydrateRow) => {
+  const visible = (r: HydrateRow, direct = opts.direct) => {
     const owner = r.root_author ?? r.author_id;
-    return authors.has(r.author_id) && !vis.hidden.has(r.author_id) && !vis.hidden.has(owner) && (opts.direct || !vis.filtered.has(r.author_id)) && inAudience(r.visibility, owner, vis);
+    return authors.has(r.author_id) && !vis.hidden.has(r.author_id) && !vis.hidden.has(owner) && (direct || !vis.filtered.has(r.author_id)) && inAudience(r.visibility, owner, vis);
+  };
+  const quoteView = (id: string): QuotedPostView => {
+    const q = byId.get(id) ?? quotes.get(id);
+    if (!q || q.kind === "repost" || !visible(q, true) || (!!q.nsfw && filter.nsfw === "hide")) return { id, unavailable: true };
+    return { id, unavailable: false, author: authors.get(q.author_id)!, text: q.text, media: mediaViews(ctx, q.media), nsfw: !!q.nsfw, createdAt: new Date(q.created_at).toISOString() };
   };
   const out: PostView[] = [];
   for (const id of ids) {
@@ -412,6 +427,7 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
       visibility: r.visibility,
       location: r.location,
       repostedBy: entry === r ? null : authors.get(entry.author_id)!,
+      quote: r.quote_of ? quoteView(r.quote_of) : null,
     });
   }
   return out;

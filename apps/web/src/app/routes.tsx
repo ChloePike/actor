@@ -48,6 +48,7 @@ const routes: RouteObject[] = [
           { path: "/compose/story", lazy: named(() => import("../screens/Stories.tsx"), "StoryCompose") },
           { path: "/stories/highlights/:id", lazy: named(() => import("../screens/Stories.tsx"), "HighlightViewer") },
           { path: "/stories/:username", lazy: named(() => import("../screens/Stories.tsx"), "StoriesViewer") },
+          { path: "/sounds/:id", lazy: named(() => import("../screens/Sound.tsx"), "SoundScreen") },
           { path: "/studio", lazy: screen(() => import("../screens/Studio.tsx")) },
           { path: "/studio/new", lazy: screen(() => import("../screens/NewCharacter.tsx")) },
           { path: "/studio/queue", lazy: screen(() => import("../screens/Queue.tsx")) },

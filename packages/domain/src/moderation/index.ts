@@ -51,7 +51,8 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
   const episodeIds = ids(rows, "episode");
   const accountIds = ids(rows, "account");
   const commentIds = ids(rows, "comment");
-  const [posts, stories, episodes, comments] = await Promise.all([
+  const soundIds = ids(rows, "sound");
+  const [posts, stories, episodes, comments, sounds] = await Promise.all([
     postIds.length ? many<{ id: string; author_id: string; text: string; media: string; status: string }>(db, `SELECT id, author_id, text, media, status FROM posts WHERE id IN (${placeholders(postIds.length)})`, ...postIds) : [],
     storyIds.length ? many<{ id: string; author_id: string; media: string; removed_at: number | null }>(db, `SELECT id, author_id, media, removed_at FROM stories WHERE id IN (${placeholders(storyIds.length)})`, ...storyIds) : [],
     episodeIds.length
@@ -64,6 +65,9 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
     commentIds.length
       ? many<{ id: string; author_id: string; text: string; removed_at: number | null }>(db, `SELECT id, author_id, text, removed_at FROM episode_comments WHERE id IN (${placeholders(commentIds.length)})`, ...commentIds)
       : [],
+    soundIds.length
+      ? many<{ id: string; owner_id: string; title: string; media_key: string; removed_at: number | null }>(db, `SELECT id, owner_id, title, media_key, removed_at FROM sounds WHERE id IN (${placeholders(soundIds.length)})`, ...soundIds)
+      : [],
   ]);
   const accts = accountIds.length
     ? await many<{ id: string; username: string | null; display_name: string; avatar_key: string | null; status: string }>(
@@ -72,7 +76,7 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
         ...accountIds,
       )
     : [];
-  const handles = await accounts.usernames(ctx, [...posts.map((p) => p.author_id), ...stories.map((s) => s.author_id), ...episodes.map((e) => e.owner_id), ...comments.map((x) => x.author_id)]);
+  const handles = await accounts.usernames(ctx, [...posts.map((p) => p.author_id), ...stories.map((s) => s.author_id), ...episodes.map((e) => e.owner_id), ...comments.map((x) => x.author_id), ...sounds.map((x) => x.owner_id)]);
   const author = (id: string) => ({ id, username: handles.get(id) ?? null });
   const preview = (m: Media | undefined) => (!m ? null : m.kind === "image" ? ctx.media.publicUrl(m.key) : m.poster ? ctx.media.publicUrl(m.poster) : null);
 
@@ -88,6 +92,9 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
   }
   for (const x of comments) {
     out.set(`comment:${x.id}`, { kind: "comment", id: x.id, author: author(x.author_id), text: x.text, mediaUrl: null, removed: x.removed_at !== null });
+  }
+  for (const x of sounds) {
+    out.set(`sound:${x.id}`, { kind: "sound", id: x.id, author: author(x.owner_id), text: x.title, mediaUrl: null, audioUrl: ctx.media.publicUrl(x.media_key), removed: x.removed_at !== null });
   }
   for (const a of accts) {
     out.set(`account:${a.id}`, { kind: "account", id: a.id, author: { id: a.id, username: a.username }, text: a.display_name, mediaUrl: a.avatar_key ? ctx.media.publicUrl(a.avatar_key) : null, removed: a.status === "suspended" });
@@ -161,6 +168,15 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
     // The episode's comment count only covers visible comments.
     if (results[0]?.meta.changes) await ctx.realtime.bumpCounter(episodeCounterKey(x.episode_id), "replies", removed ? -1 : 1);
     await closed(results);
+    return;
+  }
+  if (kind === "sound") {
+    // Stories read their sound through a join that skips removed sounds, so they go quiet at once and play it again
+    // after a restore.
+    const x = await one(db, "SELECT 1 FROM sounds WHERE id = ?", id);
+    if (!x) throw new AppError("not_found");
+    const set = stmt(db, "UPDATE sounds SET removed_at = ? WHERE id = ?", removed ? ctx.now : null, id);
+    await closed(await batch(db, removed ? [set, closeReports] : [set]));
     return;
   }
   if (kind === "series") {

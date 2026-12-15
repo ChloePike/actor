@@ -114,10 +114,21 @@ export const CreateStory = v.pipe(
       [],
     ),
     nsfw: v.optional(v.boolean(), false),
+    /** A sound (see CreateSound) and where its clip starts; the clip plays for the Story's own length */
+    sound: v.optional(v.object({ id: v.string(), startMs: v.pipe(v.number(), v.integer(), v.minValue(0)) })),
     asAccountId: v.optional(v.string()),
   }),
   v.check((s) => !s.media !== !s.library, "media or library"),
 );
+
+/** POST /sounds: turn an audio upload (media kind "audio") into a sound that Stories can use */
+export const CreateSound = v.object({
+  key: v.string(),
+  title: Line(60),
+  /** Measured by the client; the server cannot decode audio. Playback never runs past the Story anyway. */
+  durationMs: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  asAccountId: v.optional(v.string()),
+});
 
 export const StoryReply = v.object({
   text: Line(1000),
@@ -182,7 +193,13 @@ export interface PostView {
   location: string | null;
   /** Set when this list entry is a repost: the post shown is the original, reposted by this account */
   repostedBy: AccountSummary | null;
+  /** The post this one quotes; unavailable when it is gone or the viewer may not see it */
+  quote: QuotedPostView | null;
 }
+
+export type QuotedPostView =
+  | { id: string; unavailable: false; author: AccountSummary; text: string; media: MediaView[]; nsfw: boolean; createdAt: string }
+  | { id: string; unavailable: true };
 
 /** GET /posts/:id */
 export interface PostDetailView extends PostView {
@@ -232,6 +249,38 @@ export interface StoryView {
   answers: number | null;
   /** The viewer's quick reaction */
   reaction: string | null;
+  /** null without a sound, or when staff took the sound down */
+  sound: StorySoundView | null;
+}
+
+/** A Story's sound: play url from startMs for as long as the Story shows */
+export interface StorySoundView {
+  id: string;
+  title: string;
+  owner: AccountSummary;
+  url: string;
+  startMs: number;
+}
+
+/** GET /sounds/:id */
+export interface SoundView {
+  id: string;
+  title: string;
+  owner: AccountSummary;
+  url: string;
+  durationMs: number;
+  /** Stories made with it */
+  uses: number;
+  createdAt: string;
+}
+
+/** GET /sounds/:id/stories: live Stories using the sound that the viewer may see, newest first */
+export interface SoundStoryView {
+  id: string;
+  author: AccountSummary;
+  /** Image, or the video's poster frame */
+  thumb: string | null;
+  createdAt: string;
 }
 
 /** One account's live Stories, oldest first */

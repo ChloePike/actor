@@ -8,6 +8,7 @@ export type ErrorCode =
   | "payment_required"
   | "story_limit"
   | "story_video_too_long"
+  | "sound_too_large"
   | "media_in_use"
   | "chat_limit"
   | "tier_required"
@@ -34,6 +35,7 @@ const STATUS: Record<ErrorCode, number> = {
   payment_required: 402,
   story_limit: 402,
   story_video_too_long: 400,
+  sound_too_large: 400,
   media_in_use: 409,
   chat_limit: 429,
   tier_required: 402,

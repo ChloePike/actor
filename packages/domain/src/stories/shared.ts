@@ -1,4 +1,4 @@
-import type { AccountSummary, MediaView, StoryOverlay, StoryView } from "@app/contracts";
+import type { AccountSummary, MediaView, StoryOverlay, StorySoundView, StoryView } from "@app/contracts";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import * as creator from "../creator/index.ts";
@@ -48,10 +48,15 @@ export function mediaView(ctx: Ctx, m: StoredMedia): MediaView {
   };
 }
 
-/** Story columns plus the viewer's own state; bind the viewer id three times, before the query's own parameters. */
+/**
+ * Story columns plus the viewer's own state; bind the viewer id three times, before the query's own parameters. A
+ * sound taken down by staff joins as nothing, so the Story plays without it.
+ */
 export const STORY_SELECT = `SELECT s.id, s.media, s.nsfw, s.views, s.likes, s.answers, s.overlays, s.poll_counts, s.created_at,
-    v.viewer_id IS NOT NULL AS seen, COALESCE(v.liked, 0) AS liked, v.reaction, p.option AS voted, a.story_id IS NOT NULL AS answered
+    v.viewer_id IS NOT NULL AS seen, COALESCE(v.liked, 0) AS liked, v.reaction, p.option AS voted, a.story_id IS NOT NULL AS answered,
+    snd.id AS sound_id, snd.title AS sound_title, snd.owner_id AS sound_owner, snd.media_key AS sound_key, s.sound_start_ms
   FROM stories s
+  LEFT JOIN sounds snd ON snd.id = s.sound_id AND snd.removed_at IS NULL
   LEFT JOIN story_views v ON v.story_id = s.id AND v.viewer_id = ?
   LEFT JOIN story_poll_votes p ON p.story_id = s.id AND p.voter_id = ?
   LEFT JOIN story_answers a ON a.story_id = s.id AND a.responder_id = ?`;
@@ -71,6 +76,11 @@ export interface StoryRow {
   reaction: string | null;
   voted: number | null;
   answered: number;
+  sound_id: string | null;
+  sound_title: string | null;
+  sound_owner: string | null;
+  sound_key: string | null;
+  sound_start_ms: number | null;
 }
 
 /**
@@ -79,8 +89,13 @@ export interface StoryRow {
  */
 export async function storyViews(ctx: Ctx, rows: StoryRow[], canManage: boolean): Promise<StoryView[]> {
   const overlays = rows.map((r) => (r.overlays ? (JSON.parse(r.overlays) as StoryOverlay[]) : []));
-  const mentioned = [...new Set(overlays.flat().flatMap((o) => (o.type === "mention" ? [o.accountId] : [])))];
-  const people = mentioned.length ? await accounts.summaries(ctx, mentioned) : new Map<string, AccountSummary>();
+  const mentioned = overlays.flat().flatMap((o) => (o.type === "mention" ? [o.accountId] : []));
+  const named = [...new Set([...mentioned, ...rows.flatMap((r) => (r.sound_owner ? [r.sound_owner] : []))])];
+  const people = named.length ? await accounts.summaries(ctx, named) : new Map<string, AccountSummary>();
+  const soundOf = (r: StoryRow): StorySoundView | null => {
+    const owner = r.sound_owner ? people.get(r.sound_owner) : undefined;
+    return r.sound_id && owner ? { id: r.sound_id, title: r.sound_title!, owner, url: ctx.media.publicUrl(r.sound_key!), startMs: r.sound_start_ms ?? 0 } : null;
+  };
   return rows.map((r, i): StoryView => {
     const counts = r.poll_counts ? (JSON.parse(r.poll_counts) as number[]) : null;
     return {
@@ -101,6 +116,7 @@ export async function storyViews(ctx: Ctx, rows: StoryRow[], canManage: boolean)
       answered: !!r.answered,
       answers: canManage ? r.answers : null,
       reaction: r.reaction,
+      sound: soundOf(r),
     };
   });
 }

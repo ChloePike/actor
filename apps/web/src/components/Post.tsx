@@ -11,6 +11,7 @@ import { useSession } from "../lib/session.tsx";
 import { VISIBILITY_ICON } from "./ComposeExtras.tsx";
 import { LikeButton } from "./Like.tsx";
 import { PostMenu, type PostGone } from "./PostMenu.tsx";
+import { QuoteCard } from "./QuoteCard.tsx";
 import { TipSheet } from "./TipSheet.tsx";
 import type { MessageKey } from "@app/i18n";
 
@@ -209,6 +210,7 @@ export function PostCard({ post, tippable, pinned = false }: { post: PostView; t
         </div>
       ) : null}
       <Media post={post} />
+      {post.quote ? <QuoteCard quote={post.quote} /> : null}
       <div className="post__actions">
         <LikeButton path={`/posts/${post.id}/like`} liked={post.viewer.liked} count={post.counts.likes} />
         <Link to={`/p/${post.id}`} className="post__action" aria-label={t("post.reply")}>

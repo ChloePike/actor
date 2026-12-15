@@ -24,15 +24,16 @@ export function extractMentions(text: string): string[] {
  * Notify the accounts a newly published post mentions, but only those who can see it: the author has not blocked
  * them, and they are in the post's audience (followers of a private author or of a followers-only post; nobody but
  * managers for an only-me post). Blocks, mutes and the "mentions" preference of the recipient are applied by the
- * notify job.
+ * notify job. `previousText`: the text before an edit; accounts it already mentioned are not notified again.
  */
-export async function notifyMentions(ctx: Ctx, postId: string, authorId: string): Promise<void> {
+export async function notifyMentions(ctx: Ctx, postId: string, authorId: string, previousText?: string): Promise<void> {
   const p = await one<{ text: string; visibility: string; root_author: string | null }>(
     ctx.db.get("content"),
     "SELECT p.text, p.visibility, CASE WHEN p.visibility <> 'public' AND p.root_id IS NOT NULL THEN (SELECT r.author_id FROM posts r WHERE r.id = p.root_id) END AS root_author FROM posts p WHERE p.id = ?",
     postId,
   );
-  const names = p ? extractMentions(p.text) : [];
+  const before = new Set(previousText === undefined ? [] : extractMentions(previousText));
+  const names = p ? extractMentions(p.text).filter((n) => !before.has(n)) : [];
   if (!p || !names.length) return;
   const found = await many<{ id: string }>(
     ctx.db.get("core"),

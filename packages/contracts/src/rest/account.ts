@@ -113,6 +113,8 @@ export interface PublicConfig {
   platformFeePct: number;
   minNsfwAge: number;
   dramaPriceBounds: DramaPriceBounds;
+  /** Story sound uploads */
+  soundLimits: { maxBytes: number; maxSeconds: number };
   googleClientId: string;
   turnstileSiteKey: string;
 }
