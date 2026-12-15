@@ -31,6 +31,8 @@ export interface TopicView {
   followers?: number;
   /** The viewer follows the topic; on GET /topics/:tag only, false when signed out */
   following?: boolean;
+  /** Staff-marked official topic; on GET /topics/:tag only */
+  official?: boolean;
 }
 
 export type AccountSearchKind = "human" | "character";

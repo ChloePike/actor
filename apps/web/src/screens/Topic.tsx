@@ -1,6 +1,6 @@
 import type { ContentPrefs, TopicView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, IconButton, Skeleton, Tabs } from "@app/ui";
+import { Button, IconButton, Skeleton, Tabs, Tag } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
@@ -64,7 +64,7 @@ export default function Topic() {
       />
       <div className="topic-head">
         <div className="grow">
-          <div className="topic-head__tag" dir="auto">#{info.data?.tag ?? tag}</div>
+          <div className="topic-head__tag" dir="auto">#{info.data?.tag ?? tag}{info.data?.official ? <> <Tag>{t("topic.official")}</Tag></> : null}</div>
           {info.isPending ? (
             <Skeleton width="30%" height={14} />
           ) : info.data ? (

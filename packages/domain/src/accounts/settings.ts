@@ -230,6 +230,13 @@ export async function followTopic(ctx: Ctx, accountId: string, tag: string, on: 
   if (ins?.meta.changes) await ctx.jobs.dispatch({ type: "recommend.signal", accountId, signal: "interest", subject: "topic", id: tag });
 }
 
+/** Followers of each tag (admin topic list) */
+export async function topicFollowerCounts(ctx: Ctx, tags: string[]): Promise<Map<string, number>> {
+  if (!tags.length) return new Map();
+  const rows = await many<{ tag: string; n: number }>(ctx.db.get("core"), "SELECT tag, n FROM topic_followers WHERE tag IN (SELECT value FROM json_each(?))", JSON.stringify(tags));
+  return new Map(rows.map((r) => [r.tag.toLowerCase(), r.n]));
+}
+
 /** Follower count of a topic and whether the viewer follows it */
 export async function topicFollow(ctx: Ctx, tag: string, viewerId: string | null): Promise<{ followers: number; following: boolean }> {
   const r = await one<{ n: number | null; mine: number }>(

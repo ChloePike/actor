@@ -3001,5 +3001,17 @@
   "admin.featured.placement.home": "Home",
   "admin.featured.placement.onboarding": "New-user follows",
   "admin.featured.hint.home": "Shown at the top of the first For you page, highest weight first.",
-  "admin.featured.hint.onboarding": "Listed first in onboarding and the right rail's suggested follows, highest weight first."
+  "admin.featured.hint.onboarding": "Listed first in onboarding and the right rail's suggested follows, highest weight first.",
+  "admin.topics.recommended": "Recommended",
+  "admin.topics.official": "Official",
+  "admin.topics.newOfficial": "New official topic #{tag}",
+  "admin.topics.followers": "Followers",
+  "admin.topics.week": "Last 7 days",
+  "admin.topics.recommending": "Recommended",
+  "admin.topics.officialMark": "Official",
+  "admin.topics.recommend": "Recommend",
+  "admin.topics.unrecommend": "Stop recommending",
+  "admin.topics.makeOfficial": "Make official",
+  "admin.topics.unofficial": "Remove official",
+  "topic.official": "Official topic"
 }

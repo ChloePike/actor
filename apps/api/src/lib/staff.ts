@@ -56,6 +56,7 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "PUT /series/:id/categories": "curation",
   "GET /topics": "curation",
   "PUT /topics/:tag/blocked": "curation",
+  "PUT /topics/:tag/curation": "curation",
 
   "GET /boosts": "boosts",
   "GET /boosts/stats": "boosts",

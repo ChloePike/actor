@@ -3001,5 +3001,17 @@
   "admin.featured.placement.home": "首页推荐",
   "admin.featured.placement.onboarding": "新用户推荐关注",
   "admin.featured.hint.home": "显示在“为你推荐”第一页的最上方，权重高的在前。",
-  "admin.featured.hint.onboarding": "新用户引导和右栏“推荐关注”里排在最前，权重高的在前。"
+  "admin.featured.hint.onboarding": "新用户引导和右栏“推荐关注”里排在最前，权重高的在前。",
+  "admin.topics.recommended": "推荐中",
+  "admin.topics.official": "官方话题",
+  "admin.topics.newOfficial": "新建官方话题 #{tag}",
+  "admin.topics.followers": "关注",
+  "admin.topics.week": "近 7 天新增",
+  "admin.topics.recommending": "推荐中",
+  "admin.topics.officialMark": "官方",
+  "admin.topics.recommend": "推荐",
+  "admin.topics.unrecommend": "取消推荐",
+  "admin.topics.makeOfficial": "设为官方",
+  "admin.topics.unofficial": "取消官方",
+  "topic.official": "官方话题"
 }

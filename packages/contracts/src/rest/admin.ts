@@ -321,7 +321,7 @@ export interface AdminSeriesView {
 // ---------- Topics ----------
 
 export const AdminTopicQuery = v.object({
-  filter: v.optional(v.picklist(["trending", "blocked"]), "trending"),
+  filter: v.optional(v.picklist(["trending", "recommended", "official", "blocked"]), "trending"),
   /** Tag prefix, with or without the leading # */
   q: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(50)), ""),
   cursor: v.optional(v.string()),
@@ -335,9 +335,18 @@ export interface AdminTopicView {
   score: number;
   /** null when not blocked */
   blockedAt: number | null;
+  /** null when not recommended (recommended topics lead the public trending list) */
+  recommendedAt: number | null;
+  official: boolean;
+  /** Accounts following the topic */
+  followers: number;
+  /** Posts tagged in the last 7 days */
+  week: number;
 }
 
 export const SetTopicBlocked = v.object({ blocked: v.boolean() });
+/** PUT /admin/topics/:tag/curation: recommend in the trending list and/or mark as official (creates the topic if new) */
+export const SetTopicCuration = v.object({ recommended: v.optional(v.boolean()), official: v.optional(v.boolean()) });
 
 // ---------- Orders, plans, payouts ----------
 
