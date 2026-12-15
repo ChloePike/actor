@@ -381,7 +381,7 @@ describe("clawbacks", () => {
     expect(await earningsOf(later, "u2")).toMatchObject({ available: 240, pending: 0 });
     expect(jobs.filter((j) => j.type === "notify" && j.kind === "earnings_restored").map((j) => (j as { accountId: string }).accountId)).toEqual(["u2"]);
     // A refund afterwards revokes the order afresh
-    await applyPaymentEvent(later, "sandbox", event(order, "refunded"));
+    await applyPaymentEvent(at(later.now + DAY), "sandbox", event(order, "refunded"));
     expect(orderStatus(order)).toBe("refunded");
     expect((await balance(ctx, "u1")).balance).toBe(0);
     expect(ledgerOf("u2", "clawback")).toEqual([-240, 240, -240]);
