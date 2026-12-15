@@ -193,9 +193,9 @@ export function StoryViewer({
   const m = story.media;
   const media =
     m.kind === "video" ? (
-      <video key={story.id} ref={video} className="story__media" src={videoSrc(m)} poster={m.poster} playsInline preload="auto" onLoadedData={() => setReady(true)} onEnded={() => goRef.current(1)} />
+      <video key={`media-${story.id}`} ref={video} className="story__media" src={videoSrc(m)} poster={m.poster} playsInline preload="auto" onLoadedData={() => setReady(true)} onEnded={() => goRef.current(1)} />
     ) : (
-      <img key={story.id} className="story__media" src={m.url} alt="" draggable={false} onLoad={() => setReady(true)} onError={() => setReady(true)} />
+      <img key={`media-${story.id}`} className="story__media" src={m.url} alt="" draggable={false} onLoad={() => setReady(true)} onError={() => setReady(true)} />
     );
 
   return (
@@ -237,7 +237,7 @@ export function StoryViewer({
           <IconButton variant="plain" icon="more" label={t("stories.manage")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
         </div>
       ) : (
-        <ReplyBar key={story.id} storyId={story.id} name={account.displayName} liked={story.liked} onLike={like} onFocus={setTyping} />
+        <ReplyBar key={`reply-${story.id}`} storyId={story.id} name={account.displayName} liked={story.liked} onLike={like} onFocus={setTyping} />
       )}
       {menuOpen
         ? createPortal(
