@@ -23,7 +23,8 @@ function run(cmd, args) {
   });
 }
 
-async function transcode(source, prefix) {
+// Sources are read from R2_BUCKET; output goes to outBucket (episodes use their own private bucket).
+async function transcode(source, prefix, outBucket) {
   const dir = await mkdtemp(join(tmpdir(), "tc-"));
   try {
     const input = join(dir, "source");
@@ -57,7 +58,7 @@ async function transcode(source, prefix) {
       const full = join(f.parentPath, f.name);
       const rel = full.slice(out.length + 1);
       const type = rel.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : rel.endsWith(".ts") ? "video/mp2t" : "image/jpeg";
-      await s3.send(new PutObjectCommand({ Bucket: bucket, Key: `${prefix}/${rel}`, Body: createReadStream(full), ContentType: type, CacheControl: "public, max-age=31536000, immutable" }));
+      await s3.send(new PutObjectCommand({ Bucket: outBucket, Key: `${prefix}/${rel}`, Body: createReadStream(full), ContentType: type, CacheControl: "public, max-age=31536000, immutable" }));
     }
     return { ok: true, playlistKey: `${prefix}/master.m3u8`, posterKey: `${prefix}/poster.jpg`, durationMs, width, height };
   } finally {
@@ -73,8 +74,8 @@ createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
   try {
-    const { source, prefix } = JSON.parse(body);
-    const result = await transcode(source, prefix);
+    const { source, prefix, outBucket } = JSON.parse(body);
+    const result = await transcode(source, prefix, outBucket ?? bucket);
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(result));
   } catch (e) {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ ok: false, error: String(e) }));

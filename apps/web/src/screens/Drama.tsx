@@ -1,23 +1,43 @@
-import type { Page, SeriesView } from "@app/contracts";
+import type { DramaFeedItem, Page, SeriesView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Tabs } from "@app/ui";
 import { useState } from "react";
+import { DramaFeed, DramaFeedFrame, DramaFeedSkeleton } from "../components/DramaFeed.tsx";
 import { SeriesGrid, SeriesGridSkeleton } from "../components/Series.tsx";
-import { Empty, QueryView } from "../components/States.tsx";
-import { useApi } from "../lib/hooks.ts";
+import { Empty, ErrorView, QueryView } from "../components/States.tsx";
+import { useApi, usePaged } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
+
+const FEED_PAGE = 6;
 
 export default function Drama() {
   const t = useT();
   const [tab, setTab] = useState(0);
-  const shelf = useApi<Page<SeriesView>>(["drama", "shelf"], "/drama/shelf", tab !== 1);
+  const feed = usePaged<DramaFeedItem>(["drama", "feed"], `/drama/feed?limit=${FEED_PAGE}`, tab === 0);
+  const shelf = useApi<Page<SeriesView>>(["drama", "shelf"], "/drama/shelf", tab === 2);
   const following = useApi<{ items: SeriesView[] }>(["drama", "following"], "/drama/following", tab === 1);
+  const tabs = <Tabs items={[t("drama.tabs.feed"), t("drama.tabs.following"), t("drama.tabs.shelf")]} active={tab} onChange={setTab} />;
+
+  if (tab === 0) {
+    return (
+      <DramaFeedFrame header={tabs}>
+        {feed.isPending ? (
+          <DramaFeedSkeleton />
+        ) : feed.error ? (
+          <ErrorView error={feed.error} onRetry={() => void feed.refetch()} />
+        ) : !feed.items.length ? (
+          <Empty icon="shorts" title="drama.empty.feed" />
+        ) : (
+          <DramaFeed items={feed.items} hasMore={!!feed.hasNextPage} onLoadMore={() => void (feed.isFetchingNextPage || feed.fetchNextPage())} onRefresh={() => void feed.refetch()} />
+        )}
+      </DramaFeedFrame>
+    );
+  }
+
   const q = tab === 1 ? following : shelf;
   return (
     <>
-      <PageHeader title={t("nav.drama")}>
-        <Tabs items={[t("drama.tabs.feed"), t("drama.tabs.following"), t("drama.tabs.shelf")]} active={tab} onChange={setTab} />
-      </PageHeader>
+      <PageHeader title={t("nav.drama")}>{tabs}</PageHeader>
       <QueryView query={q} skeleton={<SeriesGridSkeleton />} empty={(d) => (d.items.length ? null : <Empty icon="shorts" title={tab === 1 ? "drama.empty.following" : "drama.empty.shelf"} />)}>
         {(d) => <SeriesGrid items={d.items} />}
       </QueryView>

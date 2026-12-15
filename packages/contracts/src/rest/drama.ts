@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import type { AccountSummary } from "./common.ts";
 
 /** Pricing is chosen by the creator */
 export const DramaPricing = v.variant("mode", [
@@ -36,5 +37,24 @@ export interface SeriesView {
   lead: { id: string; username: string; displayName: string };
   episodes: number;
   pricing: v.InferOutput<typeof DramaPricing>;
+  nsfw: boolean;
   following: boolean;
+}
+
+export interface EpisodeView {
+  id: string;
+  idx: number;
+  title: string;
+  locked: boolean;
+  price: number;
+  /** Signed, short-lived HLS playlist URL; null while locked */
+  hls: string | null;
+  poster: string | null;
+}
+
+/** One card of the vertical "For you" feed: an episode with its series and lead Character */
+export interface DramaFeedItem {
+  series: SeriesView;
+  lead: AccountSummary;
+  episode: EpisodeView;
 }

@@ -1,4 +1,4 @@
-import { ConfigCache, DbSessions, createLogger, queueJobBus, type MediaStore, type PaymentProvider } from "@app/core";
+import { ConfigCache, DbSessions, createLogger, posterPath, queueJobBus, type MediaStore, type PaymentProvider } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 
@@ -9,6 +9,8 @@ export function mediaStore(env: Env): MediaStore {
   return {
     presignPut: () => Promise.reject(new Error("uploads are not issued from jobs")),
     publicUrl: (key) => `${env.MEDIA_ORIGIN}/${key}`,
+    episodePlaybackUrl: () => Promise.reject(new Error("playback URLs are not issued from jobs")),
+    episodePosterUrl: posterPath,
   };
 }
 

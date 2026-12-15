@@ -11,6 +11,10 @@ put() { # worker name
 TOKEN_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
 for w in sp-api sp-realtime; do cf workers secrets update TOKEN_SECRET --worker "$w" --text "$TOKEN_SECRET" --type secret_text; done
 
+# Episode playback tokens: signed by the API, checked by the web Worker.
+PLAYBACK_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
+for w in sp-api sp-web; do cf workers secrets update PLAYBACK_SECRET --worker "$w" --text "$PLAYBACK_SECRET" --type secret_text; done
+
 for name in GOOGLE_CLIENT_SECRET TURNSTILE_SECRET PAYMENT_API_KEY; do put sp-api "$name"; done
 for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY; do
   read -r -s -p "$name: " value; echo

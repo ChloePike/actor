@@ -1,4 +1,4 @@
-import type { MediaStore } from "@app/core";
+import { PLAYBACK_TTL_SEC, playbackPath, posterPath, signPlayback, type MediaStore } from "@app/core";
 import { AwsClient } from "aws4fetch";
 
 let client: AwsClient | null = null;
@@ -6,6 +6,7 @@ let client: AwsClient | null = null;
 /**
  * R2 via its S3-compatible endpoint: presigned PUT URLs let browsers upload directly.
  * Public reads go through a custom domain on the bucket (MEDIA_ORIGIN), cached at the edge.
+ * Episodes are the exception: they sit in a private bucket and play through signed /play/ URLs on the site host.
  */
 export function r2MediaStore(env: Env): MediaStore {
   return {
@@ -18,6 +19,13 @@ export function r2MediaStore(env: Env): MediaStore {
     },
     publicUrl(key) {
       return `${env.MEDIA_ORIGIN}/${key}`;
+    },
+    async episodePlaybackUrl(episodeId) {
+      const token = await signPlayback(env.PLAYBACK_SECRET, episodeId, Math.floor(Date.now() / 1000) + PLAYBACK_TTL_SEC);
+      return env.PUBLIC_ORIGIN + playbackPath(episodeId, token);
+    },
+    episodePosterUrl(episodeId) {
+      return env.PUBLIC_ORIGIN + posterPath(episodeId);
     },
   };
 }

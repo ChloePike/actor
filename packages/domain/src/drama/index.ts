@@ -2,7 +2,7 @@
  * Drama: a series belongs to one lead Character (plus supporting cast). Episodes are not generated here:
  * the external studio, authorized via OIDC (scope drama:write), delivers them through ingestEpisode.
  */
-import type { SeriesView } from "@app/contracts";
+import type { AccountSummary, DramaFeedItem, EpisodeView, SeriesView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -107,16 +107,19 @@ export async function follow(ctx: Ctx, accountId: string, seriesId: string, on: 
   }
 }
 
-interface SeriesRow { id: string; title: string; synopsis: string; cover_key: string | null; lead_id: string; episodes: number; pricing: string; score: number; last_episode_at: number | null }
+interface SeriesRow { id: string; title: string; synopsis: string; cover_key: string | null; lead_id: string; episodes: number; pricing: string; nsfw: number; score: number; last_episode_at: number | null }
+const SERIES_COLS = "id, title, synopsis, cover_key, lead_id, episodes, pricing, nsfw, score, last_episode_at";
 
-async function toViews(ctx: Ctx, rows: SeriesRow[]): Promise<SeriesView[]> {
-  const leads = await accounts.summaries(ctx, rows.map((r) => r.lead_id));
+interface EpisodeRow { id: string; idx: number; title: string; hls_key: string | null; poster_key: string | null }
+
+async function toViews(ctx: Ctx, rows: SeriesRow[], leads?: Map<string, AccountSummary>): Promise<SeriesView[]> {
+  const leadMap = leads ?? (await accounts.summaries(ctx, rows.map((r) => r.lead_id)));
   const viewer = ctx.viewer?.id;
   const followed = viewer && rows.length
     ? new Set((await many<{ series_id: string }>(ctx.db.get("content"), `SELECT series_id FROM series_follows WHERE account_id = ? AND series_id IN (${rows.map(() => "?").join(",")})`, viewer, ...rows.map((r) => r.id))).map((r) => r.series_id))
     : new Set<string>();
   return rows.map((r) => {
-    const lead = leads.get(r.lead_id);
+    const lead = leadMap.get(r.lead_id);
     return {
       id: r.id,
       title: r.title,
@@ -125,6 +128,7 @@ async function toViews(ctx: Ctx, rows: SeriesRow[]): Promise<SeriesView[]> {
       lead: { id: r.lead_id, username: lead?.username ?? "", displayName: lead?.displayName ?? "" },
       episodes: r.episodes,
       pricing: JSON.parse(r.pricing) as Pricing,
+      nsfw: r.nsfw === 1,
       following: followed.has(r.id),
     };
   });
@@ -135,7 +139,7 @@ export async function shelf(ctx: Ctx, cursor: string | undefined, limit: number)
   const c = decodeCursor(cursor);
   const rows = await many<SeriesRow>(
     ctx.db.get("content"),
-    `SELECT id, title, synopsis, cover_key, lead_id, episodes, pricing, score, last_episode_at FROM series INDEXED BY series_shelf
+    `SELECT ${SERIES_COLS} FROM series INDEXED BY series_shelf
       WHERE status IN ('ongoing', 'completed') ${c ? "AND (score, id) < (?, ?)" : ""} ORDER BY score DESC, id DESC LIMIT ?`,
     ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
   );
@@ -149,7 +153,7 @@ export async function shelf(ctx: Ctx, cursor: string | undefined, limit: number)
 export async function following(ctx: Ctx, accountId: string): Promise<SeriesView[]> {
   const rows = await many<SeriesRow>(
     ctx.db.get("content"),
-    `SELECT s.id, s.title, s.synopsis, s.cover_key, s.lead_id, s.episodes, s.pricing, s.score, s.last_episode_at
+    `SELECT s.id, s.title, s.synopsis, s.cover_key, s.lead_id, s.episodes, s.pricing, s.nsfw, s.score, s.last_episode_at
        FROM series_follows f JOIN series s ON s.id = f.series_id
       WHERE f.account_id = ? ORDER BY s.last_episode_at DESC LIMIT 100`,
     accountId,
@@ -157,30 +161,69 @@ export async function following(ctx: Ctx, accountId: string): Promise<SeriesView
   return toViews(ctx, rows);
 }
 
-export async function series(ctx: Ctx, id: string): Promise<(SeriesView & { episodeList: Array<{ id: string; idx: number; title: string; locked: boolean; price: number; hls: string | null; poster: string | null }> }) | null> {
+/** Paid episodes get a stream URL only once unlocked; the URL is signed and expires (see @app/core playback). */
+async function episodeView(ctx: Ctx, e: EpisodeRow, price: number, unlocked: boolean): Promise<EpisodeView> {
+  return {
+    id: e.id,
+    idx: e.idx,
+    title: e.title,
+    locked: !unlocked,
+    price,
+    hls: unlocked && e.hls_key ? await ctx.media.episodePlaybackUrl(e.id) : null,
+    poster: e.poster_key ? ctx.media.episodePosterUrl(e.id) : null,
+  };
+}
+
+/** hasUnlocked also matches a whole-series unlock (stored as episode 0). */
+async function viewerUnlocked(ctx: Ctx, seriesId: string, pricing: Pricing, idx: number): Promise<boolean> {
+  if (!priceOf(pricing, idx).locked) return true;
+  const viewer = ctx.viewer?.id;
+  return viewer ? commerce.hasUnlocked(ctx, viewer, seriesId, idx) : false;
+}
+
+export async function series(ctx: Ctx, id: string): Promise<(SeriesView & { episodeList: EpisodeView[] }) | null> {
   const db = ctx.db.get("content");
-  const row = await one<SeriesRow>(db, "SELECT id, title, synopsis, cover_key, lead_id, episodes, pricing, score, last_episode_at FROM series WHERE id = ? AND status <> 'removed'", id);
+  const row = await one<SeriesRow>(db, `SELECT ${SERIES_COLS} FROM series WHERE id = ? AND status <> 'removed'`, id);
   if (!row) return null;
   const [view] = await toViews(ctx, [row]);
-  const eps = await many<{ id: string; idx: number; title: string; hls_key: string | null; poster_key: string | null }>(db, "SELECT id, idx, title, hls_key, poster_key FROM episodes WHERE series_id = ? AND status = 'published' ORDER BY idx", id);
+  const eps = await many<EpisodeRow>(db, "SELECT id, idx, title, hls_key, poster_key FROM episodes WHERE series_id = ? AND status = 'published' ORDER BY idx", id);
   const pricing = JSON.parse(row.pricing) as Pricing;
-  const viewer = ctx.viewer?.id;
-  const whole = viewer ? await commerce.hasUnlocked(ctx, viewer, id, 0) : false;
-  const episodeList = await Promise.all(
-    eps.map(async (e) => {
-      const p = priceOf(pricing, e.idx);
-      const unlocked = !p.locked || whole || (viewer ? await commerce.hasUnlocked(ctx, viewer, id, e.idx) : false);
-      return {
-        id: e.id,
-        idx: e.idx,
-        title: e.title,
-        locked: !unlocked,
-        price: p.price,
-        // Locked episodes never expose their stream URL.
-        hls: unlocked && e.hls_key ? ctx.media.publicUrl(e.hls_key) : null,
-        poster: e.poster_key ? ctx.media.publicUrl(e.poster_key) : null,
-      };
-    }),
-  );
+  const episodeList = await Promise.all(eps.map(async (e) => episodeView(ctx, e, priceOf(pricing, e.idx).price, await viewerUnlocked(ctx, id, pricing, e.idx))));
   return { ...view!, episodeList };
+}
+
+/** "For you" feed: one card per series, opening on its first published episode, ordered like the shelf. */
+export async function feed(ctx: Ctx, cursor: string | undefined, limit: number): Promise<{ items: DramaFeedItem[]; next: string | null }> {
+  const db = ctx.db.get("content");
+  const c = decodeCursor(cursor);
+  const rows = await many<SeriesRow>(
+    db,
+    `SELECT ${SERIES_COLS} FROM series INDEXED BY series_shelf
+      WHERE status IN ('ongoing', 'completed') AND episodes > 0 ${c ? "AND (score, id) < (?, ?)" : ""} ORDER BY score DESC, id DESC LIMIT ?`,
+    ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
+  );
+  const more = rows.length > limit;
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  const next = more && last ? encodeCursor([last.score, last.id]) : null;
+  if (!page.length) return { items: [], next };
+  const firsts = await many<EpisodeRow & { series_id: string }>(
+    db,
+    `SELECT e.id, e.series_id, e.idx, e.title, e.hls_key, e.poster_key FROM episodes e
+      WHERE e.series_id IN (${page.map(() => "?").join(",")}) AND e.status = 'published'
+        AND e.idx = (SELECT MIN(idx) FROM episodes WHERE series_id = e.series_id AND status = 'published')`,
+    ...page.map((r) => r.id),
+  );
+  const firstBySeries = new Map(firsts.map((e) => [e.series_id, e]));
+  const leads = await accounts.summaries(ctx, page.map((r) => r.lead_id));
+  const views = await toViews(ctx, page, leads);
+  const items: DramaFeedItem[] = [];
+  for (const [i, row] of page.entries()) {
+    const e = firstBySeries.get(row.id);
+    const lead = leads.get(row.lead_id);
+    if (!e || !lead) continue;
+    const pricing = JSON.parse(row.pricing) as Pricing;
+    items.push({ series: views[i]!, lead, episode: await episodeView(ctx, e, priceOf(pricing, e.idx).price, await viewerUnlocked(ctx, row.id, pricing, e.idx)) });
+  }
+  return { items, next };
 }

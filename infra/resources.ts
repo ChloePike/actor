@@ -32,6 +32,8 @@ export const D1 = {
 
 export const R2 = {
   media: "sp-media",
+  /** Transcoded episodes. No custom domain and no r2.dev URL: only the web Worker reads it, behind playback tokens. */
+  episodes: "sp-episodes",
 } as const;
 
 export const QUEUES = {

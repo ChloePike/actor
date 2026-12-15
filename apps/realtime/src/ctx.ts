@@ -3,7 +3,7 @@
  * The ConfigCache lives at module scope and is shared by the isolate.
  */
 import type { RealtimeEnv } from "./env.ts";
-import { ConfigCache, DbSessions, createLogger, queueJobBus, type MediaStore, type PaymentProvider } from "@app/core";
+import { ConfigCache, DbSessions, createLogger, posterPath, queueJobBus, type MediaStore, type PaymentProvider } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 
@@ -12,6 +12,8 @@ let config: ConfigCache | null = null;
 const noMedia: MediaStore = {
   presignPut: () => Promise.reject(new Error("not available in realtime")),
   publicUrl: (key) => key,
+  episodePlaybackUrl: () => Promise.reject(new Error("not available in realtime")),
+  episodePosterUrl: posterPath,
 };
 const noPayments: PaymentProvider = {
   id: "none",
