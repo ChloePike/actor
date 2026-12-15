@@ -25,7 +25,7 @@ test("notifications: like, follow and mention arrive, tabs filter them, a row op
 
   const page = await as(me);
   await page.goto("/notifications");
-  const rows = page.getByRole("main").locator(".list-row");
+  const rows = page.getByRole("main").getByRole("link");
   const liked = rows.filter({ hasText: t("notifications.kind.like", { name: fan.username }) });
   const followed = rows.filter({ hasText: t("notifications.kind.follow", { name: fan.username }) });
   const mentioned = rows.filter({ hasText: t("notifications.kind.mention", { name: fan.username }) });

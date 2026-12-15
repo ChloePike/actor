@@ -108,18 +108,17 @@ test.describe("chat", () => {
       await search.fill(who.username);
       await page.getByRole("checkbox", { name: who.username, exact: true }).check();
     }
-    const create = page.getByRole("button", { name: exact("chat.group.create") });
-    await expect(create).toBeDisabled();
-    const name = uniq("crew");
-    await page.getByLabel(t("chat.group.name")).fill(name);
-    await create.click();
+    // A new group is named after its members; it is renamed in its settings below
+    await page.getByRole("button", { name: t("chat.group.createCount", { n: 2 }), exact: true }).click();
     await expect(page).toHaveURL(/\/messages\/grp-/);
     await expect(page.getByText(t("chat.system.created", { actor: t("chat.you") }))).toBeVisible();
     await expect(page.getByText(t("chat.memberCount", { n: 3 }))).toBeVisible();
 
+    await page.getByRole("main").getByRole("button", { name: exact("common.more") }).click();
     await page.getByRole("button", { name: t("chat.group.settings") }).click();
-    const renamed = `${name}x`;
+    const renamed = uniq("crew");
     const note = `Be nice ${uniq("n")}`;
+    await page.getByRole("button", { name: t("chat.group.edit") }).click();
     await page.getByLabel(t("chat.group.name")).fill(renamed);
     await page.getByLabel(t("chat.group.announcement")).fill(note);
     await page.getByRole("button", { name: exact("common.save") }).click();

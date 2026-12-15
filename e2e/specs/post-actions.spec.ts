@@ -28,9 +28,9 @@ test.describe("post actions", () => {
     await expect(post.getByRole("button", { name: exact("post.bookmark") })).toHaveAttribute("aria-pressed", "true");
     await expect(post.getByRole("button", { name: exact("post.undoRepost") })).toHaveAttribute("aria-pressed", "true");
 
-    // The repost shows on the reader's profile, the bookmark under the Bookmarks tab
+    // The repost shows in the reader's profile grid, the bookmark under the Bookmarks tab
     await page.goto(`/u/${me.username}`);
-    await expect(page.getByText(t("post.reposted", { name: me.username })).first()).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: text })).toBeVisible();
     await page.getByRole("tab", { name: t("profile.tabs.bookmarks") }).click();
     await expect(page.locator("article.post").filter({ hasText: text })).toBeVisible();
 
@@ -38,7 +38,7 @@ test.describe("post actions", () => {
     await page.goto(`/p/${id}`);
     await post.getByRole("button", { name: exact("post.unlike") }).click();
     await expect(post.getByRole("button", { name: exact("post.like") })).toHaveAttribute("aria-pressed", "false");
-    await post.getByRole("button", { name: exact("common.more") }).click();
+    await page.getByRole("main").getByRole("button", { name: exact("common.more") }).first().click();
     await sheet(page, t("post.menu")).getByRole("button", { name: t("post.unbookmark") }).click();
     await expect(post.getByRole("button", { name: exact("post.bookmark") })).toHaveAttribute("aria-pressed", "false");
     await post.getByRole("button", { name: exact("post.undoRepost") }).click();
@@ -54,18 +54,19 @@ test.describe("post actions", () => {
     try {
       const open = async (id: string) => {
         await page.goto(`/p/${id}`);
-        await page.locator("article.post").first().getByRole("button", { name: exact("common.more") }).click();
+        // On a post's page its menu sits in the page header
+        await page.getByRole("main").getByRole("button", { name: exact("common.more") }).first().click();
         return sheet(page, t("post.menu"));
       };
 
       // Report: pick a reason, submit, thanks
       let menu = await open(posts[0]!.id);
       await menu.getByRole("button", { name: t("report.action"), exact: true }).click();
-      const report = sheet(page, t("report.title"));
+      const report = sheet(page, t("report.title.post"));
       const submit = report.getByRole("button", { name: t("report.submit") });
       await expect(submit).toBeDisabled();
-      await report.getByRole("button", { name: t("report.reason.spam") }).click();
-      await expect(report.getByRole("img", { name: t("report.selected") })).toBeVisible();
+      await report.getByRole("radio", { name: t("report.reason.spam") }).click();
+      await expect(report.getByRole("radio", { name: t("report.reason.spam") })).toHaveAttribute("aria-checked", "true");
       await submit.click();
       const thanks = sheet(page, t("report.done"));
       await expect(thanks).toBeVisible();
@@ -92,7 +93,7 @@ test.describe("post actions", () => {
 
       // A blocked author's profile says so
       await page.goto(`/u/${author.username}`);
-      await expect(page.getByText(t("profile.blocking.title"))).toBeVisible();
+      await expect(page.getByText(t("profile.blocking.title", { username: author.username }))).toBeVisible();
     } finally {
       await me.api("DELETE", `/accounts/${author.id}/block`);
       await me.api("DELETE", `/accounts/${author.id}/mute`);
@@ -107,22 +108,28 @@ test.describe("post actions", () => {
     await page.goto(`/p/${id}`);
     const post = page.locator("article.post").filter({ hasText: text }).first();
 
-    await post.getByRole("button", { name: exact("common.more") }).click();
+    const more = page.getByRole("main").getByRole("button", { name: exact("common.more") }).first();
+    await more.click();
     await sheet(page, t("post.menu")).getByRole("button", { name: t("post.pin") }).click();
+    // The profile grid marks the pinned post and puts it first
     await page.goto(`/u/${me.username}`);
-    const pinned = page.locator("article.post").filter({ hasText: t("post.pinned") }).first();
-    await expect(pinned).toContainText(text);
-    await pinned.getByRole("button", { name: exact("common.more") }).click();
+    const tile = page.getByRole("main").getByRole("link", { name: text });
+    await expect(tile.getByRole("img", { name: t("post.pinned") })).toBeVisible();
+    await expect(page.locator(".post-grid a").first()).toHaveAccessibleName(text);
+    await tile.click();
+    await more.click();
     await sheet(page, t("post.menu")).getByRole("button", { name: t("post.unpin") }).click();
-    await expect(page.locator("article.post").filter({ hasText: t("post.pinned") })).toHaveCount(0);
+    await page.goto(`/u/${me.username}`);
+    await expect(tile).toBeVisible();
+    await expect(tile.getByRole("img", { name: t("post.pinned") })).toHaveCount(0);
 
     await page.goto(`/p/${id}`);
-    await post.getByRole("button", { name: exact("common.more") }).click();
+    await more.click();
     await sheet(page, t("post.menu")).getByRole("button", { name: t("post.changeVisibility") }).click();
     await sheet(page, t("compose.visibility")).getByRole("button", { name: t("compose.visibility.private") }).click();
     await expect(post.getByRole("img", { name: t("compose.visibility.private") })).toBeVisible();
 
-    await post.getByRole("button", { name: exact("common.more") }).click();
+    await more.click();
     await sheet(page, t("post.menu")).getByRole("button", { name: exact("post.delete") }).click();
     const dialog = page.getByRole("alertdialog", { name: t("post.deleteTitle") });
     await dialog.getByRole("button", { name: exact("post.delete") }).click();

@@ -1,5 +1,5 @@
 import { expect, test } from "../support/fixtures.ts";
-import { escape, localeName, t, tZh } from "../support/i18n.ts";
+import { localeName, t, tZh } from "../support/i18n.ts";
 import { sheet } from "../support/ui.ts";
 
 interface MessagingPrivacy {
@@ -33,13 +33,13 @@ test.describe("settings", () => {
   test("language switch to zh-CN and back to English", async ({ as, user }) => {
     const page = await as(await user("settler"));
     await page.goto("/settings/language");
-    await page.getByRole("button", { name: new RegExp(escape(localeName("zh-CN"))) }).click();
+    await page.getByRole("radio", { name: localeName("zh-CN") }).click();
     await expect(page.getByText(tZh("settings.language")).first()).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
     await page.reload();
     await expect(page.getByRole("navigation").getByRole("link", { name: tZh("nav.home"), exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: new RegExp(escape(localeName("en"))) }).click();
+    await page.getByRole("radio", { name: localeName("en") }).click();
     await expect(page.getByText(t("settings.language")).first()).toBeVisible();
     await expect(page.getByRole("navigation").getByRole("link", { name: t("nav.home"), exact: true })).toBeVisible();
   });
@@ -59,7 +59,7 @@ test.describe("settings", () => {
     await expect(online).toHaveAttribute("aria-checked", "false");
 
     await page.getByRole("button", { name: new RegExp(t("privacy.dm.title")) }).click();
-    await sheet(page, t("privacy.dm.title")).getByRole("button", { name: new RegExp(`^${t("privacy.dm.nobody")}`) }).click();
+    await sheet(page, t("privacy.dm.title")).getByRole("radio", { name: new RegExp(`^${t("privacy.dm.nobody")}`) }).click();
     await expect(page.getByRole("button", { name: new RegExp(t("privacy.dm.title")) })).toContainText(t("privacy.dm.nobody"));
 
     await expect.poll(() => me.api<MessagingPrivacy>("GET", "/me/messaging-privacy")).toEqual(expect.objectContaining({ dmPolicy: "nobody", showOnline: false, readReceipts: false }));

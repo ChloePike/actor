@@ -63,27 +63,33 @@ test.describe("composer", () => {
     await page.getByRole("main").getByRole("button", { name: exact("compose.submit") }).click();
     await expect(page).toHaveURL(/\/$/);
 
+    // The profile lists it; its page shows the mention and the audience
     await page.goto(`/u/${me.username}`);
+    await page.getByRole("main").getByRole("link", { name: text }).click();
     const post = page.locator("article.post").filter({ hasText: text }).first();
     await expect(post).toBeVisible();
     await expect(post.getByRole("link", { name: `@${peer.username}` }).or(post.getByText(`@${peer.username}`))).toBeVisible();
     await expect(post.getByRole("img", { name: t("compose.visibility.followers") })).toBeVisible();
   });
 
-  test("save a draft, leave with unsaved text, resume the draft and publish it", async ({ as, user, uniq }) => {
+  test("leaving the composer saves a draft or discards; resume the draft and publish it", async ({ as, user, uniq }) => {
     const me = await user("writer");
     const page = await as(me);
+    // Leaving with unsaved text asks first; Save keeps it as a draft
     await page.goto("/compose");
     const box = page.getByPlaceholder(t("compose.placeholder"));
     const text = `draft ${uniq("d")}`;
     await box.fill(text);
-    await page.getByRole("button", { name: exact("compose.saveDraft") }).click();
-    await expect(page).toHaveURL(/\/compose\/drafts$/);
+    await page.getByRole("navigation").getByRole("link", { name: t("nav.home") }).first().click();
+    await page.getByRole("alertdialog", { name: t("compose.leaveTitle") }).getByRole("button", { name: t("compose.leaveSave") }).click();
+    // Saved, then on to where the user was going
+    await expect(page).toHaveURL(/\/$/);
+    await page.goto("/compose/drafts");
     // The card: the nearest element around the draft's text that holds its buttons
     const card = page.getByText(text, { exact: true }).locator("xpath=ancestor::*[.//button][1]");
     await expect(card).toBeVisible();
 
-    // Leaving the composer with unsaved text asks first; Discard leaves
+    // Discard leaves without saving
     await page.goto("/compose");
     await page.getByPlaceholder(t("compose.placeholder")).fill("never saved");
     await page.getByRole("navigation").getByRole("link", { name: t("nav.home") }).first().click();
@@ -126,6 +132,7 @@ test.describe("composer", () => {
     await expect(page).toHaveURL(/\/$/);
 
     await page.goto(`/u/${me.username}`);
+    await page.getByRole("main").getByRole("link", { name: comment }).click();
     const quote = page.locator("article.post").filter({ hasText: comment }).first();
     await expect(quote.getByRole("link", { name: t("post.quoteLabel", { name: peer.username }) })).toContainText(original);
   });

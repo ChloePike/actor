@@ -1,4 +1,4 @@
-import type { PostDetailView } from "@app/contracts";
+import type { PostDetailView, ProfileView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button } from "@app/ui";
 import { useState } from "react";
@@ -18,6 +18,9 @@ export default function PostDetail() {
   const navigate = useNavigate();
   const { id = "" } = useParams();
   const q = useApi<PostDetailView>(["post", id], `/posts/${id}`);
+  // The menu offers Unpin only when it knows the post is the one pinned on the author's own profile
+  const own = !!me?.username && q.data?.author.id === me.id;
+  const profile = useApi<ProfileView>(["profile", me?.username], `/accounts/u/${me?.username}`, own);
   const [slot, setSlot] = useState<HTMLSpanElement | null>(null);
   return (
     <>
@@ -29,7 +32,7 @@ export default function PostDetail() {
       >
         {(p) => (
           <>
-            <PostCard key={p.id} post={p} tippable={p.tippable} variant="detail" menuSlot={slot} />
+            <PostCard key={p.id} post={p} tippable={p.tippable} variant="detail" menuSlot={slot} pinned={own && profile.data?.pinned?.id === p.id} />
             {me ? <ComposeBox replyTo={p.id} compact /> : null}
             <PostList queryKey={["replies", id]} path={`/posts/${id}/replies`} emptyTitle="post.noReplies" emptyText="post.noRepliesText" variant="reply" />
             <div style={{ height: 16 }} />

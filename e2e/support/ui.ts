@@ -45,20 +45,23 @@ export function png(width: number, height: number): Buffer {
 
 /** Sign in through the app's or the console's login screen with an emailed code (retries while the shared auth rate limit is hit). */
 export async function uiSignIn(page: Page, email: string, loginUrl = "/login") {
+  const app = loginUrl === "/login";
   await page.goto(loginUrl);
   await page.getByLabel(t("login.email")).fill(email);
   const send = page.getByRole("button", { name: t("login.sendCode") });
   await expect(send).toBeEnabled();
+  // The app's code step is six boxes over one input that verifies on the sixth digit; the console has a plain field
+  const code = app ? page.getByRole("textbox", { name: t("login.codeLabel") }) : page.getByLabel(t("login.code"));
   for (let i = 0; ; i++) {
     const from = existsSync(JOBS_LOG) ? statSync(JOBS_LOG).size : 0;
     await send.click();
     const outcome = await Promise.race([
-      page.getByLabel(t("login.code")).waitFor().then(() => "sent" as const),
+      code.waitFor().then(() => "sent" as const),
       page.getByRole("alert").filter({ hasText: t("error.rate_limited") }).waitFor().then(() => "limited" as const),
     ]);
     if (outcome === "sent") {
-      await page.getByLabel(t("login.code")).fill(await otpFor(email, from));
-      await page.getByRole("button", { name: t("login.verify"), exact: true }).click();
+      await code.fill(await otpFor(email, from));
+      if (!app) await page.getByRole("button", { name: t("login.verify"), exact: true }).click();
       return;
     }
     if (i > 10) throw new Error("auth rate limit did not clear");
