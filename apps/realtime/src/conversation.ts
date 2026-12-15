@@ -7,10 +7,11 @@ import type { RealtimeEnv } from "./env.ts";
 import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
 import { create, toBinary } from "@bufbuild/protobuf";
-import { MessageContentSchema, ErrorCode } from "@app/contracts/realtime";
+import { MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
 import { AppError, newId } from "@app/core";
 import { one } from "@app/db";
 import * as commerce from "@app/domain/commerce";
+import * as media from "@app/domain/media";
 import { entitlementsOf } from "@app/domain/config";
 import type { RealtimePort } from "@app/domain/context";
 import { domainCtx } from "./ctx.ts";
@@ -23,6 +24,8 @@ export interface OutgoingMessage {
   media: Array<{ key: string; kind: number; width: number; height: number; durationMs: number; nsfw: boolean; placeholder: string }>;
   maxPricePoints: number;
   replyToId: string;
+  /** Only set by the API for Story replies; WebSocket frames never carry it through */
+  story?: { storyId: string; authorId: string; previewUrl: string; nsfw: boolean };
 }
 
 type SendResult = { messageId: string; seq: number; createdAt: number; charged: number } | { error: ErrorCode; message: string };
@@ -82,6 +85,8 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     const members = this.members();
     if (!members.some((m) => m.account_id === senderId)) return { error: ErrorCode.FORBIDDEN, message: "not a member" };
     if (!msg.text.trim() && !msg.media.length) return { error: ErrorCode.BAD_FRAME, message: "empty" };
+    // Only images can be scanned without transcoding, so chat media is images only.
+    if (msg.media.some((m) => m.kind !== MediaKind.IMAGE)) return { error: ErrorCode.BAD_FRAME, message: "images only" };
 
     // Idempotent: a resend with the same clientId returns the original result
     const dup = this.sql.exec("SELECT id, seq, created_at, charged FROM messages WHERE sender_id = ? AND client_id = ?", senderId, msg.clientId).toArray()[0];
@@ -103,11 +108,27 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       }
     }
 
+    const now = Date.now();
+    const id = newId(now);
+    const ref = media.messageRef(this.conversationId(), id);
+    if (msg.media.length) {
+      try {
+        await media.claimForMessage(ctx, senderId, ref, msg.media.map((m) => m.key));
+      } catch (e) {
+        if (e instanceof AppError && e.code === "media_in_use") return { error: ErrorCode.FORBIDDEN, message: "media" };
+        throw e;
+      }
+    }
+    const refuse = async (error: ErrorCode, message: string): Promise<SendResult> => {
+      if (msg.media.length) await media.releaseMessage(ctx, ref);
+      return { error, message };
+    };
+
     // Charge each recipient's price (in group chats usually only one charges)
     let charged = 0;
     for (const { recipientId, price } of prices) {
       if (price <= 0) continue;
-      if (price > msg.maxPricePoints) return { error: ErrorCode.PAYMENT_REQUIRED, message: `price:${price}` };
+      if (price > msg.maxPricePoints) return refuse(ErrorCode.PAYMENT_REQUIRED, `price:${price}`);
       try {
         await commerce.transfer(ctx, {
           payerId: senderId,
@@ -119,16 +140,16 @@ export class Conversation extends DurableObject<RealtimeEnv> {
           idemKey: `msg:${this.conversationId()}:${senderId}:${msg.clientId}:${recipientId}`,
         });
       } catch (e) {
-        if (e instanceof AppError && e.code === "payment_required") return { error: ErrorCode.PAYMENT_REQUIRED, message: "insufficient points" };
+        if (e instanceof AppError && e.code === "payment_required") return refuse(ErrorCode.PAYMENT_REQUIRED, "insufficient points");
+        if (msg.media.length) await media.releaseMessage(ctx, ref);
         throw e;
       }
       charged += price;
       this.sql.exec("UPDATE members SET paid_start = 1 WHERE account_id = ?", senderId);
     }
 
-    const now = Date.now();
-    const id = newId(now);
-    const content = toBinary(MessageContentSchema, create(MessageContentSchema, { text: msg.text, media: msg.media, replyToId: msg.replyToId }));
+    const body = { text: msg.text, media: msg.media, replyToId: msg.replyToId, story: msg.story };
+    const content = toBinary(MessageContentSchema, create(MessageContentSchema, body));
     this.sql.exec("INSERT INTO messages (id, sender_id, client_id, content, charged, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, senderId, msg.clientId, content, charged, now);
     const seq = this.sql.exec("SELECT last_insert_rowid() AS s").one().s as number;
     this.sql.exec("UPDATE members SET last_read_seq = ? WHERE account_id = ?", seq, senderId);
@@ -136,7 +157,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     const conversationId = this.conversationId();
     const bytes = frame({
       case: "chatMessage",
-      value: { conversationId, messageId: id, seq: BigInt(seq), senderId, content: { text: msg.text, media: msg.media, replyToId: msg.replyToId }, createdAtMs: BigInt(now), clientId: msg.clientId },
+      value: { conversationId, messageId: id, seq: BigInt(seq), senderId, content: body, createdAtMs: BigInt(now), clientId: msg.clientId },
     });
     const preview = msg.text || (msg.media.length ? "[media]" : "");
     // Deliver to every member's UserHub, including the sender's other devices
@@ -205,7 +226,17 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     return {
       messages: rows.map((r) => {
         const c = fromBytes(r.content as ArrayBuffer);
-        return { seq: r.seq as number, id: r.id as string, senderId: r.sender_id as string, text: c.text, media: c.media.map((m) => ({ key: m.key, kind: m.kind, width: m.width, height: m.height })), charged: r.charged as number, createdAt: r.created_at as number };
+        return {
+          seq: r.seq as number,
+          id: r.id as string,
+          senderId: r.sender_id as string,
+          text: c.text,
+          media: c.media.map((m) => ({ key: m.key, kind: m.kind, width: m.width, height: m.height })),
+          mediaRemoved: c.mediaRemoved,
+          story: c.story ? { storyId: c.story.storyId, authorId: c.story.authorId, previewUrl: c.story.previewUrl, nsfw: c.story.nsfw } : null,
+          charged: r.charged as number,
+          createdAt: r.created_at as number,
+        };
       }),
       readUpTo,
     };
@@ -227,7 +258,18 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     );
   }
 
-  /** Typing indicator: forwarded, never stored */
+  /** Moderation blocked an image of this message: drop it from the stored content (the object itself is deleted by a job) */
+  removeMedia(messageId: string, key: string): void {
+    const row = this.sql.exec("SELECT content FROM messages WHERE id = ?", messageId).toArray()[0];
+    if (!row) return;
+    const c = fromBytes(row.content as ArrayBuffer);
+    const kept = c.media.filter((m) => m.key !== key);
+    if (kept.length === c.media.length) return;
+    const next = toBinary(MessageContentSchema, create(MessageContentSchema, { ...c, media: kept, mediaRemoved: true }));
+    this.sql.exec("UPDATE messages SET content = ? WHERE id = ?", next, messageId);
+  }
+
+    /** Typing indicator: forwarded, never stored */
   async typing(accountId: string): Promise<void> {
     const conversationId = this.conversationId();
     const bytes = frame({ case: "typing", value: { conversationId, accountId } });

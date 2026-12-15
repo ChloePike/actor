@@ -180,18 +180,25 @@ export async function markMediaClean(ctx: Ctx, key: string): Promise<void> {
 }
 
 /**
- * Take down a blocked upload: the Story that claimed it, or else the uploader's (and their Characters') published
- * posts and avatars or banners that use it. The objects are deleted by a media.delete job and the uploader is
- * notified.
+ * Take down a blocked upload: the Story that claimed it; or the chat message that claimed it (the caller strips the
+ * media from the message, which lives in its conversation's Durable Object); or else the uploader's (and their
+ * Characters') published posts, Stories that reused it from the library, and avatars or banners that use it. The
+ * objects are deleted by a media.delete job and the uploader is notified.
  */
-export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Promise<void> {
+export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Promise<{ message: { conversationId: string; messageId: string } | null }> {
   const content = ctx.db.get("content");
-  const m = await one<{ kind: string; owner_id: string }>(content, "SELECT kind, owner_id FROM media WHERE key = ?", key);
-  if (!m) return;
+  const m = await one<{ kind: string; owner_id: string; ref: string | null }>(content, "SELECT kind, owner_id, ref FROM media WHERE key = ?", key);
+  if (!m) return { message: null };
   await logBlock(ctx, "media", key, m.owner_id, labels);
   const story = await stories.byMedia(ctx, key);
+  let message: { conversationId: string; messageId: string } | null = null;
   if (story) {
     await stories.purge(ctx, [story.id]);
+  } else if (m.ref?.startsWith("message:")) {
+    const [, conversationId = "", messageId = ""] = m.ref.split(":");
+    message = { conversationId, messageId };
+    await run(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key);
+    await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: [] });
   } else {
     const core = ctx.db.get("core");
     const owned = await many<{ id: string }>(core, "SELECT id FROM accounts WHERE id = ? UNION ALL SELECT id FROM accounts WHERE owner_id = ? LIMIT 90", m.owner_id, m.owner_id);
@@ -207,6 +214,8 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
           ...ids,
           JSON.stringify(key),
         ),
+        // Library picks reference the key without claiming it
+        stmt(content, `UPDATE stories SET removed_at = ? WHERE author_id IN (${placeholders(ids.length)}) AND removed_at IS NULL AND json_extract(media, '$.key') = ?`, ctx.now, ...ids, key),
       ]),
       run(
         core,
@@ -222,4 +231,5 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
     await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [`${stories.hlsPrefix(key)}/`] : [] });
   }
   await ctx.jobs.dispatch({ type: "notify", accountId: m.owner_id, kind: "media_blocked", actorId: "", subjectId: key });
+  return { message };
 }

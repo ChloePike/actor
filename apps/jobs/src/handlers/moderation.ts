@@ -26,8 +26,10 @@ export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan"
     const dataUrl = `data:image/jpeg;base64,${await new Response(small.image({ encoding: "base64" })).text()}`;
     const mod = workersAiImageModerator(env, await ctx.config.get("ai.image_moderation_model", "@cf/meta/llama-4-scout-17b-16e-instruct"));
     const blocked = await blockingLabels(ctx, await mod.check({ kind: "image", content: dataUrl }));
-    if (blocked.length) await takeDownMedia(ctx, job.id, blocked);
-    else await markMediaClean(ctx, job.id);
+    if (blocked.length) {
+      const { message } = await takeDownMedia(ctx, job.id, blocked);
+      if (message) await env.CONVERSATION.getByName(message.conversationId).removeMedia(message.messageId, job.id);
+    } else await markMediaClean(ctx, job.id);
     return;
   }
   const mod = workersAiModerator(env, await ctx.config.get("ai.moderation_model", "@cf/meta/llama-guard-3-8b"));

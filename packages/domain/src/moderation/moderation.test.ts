@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
+import * as media from "../media/index.ts";
 import * as stories from "../stories/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import { blockingLabels, blocks, markMediaClean, scanSource, takeDownMedia } from "./index.ts";
@@ -75,4 +76,38 @@ describe("media moderation", () => {
     expect(env.content.prepare("SELECT moderation FROM media WHERE key = 'u/alice/bad.jpg'").get()).toEqual({ moderation: "blocked" });
     expect(env.jobs[0]).toEqual({ type: "media.delete", keys: ["u/alice/bad.jpg"], prefixes: [] });
   });
+
+  it("claims chat images for their message, queues their scan, and on a block names the message to strip", async () => {
+    upload("u/alice/chat.jpg");
+    upload("u/alice/clean.jpg");
+    upload("u/bob/theirs.jpg", "image", "bob");
+    await markMediaClean(ctx(), "u/alice/clean.jpg");
+    const ref = media.messageRef("dm-1", "m1");
+    await media.claimForMessage(ctx(), "alice", ref, ["u/alice/chat.jpg", "u/alice/clean.jpg"]);
+    expect(env.jobs).toEqual([{ type: "moderation.scan", subject: "media", id: "u/alice/chat.jpg" }]);
+    // Someone else's upload, or one already sent, is refused and nothing stays claimed.
+    await expect(media.claimForMessage(ctx(), "alice", media.messageRef("dm-1", "m2"), ["u/alice/chat.jpg"])).rejects.toMatchObject({ code: "media_in_use" });
+    await expect(media.claimForMessage(ctx(), "alice", media.messageRef("dm-1", "m3"), ["u/bob/theirs.jpg"])).rejects.toMatchObject({ code: "media_in_use" });
+    expect(env.content.prepare("SELECT key FROM media WHERE ref IS NOT NULL ORDER BY key").all()).toEqual([{ key: "u/alice/chat.jpg" }, { key: "u/alice/clean.jpg" }]);
+
+    env.jobs.length = 0;
+    expect(await takeDownMedia(ctx(), "u/alice/chat.jpg", ["hate"])).toEqual({ message: { conversationId: "dm-1", messageId: "m1" } });
+    expect(env.content.prepare("SELECT moderation FROM media WHERE key = 'u/alice/chat.jpg'").get()).toEqual({ moderation: "blocked" });
+    expect(env.jobs).toEqual([
+      { type: "media.delete", keys: ["u/alice/chat.jpg"], prefixes: [] },
+      { type: "notify", accountId: "alice", kind: "media_blocked", actorId: "", subjectId: "u/alice/chat.jpg" },
+    ]);
+    // Blocked uploads cannot be sent again
+    await media.releaseMessage(ctx(), ref);
+    await expect(media.claimForMessage(ctx(), "alice", ref, ["u/alice/chat.jpg"])).rejects.toMatchObject({ code: "media_in_use" });
+  });
+
+  it("removes Stories that reused a blocked upload from the library", async () => {
+    upload("u/alice/lib.jpg");
+    env.content.prepare("UPDATE media SET status = 'ready' WHERE key = 'u/alice/lib.jpg'").run();
+    const id = await stories.create(ctx(), "alice", { authorId: "alice", library: "u/alice/lib.jpg", nsfw: false });
+    await takeDownMedia(ctx(NOW + 1), "u/alice/lib.jpg", ["hate"]);
+    expect(env.content.prepare("SELECT removed_at FROM stories WHERE id = ?").get(id)).toEqual({ removed_at: NOW + 1 });
+  });
 });
+

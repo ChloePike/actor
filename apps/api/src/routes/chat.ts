@@ -1,29 +1,20 @@
 import type { ConversationSummary } from "@app/contracts";
-import { AppError, sha256Hex } from "@app/core";
 import * as accounts from "@app/domain/accounts";
-import { many, placeholders } from "@app/db";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
+import { openDm } from "../lib/dm.ts";
 import { viewerOf } from "../lib/guards.ts";
 import { body, limitOf } from "../lib/validate.ts";
 
 /**
- * Chat over HTTP is only for setup and history. Sending, receipts and typing go through the WebSocket.
- * A DM's conversation ID is derived from the two account IDs, so opening it twice returns the same object.
+ * Chat over HTTP is only for setup and history. Sending, receipts and typing go through the WebSocket
+ * (Story replies are the exception: POST /stories/:id/reply).
  */
 export const chatRoutes = router()
   .post("/conversations", async (c) => {
     const me = viewerOf(c);
     const { with: other } = await body(c, v.object({ with: v.string() }));
-    if (other === me.id) throw new AppError("bad_request");
-    const ctx = c.get("ctx");
-    const rows = await many<{ id: string; kind: "human" | "character" }>(ctx.db.get("core"), `SELECT id, kind FROM accounts WHERE id IN (${placeholders(2)}) AND status = 'active'`, me.id, other);
-    if (rows.length !== 2) throw new AppError("not_found");
-    const blocked = await ctx.db.get("core").prepare("SELECT 1 FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'").bind(other, me.id).first();
-    if (blocked) throw new AppError("forbidden");
-    const id = "dm-" + (await sha256Hex([me.id, other].sort().join(":"))).slice(0, 32);
-    await c.env.CONVERSATION.getByName(id).init(rows.map((r) => ({ accountId: r.id, kind: r.kind })));
-    return c.json({ id });
+    return c.json({ id: await openDm(c, me.id, other) });
   })
   .get("/conversations", async (c) => {
     const me = viewerOf(c);
