@@ -4,8 +4,11 @@ import { AppError, type ConfigCache, type DbSessions, type JobBus, type Logger, 
 export interface RealtimePort {
   /** Push to every live connection of an account (notifications, unread counts, feed hints) */
   toAccount(accountId: string, event: RealtimeEvent): Promise<void>;
-  /** Counter delta, merged by CounterShard instead of writing D1 directly */
-  bumpCounter(postId: string, field: "likes" | "replies" | "reposts" | "views", delta: number): Promise<void>;
+  /**
+   * Counter delta, merged by CounterShard instead of writing D1 directly. key is a post id, or episodeCounterKey()
+   * for an episode, whose comment count rides the "replies" field.
+   */
+  bumpCounter(key: string, field: "likes" | "replies" | "reposts" | "views", delta: number): Promise<void>;
 }
 
 export type RealtimeEvent =

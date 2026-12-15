@@ -40,6 +40,8 @@ export const worker = defineWorker({
     MEDIA: bindings.r2({ name: R2.media }),
     MEDIA_BUCKET: bindings.text(R2.media),
     EPISODES_BUCKET: bindings.text(R2.episodes),
+    // Private episodes bucket, read for poster moderation
+    EPISODES: bindings.r2({ name: R2.episodes }),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     JOBS: bindings.queue<import("@app/core").Job>({ name: QUEUES.jobs }),
     USER_HUB: bindings.durableObject({ worker: realtime, exportName: "UserHub" }),

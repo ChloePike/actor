@@ -8,6 +8,7 @@ import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
 import { indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
+import { refundTakedown } from "@app/domain/drama";
 import { jobCtx } from "./ctx.ts";
 import { everyMinute, everyTenMinutes } from "./scheduled.ts";
 
@@ -33,6 +34,7 @@ const handlers: Handlers = {
   "delete.account": deleteAccount,
   "payout.process": (env, job) => processPayout(jobCtx(env), job.payoutId),
   "order.refund": (env, job) => processRefund(jobCtx(env), job.orderId),
+  "drama.refund": (env, job) => refundTakedown(jobCtx(env), job.seriesId, job.episodeIdx),
 };
 
 export default {

@@ -1,0 +1,201 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { balance } from "../commerce/index.ts";
+import type { Ctx } from "../context.ts";
+import { episodeScanSource, markEpisodeClean, setRemoved, takeDownEpisode } from "../moderation/index.ts";
+import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
+import { comment, comments, deleteComment, like, refundTakedown, search, series, takeDown, tip, unlock, upsertSeries } from "./index.ts";
+
+const NOW = 1_800_000_000_000;
+let env: TestEnv;
+let seriesId: string;
+const as = (id: string | null, now = NOW): Ctx => testCtx(env, id ? { id, tier: 0 } : null, now);
+
+function episode(id: string, idx: number, status = "published", publishAt: number | null = null) {
+  env.content
+    .prepare("INSERT INTO episodes (id, series_id, idx, title, source_key, hls_key, poster_key, status, publish_at, created_at) VALUES (?, ?, ?, ?, 'src', 'hls', 'poster', ?, ?, 0)")
+    .run(id, seriesId, idx, `Episode ${idx}`, status, publishAt);
+}
+const points = (id: string) => env.commerce.prepare("SELECT balance, earnings FROM points_balance WHERE account_id = ?").get(id) as { balance: number; earnings: number };
+const fund = (id: string, n: number) => env.commerce.prepare("INSERT INTO points_balance (account_id, balance, updated_at) VALUES (?, ?, 0)").run(id, n);
+
+/** Runs the drama.refund jobs dispatched so far, as the queue consumer would. */
+async function drainRefunds() {
+  for (let job = env.jobs.shift(); job; job = env.jobs.shift()) if (job.type === "drama.refund") await refundTakedown(as(null), job.seriesId, job.episodeIdx);
+}
+
+beforeEach(async () => {
+  env = testEnv({ "commerce.platform_fee_pct": 20 });
+  const add = env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0)");
+  add.run("op", "human", "op", "Operator", null);
+  add.run("mira", "character", "mira", "Mira", "op");
+  add.run("fan", "human", "fan", "Fan", null);
+  env.core.prepare("INSERT INTO creator_program (account_id, status, applied_at) VALUES ('op', 'approved', 0)").run();
+  seriesId = await upsertSeries(as("op"), "op", {
+    title: "Letters from the Pier",
+    synopsis: "",
+    leadCharacterId: "mira",
+    supportingCharacterIds: [],
+    nsfw: false,
+    pricing: { mode: "per_episode", freeEpisodes: 1, pricePerEpisode: 30 },
+    cadence: "weekly",
+  });
+  episode("ep1", 1);
+  episode("ep2", 2);
+  episode("ep3", 3, "ready", NOW + 3_600_000);
+  fund("fan", 100);
+});
+
+describe("episode likes and comments", () => {
+  it("counts each like once through CounterShard and reports the viewer's state", async () => {
+    await like(as("fan"), "fan", "ep1", true);
+    await like(as("fan"), "fan", "ep1", true);
+    await like(as("fan"), "fan", "ep1", false);
+    await like(as("fan"), "fan", "ep1", false);
+    await like(as("fan"), "fan", "ep2", true);
+    expect(env.bumps).toEqual([["e:ep1", "likes", 1], ["e:ep1", "likes", -1], ["e:ep2", "likes", 1]]);
+    const d = await series(as("fan"), seriesId);
+    expect(d!.episodeList.map((e) => e.liked)).toEqual([false, true]);
+    await expect(like(as("fan"), "fan", "ep3", true)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("lists comments oldest first with a cursor; the author and the series owner may delete", async () => {
+    const a = await comment(as("fan", NOW), "fan", "ep1", "first");
+    await comment(as("op", NOW + 1), "op", "ep1", "second");
+    const c = await comment(as("fan", NOW + 2), "fan", "ep1", "third");
+    const p1 = await comments(as("fan"), "ep1", undefined, 2);
+    expect(p1.items.map((x) => [x.text, x.mine, x.author.username])).toEqual([["first", true, "fan"], ["second", false, "op"]]);
+    const p2 = await comments(as("fan"), "ep1", p1.next!, 2);
+    expect(p2.items.map((x) => x.text)).toEqual(["third"]);
+    expect(p2.next).toBeNull();
+
+    await expect(deleteComment(as("mira"), "mira", a.id)).rejects.toMatchObject({ code: "forbidden" });
+    await deleteComment(as("op"), "op", a.id);
+    await deleteComment(as("fan"), "fan", c.id);
+    expect((await comments(as(null), "ep1", undefined, 10)).items.map((x) => x.text)).toEqual(["second"]);
+    expect(env.bumps.filter(([k]) => k === "e:ep1").map(([, f, d]) => `${f}${d}`)).toEqual(["replies1", "replies1", "replies1", "replies-1", "replies-1"]);
+  });
+});
+
+describe("episode tips", () => {
+  it("pays the series owner minus the platform fee, only while they are in the creator program", async () => {
+    await tip(as("fan"), "fan", "ep1", 50, null, "t1");
+    expect(points("fan").balance).toBe(50);
+    expect(points("op").earnings).toBe(40);
+    env.core.prepare("UPDATE creator_program SET status = 'suspended' WHERE account_id = 'op'").run();
+    await expect(tip(as("fan"), "fan", "ep1", 10, null, "t2")).rejects.toMatchObject({ code: "creator_program_required" });
+    expect((await series(as("fan"), seriesId))!.tippable).toBe(false);
+  });
+});
+
+describe("caught up", () => {
+  it("reports the next scheduled episode and the cadence", async () => {
+    const d = await series(as("fan"), seriesId);
+    expect(d!.episodeList.map((e) => e.idx)).toEqual([1, 2]);
+    expect(d!.nextEpisode).toEqual({ idx: 3, at: NOW + 3_600_000 });
+    expect(d!.cadence).toBe("weekly");
+    expect((await series(as("fan", NOW + 3_600_000), seriesId))!.nextEpisode).toBeNull();
+  });
+});
+
+describe("unlocks", () => {
+  it("charges once, rejects unpublished episodes and short balances", async () => {
+    await unlock(as("fan"), "fan", seriesId, 2);
+    await unlock(as("fan"), "fan", seriesId, 2);
+    expect(points("fan").balance).toBe(70);
+    expect((await series(as("fan"), seriesId))!.episodeList[1]!.locked).toBe(false);
+    await expect(unlock(as("fan"), "fan", seriesId, 3)).rejects.toMatchObject({ code: "not_found" });
+    fund("poor", 10);
+    await expect(unlock(as("poor"), "poor", seriesId, 2)).rejects.toMatchObject({ code: "payment_required" });
+  });
+});
+
+describe("takedown refunds", () => {
+  it("refunds an episode's buyers once, claws back the creator's share and revokes access", async () => {
+    await unlock(as("fan"), "fan", seriesId, 2);
+    expect(points("op").earnings).toBe(24);
+    await setRemoved(as(null), "episode", "ep2", true);
+    await drainRefunds();
+    // A redelivered job changes nothing.
+    await refundTakedown(as(null), seriesId, 2);
+    expect(points("fan").balance).toBe(100);
+    expect(points("op").earnings).toBe(0);
+    const ledger = env.commerce.prepare("SELECT account_id, delta, bucket FROM points_ledger WHERE reason = 'refund' ORDER BY account_id").all();
+    expect(ledger).toEqual([{ account_id: "fan", delta: 30, bucket: "balance" }, { account_id: "op", delta: -24, bucket: "earnings" }]);
+
+    // Restored: the refunded buyer pays again under a fresh key, and can be refunded again later.
+    await setRemoved(as(null), "episode", "ep2", false);
+    expect((await series(as("fan"), seriesId))!.episodeList[1]!.locked).toBe(true);
+    await unlock(as("fan", NOW + 10), "fan", seriesId, 2);
+    expect(points("fan").balance).toBe(70);
+    await setRemoved(as(null, NOW + 20), "episode", "ep2", true);
+    await drainRefunds();
+    expect(points("fan").balance).toBe(100);
+  });
+
+  it("claws back only what is left of the creator's earnings", async () => {
+    await unlock(as("fan"), "fan", seriesId, 2);
+    env.commerce.prepare("UPDATE points_balance SET earnings = 10 WHERE account_id = 'op'").run();
+    await setRemoved(as(null), "episode", "ep2", true);
+    await drainRefunds();
+    expect(points("fan").balance).toBe(100);
+    expect(points("op").earnings).toBe(0);
+  });
+
+  it("skips the refund when the takedown was reverted before the job ran", async () => {
+    await unlock(as("fan"), "fan", seriesId, 2);
+    await setRemoved(as(null), "episode", "ep2", true);
+    await setRemoved(as(null), "episode", "ep2", false);
+    await drainRefunds();
+    expect(points("fan").balance).toBe(70);
+  });
+
+  it("refunds every unlock of a series taken down by its creator or by staff", async () => {
+    env.content.prepare("UPDATE series SET pricing = ? WHERE id = ?").run(JSON.stringify({ mode: "series_only", seriesPrice: 60 }), seriesId);
+    await unlock(as("fan"), "fan", seriesId, 1);
+    expect(points("fan").balance).toBe(40);
+    await expect(takeDown(as("fan"), "fan", seriesId)).rejects.toMatchObject({ code: "forbidden" });
+    await takeDown(as("op"), "op", seriesId);
+    await drainRefunds();
+    expect(points("fan").balance).toBe(100);
+    expect(await series(as("fan"), seriesId)).toBeNull();
+
+    await setRemoved(as(null), "series", seriesId, false);
+    await unlock(as("fan", NOW + 10), "fan", seriesId, 1);
+    await setRemoved(as(null), "series", seriesId, true);
+    await drainRefunds();
+    expect(points("fan").balance).toBe(100);
+    expect((await balance(as("fan"), "fan")).balance).toBe(100);
+  });
+
+  it("scans each episode poster once", async () => {
+    expect(await episodeScanSource(as(null), "ep1")).toEqual({ imageKey: "poster", ownerId: "op" });
+    await markEpisodeClean(as(null), "ep1");
+    expect(await episodeScanSource(as(null), "ep1")).toBeNull();
+  });
+
+  it("takes down an episode whose poster was blocked, files a report and refunds", async () => {
+    await unlock(as("fan"), "fan", seriesId, 2);
+    await takeDownEpisode(as(null), "ep2", ["child_sexual_exploitation"]);
+    const e = env.content.prepare("SELECT status, poster_moderation FROM episodes WHERE id = 'ep2'").get();
+    expect(e).toEqual({ status: "removed", poster_moderation: "blocked" });
+    expect(env.content.prepare("SELECT subject, subject_id, reporter_id FROM reports").all()).toEqual([{ subject: "episode", subject_id: "ep2", reporter_id: "system" }]);
+    expect(env.jobs.some((j) => j.type === "notify" && j.kind === "media_blocked" && j.accountId === "op")).toBe(true);
+    await drainRefunds();
+    expect(points("fan").balance).toBe(100);
+  });
+});
+
+describe("series search", () => {
+  it("matches titles through the trigram index, short queries by substring, and drops removed series", async () => {
+    const other = await upsertSeries(as("op"), "op", { title: "Pier Cats", synopsis: "", leadCharacterId: "mira", supportingCharacterIds: [], nsfw: false, pricing: { mode: "free" } });
+    expect((await search(as(null), "pier", 10)).map((s) => s.id).sort()).toEqual([seriesId, other].sort());
+    expect((await search(as(null), "letters", 10)).map((s) => s.id)).toEqual([seriesId]);
+    expect((await search(as(null), "Pi", 10)).map((s) => s.id).sort()).toEqual([seriesId, other].sort());
+    // Renames reindex.
+    await upsertSeries(as("op"), "op", { id: other, title: "Harbor Cats", synopsis: "", leadCharacterId: "mira", supportingCharacterIds: [], nsfw: false, pricing: { mode: "free" } });
+    expect((await search(as(null), "pier", 10)).map((s) => s.id)).toEqual([seriesId]);
+    await setRemoved(as(null), "series", seriesId, true);
+    expect(await search(as(null), "pier", 10)).toEqual([]);
+    expect(await search(as(null), "  ", 10)).toEqual([]);
+  });
+});

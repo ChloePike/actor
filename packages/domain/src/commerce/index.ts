@@ -127,14 +127,6 @@ export async function tip(ctx: Ctx, fromId: string, toId: string, points: number
   return id;
 }
 
-export async function hasUnlocked(ctx: Ctx, accountId: string, seriesId: string, episodeIdx: number): Promise<boolean> {
-  const r = await one(ctx.db.get("commerce"), "SELECT 1 FROM unlocks WHERE account_id = ? AND series_id = ? AND episode_idx IN (0, ?)", accountId, seriesId, episodeIdx);
-  return !!r;
-}
-
-export async function recordUnlock(ctx: Ctx, accountId: string, seriesId: string, episodeIdx: number, points: number): Promise<void> {
-  await run(ctx.db.primary("commerce"), "INSERT OR IGNORE INTO unlocks (account_id, series_id, episode_idx, points, created_at) VALUES (?, ?, ?, ?, ?)", accountId, seriesId, episodeIdx, points, ctx.now);
-}
-
 export * from "./orders.ts";
+export * from "./unlocks.ts";
 export * from "./payouts.ts";

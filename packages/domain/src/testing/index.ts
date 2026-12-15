@@ -24,7 +24,12 @@ export function d1(db: DatabaseSync) {
     batch: async (stmts: Array<{ run: () => Promise<unknown> }>) => {
       db.exec("BEGIN");
       const out = [];
-      for (const st of stmts) out.push(await st.run());
+      try {
+        for (const st of stmts) out.push(await st.run());
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
       db.exec("COMMIT");
       return out;
     },
@@ -41,27 +46,34 @@ export function openDb(name: keyof typeof MIGRATION_DIRS): DatabaseSync {
 export interface TestEnv {
   core: DatabaseSync;
   content: DatabaseSync;
+  commerce: DatabaseSync;
   /** Every job dispatched through any ctx built from this env */
   jobs: Job[];
+  /** Every CounterShard delta, as [key, field, delta] */
+  bumps: Array<[string, string, number]>;
   config: Record<string, unknown>;
 }
 
 export function testEnv(config: Record<string, unknown> = {}): TestEnv {
-  return { core: openDb("core"), content: openDb("content"), jobs: [], config };
+  return { core: openDb("core"), content: openDb("content"), commerce: openDb("commerce"), jobs: [], bumps: [], config };
 }
 
 export function testCtx(env: TestEnv, viewer: Ctx["viewer"], now: number): Ctx {
-  const dbs = { core: d1(env.core), content: d1(env.content) };
+  const dbs = { core: d1(env.core), content: d1(env.content), commerce: d1(env.commerce) };
   const jobs: JobBus = {
     dispatch: async (j) => void env.jobs.push(j),
     dispatchMany: async (js) => void env.jobs.push(...js),
   };
   return {
-    db: { get: (n: "core" | "content") => dbs[n], primary: (n: "core" | "content") => dbs[n] } as unknown as DbSessions,
+    db: { get: (n: keyof typeof dbs) => dbs[n], primary: (n: keyof typeof dbs) => dbs[n] } as unknown as DbSessions,
     config: { get: async (k: string, fb: unknown) => env.config[k] ?? fb } as unknown as ConfigCache,
-    media: { publicUrl: (k: string) => `https://m.test/${k}` } as MediaStore,
+    media: {
+      publicUrl: (k: string) => `https://m.test/${k}`,
+      episodePosterUrl: (id: string) => `https://m.test/poster/${id}`,
+      episodePlaybackUrl: async (id: string) => `https://m.test/play/${id}`,
+    } as MediaStore,
     jobs,
-    realtime: {} as RealtimePort,
+    realtime: { bumpCounter: async (key, field, delta) => void env.bumps.push([key, field, delta]) } as RealtimePort,
     payments: {} as PaymentProvider,
     log: {} as Logger,
     now,
