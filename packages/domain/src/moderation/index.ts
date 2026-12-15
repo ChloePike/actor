@@ -134,6 +134,21 @@ export async function openReportCount(ctx: Ctx, subject: ReportSubject, subjectI
  * Staff takedown and restore. Removal hides the item everywhere it is read (every read filters on status / removed_at);
  * restore puts it back where it was. Open reports on the item are closed as actioned on removal.
  */
+/**
+ * Staff took a group chat down (the Conversation object already refuses it) or restored it. A takedown closes its open
+ * reports as actioned, tells the reporters and counts on the owner's record.
+ */
+export async function groupRemoved(ctx: Ctx, groupId: string, ownerId: string | null, removed: boolean): Promise<void> {
+  if (!removed) return;
+  const closed = await many<{ id: string; reporter_id: string }>(
+    ctx.db.primary("content"),
+    "UPDATE reports SET status = 'actioned' WHERE subject = 'group' AND subject_id = ? AND status = 'open' RETURNING id, reporter_id",
+    groupId,
+  );
+  await notifyReporters(ctx, closed, "actioned");
+  if (ownerId) await recordTakedown(ctx, ownerId, "group");
+}
+
 export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, removed: boolean): Promise<void> {
   const db = ctx.db.primary("content");
   // Removal closes the item's open reports as actioned; RETURNING names the reporters to tell (last result of a batch).

@@ -7,7 +7,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ChatComposer } from "../components/ChatComposer.tsx";
 import { PaidBar, PaidGate } from "../components/ChatPaid.tsx";
-import { ChatPeerTitle, fromFrame, MessageList, mergeMessages, needsHistory, type ChatMedia, type ChatMsg } from "../components/ChatThread.tsx";
+import { ForwardSheet } from "../components/ChatForward.tsx";
+import { ChatPeerTitle, fromFrame, MessageList, mergeMessages, needsHistory, withReactions, type ChatMedia, type ChatMsg } from "../components/ChatThread.tsx";
 import { PreviouslyCard } from "../components/Previously.tsx";
 import { ErrorView } from "../components/States.tsx";
 import { api, ApiError } from "../lib/api.ts";
@@ -53,6 +54,9 @@ export default function Chat() {
   const [live, setLive] = useState<ChatMsg[]>([]);
   const [unsent, setUnsent] = useState<Set<string>>(new Set());
   const [hidden, setHidden] = useState<Set<string>>(new Set());
+  /** Reactions changed since the history was read: message id to (account id to emoji, "" taken back) */
+  const [reacted, setReacted] = useState<Map<string, Map<string, string>>>(new Map());
+  const [forwarding, setForwarding] = useState<string | null>(null);
   const [peerRead, setPeerRead] = useState(0);
   const [typing, setTyping] = useState<Map<string, number>>(new Map());
   const [error, setError] = useState<{ key: string; n?: number } | null>(null);
@@ -91,6 +95,10 @@ export default function Chat() {
           const who = b.value.accountId;
           setTyping((tp) => new Map(tp).set(who, Date.now() + TYPING_SHOWN_MS));
         }
+        if (b.case === "reaction" && b.value.conversationId === id) {
+          const r = b.value;
+          setReacted((all) => new Map(all).set(r.messageId, new Map(all.get(r.messageId)).set(r.accountId, r.emoji)));
+        }
         if (b.case === "messageUnsent" && b.value.conversationId === id) {
           const mid = b.value.messageId;
           setUnsent((s) => new Set(s).add(mid));
@@ -113,8 +121,11 @@ export default function Chat() {
 
   // Opening the chat reads it.
   const messages = useMemo(
-    () => mergeMessages(history.data, live).filter((m) => !hidden.has(m.key)).map((m) => (m.id && unsent.has(m.id) ? { ...m, unsent: true, media: [], post: null, text: "" } : m)),
-    [history.data, live, hidden, unsent],
+    () =>
+      mergeMessages(history.data, live)
+        .filter((m) => !hidden.has(m.key))
+        .map((m) => (m.id && unsent.has(m.id) ? { ...m, unsent: true, media: [], post: null, text: "" } : m.id && reacted.has(m.id) ? { ...m, reactions: withReactions(m.reactions, reacted.get(m.id)) } : m)),
+    [history.data, live, hidden, unsent, reacted],
   );
   const lastSeq = messages.reduce((n, m) => Math.max(n, m.seq), 0);
   useEffect(() => {
@@ -225,6 +236,13 @@ export default function Chat() {
         (e) => setError({ key: e instanceof ApiError ? e.messageKey : "chat.sendFailed" }),
       ),
     onHide: (m: ChatMsg) => void api(`/chat/conversations/${id}/messages/${m.id}`, { method: "DELETE" }).then(() => setHidden((s) => new Set(s).add(m.key))),
+    // Shown at once; the server's frame confirms it (or an error frame leaves the history's state on the next read).
+    onReact: (m: ChatMsg, emoji: string) => {
+      if (!m.id || !me) return;
+      setReacted((all) => new Map(all).set(m.id!, new Map(all.get(m.id!)).set(me.id, emoji)));
+      realtime.send({ case: "react", value: { conversationId: id, messageId: m.id, emoji } });
+    },
+    onForward: (m: ChatMsg) => m.id && setForwarding(m.id),
   };
 
   const answerRequest = async (accept: boolean) => {
@@ -298,7 +316,11 @@ export default function Chat() {
           </div>
         </div>
       ) : null}
-      {history.error || info.error ? (
+      {c?.removed ? (
+        <div className="page-section" role="status">
+          <span className="muted">{t("chat.removed")}</span>
+        </div>
+      ) : history.error || info.error ? (
         <ErrorView error={history.error ?? info.error} onRetry={() => void Promise.all([history.refetch(), info.refetch()])} />
       ) : showGate ? (
         <PaidGate peer={c!.peer} quote={c!.price!} balance={balance.data?.balance ?? 0} onStart={() => setGateOpen(true)} onBack={() => navigate(-1)} />
@@ -321,7 +343,8 @@ export default function Chat() {
           {error.key === "chat.limitText" ? <Link to="/membership">{t("membership.title")}</Link> : null}
         </div>
       ) : null}
-      {showGate || !c ? null : (
+      {forwarding ? <ForwardSheet conversationId={id} messageId={forwarding} onClose={() => setForwarding(null)} /> : null}
+      {showGate || !c || c.removed ? null : (
         <div style={{ position: "sticky", bottom: 0, background: "var(--bg)" }}>
           {priced ? <PaidBar quote={c.price!} balance={balance.data?.balance ?? 0} /> : null}
           <ChatComposer

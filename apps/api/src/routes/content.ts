@@ -1,8 +1,9 @@
-import { CreateHighlight, CreatePost, CreateReport, CreateSound, CreateStory, EditPost, parseMessageReportId, PollVote, PostTip, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
+import { CreateHighlight, CreatePost, CreateReport, CreateSound, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
 import { ErrorCode } from "@app/contracts/realtime";
-import { AppError, decodeCursor, encodeCursor } from "@app/core";
+import { AppError, decodeCursor, encodeCursor, photonGeocoder } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as commerce from "@app/domain/commerce";
+import * as geo from "@app/domain/geo";
 import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
 import * as recommend from "@app/domain/recommend";
@@ -31,10 +32,18 @@ export const contentRoutes = router()
       quoteOf: input.quoteOf,
       visibility: input.visibility,
       location: input.location,
+      place: input.place,
       scheduledAt: input.scheduledAt ? Date.parse(input.scheduledAt) : undefined,
       draft: input.draft,
     });
     return c.json({ id }, 201);
+  })
+  // Place suggestions for the composer's location; an empty list while geo.provider is off
+  .get("/places", async (c) => {
+    const me = viewerOf(c);
+    const { q } = query(c, PlaceSearch);
+    const lang = c.req.header("accept-language")?.split(/[,;]/)[0]?.trim() || "en";
+    return c.json({ items: await geo.search(c.get("ctx"), me.id, q, lang, () => photonGeocoder()) } satisfies { items: PlaceView[] });
   })
   // The viewer's own drafts and scheduled posts; Characters' queues are under /characters/queue.
   .get("/drafts", async (c) => {
@@ -53,6 +62,7 @@ export const contentRoutes = router()
       media: input.media,
       visibility: input.visibility,
       location: input.location,
+      place: input.place,
       publishAt: input.scheduledAt === undefined ? undefined : input.scheduledAt === null ? null : Date.parse(input.scheduledAt),
     });
     return c.body(null, 204);
@@ -128,6 +138,7 @@ export const contentRoutes = router()
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreateReport);
     if (input.subject === "message" && !parseMessageReportId(input.id)) throw new AppError("bad_request");
+    if (input.subject === "group" && !input.id.startsWith("grp-")) throw new AppError("bad_request");
     await moderation.report(c.get("ctx"), me.id, input.subject, input.id, input.reason);
     return c.body(null, 204);
   })

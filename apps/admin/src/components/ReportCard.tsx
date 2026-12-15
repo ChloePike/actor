@@ -7,7 +7,8 @@ import { adminApi } from "../lib/api.ts";
 import { dateTime } from "../lib/format.ts";
 import { ErrorLine } from "./States.tsx";
 
-const MODERATED = new Set(["post", "story", "episode", "comment", "sound"]);
+/** Group chats are taken down through the same endpoint (/content/group/:id), held by their Conversation object */
+const MODERATED = new Set(["post", "story", "episode", "comment", "sound", "group"]);
 const REASONS = new Set<string>(REPORT_REASONS);
 
 /** One open report: what was reported, by whom, and the actions on it. `onDone` refreshes the queue. */
@@ -36,11 +37,19 @@ export function ReportCard({ report: r, onDone }: { report: ReportView; onDone: 
             ) : null}
             {target.text ? <div className="adm-card__text">{target.text}</div> : null}
             {target.audioUrl ? <audio src={target.audioUrl} controls preload="none" /> : null}
+            {target.excerpt?.length ? (
+              <div className="stack" style={{ gap: 2 }}>
+                <span className="muted">{t("admin.report.groupRecent")}</span>
+                {target.excerpt.map((l, i) => (
+                  <div key={i} className="adm-card__text"><span className="adm-strong">{l.username ? `@${l.username}` : t("chat.someone")}</span> {l.text}</div>
+                ))}
+              </div>
+            ) : null}
           </>
-        ) : r.subject === "message" ? (
-          // Deleted conversation, or a report from someone outside the conversation: only the reference is shown
+        ) : r.subject === "message" || r.subject === "group" ? (
+          // Deleted conversation, or a report from someone outside it: only the reference is shown
           <div className="stack" style={{ gap: 4 }}>
-            <div className="muted">{t("admin.report.messageUnavailable")}</div>
+            <div className="muted">{t(r.subject === "group" ? "admin.report.groupUnavailable" : "admin.report.messageUnavailable")}</div>
             <div className="adm-mono">{r.subjectId}</div>
           </div>
         ) : (

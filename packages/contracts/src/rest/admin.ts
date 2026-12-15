@@ -108,8 +108,8 @@ export const SetGoldCheck = v.object({ verified: v.nullable(v.literal("gold")) }
 
 // ---------- Moderation ----------
 
-/** "comment" is an episode comment; post replies are posts. "sound" is a Story sound. */
-export const REPORT_SUBJECTS = ["post", "account", "story", "episode", "message", "comment", "sound"] as const;
+/** "comment" is an episode comment; post replies are posts. "sound" is a Story sound. "group" is a group chat (its id). */
+export const REPORT_SUBJECTS = ["post", "account", "story", "episode", "message", "comment", "sound", "group"] as const;
 export type ReportSubject = (typeof REPORT_SUBJECTS)[number];
 /** Reasons offered by the report sheet, stored as the code (AI blocks store "ai: <labels>" instead). */
 export const REPORT_REASONS = ["spam", "harassment", "unmarked_nsfw", "impersonation", "minors", "copyright", "other"] as const;
@@ -141,6 +141,8 @@ export interface ModerationTarget {
   mediaUrl: string | null;
   /** Sounds: the audio, so staff can listen before a takedown */
   audioUrl?: string;
+  /** Groups: the newest messages, oldest first */
+  excerpt?: Array<{ username: string | null; text: string }>;
   removed: boolean;
 }
 

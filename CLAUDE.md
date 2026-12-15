@@ -88,7 +88,11 @@ transcoding and no direct uploads (they need real R2). The jobs build needs Dock
 
 Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts (likes, bookmarks, boost, edits
 with an "edited" mark; up to 4 images claimed in the media registry as `post:<id>` so an image block takes the post
-down; image replies; free-text location; @mention and #topic pickers, mentions notify accounts in the post's audience;
+down; image replies; location as a typed label or, with admin config `geo.provider` = `photon` (off by default), a place
+picked from suggestions (`GET /places`: `Geocoder` port in core, Photon adapter `core/geo.ts` with a generic
+User-Agent, answers cached 6 h in content `geo_cache`, provider calls limited by `antispam.limits.geo_search`), stored
+as `posts.location` plus `place_id`/`lat`/`lng` (content/0025); quotes from the repost button's menu (Repost / Quote,
+`/compose?quote=<id>`, the composer embeds the quoted post; drafts keep `quoteOf`); @mention and #topic pickers, mentions notify accounts in the post's audience;
 reposts as `kind = 'repost'` rows fanned out like posts, shown as the original with `repostedBy`; post tips, creator-gated;
 drafts and scheduled posts of one's own account at `/compose/drafts`, resumed in the composer via `/drafts/*`;
 per-post audience `posts.visibility` public / followers / only me, replies copy their parent's, enforced in hydrate,
@@ -221,7 +225,26 @@ web `components/AiImage.tsx`, `CopyAssist.tsx`, `ImageEditor.tsx`, screen `/ai/i
   (`character.generation_points.image`, as for every picture of their Character), the photo joins the library tagged
   with the request, is sent as the Character, and only then is the fan charged `chat.asset_points` (none if it was
   not sent; the fan gets `asset_request_failed`). Still `asset_none`: videos, `chat.asset_generate` off, no look, or
-  the owner's balance short. One open request per fan and Character.
+  the owner's balance short. One open request per fan and Character. A video request that nothing fits is generated
+  the same way (`chat_asset_generations.kind = 'video'`, core/0023): the job starts it from a scanned frame within the
+  daily video cap, the owner pays `character.generation_points.video`, `video_id` hands the request to the
+  `character.video` poll job (`generationId`), which stores it in the library, sends it and charges the fan
+  `chat.asset_points.video`; failure or timeout refunds the owner and charges the fan nothing.
+- Reactions: one per member and message from `CHAT_REACTIONS` (contracts), stored in the Conversation DO
+  (`reactions` table), set over WS (`React` frame, empty emoji removes, `as_account_id` for takeover), fanned out as
+  `ReactionEvent`, returned with the history; unsend drops them.
+- Forwarding: `POST /chat/conversations/:id/messages/:messageId/forward` `{ to, maxPricePoints }` into up to 10 chats
+  of the forwarder; each is a normal message there (paid DM price up to `maxPricePoints`, rate limit, Character cap,
+  refused for a block either way; who-can-message-me does not apply since only existing chats are targets), marked
+  `forwarded`. Media is shared, not copied: only scanned images and transcoded videos with `moderation = 'ok'`; voice
+  (never scanned) and Character library assets (paid per fan) are `not_forwardable`; a Story reply goes as its text.
+  A takedown or unsend of the original removes the object from forwards too.
+- Read receipts toggle `accounts.read_receipts` (core/0023, `/me/messaging-privacy`), reciprocal: the UserHub keeps a
+  copy (`no_receipts`), skips sharing its reads and drops others' receipts; history `readUpTo` is filtered the same way.
+- Reporting a group: report subject `group` (id = conversation id, content/0025), reporter must be a member; the admin
+  queue loads it from the DO (`reportedGroup`: name, owner, recent texts); `POST /admin/content/group/:id` remove or
+  restore sets the DO's `removed` flag (nothing read, sent or changed, `ConversationInfo.removed`), closes its reports
+  and records a takedown on the owner.
 
 ### Drama studio
 
@@ -308,7 +331,10 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   post in a promoted slot (CounterShard key `b:<postId>:<day>`, flushed into `boost_daily` and `boosts.served`).
   The minute cron (`boost.settle`) ends boosts whose impressions are used up or whose time ran out; ending or
   cancelling refunds the unserved part as bought points (`boost-refund:<id>`). Results compare the author's
-  followers and the post's counters with the values saved at the start. Web: post menu "Boost", `/p/:id/boost`,
+  followers and the post's counters with the values saved at the start. A goal (`views` / `followers` / `chats`,
+  commerce/0009) only labels the boost and orders its results; `chats` counts one-to-one chats a person started with
+  the author while it ran (Conversation bumps CounterShard key `m:<accountId>` on a DM's first message, flushed into
+  the author's running boost). Web: post menu "Boost", `/p/:id/boost`,
   `/boosts`, `/boosts/:id`; admin `GET /admin/boosts`.
 - Cuts (`commerce/cuts.ts`): per-category platform cut (`commerce.cuts` tip/message/drama), a lower set for gold
   checks (`commerce.gold_cuts`), and per-account overrides in `cut_overrides` (also for the payout fee, default
@@ -318,8 +344,9 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   days, no takedown or rate limit in `creator.clean_days`), `creator.reapply_days` wait after a rejection, the
   agreement version `creator.agreement_version` accepted on apply. A Character without its own row has its owner's
   status. Approved creators' posts feed the `creator` recommend source. Dashboard `/analytics` (`GET /me/analytics`,
-  own account or a Character one configures, also at `/studio/:id/analytics`; for a Character it adds chats and the
-  owner's generation spending).
+  own account or a Character one configures, also at `/studio/:id/analytics`; for a Character it adds chats, the
+  people who paid in them, and the owner's generation cost split into post/Story pictures and chat media, with library
+  photos sent counted as reused; the split reads the ledger's `gen:<job>` idempotency keys).
 - Referrals (`domain/referrals`, `/invite`): one code per account, link `/login?invite=CODE` (kept in localStorage
   until sign-up). Sign-up pays both sides `invite.signup_points`, the invitee's first paid subscription pays the
   inviter `invite.subscribe_points`. Guards: human, active inviters only; `invite.monthly_cap` rewarded sign-ups per
@@ -386,16 +413,10 @@ Open items (roughly in priority order):
    for pairs with no Character reply since core/0014, so their nights can read the chat),
    `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
 2. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
-3. Posts: location is a free-text label (a place search needs a geocoding service); quotes are rendered (embedded card,
-   "unavailable" when the viewer cannot see the quoted post) but no board shows a Quote action, so they are API-only
-   (Characters quote each other in proactive rounds).
-4. Chat: a new Character video when nothing in the asset library fits is not generated (photos are). Not built:
-   reactions, forwarding, a read-receipts toggle, reporting a whole group. Chat video needs real R2 and the transcoder.
-5. Characters: generating a look with AI (spec "Appearance") is not offered, only reference uploads.
-6. Growth gaps: the Creator Agreement text
-   itself (legal copy; only its version string is accepted); the boost "goal" choice and the dashboard's chat-user
-   and generation-cost tiles from the boards (no data source yet).
-7. AI creation tools: video generation, image-to-image from one's own picture, and text/sticker overlays in the post
+3. Chat: video needs real R2 and the transcoder (generated asset videos need R2 for their public first frame).
+4. Characters: generating a look with AI (spec "Appearance") is not offered, only reference uploads.
+5. Growth gaps: the Creator Agreement text itself (legal copy; only its version string is accepted).
+6. AI creation tools: video generation, image-to-image from one's own picture, and text/sticker overlays in the post
    editor (Stories have overlays) are not built; voiceover is deferred.
 
 Known issues:

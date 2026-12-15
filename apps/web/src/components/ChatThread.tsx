@@ -1,8 +1,8 @@
-import type { AccountSummary, ChatHistory, ChatMessageView, ChatSystemEvent, ConversationSummary, PostView } from "@app/contracts";
-import { messageReportId } from "@app/contracts";
+import type { AccountSummary, ChatHistory, ChatMessageView, ChatReaction, ChatSystemEvent, ConversationSummary, PostView } from "@app/contracts";
+import { CHAT_REACTIONS, messageReportId } from "@app/contracts";
 import { MediaKind, type ChatMessage } from "@app/contracts/realtime";
 import { useT } from "@app/i18n/react";
-import { Avatar, Icon, MenuRow, MessageBubble, MessageMeta, NameLine, Sheet, UnreadBadge, type MessageStatus } from "@app/ui";
+import { Avatar, Icon, MenuRow, MessageBubble, MessageMeta, MessageReactions, NameLine, ReactionPicker, Sheet, UnreadBadge, type MessageStatus } from "@app/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { clockTime, relativeTime } from "../lib/format.ts";
@@ -27,6 +27,8 @@ export interface ChatMsg {
   post?: { id: string; view: PostView | null } | null;
   system?: ChatSystemEvent | null;
   unsent?: boolean;
+  forwarded?: boolean;
+  reactions?: ChatReaction[];
   charged?: number;
   /** A video still being transcoded before it is sent */
   processing?: boolean;
@@ -48,6 +50,8 @@ export function fromView(m: ChatMessageView): ChatMsg {
     post: m.post,
     system: m.system,
     unsent: m.unsent,
+    forwarded: m.forwarded,
+    reactions: m.reactions,
     charged: m.charged,
   };
 }
@@ -70,8 +74,31 @@ export function fromFrame(m: ChatMessage, keep?: ChatMsg): ChatMsg {
     post: c?.post?.postId ? (keep?.post ?? { id: c.post.postId, view: null }) : null,
     system: c?.system ? { kind: c.system.kind, actorId: c.system.actorId, targetIds: c.system.targetIds, text: c.system.text } : null,
     unsent: c?.unsent,
+    forwarded: c?.forwarded,
   };
 }
+
+/** A message's reactions with live changes applied (accountId to emoji; an empty emoji was taken back) */
+export function withReactions(base: ChatReaction[] | undefined, live: Map<string, string> | undefined): ChatReaction[] {
+  if (!live) return base ?? [];
+  const byAccount = new Map((base ?? []).map((r) => [r.accountId, r.emoji]));
+  for (const [accountId, emoji] of live) {
+    if (emoji) byAccount.set(accountId, emoji);
+    else byAccount.delete(accountId);
+  }
+  return [...byAccount].map(([accountId, emoji]) => ({ accountId, emoji }));
+}
+
+/** Chips under a bubble: emoji with counts, in the menu's order */
+function reactionChips(reactions: ChatReaction[], selfId: string) {
+  return CHAT_REACTIONS.flatMap((emoji) => {
+    const who = reactions.filter((r) => r.emoji === emoji);
+    return who.length ? [{ emoji, count: who.length, mine: who.some((r) => r.accountId === selfId) }] : [];
+  });
+}
+
+/** What can be forwarded: not group events, voice messages or a video still being sent */
+const forwardable = (m: ChatMsg) => !m.system && !m.processing && !m.media?.some((x) => x.kind === "audio");
 
 /** Whether a delivered message needs the history for what the frame does not carry (media URLs, a post card) */
 export const needsHistory = (m: ChatMessage) => !!(m.content?.media.length || m.content?.post?.postId);
@@ -138,13 +165,16 @@ export interface MessageActions {
   unsendWindowMs: number;
   onUnsend: (m: ChatMsg) => void;
   onHide: (m: ChatMsg) => void;
+  /** Set (or with "" take back) the viewer's reaction */
+  onReact: (m: ChatMsg, emoji: string) => void;
+  onForward: (m: ChatMsg) => void;
 }
 
 /**
  * The messages of one chat. `selfId` is whoever the viewer writes as (themselves, or a Character they took over).
  * `members` names the senders in a group and the people in its event lines. With `reportable`, others' messages
  * offer Report (only a member can report, so a takeover view leaves it off); with `actions`, the viewer's own offer
- * Unsend while it is allowed, and every message Delete for me.
+ * Unsend while it is allowed, and every message reactions, Forward and Delete for me.
  */
 export function MessageList({
   conversationId,
@@ -195,6 +225,7 @@ export function MessageList({
               <span className="muted"><i>{mine ? t("chat.unsentMine") : t("chat.unsent")}</i></span>
             ) : (
               <>
+                {m.forwarded ? <span className="chat__forwarded"><Icon name="share" size={14} />{t("chat.forwarded")}</span> : null}
                 {m.story ? <StoryQuote story={m.story} mine={mine} /> : null}
                 {m.post ? <SharedPost post={m.post} /> : null}
                 {m.media?.map((x) => <ChatMediaItem key={x.url} media={x} />)}
@@ -217,18 +248,32 @@ export function MessageList({
               </div>
             ) : null}
             {menuable ? <WithMenu onOpen={() => setMenu(m)}>{bubble}</WithMenu> : bubble}
+            {m.unsent ? null : (
+              <MessageReactions items={reactionChips(m.reactions ?? [], selfId)} onToggle={actions && m.id ? (emoji, own) => actions.onReact(m, own ? "" : emoji) : undefined} />
+            )}
           </div>
         );
       })}
       <div ref={bottom} />
       {menu ? (
         <Sheet label={t("chat.menu")} onClose={() => setMenu(null)}>
+          {actions ? (
+            <ReactionPicker
+              emojis={CHAT_REACTIONS}
+              current={menu.reactions?.find((r) => r.accountId === selfId)?.emoji}
+              onPick={(emoji) => {
+                actions.onReact(menu, menu.reactions?.some((r) => r.accountId === selfId && r.emoji === emoji) ? "" : emoji);
+                setMenu(null);
+              }}
+            />
+          ) : null}
           {menu.text ? (
             <MenuRow onClick={() => { void navigator.clipboard?.writeText(menu.text); setMenu(null); }}>{t("chat.copy")}</MenuRow>
           ) : null}
           {actions && menu.senderId === selfId && Date.now() - menu.createdAt < actions.unsendWindowMs ? (
             <MenuRow onClick={() => { actions.onUnsend(menu); setMenu(null); }}>{t("chat.unsendAction")}</MenuRow>
           ) : null}
+          {actions && forwardable(menu) ? <MenuRow onClick={() => { actions.onForward(menu); setMenu(null); }}>{t("chat.forward")}</MenuRow> : null}
           {actions ? <MenuRow onClick={() => { actions.onHide(menu); setMenu(null); }}>{t("chat.deleteForMe")}</MenuRow> : null}
           {reportable && menu.senderId !== selfId ? <MenuRow onClick={() => { setReporting(menu.id!); setMenu(null); }}>{t("chat.report")}</MenuRow> : null}
         </Sheet>

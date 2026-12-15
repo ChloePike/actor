@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { AccountPicker } from "../components/AccountPicker.tsx";
 import { AccountRow } from "../components/AccountRow.tsx";
+import { ReportSheet } from "../components/Report.tsx";
 import { ErrorView, ListSkeleton } from "../components/States.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
@@ -61,7 +62,7 @@ export function NewChat() {
   );
 }
 
-/** /messages/:id/settings: a group's name, avatar, announcement, members and roles, mute, and leaving. */
+/** /messages/:id/settings: a group's name, avatar, announcement, members and roles, mute, reporting it, and leaving. */
 export function GroupSettings() {
   const t = useT();
   const { id = "" } = useParams();
@@ -73,6 +74,7 @@ export function GroupSettings() {
   const [adding, setAdding] = useState<AccountSummary[] | null>(null);
   const [member, setMember] = useState<{ account: AccountSummary; role: string } | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const [reporting, setReporting] = useState(false);
   const [name, setName] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<string | null>(null);
   const call = useMutation({
@@ -151,6 +153,9 @@ export function GroupSettings() {
           }
         />
       ))}
+      <MenuRow onClick={() => setReporting(true)}>
+        <span className="row"><Icon name="shield" size={20} />{t("chat.group.report")}</span>
+      </MenuRow>
       <MenuRow onClick={() => setLeaving(true)}>
         <span className="row" style={{ color: "var(--unread)" }}><Icon name="logout" size={20} />{t("chat.group.leave")}</span>
       </MenuRow>
@@ -165,6 +170,7 @@ export function GroupSettings() {
           <Button variant="secondary" onClick={() => setMember(null)}>{t("common.cancel")}</Button>
         </Dialog>
       ) : null}
+      {reporting ? <ReportSheet subject="group" id={id} onClose={() => setReporting(false)} /> : null}
       {leaving ? (
         <Dialog title={t("chat.group.leave")} text={t("chat.group.leaveText")} onClose={() => setLeaving(false)}>
           <Button

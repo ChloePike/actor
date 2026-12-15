@@ -1,19 +1,25 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { takeDownMedia } from "../moderation/index.ts";
+import { groupRemoved, report, takeDownMedia } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import {
   addAsset,
   addGeneratedAsset,
   admit,
+  assertForwardableMedia,
   assetScore,
   assets,
+  blockedBetween,
   claimAssetGeneration,
   hintTags,
   pickAsset,
+  privacy,
+  receiptsOff,
   recordAssetSend,
+  setAssetVideo,
   setPrivacy,
   settleAssetGeneration,
   startAssetGeneration,
+  visibleReads,
 } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
@@ -116,7 +122,7 @@ describe("a new photo when nothing fits", () => {
   const balance = (id: string, points: number) =>
     env.commerce.prepare("INSERT INTO points_balance (account_id, balance, updated_at) VALUES (?, ?, 0) ON CONFLICT(account_id) DO UPDATE SET balance = excluded.balance").run(id, points);
   const pointsOf = (id: string) => env.commerce.prepare("SELECT balance, earnings FROM points_balance WHERE account_id = ?").get(id) as { balance: number; earnings: number } | undefined;
-  const request = { userId: "alice", characterId: "mira", conversationId: "dm-x", hint: "rainy pier, selfie", price: 3 };
+  const request = { userId: "alice", characterId: "mira", conversationId: "dm-x", kind: "image" as const, hint: "rainy pier, selfie", price: 3 };
   const look = (refs: string[], appearance = "") =>
     env.core.prepare("INSERT INTO characters (account_id, review_status, ref_images, appearance, created_at, updated_at) VALUES ('mira', 'approved', ?, ?, 0, 0)").run(JSON.stringify(refs), appearance);
   const generated = (key: string) => {
@@ -200,5 +206,92 @@ describe("a new photo when nothing fits", () => {
   it("tags the photo with the words asked for", () => {
     expect(hintTags("Rainy pier, selfie at night")).toEqual(["rainy", "pier", "selfie", "at", "night"]);
     expect(hintTags("\u60f3\u770b\u6d77\u8fb9\u7684\u7167\u7247")).toEqual(["\u60f3\u770b\u6d77\u8fb9\u7684\u7167\u7247"]);
+  });
+});
+
+describe("a new video when nothing fits", () => {
+  const balance = (id: string, points: number) =>
+    env.commerce.prepare("INSERT INTO points_balance (account_id, balance, updated_at) VALUES (?, ?, 0) ON CONFLICT(account_id) DO UPDATE SET balance = excluded.balance").run(id, points);
+  const pointsOf = (id: string) => env.commerce.prepare("SELECT balance, earnings FROM points_balance WHERE account_id = ?").get(id) as { balance: number; earnings: number } | undefined;
+  const request = { userId: "alice", characterId: "mira", conversationId: "dm-x", kind: "video" as const, hint: "dancing in the rain", price: 60 };
+
+  beforeEach(() => {
+    env.core.prepare("INSERT INTO characters (account_id, review_status, ref_images, appearance, created_at, updated_at) VALUES ('mira', 'approved', '[\"u/mira/ref.jpg\"]', '', 0, 0)").run();
+    env.config["character.generation_points"] = { image: 10, video: 150 };
+    balance("alice", 100);
+  });
+
+  it("needs the owner to afford a video, not just a photo", async () => {
+    balance("carol", 149);
+    expect(await startAssetGeneration(ctx(), request)).toBeNull();
+    balance("carol", 150);
+    const id = await startAssetGeneration(ctx(), request);
+    expect(env.core.prepare("SELECT kind, price FROM chat_asset_generations WHERE id = ?").get(id)).toEqual({ kind: "video", price: 60 });
+  });
+
+  it("is left to its polling job once rendering, then sent into the library and charged", async () => {
+    balance("carol", 150);
+    const id = (await startAssetGeneration(ctx(), request))!;
+    await claimAssetGeneration(ctx(), id);
+    await setAssetVideo(ctx(), id, "vid-1");
+    // Long after the stale window the request is still not claimed again: the video job owns it.
+    expect(await claimAssetGeneration(ctx(NOW + 3_600_000), id)).toBeNull();
+    env.content.prepare("INSERT INTO media (key, owner_id, kind, status, moderation, width, height, duration_ms, created_at) VALUES ('u/mira/gen-v.mp4', 'mira', 'video', 'ready', 'ok', 720, 1280, 5000, 0)").run();
+    const asset = await addGeneratedAsset(ctx(), "mira", { key: "u/mira/gen-v.mp4", kind: "video", width: 720, height: 1280, durationMs: 5000 }, request.hint);
+    expect(asset).toMatchObject({ kind: "video", durationMs: 5000 });
+    expect(await settleAssetGeneration(ctx(), id, { assetId: asset.id })).toEqual({ charged: 60 });
+    expect(pointsOf("alice")?.balance).toBe(40);
+    expect((await pickAsset(ctx(), "mira", "bob", "video", "rain"))?.id).toBe(asset.id);
+  });
+});
+
+describe("read receipts", () => {
+  it("is reciprocal", async () => {
+    expect((await privacy(ctx(), "alice")).readReceipts).toBe(true);
+    await setPrivacy(ctx(), "bob", "bob", { readReceipts: false });
+    const off = await receiptsOff(ctx(), ["alice", "bob", "carol"]);
+    expect([...off]).toEqual(["bob"]);
+    const reads = { alice: 5, bob: 7, carol: 3 };
+    // Others do not see bob's reads; bob sees only his own.
+    expect(visibleReads(reads, "alice", off)).toEqual({ alice: 5, carol: 3 });
+    expect(visibleReads(reads, "bob", off)).toEqual({ bob: 7 });
+  });
+});
+
+describe("forwarding", () => {
+  const media = (key: string, kind: string, ref: string | null, moderation: string | null, status = "ready") =>
+    env.content.prepare("INSERT INTO media (key, owner_id, kind, status, moderation, ref, created_at) VALUES (?, 'alice', ?, ?, ?, ?, 0)").run(key, kind, status, moderation, ref);
+
+  it("takes scanned images and videos, never voice, library assets or unscanned media", async () => {
+    media("u/alice/a.jpg", "image", "message:dm-x:m1", "ok");
+    media("u/alice/b.mp4", "video", "message:dm-x:m2", "ok");
+    media("u/alice/c.webm", "audio", "message:dm-x:m3", null);
+    media("u/mira/d.jpg", "image", "asset:mira", "ok");
+    media("u/alice/e.jpg", "image", "message:dm-x:m4", null);
+    await expect(assertForwardableMedia(ctx(), ["u/alice/a.jpg", "u/alice/b.mp4"])).resolves.toBeUndefined();
+    for (const key of ["u/alice/c.webm", "u/mira/d.jpg", "u/alice/e.jpg", "missing.jpg"]) {
+      await expect(assertForwardableMedia(ctx(), ["u/alice/a.jpg", key])).rejects.toMatchObject({ code: "not_forwardable" });
+    }
+  });
+
+  it("sees blocks either way", async () => {
+    expect(await blockedBetween(ctx(), "alice", "bob")).toBe(false);
+    env.core.prepare("INSERT INTO blocks (account_id, target_id, kind, created_at) VALUES ('bob', 'alice', 'block', 0)").run();
+    expect(await blockedBetween(ctx(), "alice", "bob")).toBe(true);
+    expect(await blockedBetween(ctx(), "bob", "alice")).toBe(true);
+  });
+});
+
+describe("a reported group", () => {
+  it("closes its reports, tells the reporters and counts on the owner when taken down", async () => {
+    await report(ctx(), "bob", "group", "grp-1", "harassment");
+    await report(ctx(), "carol", "group", "grp-2", "spam");
+    await groupRemoved(ctx(), "grp-1", "alice", true);
+    expect(env.content.prepare("SELECT subject_id, status FROM reports ORDER BY subject_id").all()).toEqual([
+      { subject_id: "grp-1", status: "actioned" },
+      { subject_id: "grp-2", status: "open" },
+    ]);
+    expect(env.jobs).toContainEqual(expect.objectContaining({ type: "notify", accountId: "bob", kind: "report_actioned" }));
+    expect(env.core.prepare("SELECT account_id, kind, reason FROM account_penalties").all()).toEqual([{ account_id: "alice", kind: "takedown", reason: "group" }]);
   });
 });

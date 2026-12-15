@@ -16,6 +16,7 @@ message ClientFrame {
     MarkRead mark_read = 6;
     Typing typing = 7;
     Resume resume = 8;
+    React react = 9;
   }
 }
 
@@ -38,6 +39,7 @@ message ServerFrame {
     MessageAccepted message_accepted = 13;
     MessageUnsent message_unsent = 14;
     ConversationChanged conversation_changed = 15;
+    ReactionEvent reaction = 16;
   }
 }
 
@@ -113,6 +115,8 @@ message MessageContent {
   SystemEvent system = 9;
   // Set when the sender unsent the message; the rest of the content is gone
   bool unsent = 10;
+  // Set by the server on a message forwarded from another chat (POST /chat/conversations/:id/messages/:mid/forward)
+  bool forwarded = 11;
 }
 
 message PostRef { string post_id = 1; }
@@ -182,6 +186,11 @@ message MarkRead { string conversation_id = 1; uint64 up_to_seq = 2; string as_a
 message ReadReceipt { string conversation_id = 1; string reader_id = 2; uint64 up_to_seq = 3; }
 
 message Typing { string conversation_id = 1; string as_account_id = 2; }
+
+// One reaction per member and message, from the fixed set CHAT_REACTIONS; an empty emoji removes the member's reaction.
+// as_account_id as in MarkRead.
+message React { string conversation_id = 1; string message_id = 2; string emoji = 3; string as_account_id = 4; }
+message ReactionEvent { string conversation_id = 1; string message_id = 2; string account_id = 3; string emoji = 4; }
 message TypingEvent { string conversation_id = 1; string account_id = 2; }
 
 message Notification {

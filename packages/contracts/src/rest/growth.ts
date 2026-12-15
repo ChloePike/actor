@@ -8,7 +8,15 @@ const Int = v.pipe(v.number(), v.integer());
 
 // ---------- Boost ----------
 
-export const CreateBoost = v.object({ postId: v.pipe(v.string(), v.minLength(1)), points: v.pipe(Int, v.minValue(1)), days: v.pipe(Int, v.minValue(1), v.maxValue(30)) });
+/** What a boost is for; its results lead with the matching metric (views, new followers, new chats) */
+export const BOOST_GOALS = ["views", "followers", "chats"] as const;
+export type BoostGoal = (typeof BOOST_GOALS)[number];
+export const CreateBoost = v.object({
+  postId: v.pipe(v.string(), v.minLength(1)),
+  points: v.pipe(Int, v.minValue(1)),
+  days: v.pipe(Int, v.minValue(1), v.maxValue(30)),
+  goal: v.optional(v.picklist(BOOST_GOALS), "views"),
+});
 export interface BoostSettings { pointsPer1000: number; minPoints: number; maxPoints: number; maxDays: number }
 
 export type BoostStatus = "active" | "completed" | "canceled";
@@ -21,14 +29,18 @@ export interface BoostSummary {
   /** Points used so far (budget pro rata to served impressions); final once the boost has ended */
   spent: number;
   status: BoostStatus;
+  goal: BoostGoal;
   endsAt: number;
   endedAt: number | null;
   createdAt: number;
 }
 export interface BoostView extends BoostSummary {
   post: PostView | null;
-  /** Changes since the boost started: the author's followers and the post's counters */
-  results: { followers: number; likes: number; replies: number; reposts: number };
+  /**
+   * Changes since the boost started: the author's followers, the post's counters, and new one-to-one chats someone
+   * started with the author while it ran
+   */
+  results: { followers: number; likes: number; replies: number; reposts: number; views: number; chats: number };
   daily: Array<{ day: string; impressions: number }>;
 }
 export interface AdminBoostRow extends BoostSummary { account: AccountSummary | null }
@@ -61,6 +73,14 @@ export interface CreatorAnalytics {
   spent: number;
   /** People who chatted with a Character in the range; null for a person's own account */
   chats: number | null;
+  /** Of those, the ones who paid for a message or a photo in the range; null for a person's own account */
+  paidChats: number | null;
+  /**
+   * What the owner spent generating a Character's media in the range (points): pictures for its posts and Stories,
+   * and pictures and videos in chats, where `reused` counts library photos sent instead of new ones. Null for a
+   * person's own account.
+   */
+  generation: { posts: { items: number; points: number }; chat: { items: number; points: number; reused: number }; points: number } | null;
   /** New followers, and likes + replies + reposts on posts published that day, per UTC day with any, oldest first */
   daily: Array<{ day: string; followers: number; interactions: number }>;
   topPosts: Array<{ id: string; text: string; views: number; likes: number }>;

@@ -6,10 +6,10 @@
 import type { RealtimeEnv } from "./env.ts";
 import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
-import type { ChatMessageView, ChatSearchMessage, GroupRole, MessageQuote } from "@app/contracts";
+import { CHAT_REACTIONS, type ChatMessageView, type ChatSearchMessage, type GroupRole, type MessageQuote } from "@app/contracts";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
 import { MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
-import { AppError, counterShardOf, newId, statCounterKey, type ErrorCode as ApiErrorCode } from "@app/core";
+import { AppError, boostChatKey, counterShardOf, newId, statCounterKey, type ErrorCode as ApiErrorCode } from "@app/core";
 import { one } from "@app/db";
 import { utcDay } from "@app/domain/analytics";
 import * as commerce from "@app/domain/commerce";
@@ -53,6 +53,14 @@ export interface ConversationState {
   members: Array<{ accountId: string; kind: "human" | "character"; role: GroupRole }>;
   myRole: GroupRole;
   request: boolean;
+  removed: boolean;
+}
+
+/** What a forward carries from the original message: its text, media and shared post (a Story reply keeps its text) */
+export interface ForwardContent {
+  text: string;
+  media: OutgoingMessage["media"];
+  postId: string | null;
 }
 
 type Content = MessageInitShape<typeof MessageContentSchema>;
@@ -104,6 +112,8 @@ export class Conversation extends DurableObject<RealtimeEnv> {
         CREATE TABLE IF NOT EXISTS message_marks (id TEXT PRIMARY KEY, ai INTEGER NOT NULL DEFAULT 0, heavy INTEGER NOT NULL DEFAULT 0, asks_language TEXT);
         -- A Character reply waiting for its time (scheduleReply): typing shown, then each text, at human pace
         ${REPLY_QUEUE_SCHEMA}
+        -- One reaction per member and message
+        CREATE TABLE IF NOT EXISTS reactions (message_id TEXT NOT NULL, account_id TEXT NOT NULL, emoji TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (message_id, account_id));
       `);
       this.migrate();
     });
@@ -140,6 +150,11 @@ export class Conversation extends DurableObject<RealtimeEnv> {
 
   private isGroup(): boolean {
     return this.meta("kind") === "group";
+  }
+
+  /** Staff took the group down (a reported group): nothing can be read, sent or changed until restored */
+  private isRemoved(): boolean {
+    return this.meta("removed") === "1";
   }
 
   private realtimePort(): RealtimePort {
@@ -202,6 +217,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       members: members.map((m) => ({ accountId: m.account_id, kind: m.kind, role: m.role })),
       myRole: me.role,
       request: !me.accepted,
+      removed: this.isRemoved(),
     };
   }
 
@@ -214,10 +230,44 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     return this.post(senderId, msg, { ai: false });
   }
 
-  private async post(senderId: string, msg: OutgoingMessage, opts: { ai: boolean; asset?: boolean }): Promise<SendResult> {
+  /**
+   * A member forwards a message (read with `forwardable` from its chat) into this one: a message of its own here, with
+   * the forwarded mark, priced and capped like any other. The media objects are the original's, already claimed and
+   * scanned (the API checked each), so they are not claimed again. Forwarding the same message here twice is one message.
+   */
+  async forward(senderId: string, sourceId: string, content: ForwardContent, maxPricePoints: number): Promise<SendResult> {
+    return this.post(
+      senderId,
+      { clientId: `fwd:${sourceId}`, text: content.text, media: content.media, maxPricePoints, replyToId: "", postId: content.postId ?? undefined },
+      { ai: false, shared: true, forwarded: true },
+    );
+  }
+
+  /**
+   * What `accountId` may forward of a message it sees here. Group events, unsent messages and voice messages are not
+   * forwardable; a Story reply goes without its Story card.
+   */
+  forwardable(accountId: string, messageId: string): ForwardContent | ApiErrorCode {
+    const me = this.member(accountId);
+    if (!me || this.isRemoved()) return "not_found";
+    const r = this.sql.exec("SELECT seq, content, unsent FROM messages WHERE id = ? AND seq > ? AND seq NOT IN (SELECT seq FROM hidden WHERE account_id = ?)", messageId, me.from_seq, accountId).toArray()[0];
+    if (!r) return "not_found";
+    const c = fromBytes(r.content as ArrayBuffer);
+    if (r.unsent || c.system || c.media.some((m) => m.kind === MediaKind.AUDIO)) return "not_forwardable";
+    if (!c.text.trim() && !c.media.length && !c.post?.postId) return "not_forwardable";
+    return {
+      text: c.text,
+      media: c.media.map((m) => ({ key: m.key, kind: m.kind, width: m.width, height: m.height, durationMs: m.durationMs, nsfw: m.nsfw, placeholder: m.placeholder })),
+      postId: c.post?.postId || null,
+    };
+  }
+
+  /** `shared`: the media is not this message's own (a library asset or a forward), so it is not claimed for it */
+  private async post(senderId: string, msg: OutgoingMessage, opts: { ai: boolean; shared?: boolean; forwarded?: boolean }): Promise<SendResult> {
     const members = this.members();
     const sender = members.find((m) => m.account_id === senderId);
     if (!sender) return { error: ErrorCode.FORBIDDEN, message: "not a member" };
+    if (this.isRemoved()) return { error: ErrorCode.FORBIDDEN, message: "removed" };
     if (!msg.text.trim() && !msg.media.length && !msg.postId) return { error: ErrorCode.BAD_FRAME, message: "empty" };
     if (msg.text.length > MAX_TEXT || msg.media.length > MAX_MEDIA) return { error: ErrorCode.BAD_FRAME, message: "too long" };
     if (msg.media.some((m) => !MEDIA_KIND_NAME[m.kind])) return { error: ErrorCode.BAD_FRAME, message: "media kind" };
@@ -284,7 +334,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     const now = Date.now();
     const id = newId(now);
     const ref = media.messageRef(this.conversationId(), id);
-    const claims = opts.asset ? [] : msg.media.map((m) => ({ key: m.key, kind: MEDIA_KIND_NAME[m.kind]! }));
+    const claims = opts.shared ? [] : msg.media.map((m) => ({ key: m.key, kind: MEDIA_KIND_NAME[m.kind]! }));
     if (claims.length) {
       try {
         await media.claimForMessage(ctx, senderId, ref, claims);
@@ -328,6 +378,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       story: msg.story,
       post: msg.postId ? { postId: msg.postId } : undefined,
       mentionIds,
+      forwarded: opts.forwarded,
     };
     const preview = msg.text || (msg.media[0] ? KIND_TOKEN[msg.media[0].kind]! : msg.postId ? "[post]" : "");
     const seq = this.insert(id, senderId, msg.clientId, body, msg.text, charged, now);
@@ -342,6 +393,9 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     // Daily message count for the admin dashboard, merged by CounterShard (spread over shards by conversation)
     const metric = sender.kind === "human" ? "messages_human" : "messages_character";
     this.ctx.waitUntil(own(this.ctx).CounterShard.getByName(counterShardOf(this.conversationId())).bump(statCounterKey(utcDay(now), metric), "views", 1).catch(() => {}));
+    // A person starting a one-to-one chat: counted for the other side's running boost (its "chats" result)
+    const peer = !group && !initiator && sender.kind === "human" ? members.find((m) => m.account_id !== senderId) : undefined;
+    if (peer) this.ctx.waitUntil(own(this.ctx).CounterShard.getByName(counterShardOf(peer.account_id)).bump(boostChatKey(peer.account_id), "views", 1).catch(() => {}));
     this.fanOut({ id, seq, senderId, clientId: msg.clientId, body, now, preview });
 
     // Character recipients: queue a reply (model + memory run in the jobs Worker)
@@ -419,6 +473,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   /** Anyone in the group may add people; the API checked each may be added (privacy, blocks). Returns an error code. */
   async addMembers(actorId: string, add: Array<{ id: string; kind: "human" | "character"; request: boolean }>, limits: { maxMembers: number; maxCharacters: number }): Promise<ApiErrorCode | null> {
     if (!this.isGroup() || !this.member(actorId)) return "forbidden";
+    if (this.isRemoved()) return "group_removed";
     const members = this.members();
     const fresh = add.filter((a) => !members.some((m) => m.account_id === a.id));
     if (!fresh.length) return null;
@@ -462,6 +517,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   async updateGroup(actorId: string, patch: { name?: string; avatarKey?: string | null; announcement?: string; charactersSpeak?: boolean }): Promise<ApiErrorCode | null> {
     const actor = this.member(actorId);
     if (!this.isGroup() || !actor) return "not_found";
+    if (this.isRemoved()) return "group_removed";
     if (actor.role === "member") return "forbidden";
     if (patch.name !== undefined && patch.name !== this.meta("name")) {
       this.setMeta("name", patch.name);
@@ -487,6 +543,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     const actor = this.member(actorId);
     const target = this.member(targetId);
     if (!this.isGroup() || !actor || !target) return "not_found";
+    if (this.isRemoved()) return "group_removed";
     if (actor.role !== "owner" || target.role === "owner" || target.kind !== "human") return "forbidden";
     if (target.role === role) return null;
     this.sql.exec("UPDATE members SET role = ? WHERE account_id = ?", role, targetId);
@@ -533,6 +590,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     if (row.unsent) return null;
     if ((row.created_at as number) < Date.now() - windowMs) return "unsend_expired";
     this.sql.exec("UPDATE messages SET body = '', unsent = 1 WHERE id = ?", messageId);
+    this.sql.exec("DELETE FROM reactions WHERE message_id = ?", messageId);
     const conversationId = this.conversationId();
     await media.deleteForMessage(domainCtx(this.env, this.realtimePort(), { id: accountId, tier: 0 }), media.messageRef(conversationId, messageId));
     const members = this.members();
@@ -556,7 +614,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   search(accountId: string, q: string, limit: number): ChatSearchMessage[] {
     const me = this.member(accountId);
     const term = q.trim();
-    if (!me || !term) return [];
+    if (!me || !term || this.isRemoved()) return [];
     const like = `%${term.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const rows = this.sql
       .exec(
@@ -623,7 +681,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   /** What a member sees: after its from_seq, without what it deleted for itself */
   private visible(accountId: string): { from: number } | null {
     const me = this.member(accountId);
-    return me ? { from: me.from_seq } : null;
+    return me && !this.isRemoved() ? { from: me.from_seq } : null;
   }
 
   /** Catch-up after reconnect, returned as encoded frames */
@@ -668,6 +726,15 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       .toArray();
     const readUpTo: Record<string, number> = {};
     for (const m of this.members()) readUpTo[m.account_id] = m.last_read_seq;
+    const reactions = new Map<string, ChatMessageView["reactions"]>();
+    if (rows.length) {
+      const ids = rows.map((r) => r.id as string);
+      for (const x of this.sql.exec(`SELECT message_id, account_id, emoji FROM reactions WHERE message_id IN (${ids.map(() => "?").join(",")}) ORDER BY created_at`, ...ids).toArray()) {
+        const list = reactions.get(x.message_id as string) ?? [];
+        list.push({ accountId: x.account_id as string, emoji: x.emoji as string });
+        reactions.set(x.message_id as string, list);
+      }
+    }
     return {
       messages: rows.map((r) => {
         const c = shown(r);
@@ -683,6 +750,8 @@ export class Conversation extends DurableObject<RealtimeEnv> {
           mentionIds: c.mentionIds,
           system: c.system ? { kind: c.system.kind, actorId: c.system.actorId, targetIds: c.system.targetIds, text: c.system.text } : null,
           unsent: c.unsent,
+          forwarded: c.forwarded,
+          reactions: r.unsent ? [] : (reactions.get(r.id as string) ?? []),
           charged: r.charged as number,
           createdAt: r.created_at as number,
         };
@@ -691,20 +760,41 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     };
   }
 
-  async markRead(accountId: string, upToSeq: number): Promise<void> {
+  /**
+   * `share` false: the reader turned read receipts off, so the others are not told. Each other member's hub drops the
+   * receipt when that member turned them off (reciprocal).
+   */
+  async markRead(accountId: string, upToSeq: number, share = true): Promise<void> {
     const members = this.members();
     if (!members.some((m) => m.account_id === accountId)) return;
     this.sql.exec("UPDATE members SET last_read_seq = MAX(last_read_seq, ?) WHERE account_id = ?", upToSeq, accountId);
     const conversationId = this.conversationId();
     const receipt = frame({ case: "readReceipt", value: { conversationId, readerId: accountId, upToSeq: BigInt(upToSeq) } });
+    const hubs = members.map((m) => ({ id: m.account_id, hub: own(this.ctx).UserHub.getByName(m.account_id) }));
     this.ctx.waitUntil(
-      Promise.allSettled(
-        members.map((m) => {
-          const hub = own(this.ctx).UserHub.getByName(m.account_id);
-          return m.account_id === accountId ? hub.conversationRead(conversationId, upToSeq) : hub.deliver(receipt);
-        }).concat(this.toWatchers(receipt, accountId)),
-      ),
+      Promise.allSettled([
+        ...hubs.map(({ id, hub }) => (id === accountId ? hub.conversationRead(conversationId, upToSeq) : share ? hub.receipt(receipt) : Promise.resolve())),
+        ...(share ? this.toWatchers(receipt, accountId) : []),
+      ]),
     );
+  }
+
+  /** A member's reaction (one per member and message; empty removes it), told to every member and watcher. */
+  react(accountId: string, messageId: string, emoji: string): ApiErrorCode | null {
+    const me = this.member(accountId);
+    if (!me || this.isRemoved()) return "not_found";
+    if (emoji && !(CHAT_REACTIONS as readonly string[]).includes(emoji)) return "bad_request";
+    const r = this.sql.exec("SELECT content, unsent FROM messages WHERE id = ? AND seq > ?", messageId, me.from_seq).toArray()[0];
+    if (!r || r.unsent || fromBytes(r.content as ArrayBuffer).system) return "not_found";
+    if (emoji) {
+      this.sql.exec(
+        "INSERT INTO reactions (message_id, account_id, emoji, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(message_id, account_id) DO UPDATE SET emoji = excluded.emoji, created_at = excluded.created_at",
+        messageId, accountId, emoji, Date.now(),
+      );
+    } else this.sql.exec("DELETE FROM reactions WHERE message_id = ? AND account_id = ?", messageId, accountId);
+    const bytes = frame({ case: "reaction", value: { conversationId: this.conversationId(), messageId, accountId, emoji } });
+    this.ctx.waitUntil(Promise.allSettled([...this.members().map((m) => own(this.ctx).UserHub.getByName(m.account_id).deliver(bytes)), ...this.toWatchers(bytes, null)]));
+    return null;
   }
 
   /** Moderation blocked an image of this message: drop it from the stored content (the object itself is deleted by a job) */
@@ -735,7 +825,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
    * scanned and shared by every message that sends it, so it is not claimed per message.
    */
   async postAsCharacter(characterId: string, text: string, mediaRefs: OutgoingMessage["media"] = [], opts: { asset?: boolean } = {}): Promise<SendResult> {
-    return this.post(characterId, { clientId: newId(), text, media: mediaRefs, maxPricePoints: 0, replyToId: "" }, { ai: true, asset: opts.asset });
+    return this.post(characterId, { clientId: newId(), text, media: mediaRefs, maxPricePoints: 0, replyToId: "" }, { ai: true, shared: opts.asset });
   }
 
   /** The newest messages, oldest first, with what the reply harness kept with each (message_marks). */
@@ -823,6 +913,43 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     if (!r) return null;
     const c = fromBytes(r.content as ArrayBuffer);
     return { id: r.id as string, senderId: r.sender_id as string, text: c.text, media: c.media.map((m) => ({ key: m.key, kind: m.kind })), createdAt: r.created_at as number };
+  }
+
+  /**
+   * A reported group for the moderation queue (staff only): its name, avatar, owner, size and newest texts. Like a
+   * reported message, a user's report only opens a group the reporter is in.
+   */
+  reportedGroup(reporterId: string | null): { name: string; avatarKey: string | null; ownerId: string | null; members: number; removed: boolean; lines: Array<{ senderId: string; text: string }> } | null {
+    if (!this.isGroup()) return null;
+    const members = this.members();
+    if (reporterId !== null && !members.some((m) => m.account_id === reporterId)) return null;
+    const lines = this.sql
+      .exec("SELECT sender_id, body FROM messages WHERE unsent = 0 AND body <> '' ORDER BY seq DESC LIMIT 8")
+      .toArray()
+      .reverse()
+      .map((r) => ({ senderId: r.sender_id as string, text: r.body as string }));
+    return {
+      name: this.meta("name") ?? "",
+      avatarKey: this.meta("avatar") || null,
+      ownerId: members.find((m) => m.role === "owner")?.account_id ?? null,
+      members: members.length,
+      removed: this.isRemoved(),
+      lines,
+    };
+  }
+
+  /** Staff take a group down or restore it; members' open screens refetch. Returns the owner, null when not a group. */
+  setRemoved(removed: boolean): { ownerId: string | null; changed: boolean } | null {
+    if (!this.isGroup()) return null;
+    const changed = this.isRemoved() !== removed;
+    if (changed) {
+      this.setMeta("removed", removed ? "1" : "0");
+      if (removed) this.replies.clear();
+      const conversationId = this.conversationId();
+      const bytes = frame({ case: "conversationChanged", value: { conversationId } });
+      this.ctx.waitUntil(Promise.allSettled(this.members().map((m) => own(this.ctx).UserHub.getByName(m.account_id).deliver(bytes))));
+    }
+    return { ownerId: this.members().find((m) => m.role === "owner")?.account_id ?? null, changed };
   }
 }
 

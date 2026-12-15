@@ -192,7 +192,7 @@ function AskSheet({ conversationId, characters, onClose }: { conversationId: str
         ) : null}
         {generating ? (
           <>
-            <div role="status" className="muted">{t("chat.ask.generating", { name: characters.find((c) => c.id === characterId)?.displayName ?? "" })}</div>
+            <div role="status" className="muted">{t(kind === "video" ? "chat.ask.generatingVideo" : "chat.ask.generating", { name: characters.find((c) => c.id === characterId)?.displayName ?? "" })}</div>
             <Button onClick={onClose}>{t("common.close")}</Button>
           </>
         ) : (

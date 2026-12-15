@@ -44,6 +44,7 @@ export function sendRefused(r: { error: ErrorCode; message: string }): AppError 
   const n = Number(r.message.split(":")[1] ?? 0);
   if (r.error === ErrorCode.PAYMENT_REQUIRED) return new AppError("payment_required", undefined, r.message.startsWith("price:") ? { price: n } : undefined);
   if (r.error === ErrorCode.CHAT_LIMIT) return new AppError("chat_limit", undefined, { limit: n });
+  if (r.error === ErrorCode.RATE_LIMITED) return new AppError("rate_limited");
   return new AppError(r.error === ErrorCode.FORBIDDEN ? "forbidden" : "bad_request");
 }
 
@@ -106,10 +107,11 @@ export async function chatHistory(c: Context<AppEnv>, accountId: string, convers
   const ctx = c.get("ctx");
   const postIds = [...new Set(page.messages.map((m) => m.postId).filter((id): id is string => !!id))];
   const videoKeys = page.messages.flatMap((m) => m.media.filter((x) => x.kind === MediaKind.VIDEO).map((x) => x.key));
-  const [peer, cards, videos] = await Promise.all([
+  const [peer, cards, videos, receiptsOff] = await Promise.all([
     peerId ? accounts.summaries(ctx, [peerId]).then((s) => s.get(peerId) ?? null) : null,
     posts.hydrate(ctx, postIds, { direct: true }),
     chat.videoUrls(ctx, videoKeys),
+    chat.receiptsOff(ctx, memberIds),
   ]);
   const byPost = new Map(cards.map((p) => [p.id, p]));
   const messages = page.messages.map(({ postId, ...m }) => ({
@@ -120,7 +122,7 @@ export async function chatHistory(c: Context<AppEnv>, accountId: string, convers
       return { ...x, url: v?.url ?? ctx.media.publicUrl(x.key), posterUrl: v?.posterUrl ?? null };
     }),
   }));
-  return { messages, readUpTo: page.readUpTo, peer };
+  return { messages, readUpTo: chat.visibleReads(page.readUpTo, accountId, receiptsOff), peer };
 }
 
 /** The chat itself as the member sees it: members, settings, and for a DM the price of the next message and presence. */
@@ -151,6 +153,7 @@ export async function conversationInfo(c: Context<AppEnv>, accountId: string, co
     price,
     presence,
     unsendWindowMs: (await ctx.config.get("chat.unsend_minutes", 1440)) * 60_000,
+    removed: state.removed,
   };
 }
 

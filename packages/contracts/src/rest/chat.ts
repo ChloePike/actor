@@ -43,7 +43,24 @@ export interface ConversationInfo {
   presence: Presence | null;
   /** How long after sending a message can be unsent, in ms */
   unsendWindowMs: number;
+  /** Groups: staff took the group down; nothing can be read or sent */
+  removed: boolean;
 }
+
+/** Message reactions, in the order the menu shows them */
+export const CHAT_REACTIONS = ["\u2764\ufe0f", "\ud83d\ude02", "\ud83d\udc4d", "\ud83d\ude2e", "\ud83d\ude22", "\ud83d\udd25"] as const;
+
+/**
+ * POST /chat/conversations/:id/messages/:messageId/forward: into chats of the viewer's (at most 10). Each forward is a
+ * message of the viewer's in that chat, with the same rules as typing it there (paid messages up to maxPricePoints,
+ * blocks, the daily Character chat cap).
+ */
+export const ForwardMessage = v.object({
+  to: v.pipe(v.array(v.string()), v.minLength(1), v.maxLength(10)),
+  maxPricePoints: v.pipe(v.number(), v.integer(), v.minValue(0)),
+});
+/** Per target chat: the new message, or the error code it was refused with */
+export interface ForwardResult { items: Array<{ conversationId: string; messageId: string | null; charged: number; error: string | null }> }
 
 /** GET /chat/search?q= and GET /chat/conversations/:id/search?q= */
 export interface ChatSearchMessage { id: string; seq: number; senderId: string; text: string; createdAt: number }
@@ -52,8 +69,9 @@ export interface ChatSearchHit { conversation: ConversationSummary; messages: Ch
 /** GET/PUT /me/messaging-privacy */
 export const DM_POLICIES = ["everyone", "following", "nobody"] as const;
 export type DmPolicy = (typeof DM_POLICIES)[number];
-export interface MessagingPrivacy { dmPolicy: DmPolicy; showOnline: boolean }
-export const MessagingPrivacyPatch = v.partial(v.object({ dmPolicy: v.picklist(DM_POLICIES), showOnline: v.boolean() }));
+/** showOnline and readReceipts are reciprocal: off hides mine from others and theirs from me */
+export interface MessagingPrivacy { dmPolicy: DmPolicy; showOnline: boolean; readReceipts: boolean }
+export const MessagingPrivacyPatch = v.partial(v.object({ dmPolicy: v.picklist(DM_POLICIES), showOnline: v.boolean(), readReceipts: v.boolean() }));
 
 const GroupName = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40));
 
@@ -91,7 +109,7 @@ export const AssetRequest = v.object({
 });
 /**
  * Sent from the library: the message id and the points charged. Nothing fit and the Character can have a new photo
- * made (202): `generating`, no message yet and nothing charged; the price is charged once the photo is sent.
+ * or video made (202): `generating`, no message yet and nothing charged; the price is charged once it is sent.
  */
 export interface AssetRequestResult { messageId: string | null; charged: number; generating?: boolean }
 /** GET /chat/asset-prices: points per asset sent on request (0 = free) */

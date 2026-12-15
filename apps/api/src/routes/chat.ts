@@ -1,4 +1,4 @@
-import { AddGroupMembers, AssetRequest, ChatToggle, CONVERSATION_FILTERS, CreateGroup, SetGroupRole, UpdateGroup, type AssetRequestResult, type ConversationFilter, type ConversationList } from "@app/contracts";
+import { AddGroupMembers, AssetRequest, ChatToggle, CONVERSATION_FILTERS, CreateGroup, ForwardMessage, SetGroupRole, UpdateGroup, type AssetRequestResult, type ConversationFilter, type ConversationList, type ForwardResult } from "@app/contracts";
 import { MediaKind } from "@app/contracts/realtime";
 import { AppError, newId } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -86,11 +86,43 @@ export const chatRoutes = router()
     } else if (!(await convo.hide(me.id, c.req.param("messageId")))) throw new AppError("not_found");
     return c.body(null, 204);
   })
+  /**
+   * Forward a message into other chats of the viewer's. Only what is safe to show elsewhere goes (chat.assertForwardableMedia);
+   * the media objects are shared with the original, so a takedown or an unsend of the original removes them from the
+   * forwards too. Each target applies its own rules: a DM with a block either way is refused, a paid DM charges up to
+   * maxPricePoints. Who-can-message-me does not apply: like typing, a forward only goes into chats that already exist.
+   */
+  .post("/conversations/:id/messages/:messageId/forward", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, ForwardMessage);
+    const ctx = c.get("ctx");
+    const sourceId = c.req.param("id");
+    const messageId = c.req.param("messageId");
+    const content = await c.env.CONVERSATION.getByName(sourceId).forwardable(me.id, messageId);
+    if (typeof content === "string") throw new AppError(content);
+    await chat.assertForwardableMedia(ctx, content.media.map((m) => m.key));
+    const items = await Promise.all(
+      [...new Set(input.to)].map(async (conversationId): Promise<ForwardResult["items"][number]> => {
+        const refuse = (error: string) => ({ conversationId, messageId: null, charged: 0, error });
+        const convo = c.env.CONVERSATION.getByName(conversationId);
+        const state = await convo.info(me.id);
+        if (!state) return refuse("not_found");
+        if (state.removed) return refuse("group_removed");
+        const peerId = state.kind === "dm" ? state.members.find((m) => m.accountId !== me.id)?.accountId : undefined;
+        if (peerId && (await chat.blockedBetween(ctx, me.id, peerId))) return refuse("forbidden");
+        const r = await convo.forward(me.id, `${sourceId}:${messageId}`, content, input.maxPricePoints);
+        if ("error" in r) return refuse(sendRefused(r).code);
+        return { conversationId, messageId: r.messageId, charged: r.charged, error: null };
+      }),
+    );
+    return c.json({ items } satisfies ForwardResult);
+  })
   .get("/asset-prices", async (c) => c.json(await chat.assetPrices(c.get("ctx"))))
   /**
    * A Character in the chat sends a photo or video from its asset library (spec: Asset reuse for Character images),
-   * charged like a paid message to the Character. When no photo fits, a new one can be generated (202, `generating`;
-   * charged once it is sent); otherwise asset_none and nothing is charged.
+   * charged like a paid message to the Character. When nothing fits, a new photo or video can be generated (202,
+   * `generating`; charged once it is sent); otherwise asset_none and nothing is charged.
    */
   .post("/conversations/:id/asset-requests", async (c) => {
     const me = viewerOf(c);
@@ -104,8 +136,8 @@ export const chatRoutes = router()
     const price = (await chat.assetPrices(ctx))[input.kind];
     if (price > input.maxPricePoints) throw new AppError("payment_required", undefined, { price });
     const asset = await chat.pickAsset(ctx, input.characterId, me.id, input.kind, input.hint);
-    if (!asset && input.kind === "image") {
-      const pending = await chat.startAssetGeneration(ctx, { userId: me.id, characterId: input.characterId, conversationId, hint: input.hint, price });
+    if (!asset) {
+      const pending = await chat.startAssetGeneration(ctx, { userId: me.id, characterId: input.characterId, conversationId, kind: input.kind, hint: input.hint, price });
       if (pending) return c.json({ messageId: null, charged: 0, generating: true } satisfies AssetRequestResult, 202);
     }
     if (!asset || !(await chat.recordAssetSend(ctx, me.id, asset.id))) throw new AppError("asset_none");

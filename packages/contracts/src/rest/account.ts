@@ -130,6 +130,8 @@ export interface PublicConfig {
   turnstileSiteKey: string;
   /** Switches the web app hides entry points for (admin config `features`) */
   features: { signupOpen: boolean; paidMessages: boolean };
+  /** The composer offers place suggestions (GET /places); off, a location is a typed label */
+  placeSearch: boolean;
 }
 
 export interface NotificationView { id: string; kind: string; actor: AccountSummary | null; subjectId: string; createdAt: number; read: boolean }
@@ -194,11 +196,20 @@ export interface ChatMessageView {
   mentionIds: string[];
   system: ChatSystemEvent | null;
   unsent: boolean;
+  /** Forwarded from another chat */
+  forwarded: boolean;
+  reactions: ChatReaction[];
   charged: number;
   createdAt: number;
 }
 
-/** GET /chat/conversations/:id/messages: newest first; readUpTo per member; peer is the other member of a DM */
+/** A member's reaction to a message; emoji is one of CHAT_REACTIONS */
+export interface ChatReaction { accountId: string; emoji: string }
+
+/**
+ * GET /chat/conversations/:id/messages: newest first; peer is the other member of a DM. readUpTo per member, without
+ * the members who turned read receipts off (and only the viewer's own when the viewer did).
+ */
 export interface ChatHistory {
   messages: ChatMessageView[];
   readUpTo: Record<string, number>;

@@ -12,17 +12,59 @@ import type { Ctx } from "../context.ts";
 import * as stories from "../stories/index.ts";
 
 export async function privacy(ctx: Ctx, accountId: string): Promise<MessagingPrivacy> {
-  const r = await one<{ dm_policy: DmPolicy; show_online: number }>(ctx.db.get("core"), "SELECT dm_policy, show_online FROM accounts WHERE id = ?", accountId);
+  const r = await one<{ dm_policy: DmPolicy; show_online: number; read_receipts: number }>(ctx.db.get("core"), "SELECT dm_policy, show_online, read_receipts FROM accounts WHERE id = ?", accountId);
   if (!r) throw new AppError("not_found");
-  return { dmPolicy: r.dm_policy, showOnline: !!r.show_online };
+  return { dmPolicy: r.dm_policy, showOnline: !!r.show_online, readReceipts: !!r.read_receipts };
 }
 
 export async function setPrivacy(ctx: Ctx, actorId: string, accountId: string, patch: Partial<MessagingPrivacy>): Promise<MessagingPrivacy> {
   if (!(await accounts.canConfigure(ctx, actorId, accountId))) throw new AppError("forbidden");
   const cur = await privacy(ctx, accountId);
   const next = { ...cur, ...patch };
-  await run(ctx.db.get("core"), "UPDATE accounts SET dm_policy = ?, show_online = ?, updated_at = ? WHERE id = ?", next.dmPolicy, next.showOnline ? 1 : 0, ctx.now, accountId);
+  await run(
+    ctx.db.get("core"),
+    "UPDATE accounts SET dm_policy = ?, show_online = ?, read_receipts = ?, updated_at = ? WHERE id = ?",
+    next.dmPolicy, next.showOnline ? 1 : 0, next.readReceipts ? 1 : 0, ctx.now, accountId,
+  );
   return next;
+}
+
+/** Accounts among `ids` that turned read receipts off: they neither show their reads nor see others'. */
+export async function receiptsOff(ctx: Ctx, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const rows = await many<{ id: string }>(ctx.db.get("core"), `SELECT id FROM accounts WHERE id IN (${placeholders(ids.length)}) AND read_receipts = 0`, ...ids);
+  return new Set(rows.map((r) => r.id));
+}
+
+/** What a member sees of the others' reads: nothing with its own receipts off, and nothing of members who turned theirs off. */
+export function visibleReads(readUpTo: Record<string, number>, viewerId: string, off: Set<string>): Record<string, number> {
+  if (off.has(viewerId)) return viewerId in readUpTo ? { [viewerId]: readUpTo[viewerId]! } : {};
+  return Object.fromEntries(Object.entries(readUpTo).filter(([id]) => id === viewerId || !off.has(id)));
+}
+
+/** Whether either side blocked the other, for chats that already exist (a new chat goes through admit). */
+export async function blockedBetween(ctx: Ctx, a: string, b: string): Promise<boolean> {
+  return !!(await one(
+    ctx.db.get("core"),
+    "SELECT 1 AS x FROM blocks WHERE kind = 'block' AND ((account_id = ? AND target_id = ?) OR (account_id = ? AND target_id = ?)) LIMIT 1",
+    a, b, b, a,
+  ));
+}
+
+/**
+ * Media of a message being forwarded. The forward carries the same objects (no copy), so only media that is safe to
+ * show in another chat goes: scanned images and transcoded videos that passed moderation. Voice messages are never
+ * scanned, and a Character's library assets are paid per fan, so neither can be forwarded (not_forwardable).
+ */
+export async function assertForwardableMedia(ctx: Ctx, keys: string[]): Promise<void> {
+  const uniq = [...new Set(keys)];
+  if (!uniq.length) return;
+  const rows = await many<{ key: string }>(
+    ctx.db.get("content"),
+    `SELECT key FROM media WHERE key IN (${placeholders(uniq.length)}) AND moderation = 'ok' AND status = 'ready' AND kind IN ('image', 'video') AND (ref IS NULL OR ref NOT LIKE 'asset:%')`,
+    ...uniq,
+  );
+  if (rows.length !== uniq.length) throw new AppError("not_forwardable");
 }
 
 /** Whether each account shows its online status; missing accounts read as hidden. */
@@ -213,7 +255,7 @@ export function assetScore(tags: string[], hint: string): number {
 /**
  * Chooses the asset a Character sends `userId` on request: one of the best matches for `hint` among those this person
  * never got, chosen at random. With a hint nothing matches, no asset fits (null): a random photo would not be what was
- * asked for. Without a hint any unseen one goes. When nothing fits, a photo can be generated (startAssetGeneration).
+ * asked for. Without a hint any unseen one goes. When nothing fits, a new one can be generated (startAssetGeneration).
  */
 export async function pickAsset(ctx: Ctx, characterId: string, userId: string, kind: "image" | "video", hint: string, random = Math.random): Promise<PickedAsset | null> {
   const rows = await many<AssetRow>(
@@ -250,16 +292,18 @@ export async function assetPrices(ctx: Ctx): Promise<AssetPrices> {
   return { image: Math.max(0, p.image ?? 0), video: Math.max(0, p.video ?? 0) };
 }
 
-// ---------- A new photo when nothing in the library fits ----------
+// ---------- A new photo or video when nothing in the library fits ----------
 
 export interface AssetGenerationRow {
   id: string;
   user_id: string;
   character_id: string;
   conversation_id: string;
+  kind: "image" | "video";
   hint: string;
   price: number;
   status: "pending" | "running" | "sent" | "failed";
+  video_id: string | null;
   asset_id: string | null;
   charged: number;
   started_at: number | null;
@@ -270,16 +314,17 @@ export interface AssetGenerationRow {
 const STALE_GENERATION_MS = 15 * 60_000;
 
 /**
- * A photo request that nothing in the library fit: queues a new photo of the Character (`chat.asset_generate` job)
- * and returns its id, or null when none can be made: generation is off (`chat.asset_generate`), the Character has no
- * look (reference pictures or a described appearance), or its owner cannot pay the generation
- * (`character.generation_points`, the owner pays for every picture of their Character). The fan pays `price` only
- * once the photo is sent; a fan who cannot pay it now is refused (payment_required). One open request per fan and
- * Character: asking again while one runs returns it.
+ * A request that nothing in the library fit: queues a new photo or short video of the Character
+ * (`chat.asset_generate` job) and returns its id, or null when none can be made: generation is off
+ * (`chat.asset_generate`), the Character has no look (reference pictures or a described appearance), or its owner
+ * cannot pay the generation (`character.generation_points` of the kind; the owner pays for every picture and video of
+ * their Character). The job applies the Character's daily caps. The fan pays `price` only once the asset is sent; a
+ * fan who cannot pay it now is refused (payment_required). One open request per fan and Character: asking again while
+ * one runs returns it.
  */
 export async function startAssetGeneration(
   ctx: Ctx,
-  input: { userId: string; characterId: string; conversationId: string; hint: string; price: number },
+  input: { userId: string; characterId: string; conversationId: string; kind: "image" | "video"; hint: string; price: number },
 ): Promise<string | null> {
   if (!(await ctx.config.get<boolean>("chat.asset_generate", CONFIG_DEFAULTS["chat.asset_generate"]))) return null;
   const c = await one<{ owner_id: string; ref_images: string; appearance: string }>(
@@ -288,7 +333,7 @@ export async function startAssetGeneration(
     input.characterId,
   );
   if (!c || (!(JSON.parse(c.ref_images) as string[]).length && !c.appearance.trim())) return null;
-  const points = { ...CONFIG_DEFAULTS["character.generation_points"], ...(await ctx.config.get<Partial<{ image: number }>>("character.generation_points", {})) }.image;
+  const points = { ...CONFIG_DEFAULTS["character.generation_points"], ...(await ctx.config.get<Partial<{ image: number; video: number }>>("character.generation_points", {})) }[input.kind];
   const [owner, fan] = await Promise.all([commerce.balance(ctx, c.owner_id), input.price > 0 ? commerce.balance(ctx, input.userId) : null]);
   if (owner.balance < points) return null;
   if (fan && fan.balance < input.price) throw new AppError("payment_required", "insufficient points", { price: input.price });
@@ -298,21 +343,29 @@ export async function startAssetGeneration(
   const id = newId(ctx.now);
   const inserted = await run(
     db,
-    "INSERT OR IGNORE INTO chat_asset_generations (id, user_id, character_id, conversation_id, hint, price, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    id, input.userId, input.characterId, input.conversationId, input.hint, input.price, ctx.now,
+    "INSERT OR IGNORE INTO chat_asset_generations (id, user_id, character_id, conversation_id, kind, hint, price, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    id, input.userId, input.characterId, input.conversationId, input.kind, input.hint, input.price, ctx.now,
   );
   if (inserted.meta.changes !== 1) return (await one<{ id: string }>(db, "SELECT id FROM chat_asset_generations WHERE user_id = ? AND character_id = ? AND status IN ('pending', 'running')", input.userId, input.characterId))?.id ?? null;
   await ctx.jobs.dispatch({ type: "chat.asset_generate", id });
   return id;
 }
 
-/** The job takes the request: pending, or running but stale. Null: nothing to do. */
+/**
+ * The job takes the request: pending, or running but stale. Null: nothing to do. A request whose video is rendering
+ * belongs to its polling job (character.video), which can run far longer than the stale window.
+ */
 export async function claimAssetGeneration(ctx: Ctx, id: string): Promise<AssetGenerationRow | null> {
   return one<AssetGenerationRow>(
     ctx.db.primary("core"),
-    "UPDATE chat_asset_generations SET status = 'running', started_at = ?1 WHERE id = ?2 AND (status = 'pending' OR (status = 'running' AND started_at < ?3)) RETURNING *",
+    "UPDATE chat_asset_generations SET status = 'running', started_at = ?1 WHERE id = ?2 AND video_id IS NULL AND (status = 'pending' OR (status = 'running' AND started_at < ?3)) RETURNING *",
     ctx.now, id, ctx.now - STALE_GENERATION_MS,
   );
+}
+
+/** The provider started the video of a running request. */
+export async function setAssetVideo(ctx: Ctx, id: string, videoId: string): Promise<void> {
+  await run(ctx.db.primary("core"), "UPDATE chat_asset_generations SET video_id = ? WHERE id = ? AND status = 'running'", videoId, id);
 }
 
 /** Library tags from what was asked: its words, or the whole request in a language written without spaces */
@@ -321,24 +374,31 @@ export function hintTags(hint: string): string[] {
 }
 
 /**
- * A generated photo (already scanned and stored as the Character's upload) joins its library, tagged with what was
- * asked, so the next fan who asks for the same gets it without a new generation.
+ * A generated photo or video (already scanned and stored as the Character's upload) joins its library, tagged with
+ * what was asked, so the next fan who asks for the same gets it without a new generation.
  */
-export async function addGeneratedAsset(ctx: Ctx, characterId: string, m: { key: string; width: number; height: number }, hint: string): Promise<PickedAsset> {
+export async function addGeneratedAsset(
+  ctx: Ctx,
+  characterId: string,
+  m: { key: string; width: number; height: number; kind?: "image" | "video"; durationMs?: number },
+  hint: string,
+): Promise<PickedAsset> {
   const claimed = await run(ctx.db.get("content"), "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND ref IS NULL", assetRef(characterId), m.key, characterId);
   if (claimed.meta.changes !== 1) throw new AppError("media_in_use");
   const id = newId(ctx.now);
+  const kind = m.kind ?? "image";
+  const durationMs = m.durationMs ?? 0;
   await run(
     ctx.db.get("core"),
-    "INSERT INTO character_assets (id, character_id, media_key, kind, width, height, duration_ms, tags, created_at) VALUES (?, ?, ?, 'image', ?, ?, 0, ?, ?)",
-    id, characterId, m.key, m.width, m.height, hintTags(hint).join(" "), ctx.now,
+    "INSERT INTO character_assets (id, character_id, media_key, kind, width, height, duration_ms, tags, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    id, characterId, m.key, kind, m.width, m.height, durationMs, hintTags(hint).join(" "), ctx.now,
   );
-  return { id, key: m.key, kind: "image", width: m.width, height: m.height, durationMs: 0 };
+  return { id, key: m.key, kind, width: m.width, height: m.height, durationMs };
 }
 
 /**
  * Ends a request. Sent: the fan now has the asset and pays its price to the Character like a paid message (a fan who
- * spent the points meanwhile keeps the photo and pays nothing). Not sent: nothing is charged and the fan is told.
+ * spent the points meanwhile keeps it and pays nothing). Not sent: nothing is charged and the fan is told.
  */
 export async function settleAssetGeneration(ctx: Ctx, id: string, sent: { assetId: string } | null): Promise<{ charged: number }> {
   const g = await one<AssetGenerationRow>(ctx.db.primary("core"), "SELECT * FROM chat_asset_generations WHERE id = ? AND status = 'running'", id);
