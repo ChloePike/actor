@@ -1,17 +1,18 @@
-import type { AccountSummary, ChatHistory, ChatMessageView, ChatReaction, ChatSystemEvent, ConversationSummary, PostView } from "@app/contracts";
+import type { AccountSummary, ChatHistory, ChatMessageView, ChatPlace, ChatReaction, ChatReplyRef, ChatSystemEvent, ConversationSummary, PostView, SoundView } from "@app/contracts";
 import { CHAT_REACTIONS, messageReportId } from "@app/contracts";
 import { MediaKind, type ChatMessage } from "@app/contracts/realtime";
 import { useT } from "@app/i18n/react";
-import { Avatar, Icon, MenuRow, MessageBubble, MessageMeta, MessageReactions, NameLine, ReactionPicker, Sheet, UnreadBadge, type MessageStatus } from "@app/ui";
+import { Avatar, Icon, MenuRow, MessageBubble, MessageMeta, MessageReactions, NameLine, NsfwMask, ReactionPicker, Sheet, UnreadBadge, type MessageStatus } from "@app/ui";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { clockTime } from "../lib/format.ts";
 import { useHls } from "../lib/hls.ts";
+import { useSession } from "../lib/session.tsx";
 import { StoryQuote, type StoryRef } from "./StoryQuote.tsx";
 import { ReportSheet } from "./Report.tsx";
 import "./chat.css";
 
-export interface ChatMedia { url: string; width: number; height: number; kind: "image" | "video" | "audio"; durationMs?: number; posterUrl?: string | null }
+export interface ChatMedia { url: string; width: number; height: number; kind: "image" | "video" | "audio"; durationMs?: number; posterUrl?: string | null; nsfw?: boolean }
 
 export interface ChatMsg {
   key: string;
@@ -25,6 +26,10 @@ export interface ChatMsg {
   media?: ChatMedia[];
   mediaRemoved?: boolean;
   post?: { id: string; view: PostView | null } | null;
+  replyTo?: ChatReplyRef | null;
+  contact?: { id: string; account: AccountSummary | null } | null;
+  place?: ChatPlace | null;
+  sound?: { id: string; view: SoundView | null } | null;
   system?: ChatSystemEvent | null;
   unsent?: boolean;
   forwarded?: boolean;
@@ -45,9 +50,13 @@ export function fromView(m: ChatMessageView): ChatMsg {
     text: m.text,
     createdAt: m.createdAt,
     story: m.story,
-    media: m.media.map((x) => ({ url: x.url, width: x.width, height: x.height, kind: KIND[x.kind] ?? "image", durationMs: x.durationMs, posterUrl: x.posterUrl })),
+    media: m.media.map((x) => ({ url: x.url, width: x.width, height: x.height, kind: KIND[x.kind] ?? "image", durationMs: x.durationMs, posterUrl: x.posterUrl, nsfw: x.nsfw })),
     mediaRemoved: m.mediaRemoved,
     post: m.post,
+    replyTo: m.replyTo,
+    contact: m.contact,
+    place: m.place,
+    sound: m.sound,
     system: m.system,
     unsent: m.unsent,
     forwarded: m.forwarded,
@@ -72,6 +81,10 @@ export function fromFrame(m: ChatMessage, keep?: ChatMsg): ChatMsg {
     story: c?.story ?? null,
     media: keep?.media,
     post: c?.post?.postId ? (keep?.post ?? { id: c.post.postId, view: null }) : null,
+    replyTo: c?.reply?.messageId ? { id: c.reply.messageId, senderId: c.reply.senderId, text: c.reply.text } : null,
+    contact: c?.account?.accountId ? (keep?.contact ?? { id: c.account.accountId, account: null }) : null,
+    place: c?.place?.label ? { label: c.place.label, placeId: c.place.placeId || null, lat: c.place.placeId ? c.place.lat : null, lng: c.place.placeId ? c.place.lng : null } : null,
+    sound: c?.sound?.soundId ? (keep?.sound ?? { id: c.sound.soundId, view: null }) : null,
     system: c?.system ? { kind: c.system.kind, actorId: c.system.actorId, targetIds: c.system.targetIds, text: c.system.text } : null,
     unsent: c?.unsent,
     forwarded: c?.forwarded,
@@ -101,8 +114,8 @@ function reactionChips(reactions: ChatReaction[], selfId: string) {
 /** What can be forwarded: not group events, voice messages or a video still being sent */
 const forwardable = (m: ChatMsg) => !m.system && !m.processing && !m.media?.some((x) => x.kind === "audio");
 
-/** Whether a delivered message needs the history for what the frame does not carry (media URLs, a post card) */
-export const needsHistory = (m: ChatMessage) => !!(m.content?.media.length || m.content?.post?.postId);
+/** Whether a delivered message needs the history for what the frame does not carry (media URLs, post, contact and sound cards) */
+export const needsHistory = (m: ChatMessage) => !!(m.content?.media.length || m.content?.post?.postId || m.content?.account?.accountId || m.content?.sound?.soundId);
 
 /** History (newest first from the API) plus messages that arrived or were sent since, oldest first, without doubles. */
 export function mergeMessages(history: ChatHistory | undefined, live: ChatMsg[]): ChatMsg[] {
@@ -113,7 +126,7 @@ export function mergeMessages(history: ChatHistory | undefined, live: ChatMsg[])
 
 /** The inbox line for a message's content: its text, or what kind of message it was */
 export function previewText(t: ReturnType<typeof useT>, preview: string): string {
-  const token = /^\[(image|video|voice|post|media|unsent|system)\]$/.exec(preview)?.[1];
+  const token = /^\[(image|video|voice|post|contact|location|music|media|unsent|system)\]$/.exec(preview)?.[1];
   return token ? t(`chat.preview.${token}` as "chat.preview.image") : preview;
 }
 
@@ -141,7 +154,10 @@ export function ConversationRow({ item: c, to, active, onMenu }: { item: Convers
             <span className="chat-row__name">{group ? <NameLine name={name} /> : <NameLine name={name} verified={c.peer?.verified} ai={c.peer?.kind === "character"} />}</span>
             {c.pinned ? <Icon name="pin" size={14} label={t("chat.pinned")} /> : null}
             {c.muted ? <Icon name="eye-off" size={14} label={t("chat.muted")} /> : null}
-            <span className="chat-row__time">{inboxTime(t, c.updatedAt)}</span>
+            <span className="chat-row__time">
+              {c.receipt ? <Icon name={c.receipt} size={16} strong label={t(`chat.status.${c.receipt}`)} /> : null}
+              {inboxTime(t, c.updatedAt)}
+            </span>
           </span>
           <span className="chat-row__bottom">
             <span className="chat-row__preview" data-unread={unread ? "" : undefined}>
@@ -247,12 +263,28 @@ export interface MessageActions {
   /** Set (or with "" take back) the viewer's reaction */
   onReact: (m: ChatMsg, emoji: string) => void;
   onForward: (m: ChatMsg) => void;
+  /** Quote the message in the composer */
+  onReply: (m: ChatMsg) => void;
   /** Sends a failed message again */
   onRetry?: (m: ChatMsg) => void;
 }
 
 /** Media sent on their own show without a bubble, the time on a label over them (board Chat, ChatStates). */
-const bare = (m: ChatMsg) => !!m.media?.length && !m.text && !m.story && !m.post && !m.forwarded && !m.unsent && m.media.every((x) => x.kind !== "audio");
+const bare = (m: ChatMsg) => !!m.media?.length && !m.text && !m.story && !m.post && !m.replyTo && !m.forwarded && !m.unsent && m.media.every((x) => x.kind !== "audio");
+
+/** Saves a picture; where the media host does not allow reading it from the page, it opens in a new tab instead. */
+async function saveImage(url: string) {
+  try {
+    const blob = await (await fetch(url, { mode: "cors" })).blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = url.split("/").pop()?.split("?")[0] || "image";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch {
+    window.open(url, "_blank", "noopener");
+  }
+}
 
 /**
  * The messages of one chat. `selfId` is whoever the viewer writes as (themselves, or a Character they took over).
@@ -329,8 +361,12 @@ export function MessageList({
             ) : (
               <>
                 {m.forwarded ? <span className="chat__forwarded"><Icon name="share" size={14} />{t("chat.forwarded")}</span> : null}
+                {m.replyTo ? <ReplyQuote reply={m.replyTo} name={m.replyTo.senderId === selfId ? t("chat.you") : nameOf(m.replyTo.senderId)} /> : null}
                 {m.story ? <StoryQuote story={m.story} mine={mine} /> : null}
                 {m.post ? <SharedPost post={m.post} /> : null}
+                {m.contact ? <ContactCard contact={m.contact} /> : null}
+                {m.place ? <PlaceLine place={m.place} /> : null}
+                {m.sound ? <SharedSound sound={m.sound} /> : null}
                 {m.media?.map((x) => <ChatMediaItem key={x.url} media={x} />)}
                 {m.processing ? <span className="chat__muted">{t("chat.videoProcessing")} </span> : null}
                 {m.mediaRemoved ? <span className="chat__muted">{t("chat.mediaRemoved")} </span> : null}
@@ -386,10 +422,14 @@ export function MessageList({
               }}
             />
           ) : null}
+          {actions && !menu.processing ? <MenuRow onClick={() => { actions.onReply(menu); setMenu(null); }}>{t("chat.reply")}</MenuRow> : null}
           {menu.text ? (
             <MenuRow onClick={() => { void navigator.clipboard?.writeText(menu.text); setMenu(null); }}>{t("chat.copy")}</MenuRow>
           ) : null}
           {actions && forwardable(menu) ? <MenuRow onClick={() => { actions.onForward(menu); setMenu(null); }}>{t("chat.forward")}</MenuRow> : null}
+          {menu.media?.some((x) => x.kind === "image" && !x.url.startsWith("blob:")) ? (
+            <MenuRow onClick={() => { for (const x of menu.media!) if (x.kind === "image") void saveImage(x.url); setMenu(null); }}>{t("chat.saveImage")}</MenuRow>
+          ) : null}
           {actions && menu.senderId === selfId && Date.now() - menu.createdAt < actions.unsendWindowMs ? (
             <MenuRow onClick={() => { actions.onUnsend(menu); setMenu(null); }}>{t("chat.unsendAction")}</MenuRow>
           ) : null}
@@ -423,11 +463,81 @@ function SystemLine({ event: e, selfId, nameOf }: { event: ChatSystemEvent; self
   return <div className="chat__system" role="status">{text}</div>;
 }
 
+/**
+ * One picture, video or voice message. NSFW pictures and videos follow the reader's `nsfwDisplay`: shown, blurred
+ * until tapped, or with "hide" (and for minors) covered for good.
+ */
 function ChatMediaItem({ media: m }: { media: ChatMedia }) {
   const t = useT();
+  const { me } = useSession();
   if (m.kind === "audio") return <VoiceClip url={m.url} durationMs={m.durationMs ?? 0} />;
-  if (m.kind === "video") return <ChatVideo url={m.url} poster={m.posterUrl ?? undefined} width={m.width} height={m.height} />;
-  return <img className="chat__image" src={m.url} width={m.width || undefined} height={m.height || undefined} alt={t("chat.image")} loading="lazy" />;
+  const body =
+    m.kind === "video" ? (
+      <ChatVideo url={m.url} poster={m.posterUrl ?? undefined} width={m.width} height={m.height} />
+    ) : (
+      <img className="chat__image" src={m.url} width={m.width || undefined} height={m.height || undefined} alt={t("chat.image")} loading="lazy" />
+    );
+  const display = me?.nsfwDisplay ?? "hide";
+  if (!m.nsfw || display === "show") return body;
+  return <span className="chat__nsfw"><NsfwMask revealed={display === "hide" ? false : undefined}>{body}</NsfwMask></span>;
+}
+
+/** The message a reply answers; tapping it scrolls there when it is on screen */
+function ReplyQuote({ reply, name }: { reply: ChatReplyRef; name: string }) {
+  const t = useT();
+  return (
+    <button type="button" className="chat__reply" onClick={(e) => { e.stopPropagation(); document.getElementById(`msg-${reply.id}`)?.scrollIntoView({ block: "center" }); }}>
+      <b>{name}</b>
+      <span dir="auto">{previewText(t, reply.text)}</span>
+    </button>
+  );
+}
+
+/** An account shared as a card */
+function ContactCard({ contact }: { contact: { id: string; account: AccountSummary | null } }) {
+  const t = useT();
+  const a = contact.account;
+  if (!a) return <div className="chat__post chat__muted">{t("chat.contact.unavailable")}</div>;
+  return (
+    <Link to={`/u/${a.username}`} className="chat__post chat__card">
+      <Avatar src={a.avatar} size={40} alt={a.displayName} />
+      <span className="chat__card-text">
+        <NameLine name={a.displayName} verified={a.verified} ai={a.kind === "character"} />
+        <span className="chat__muted">@{a.username}</span>
+      </span>
+    </Link>
+  );
+}
+
+/** A shared place: its label, and for a picked place a map link at its coordinates */
+function PlaceLine({ place }: { place: ChatPlace }) {
+  const body = (
+    <>
+      <Icon name="location" size={18} />
+      <span dir="auto">{place.label}</span>
+    </>
+  );
+  return place.lat != null && place.lng != null ? (
+    <a className="chat__place" href={`https://www.openstreetmap.org/?mlat=${place.lat}&mlon=${place.lng}#map=16/${place.lat}/${place.lng}`} target="_blank" rel="noopener noreferrer">{body}</a>
+  ) : (
+    <span className="chat__place">{body}</span>
+  );
+}
+
+/** A Story sound shared into the chat: its title and owner, linking to the sound page */
+function SharedSound({ sound }: { sound: { id: string; view: SoundView | null } }) {
+  const t = useT();
+  const s = sound.view;
+  if (!s) return <div className="chat__post chat__muted">{t("chat.sound.unavailable")}</div>;
+  return (
+    <Link to={`/sounds/${s.id}`} className="chat__post chat__card">
+      <span className="chat__card-icon"><Icon name="music" size={20} /></span>
+      <span className="chat__card-text">
+        <b dir="auto">{s.title}</b>
+        <span className="chat__muted">{s.owner.displayName} · {formatDuration(s.durationMs)}</span>
+      </span>
+    </Link>
+  );
 }
 
 export function formatDuration(ms: number): string {

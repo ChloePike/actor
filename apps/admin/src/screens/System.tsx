@@ -5,12 +5,13 @@ import { Button, Chip, DataTable, SearchField, Sheet, Switch, Tag, TextField } f
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
+import { SavedMeta } from "../components/SavedMeta.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
-import { adminApi } from "../lib/api.ts";
+import { adminApi, ApiError } from "../lib/api.ts";
 import { useConfigValues, useSaveConfig } from "../lib/config.ts";
 import { useDebounced } from "../lib/debounce.ts";
-import { dateTime } from "../lib/format.ts";
+import { dateTime, useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan, useSession } from "../lib/session.tsx";
 
@@ -21,7 +22,9 @@ export default function System() {
   const { tab } = useParams();
   return (
     <>
-      {tab === "staff" ? null : tab === "announcements" ? null : <PageHeader />}
+      {tab === "staff" || tab === "announcements" ? null : (
+        <PageHeader meta={tab === "invite" ? <SavedMeta keys={REFERRAL_KEYS} /> : tab === "legal" ? <SavedMeta keys={LEGAL_KEYS} /> : tab === undefined ? <SavedMeta keys={["features"]} /> : undefined} />
+      )}
       {tab === "staff" ? <Staff /> : tab === "invite" ? <Invite /> : tab === "announcements" ? <Announcements /> : tab === "copy" ? <Copy /> : tab === "reserved" ? <Reserved /> : tab === "legal" ? <Legal /> : <Flags />}
     </>
   );
@@ -30,6 +33,7 @@ export default function System() {
 /** Switches in config `features`; with the audit area, the latest staff changes beside them. */
 function Flags() {
   const t = useT();
+  const short = useShortDate();
   const locale = useLocale();
   const q = useConfigValues<{ features: FeatureFlags }>(["features"]);
   const save = useSaveConfig();
@@ -62,7 +66,7 @@ function Flags() {
                 rows={d.items}
                 rowKey={(e) => e.id}
                 columns={[
-                  { key: "created", header: t("admin.col.time"), render: (e) => dateTime(e.createdAt, locale) },
+                  { key: "created", header: t("admin.col.time"), render: (e) => short(e.createdAt) },
                   { key: "actor", header: t("admin.col.actor"), render: (e) => e.actorUsername ?? e.actorId },
                   { key: "action", header: t("admin.col.action"), render: (e) => <span className="adm-mono">{e.action}{e.target ? ` ${e.target}` : ""}</span> },
                 ]}
@@ -147,6 +151,7 @@ function Legal() {
 
 function Staff() {
   const t = useT();
+  const short = useShortDate();
   const locale = useLocale();
   const me = useSession().account;
   const qc = useQueryClient();
@@ -175,7 +180,7 @@ function Staff() {
                 { key: "name", header: t("admin.staff.member"), render: (s) => <Link to={`/accounts?id=${s.id}`}>{s.username ?? (s.displayName || s.id)}</Link> },
                 { key: "role", header: t("admin.staff.role"), render: (s) => <Tag>{t(`admin.role.${s.role}`)}</Tag> },
                 { key: "areas", header: t("admin.staff.areas"), render: (s) => <span className="adm-wrap">{t(`admin.staff.areas.${s.role}`)}</span> },
-                { key: "active", header: t("admin.staff.lastActive"), render: (s) => (s.lastActiveAt ? dateTime(s.lastActiveAt, locale) : "—") },
+                { key: "active", header: t("admin.staff.lastActive"), render: (s) => (s.lastActiveAt ? short(s.lastActiveAt) : "—") },
                 {
                   key: "actions",
                   header: t("admin.col.actions"),
@@ -248,7 +253,10 @@ function Announcements() {
                 { key: "title", header: t("admin.ann.title"), render: (a) => a.title },
                 { key: "audience", header: t("admin.ann.audience"), render: (a) => t(`admin.ann.audience.${a.audience}`) },
                 { key: "locale", header: t("admin.ann.locale"), render: (a) => (a.locale ? LOCALES[a.locale as Locale]?.name ?? a.locale : t("admin.ann.allLocales")) },
+                { key: "method", header: t("admin.ann.method"), render: (a) => t(a.push ? "admin.ann.method.push" : "admin.ann.method.banner") },
                 { key: "window", header: t("admin.ann.window"), render: (a) => `${dateTime(a.startsAt, locale)} - ${a.endsAt ? dateTime(a.endsAt, locale) : t("admin.ann.noEnd")}` },
+                { key: "views", header: t("admin.ann.views"), render: (a) => (a.views ? a.views.toLocaleString(locale) : "—") },
+                { key: "dismissals", header: t("admin.ann.dismissals"), render: (a) => (a.dismissals ? a.dismissals.toLocaleString(locale) : "—") },
                 { key: "state", header: t("admin.col.status"), render: (a) => <Tag strong={state(a) === "live"}>{t(`admin.ann.state.${state(a)}`)}</Tag> },
                 { key: "actions", header: t("admin.col.actions"), render: (a) => (a.cancelledAt ? null : <Button size="sm" variant="secondary" disabled={cancel.isPending} onClick={(e) => { e.stopPropagation(); cancel.mutate(a.id); }}>{t("admin.ann.cancel")}</Button>) },
               ]}
@@ -275,8 +283,9 @@ function AnnouncementForm({ item, onClose, onSaved }: { item: AnnouncementView |
     locale: item?.locale ?? "",
     startsAt: toLocalInput(item?.startsAt ?? Date.now()),
     endsAt: item?.endsAt ? toLocalInput(item.endsAt) : "",
+    push: item?.push ?? false,
   });
-  const input = { title: f.title.trim(), body: f.body.trim(), linkUrl: f.linkUrl.trim() || null, audience: f.audience, locale: f.locale || null, startsAt: fromLocalInput(f.startsAt), endsAt: f.endsAt ? fromLocalInput(f.endsAt) : null };
+  const input = { title: f.title.trim(), body: f.body.trim(), linkUrl: f.linkUrl.trim() || null, audience: f.audience, locale: f.locale || null, startsAt: fromLocalInput(f.startsAt), endsAt: f.endsAt ? fromLocalInput(f.endsAt) : null, push: f.push };
   const valid = input.title && Number.isFinite(input.startsAt) && (input.endsAt === null || (Number.isFinite(input.endsAt) && input.endsAt > input.startsAt)) && (!input.linkUrl || input.linkUrl.startsWith("https://"));
   const save = useMutation({ mutationFn: () => adminApi(item ? `/announcements/${item.id}` : "/announcements", { method: item ? "PUT" : "POST", body: input }), onSuccess: onSaved });
   return (
@@ -294,6 +303,8 @@ function AnnouncementForm({ item, onClose, onSaved }: { item: AnnouncementView |
         </div>
         <TextField label={t("admin.ann.starts")} type="datetime-local" value={f.startsAt} onChange={(startsAt) => setF({ ...f, startsAt })} />
         <TextField label={t("admin.ann.ends")} hint={t("admin.ann.endsHint")} type="datetime-local" value={f.endsAt} onChange={(endsAt) => setF({ ...f, endsAt })} />
+        <Switch label={t("admin.ann.push")} checked={f.push} disabled={!!item?.pushedAt} onChange={(push) => setF({ ...f, push })} />
+        <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t(item?.pushedAt ? "admin.ann.pushSent" : "admin.ann.pushHint")}</p>
         <ErrorLine error={save.error} />
         <Button block disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
       </div>
@@ -304,6 +315,7 @@ function AnnouncementForm({ item, onClose, onSaved }: { item: AnnouncementView |
 /** Admin-edited copy laid over the bundled catalogs in the web app; only keys that exist can be overridden. */
 function Copy() {
   const t = useT();
+  const short = useShortDate();
   const locale = useLocale();
   const qc = useQueryClient();
   const [lang, setLang] = useState<Locale>(locale);
@@ -314,6 +326,25 @@ function Copy() {
     mutationFn: (b: { key: string; value: string | null }) => adminApi("/copy", { method: "PUT", body: { locale: lang, ...b } }),
     onSuccess: () => { setEditing(null); void qc.invalidateQueries({ queryKey: ["copy"] }); },
   });
+  const importFile = useMutation({
+    mutationFn: async (file: File) => {
+      let body: unknown;
+      try {
+        body = JSON.parse(await file.text());
+      } catch {
+        throw new ApiError(400, "bad_request", "invalid JSON");
+      }
+      return adminApi("/copy/import", { method: "PUT", body });
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["copy"] }),
+  });
+  const exportAll = () => {
+    const out: Record<string, Record<string, string>> = {};
+    for (const o of q.data?.items ?? []) (out[o.locale] ??= {})[o.key] = o.value;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: "application/json" }));
+    Object.assign(document.createElement("a"), { href: url, download: "copy-overrides.json" }).click();
+    setTimeout(() => URL.revokeObjectURL(url));
+  };
   const catalog = LOCALES[lang].catalog as Record<string, string>;
   const needle = search.trim().toLowerCase();
   const matches = needle.length >= 2 ? Object.entries(catalog).filter(([k, v]) => k.toLowerCase().includes(needle) || v.toLowerCase().includes(needle)).slice(0, 30) : [];
@@ -323,8 +354,24 @@ function Copy() {
       <div className="adm-toolbar">
         {LOCALE_KEYS.map((l) => <Chip key={l} selected={lang === l} onClick={() => setLang(l)}>{LOCALES[l].name}</Chip>)}
         <SearchField placeholder={t("admin.copy.search")} value={search} onChange={setSearch} />
+        <label className="sui-btn sui-btn--secondary sui-btn--sm">
+          {t("admin.copy.import")}
+          <input
+            type="file"
+            accept="application/json,.json"
+            hidden
+            disabled={importFile.isPending}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) importFile.mutate(file);
+            }}
+          />
+        </label>
+        <Button size="sm" variant="secondary" disabled={!q.data?.items.length} onClick={exportAll}>{t("admin.copy.export")}</Button>
       </div>
-      <ErrorLine error={set.error} />
+      <p className="adm-note">{t("admin.copy.importHint")}</p>
+      <ErrorLine error={set.error ?? importFile.error} overrides={{ bad_request: "admin.copy.importInvalid" }} />
       {matches.length ? (
         <div className="adm-table-pad">
           <DataTable
@@ -350,7 +397,7 @@ function Copy() {
                 { key: "key", header: t("admin.copy.key"), render: (o) => <span className="adm-mono">{o.key}</span> },
                 { key: "bundled", header: t("admin.copy.bundled"), render: (o) => catalog[o.key] ?? "—" },
                 { key: "value", header: t("admin.copy.override"), render: (o) => o.value },
-                { key: "updated", header: t("admin.config.updated"), render: (o) => dateTime(o.updatedAt, locale) },
+                { key: "updated", header: t("admin.config.updated"), render: (o) => short(o.updatedAt) },
                 { key: "x", header: t("admin.col.actions"), render: (o) => <Button size="sm" variant="secondary" disabled={set.isPending} onClick={(e) => { e.stopPropagation(); set.mutate({ key: o.key, value: null }); }}>{t("admin.copy.reset")}</Button> },
               ]}
             />
@@ -373,6 +420,7 @@ function Copy() {
 
 function Reserved() {
   const t = useT();
+  const short = useShortDate();
   const locale = useLocale();
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
@@ -404,7 +452,7 @@ function Reserved() {
               columns={[
                 { key: "name", header: t("admin.col.username"), render: (r) => `@${r.name}` },
                 { key: "note", header: t("admin.note"), render: (r) => r.note ?? "—" },
-                { key: "created", header: t("admin.col.created"), render: (r) => dateTime(r.createdAt, locale) },
+                { key: "created", header: t("admin.col.created"), render: (r) => short(r.createdAt) },
                 { key: "x", header: t("admin.col.actions"), render: (r) => <Button size="sm" variant="secondary" disabled={release.isPending} onClick={() => release.mutate(r.name)}>{t("admin.reserved.release")}</Button> },
               ]}
             />

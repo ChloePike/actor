@@ -203,6 +203,11 @@ export interface EpisodeView {
   liked: boolean;
 }
 
+/** GET /drama/episodes/:id/playback: a renewed playlist URL (the player swaps its token in before the old one runs out) */
+export interface EpisodePlayback {
+  hls: string;
+}
+
 /** One card of the vertical "For you" feed: an episode with its series and lead Character */
 export interface DramaFeedItem {
   series: SeriesView;

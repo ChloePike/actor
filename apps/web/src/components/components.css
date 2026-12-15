@@ -312,10 +312,12 @@ span.story-ov__option { cursor: default; }
 .bars__bar { width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--border); }
 .bars__col:last-child .bars__bar, .bars__col:hover .bars__bar { background: var(--text); }
 .bars__axis { display: flex; justify-content: space-between; padding: 6px 16px 0; font-size: 11px; line-height: 16px; color: var(--text-muted); }
-.top-post { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 16px; }
+.top-post { display: flex; align-items: center; gap: 12px; padding: 10px 16px; }
+.top-post__thumb { flex: none; width: 44px; height: 44px; border-radius: 8px; background: var(--placeholder); overflow: hidden; }
+.top-post__thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .top-post:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .top-post__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.top-post__views { flex: none; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.top-post__views { flex: none; font-size: 13px; color: var(--text-muted); }
 .bars--week { gap: 8px; }
 .bars--week .bars__bar { border-radius: 4px; }
 .bars__axis--week { gap: 8px; }

@@ -1,4 +1,4 @@
-import type { DramaCadence, PointsBalance, SeriesDetail, SeriesView } from "@app/contracts";
+import type { DramaCadence, EpisodePlayback, PointsBalance, SeriesDetail, SeriesView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Button, Icon, Points, Sheet, Skeleton, type IconName } from "@app/ui";
@@ -18,7 +18,13 @@ export function reportWatched(seriesId: string, episode: number): void {
   if (isSignedIn()) api(`/drama/series/${seriesId}/watched`, { method: "POST", body: { episode } }).catch(() => {});
 }
 
-export function EpisodePlayer({ src, poster, controls, autoPlay, paused, onEnded, onError, onProgress, onPausedChange }: {
+/** The player asks for a fresh URL before its short-lived token runs out; null once the viewer lost access */
+function renewPlayback(episodeId: string): Promise<string | null> {
+  return api<EpisodePlayback>(`/drama/episodes/${episodeId}/playback`).then((r) => r.hls, () => null);
+}
+
+export function EpisodePlayer({ episodeId, src, poster, controls, autoPlay, paused, onEnded, onError, onProgress, onPausedChange }: {
+  episodeId: string;
   src: string;
   poster: string | null;
   controls?: boolean;
@@ -33,7 +39,7 @@ export function EpisodePlayer({ src, poster, controls, autoPlay, paused, onEnded
   const ref = useRef<HTMLVideoElement>(null);
   const latest = useRef({ paused, onPausedChange });
   latest.current = { paused, onPausedChange };
-  useHls(ref, src, onError);
+  useHls(ref, src, onError, () => renewPlayback(episodeId));
   // Starts playback once media is ready; browsers may refuse it until the user interacts, which shows as paused.
   const resume = () => {
     const el = ref.current;
@@ -56,7 +62,6 @@ export function EpisodePlayer({ src, poster, controls, autoPlay, paused, onEnded
       playsInline
       onCanPlay={resume}
       onEnded={onEnded}
-      onError={onError}
       onTimeUpdate={(e) => onProgress?.(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration : 0)}
     />
   );

@@ -117,9 +117,36 @@ message MessageContent {
   bool unsent = 10;
   // Set by the server on a message forwarded from another chat (POST /chat/conversations/:id/messages/:mid/forward)
   bool forwarded = 11;
+  // The message this one answers, frozen when sent: set by the server from reply_to_id, ignored when a client sends it
+  ReplyRef reply = 12;
+  // An account shared as a contact card; the API adds the card for each reader
+  AccountRef account = 13;
+  // A place: a typed label, or one picked from the place search with its id and coordinates
+  PlaceRef place = 14;
+  // A Story sound shared into the chat; the API adds its title and audio
+  SoundRef sound = 15;
 }
 
 message PostRef { string post_id = 1; }
+
+// text: the answered message's text, or its content token as in the inbox preview ([image], [post]...)
+message ReplyRef {
+  string message_id = 1;
+  string sender_id = 2;
+  string text = 3;
+}
+
+message AccountRef { string account_id = 1; }
+
+// place_id, lat and lng are set only for a place picked from the suggestions
+message PlaceRef {
+  string label = 1;
+  string place_id = 2;
+  double lat = 3;
+  double lng = 4;
+}
+
+message SoundRef { string sound_id = 1; }
 
 // kind: created | added | removed | left | renamed | avatar | announcement | speak_on | speak_off | admin | member
 message SystemEvent {

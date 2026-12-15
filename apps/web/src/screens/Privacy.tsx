@@ -1,4 +1,4 @@
-import { DM_POLICIES, type BlockedAccountView, type ContentPrefs, type FollowRequestView, type MessagingPrivacy } from "@app/contracts";
+import { DM_POLICIES, MENTION_POLICIES, type BlockedAccountView, type ContentPrefs, type FollowRequestView, type MessagingPrivacy } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button, Sheet, Tabs } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -23,7 +23,7 @@ export function PrivacySettings() {
   });
   const q = useApi<MessagingPrivacy>(["messaging-privacy"], "/me/messaging-privacy");
   const prefs = useApi<ContentPrefs>(["content-prefs"], "/me/content-prefs");
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState<"dm" | "mention" | null>(null);
   const save = useMutation({
     mutationFn: (patch: Partial<MessagingPrivacy>) => api<MessagingPrivacy>("/me/messaging-privacy", { method: "PUT", body: patch }),
     onSuccess: (next) => qc.setQueryData(["messaging-privacy"], next),
@@ -39,7 +39,8 @@ export function PrivacySettings() {
       <SetGroup>
         <SetSwitch icon="lock" title={t("settings.private")} sub={t("settings.privateHint")} checked={isPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate({ isPrivate: v })} />
         {isPrivate ? <SetLink to="/settings/follow-requests" icon="people" title={t("follow.requests")} /> : null}
-        <SetLink icon="message" title={t("privacy.dm.title")} value={p ? t(`privacy.dm.${p.dmPolicy}`) : null} disabled={!p} onClick={() => setPicking(true)} />
+        <SetLink icon="message" title={t("privacy.dm.title")} value={p ? t(`privacy.dm.${p.dmPolicy}`) : null} disabled={!p} onClick={() => setPicking("dm")} />
+        <SetLink icon="comment" title={t("privacy.mention.title")} value={p ? t(`privacy.mention.${p.mentionPolicy}`) : null} disabled={!p} onClick={() => setPicking("mention")} />
         <SetSwitch icon="heart" title={t("settings.likesPrivate")} sub={t("settings.likesPrivateHint")} checked={likesPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate({ likesPrivate: v })} />
       </SetGroup>
       <SetGroup>
@@ -52,11 +53,19 @@ export function PrivacySettings() {
         <SetLink to="/settings/content" icon="eye-off" title={t("settings.mutedWords")} value={prefs.data ? prefs.data.mutedWords.length : null} />
       </SetGroup>
       <div style={{ height: 24 }} />
-      {picking ? (
-        <Sheet title={t("privacy.dm.title")} onClose={() => setPicking(false)}>
+      {picking === "dm" ? (
+        <Sheet title={t("privacy.dm.title")} onClose={() => setPicking(null)}>
           <div role="radiogroup" aria-label={t("privacy.dm.title")}>
             {DM_POLICIES.map((policy) => (
-              <SetRadio key={policy} checked={p?.dmPolicy === policy} title={t(`privacy.dm.${policy}`)} sub={t(`privacy.dm.${policy}Hint`)} onSelect={() => { save.mutate({ dmPolicy: policy }); setPicking(false); }} />
+              <SetRadio key={policy} checked={p?.dmPolicy === policy} title={t(`privacy.dm.${policy}`)} sub={t(`privacy.dm.${policy}Hint`)} onSelect={() => { save.mutate({ dmPolicy: policy }); setPicking(null); }} />
+            ))}
+          </div>
+        </Sheet>
+      ) : picking === "mention" ? (
+        <Sheet title={t("privacy.mention.title")} onClose={() => setPicking(null)}>
+          <div role="radiogroup" aria-label={t("privacy.mention.title")}>
+            {MENTION_POLICIES.map((policy) => (
+              <SetRadio key={policy} checked={p?.mentionPolicy === policy} title={t(`privacy.mention.${policy}`)} sub={t(`privacy.mention.${policy}Hint`)} onSelect={() => { save.mutate({ mentionPolicy: policy }); setPicking(null); }} />
             ))}
           </div>
         </Sheet>

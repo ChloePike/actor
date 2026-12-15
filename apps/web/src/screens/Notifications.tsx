@@ -39,7 +39,7 @@ function target(i: NotificationView, username: string | null | undefined): strin
   if (i.kind === "agency_invite") return "/studio";
   if (i.kind === "character_slot_lapsed") return "/studio/slots";
   if (i.kind.startsWith("creator_")) return "/creator";
-  if (i.kind === "earnings_clawback" || i.kind === "payout_sent" || i.kind === "payout_method_changed") return "/wallet";
+  if (i.kind === "earnings_clawback" || i.kind === "earnings_restored" || i.kind === "payout_sent" || i.kind === "payout_method_changed") return "/wallet";
   if (i.kind === "invite_reward") return "/invite";
   if (i.kind === "boost_ended") return `/boosts/${i.subjectId}`;
   if (i.kind.startsWith("ai_images_") || i.kind.startsWith("ai_video_")) return `/ai/images/${i.subjectId}`;

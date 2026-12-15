@@ -7,12 +7,13 @@ import { Link } from "react-router";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
-import { dateTime, money } from "../lib/format.ts";
+import { money, useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 
 /** Staff alerts of the viewer's areas, newest first. Opening the inbox marks everything read; this visit still shows what was new. */
 export default function Inbox() {
   const t = useT();
+  const short = useShortDate();
   const locale = useLocale();
   const qc = useQueryClient();
   const list = usePaged(["inbox"], (cursor) => adminApi<Page<StaffNoticeView>>("/inbox", { query: { cursor } }));
@@ -42,7 +43,7 @@ export default function Inbox() {
                 { key: "new", header: "", render: (n) => (n.unread ? <UnreadBadge label={t("admin.inbox.new")} /> : null) },
                 { key: "kind", header: t("admin.inbox.kind"), render: (n) => <Tag>{t(`admin.inbox.kind.${n.kind}`)}</Tag> },
                 { key: "text", header: t("admin.inbox.text"), render: (n) => <Link to={n.kind === "appeal" ? "/moderation/appeals" : `/${n.area}`}>{text(n)}</Link> },
-                { key: "at", header: t("admin.col.created"), render: (n) => dateTime(n.createdAt, locale) },
+                { key: "at", header: t("admin.col.created"), render: (n) => short(n.createdAt) },
               ]}
             />
           </div>

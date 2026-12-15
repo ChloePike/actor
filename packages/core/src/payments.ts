@@ -104,7 +104,9 @@ export function stripeEventToPayment(evt: StripeEvent, disputeOrderId?: string):
     case "charge.dispute.created":
       return order("disputed", o.amount, disputeOrderId);
     case "charge.dispute.closed":
-      return o.status === "lost" ? order("dispute_lost", o.amount, disputeOrderId) : null;
+      // warning_closed: an inquiry closed without becoming a chargeback; the points were taken back when it opened
+      if (o.status === "lost") return order("dispute_lost", o.amount, disputeOrderId);
+      return o.status === "won" || o.status === "warning_closed" ? order("dispute_won", o.amount, disputeOrderId) : null;
     default:
       return null;
   }

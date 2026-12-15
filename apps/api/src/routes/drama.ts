@@ -1,4 +1,4 @@
-import { EpisodeComment, EpisodeTip, RecordWatch, SeriesSettings, ShelfQuery, StudioEpisodeAction, UpsertSeries, type DramaShelfSections, type EpisodeCommentTarget, type EpisodeCommentView, type Page, type SeriesAnalytics, type SeriesDetail, type SeriesView, type StudioEpisodes, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
+import { EpisodeComment, EpisodeTip, RecordWatch, SeriesSettings, ShelfQuery, StudioEpisodeAction, UpsertSeries, type DramaShelfSections, type EpisodeCommentTarget, type EpisodeCommentView, type EpisodePlayback, type Page, type SeriesAnalytics, type SeriesDetail, type SeriesView, type StudioEpisodes, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as drama from "@app/domain/drama";
 import * as featured from "@app/domain/featured";
@@ -92,6 +92,7 @@ export const dramaRoutes = router()
     await drama.like(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
     return c.body(null, 204);
   })
+  .get("/episodes/:id/playback", async (c) => c.json((await drama.playback(c.get("ctx"), c.req.param("id"))) satisfies EpisodePlayback))
   .get("/episodes/:id/comments", async (c) => c.json((await drama.comments(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c))) satisfies Page<EpisodeCommentView>))
   .post("/episodes/:id/comments", async (c) => {
     const { text } = await body(c, EpisodeComment);

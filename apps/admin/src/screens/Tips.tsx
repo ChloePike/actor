@@ -6,7 +6,7 @@ import { PageHeader } from "../components/Shell.tsx";
 import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
-import { dateTime } from "../lib/format.ts";
+import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 
 const RANGES = ["1", "7", "30"] as const;
@@ -16,6 +16,7 @@ const who = (a: { id: string; username: string | null }) => <Link to={`/accounts
 /** Tip ledger: what each tip cost the sender, the platform fee, and what the creator earned. */
 export default function Tips() {
   const t = useT();
+  const short = useShortDate();
   const locale = useLocale();
   const [params, setParams] = useSearchParams();
   const days = (RANGES as readonly string[]).includes(params.get("days") ?? "") ? (params.get("days") as (typeof RANGES)[number]) : "7";
@@ -38,7 +39,7 @@ export default function Tips() {
               rows={rows}
               rowKey={(r) => r.id}
               columns={[
-                { key: "created", header: t("admin.col.time"), render: (r) => dateTime(r.createdAt, locale) },
+                { key: "created", header: t("admin.col.time"), render: (r) => short(r.createdAt) },
                 { key: "from", header: t("admin.tips.from"), render: (r) => who(r.from) },
                 { key: "to", header: t("admin.tips.to"), render: (r) => who(r.to) },
                 { key: "subject", header: t("admin.tips.subject"), render: (r) => (r.subject && SUBJECTS.has(r.subject) ? t(`admin.tips.on.${r.subject as "post" | "story" | "episode"}`) : (r.subject ?? t("admin.tips.on.profile"))) },

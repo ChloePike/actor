@@ -49,7 +49,7 @@ function ctx(viewer: Ctx["viewer"] = null): Ctx {
   return {
     db: { get: (n: "core" | "content") => dbs[n], primary: (n: "core" | "content") => dbs[n] } as unknown as DbSessions,
     config: { get: async (_k: string, fb: unknown) => fb } as unknown as ConfigCache,
-    media: { publicUrl: (k: string) => `https://m.test/${k}`, episodePosterUrl: (id: string) => `https://m.test/poster/${id}` } as MediaStore,
+    media: { publicUrl: (k: string) => `https://m.test/${k}`, episodePosterUrl: async (id: string) => `https://m.test/poster/${id}` } as unknown as MediaStore,
     jobs: { dispatch: async (j: Job) => void jobs.push(j) } as unknown as JobBus,
     realtime: {} as RealtimePort,
     payments: {} as PaymentProvider,

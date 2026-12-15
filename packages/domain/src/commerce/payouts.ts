@@ -4,7 +4,7 @@
  * back. Lifecycle: requested -> approved (staff) -> sent (tx hash) | failed, or requested -> rejected.
  * Sending goes through ctx.stablecoins; in the built-in manual mode staff send from the treasury and record the hash.
  */
-import { isPayoutAddress, isTxHash, type PayoutMethodView, type PayoutNetwork, type PayoutNetworks, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type PayoutStatus, type PayoutView, type StableToken } from "@app/contracts";
+import { isPayoutAddress, isTxHash, type LegacyPayoutsResult, type PayoutMethodView, type PayoutNetwork, type PayoutNetworks, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type PayoutStatus, type PayoutView, type StableToken } from "@app/contracts";
 import { AppError, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
@@ -255,4 +255,24 @@ async function returnPayout(ctx: Ctx, payoutId: string, from: PayoutStatus[], to
     stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'earnings', 'refund', 'payout', ?, ?, ? WHERE changes() = 1", newId(ctx.now), p.account_id, p.points, payoutId, `payout-return:${payoutId}`, ctx.now),
     stmt(db, "UPDATE points_balance SET earnings = earnings + ?, updated_at = ? WHERE account_id = ? AND changes() = 1", p.points, ctx.now, p.account_id),
   ]);
+}
+
+/**
+ * One-off after migration commerce/0010: payouts requested under Stripe Connect have no network and can no longer be
+ * sent. Rejects the ones still requested and returns their points (returnPayout, so a rerun changes nothing). Approved
+ * and processing ones may have reached Stripe already, so they are only listed for staff.
+ */
+export async function rejectLegacyPayouts(ctx: Ctx): Promise<LegacyPayoutsResult> {
+  const db = ctx.db.primary("commerce");
+  const rows = await many<{ id: string; status: PayoutStatus }>(
+    db,
+    "SELECT id, status FROM payouts INDEXED BY payouts_status WHERE status IN ('requested', 'approved', 'processing') AND network IS NULL ORDER BY id",
+  );
+  const rejected: string[] = [];
+  for (const r of rows) {
+    if (r.status !== "requested") continue;
+    await returnPayout(ctx, r.id, ["requested"], "rejected", "legacy: no payout network");
+    rejected.push(r.id);
+  }
+  return { rejected, unresolved: rows.filter((r) => r.status !== "requested").map((r) => r.id) };
 }

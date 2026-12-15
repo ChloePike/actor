@@ -5,13 +5,14 @@
 
 /**
  * Order status change reported by the provider, already verified. refunded is a full refund; disputed a card dispute
- * (chargeback) opened against the payment, dispute_lost one the provider closed in the payer's favour.
+ * (chargeback) opened against the payment, dispute_lost one the provider closed in the payer's favour, dispute_won one
+ * closed in ours (or an inquiry that never became a chargeback).
  */
 export type PaymentEvent = {
   kind: "order";
   eventId: string;
   orderId: string;
-  status: "paid" | "failed" | "refunded" | "disputed" | "dispute_lost";
+  status: "paid" | "failed" | "refunded" | "disputed" | "dispute_lost" | "dispute_won";
   amountMinor: number;
   currency: string;
 };
@@ -85,7 +86,8 @@ export interface MediaStore {
   publicUrl(key: string): string;
   /** Short-lived signed URL of an episode's HLS playlist; episodes live in a private bucket (see playback.ts) */
   episodePlaybackUrl(episodeId: string): Promise<string>;
-  episodePosterUrl(episodeId: string): string;
+  /** Signed poster URL (see posterExpiry); issue it only for an episode the viewer may see */
+  episodePosterUrl(episodeId: string): Promise<string>;
   /** Short-lived staff link to an object held in quarantine after an AI block (see playback.ts) */
   quarantineUrl(key: string): Promise<string>;
 }
@@ -93,6 +95,14 @@ export interface MediaStore {
 /** Metadata values a vector carries; only the properties with a metadata index can be filtered on. */
 export type VectorMetadata = Record<string, string | number | boolean>;
 export type VectorFilter = Record<string, string | number | boolean | { $eq?: string | number | boolean; $ne?: string | number | boolean; $gte?: number; $lte?: number; $in?: Array<string | number> }>;
+
+/**
+ * Removes cached copies of objects that were quarantined or deleted from Cloudflare's edge, by URL (edge-cache.ts).
+ * Throws when the provider refused, so a queue job retries.
+ */
+export interface EdgeCache {
+  purge(urls: string[]): Promise<void>;
+}
 
 /** Nearest-neighbour index over content embeddings (Vectorize) */
 export interface VectorIndex {

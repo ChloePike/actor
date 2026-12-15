@@ -1,17 +1,17 @@
-import { AI_LABELS, BLOCK_STATUSES, REPORT_REASONS, type AdminAppealView, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
+import { AI_LABELS, BLOCK_STATUSES, REPORT_REASONS, type AdminAppealView, type DoneReportView, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
-import { useLocale, useT } from "@app/i18n/react";
+import { useT } from "@app/i18n/react";
 import { Button, Chip, DataTable, SearchField, Tag } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Confirm } from "../components/Confirm.tsx";
 import { ReportPanel } from "../components/ReportPanel.tsx";
-import { PageHeader } from "../components/Shell.tsx";
+import { PageHeader, useModerationCounts } from "../components/Shell.tsx";
 import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
-import { dateTime } from "../lib/format.ts";
+import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useSession } from "../lib/session.tsx";
 
@@ -20,13 +20,22 @@ const BLOCK_SUBJECTS = new Set(["post", "comment", "character", "media", "answer
 
 export default function Moderation() {
   const { tab } = useParams();
-  return tab === "blocks" ? <Blocks /> : tab === "appeals" ? <Appeals /> : <Queue />;
+  return tab === "blocks" ? <Blocks /> : tab === "appeals" ? <Appeals /> : tab === "done" ? <Done /> : <Queue />;
 }
+
+/** Header meta: how many items of this tab wait for staff */
+function Pending({ of }: { of: "reports" | "blocks" | "appeals" }) {
+  const t = useT();
+  const n = useModerationCounts()?.[of];
+  return n ? <>{t("admin.moderation.pending", { n })}</> : null;
+}
+
+const invalidateCounts = (qc: ReturnType<typeof useQueryClient>) => void qc.invalidateQueries({ queryKey: ["moderation-counts"] });
 
 /** Open reports, oldest first: user reports and AI scan blocks (which arrive already taken down). */
 function Queue() {
   const t = useT();
-  const locale = useLocale();
+  const short = useShortDate();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const list = usePaged(["reports"], (cursor) => adminApi<Page<ReportView>>("/reports", { query: { cursor, limit: 30 } }));
@@ -37,7 +46,7 @@ function Queue() {
   return (
     <div className={open ? "adm-split adm-split--open" : "adm-split"}>
       <div>
-        <PageHeader />
+        <PageHeader meta={<Pending of="reports" />} />
         <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={5} />} empty={<Empty icon="shield" title="admin.moderation.empty" text="admin.moderation.emptyText" />}>
           {(items) => (
             <div className="adm-table-pad" style={{ marginTop: 16 }}>
@@ -51,7 +60,7 @@ function Queue() {
                   { key: "account", header: t("admin.col.account"), render: (r) => (r.target?.author ? (r.target.author.username ? `@${r.target.author.username}` : r.target.author.id) : "—") },
                   { key: "reason", header: t("admin.report.reason"), render: (r) => <span className="adm-ellipsis" style={{ display: "block", maxWidth: 280 }}>{reason(r)}</span> },
                   { key: "source", header: t("admin.report.source"), render: (r) => t(r.reporterId ? "admin.report.byUser" : "admin.report.byAi") },
-                  { key: "created", header: t("admin.col.time"), render: (r) => dateTime(r.createdAt, locale) },
+                  { key: "created", header: t("admin.col.time"), render: (r) => short(r.createdAt) },
                 ]}
               />
             </div>
@@ -68,6 +77,8 @@ function Queue() {
             onDone={(resolved) => {
               if (resolved) select(null);
               void qc.invalidateQueries({ queryKey: ["reports"] });
+              void qc.invalidateQueries({ queryKey: ["reports-done"] });
+              invalidateCounts(qc);
             }}
           />
         </div>
@@ -85,7 +96,7 @@ type BlockFilter = (typeof BLOCK_FILTERS)[number];
  */
 function Blocks() {
   const t = useT();
-  const locale = useLocale();
+  const short = useShortDate();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const status = (BLOCK_FILTERS as readonly string[]).includes(params.get("status") ?? "") ? (params.get("status") as BlockFilter) : "pending";
@@ -96,12 +107,13 @@ function Blocks() {
     onSuccess: () => {
       setActing(null);
       void qc.invalidateQueries({ queryKey: ["moderation-blocks"] });
+      invalidateCounts(qc);
     },
   });
   const label = (l: string) => (LABELS.has(l) ? t(`moderation.label.${l as (typeof AI_LABELS)[number]}`) : l);
   return (
     <>
-      <PageHeader />
+      <PageHeader meta={<Pending of="blocks" />} />
       <div className="adm-toolbar">
         {BLOCK_FILTERS.map((s) => (
           <Chip key={s} selected={status === s} onClick={() => setParams(s === "pending" ? {} : { status: s }, { replace: true })}>{t(`admin.blocks.status.${s}`)}</Chip>
@@ -114,7 +126,7 @@ function Blocks() {
               rows={items}
               rowKey={(b) => b.id}
               columns={[
-                { key: "created", header: t("admin.col.time"), render: (b) => dateTime(b.created_at, locale) },
+                { key: "created", header: t("admin.col.time"), render: (b) => short(b.created_at) },
                 { key: "account", header: t("admin.col.account"), render: (b) => (b.owner_id ? <Link to={`/accounts?id=${b.owner_id}`} className="adm-mono">{b.owner_id}</Link> : "—") },
                 {
                   key: "subject",
@@ -173,7 +185,7 @@ const SUBJECTS = new Set(["post", "account", "story", "episode", "message", "com
 /** Board AdminModAppeal: appeals per status, newest first; staff reverse or uphold an open one with a note. */
 function Appeals() {
   const t = useT();
-  const locale = useLocale();
+  const short = useShortDate();
   const qc = useQueryClient();
   const me = useSession().account;
   const [params, setParams] = useSearchParams();
@@ -187,6 +199,7 @@ function Appeals() {
     onSuccess: () => {
       setActing(null);
       void qc.invalidateQueries({ queryKey: ["appeals"] });
+      invalidateCounts(qc);
     },
   });
   const setParam = (key: "status" | "account", value: string) => {
@@ -204,7 +217,7 @@ function Appeals() {
   const name = (a: AdminAppealView) => (a.account.username ? `@${a.account.username}` : a.account.id);
   return (
     <>
-      <PageHeader />
+      <PageHeader meta={<Pending of="appeals" />} />
       <div className="adm-toolbar">
         <SearchField placeholder={t("admin.appeals.search")} value={accountInput} onChange={(v) => setParam("account", v)} />
         {APPEAL_STATUSES.map((s) => (
@@ -218,7 +231,7 @@ function Appeals() {
               rows={items}
               rowKey={(a) => a.id}
               columns={[
-                { key: "created", header: t("admin.appeals.submitted"), render: (a) => dateTime(a.createdAt, locale) },
+                { key: "created", header: t("admin.appeals.submitted"), render: (a) => short(a.createdAt) },
                 { key: "account", header: t("admin.col.account"), render: (a) => <Link to={`/accounts?id=${a.account.id}`}>{name(a)}</Link> },
                 { key: "decision", header: t("admin.appeals.decision"), render: (a) => <span className="adm-ellipsis" style={{ display: "block", maxWidth: 260 }}>{decision(a.decision)}</span> },
                 { key: "text", header: t("admin.appeals.text"), render: (a) => <span className="adm-ellipsis" style={{ display: "block", maxWidth: 360 }} title={a.text}>{a.text}</span> },
@@ -258,6 +271,46 @@ function Appeals() {
           }}
         />
       ) : null}
+    </>
+  );
+}
+
+const DONE_STATUSES = ["all", "actioned", "dismissed"] as const;
+
+/** Board AdminModDone: closed reports, latest closed first, with who closed them and whether the reporter was told. */
+function Done() {
+  const t = useT();
+  const short = useShortDate();
+  const [params, setParams] = useSearchParams();
+  const status = (DONE_STATUSES as readonly string[]).includes(params.get("status") ?? "") ? (params.get("status") as (typeof DONE_STATUSES)[number]) : "all";
+  const list = usePaged(["reports-done", status], (cursor) => adminApi<Page<DoneReportView>>("/reports/done", { query: { status, cursor, limit: 50 } }));
+  const handle = (a: { id: string; username: string | null }) => (a.username ? `@${a.username}` : a.id);
+  return (
+    <>
+      <PageHeader />
+      <div className="adm-toolbar">
+        {DONE_STATUSES.map((s) => (
+          <Chip key={s} selected={status === s} onClick={() => setParams(s === "all" ? {} : { status: s }, { replace: true })}>{t(`admin.done.status.${s}`)}</Chip>
+        ))}
+      </div>
+      <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={6} />} empty={<Empty icon="shield" title="admin.done.empty" />}>
+        {(items) => (
+          <div className="adm-table-pad">
+            <DataTable
+              rows={items}
+              rowKey={(r) => r.id}
+              columns={[
+                { key: "time", header: t("admin.col.time"), render: (r) => short(r.resolvedAt ?? r.createdAt) },
+                { key: "subject", header: t("admin.report.subject"), render: (r) => t(`admin.subject.${r.subject}`) },
+                { key: "account", header: t("admin.col.account"), render: (r) => (r.target?.author ? <Link to={`/accounts?id=${r.target.author.id}`}>{handle(r.target.author)}</Link> : "—") },
+                { key: "outcome", header: t("admin.done.outcome"), render: (r) => <Tag>{t(`admin.done.status.${r.status}`)}</Tag> },
+                { key: "by", header: t("admin.done.by"), render: (r) => (r.resolvedBy ? handle(r.resolvedBy) : t("admin.done.system")) },
+                { key: "notified", header: t("admin.done.notified"), render: (r) => (r.reporterId ? t("admin.done.reporter") : "—") },
+              ]}
+            />
+          </div>
+        )}
+      </PagedView>
     </>
   );
 }

@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
 import type { AccountSummary, CharacterSettings, QueueItem, StudioCharacter } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Icon, IconButton, MenuRow, NameLine, NsfwMask, Sheet, Switch, TextField, type IconName } from "@app/ui";
-import { useMutation } from "@tanstack/react-query";
+import { Avatar, Button, Icon, IconButton, MenuRow, NameLine, NsfwMask, Switch, type IconName } from "@app/ui";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { api, ApiError } from "../lib/api.ts";
-import { compactNumber, localInputValue } from "../lib/format.ts";
+import { ApiError } from "../lib/api.ts";
+import { compactNumber, queueDay } from "../lib/format.ts";
 import "./studio.css";
 import { completeUpload, probe, upload } from "../lib/upload.ts";
 
@@ -131,21 +130,8 @@ export function StudioLink({ icon, to, title, text, value }: { icon: IconName; t
   );
 }
 
-/** "Today 21:00", "Tomorrow 08:30", else a short weekday or date with the time */
-function queueDay(ms: number, t: ReturnType<typeof useT>): [string, string] {
-  const day = (x: number) => Math.floor((x - new Date(x).getTimezoneOffset() * 60_000) / 86_400_000);
-  const diff = day(ms) - day(Date.now());
-  const locale = document.documentElement.lang || undefined;
-  const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(ms);
-  const date =
-    diff === 0 ? t("studio.queue.day.today")
-    : diff === 1 ? t("studio.queue.day.tomorrow")
-    : diff > 1 && diff < 7 ? new Intl.DateTimeFormat(locale, { weekday: "short" }).format(ms)
-    : new Intl.DateTimeFormat(locale, { month: "numeric", day: "numeric" }).format(ms);
-  return [date, time];
-}
 
-function QueueThumb({ item, size }: { item: QueueItem; size: number }) {
+export function QueueThumb({ item, size }: { item: QueueItem; size: number }) {
   const m = item.media[0];
   if (m?.kind !== "image") return null;
   const img = <img src={m.url} alt="" loading="lazy" />;
@@ -188,39 +174,6 @@ export function QueueLine({ item, showAuthor, onOpen }: { item: QueueItem; showA
       <span className="queue-line__text">{showAuthor ? `${item.author.displayName} · ` : ""}{item.text}</span>
       <QueueThumb item={item} size={44} />
     </button>
-  );
-}
-
-/** Edit a queued post: text, planned time, NSFW flag (board QueueEdit). */
-export function QueueEditor({ item, onClose, onSaved }: { item: QueueItem; onClose: () => void; onSaved: () => void }) {
-  const t = useT();
-  const [text, setText] = useState(item.text);
-  const [when, setWhen] = useState(item.publishAt ? localInputValue(Date.parse(item.publishAt)) : "");
-  const [nsfw, setNsfw] = useState(item.nsfw);
-  const save = useMutation({
-    mutationFn: () => api(`/characters/queue/${item.id}`, { method: "PATCH", body: { text, nsfw, publishAt: when ? new Date(when).toISOString() : null } }),
-    onSuccess: onSaved,
-  });
-  const m = item.media[0];
-  return (
-    <Sheet title={t("studio.queue.edit")} onClose={onClose}>
-      <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-        <div className="wizard-field" style={{ paddingTop: 0 }}><TextField label={t("studio.queue.text")} hint={`${text.length} / 2000`} value={text} onChange={setText} multiline /></div>
-        {m?.kind === "image" ? (
-          <>
-            <div className="wizard-label">{t("studio.queue.image")}</div>
-            <div style={{ padding: "0 16px" }}><QueueThumb item={item} size={92} /></div>
-          </>
-        ) : null}
-        <div className="wizard-field"><TextField label={t("studio.queue.publishAt")} type="datetime-local" value={when} onChange={setWhen} /></div>
-        <ToggleRow icon="eye-off" label={t("compose.nsfw")} hint={t("studio.queue.nsfwHint")} checked={nsfw} onChange={setNsfw} />
-        {save.error instanceof ApiError ? <div className="wizard-error" role="alert">{t(save.error.messageKey)}</div> : null}
-        <div className="row" style={{ justifyContent: "flex-end", gap: 8, padding: "8px 16px 16px" }}>
-          <Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button>
-          <Button type="submit" disabled={save.isPending || (!text.trim() && !item.media.length)}>{t("common.save")}</Button>
-        </div>
-      </form>
-    </Sheet>
   );
 }
 

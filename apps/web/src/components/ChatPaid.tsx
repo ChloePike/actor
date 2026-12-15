@@ -59,7 +59,8 @@ export function PaidBar({ quote, balance }: { quote: MessageQuote; balance: numb
   const short = quote.price - balance;
   return (
     <div className="paid-bar" role="status">
-      <span>{t("chat.paid.eachMessage")} <Points value={quote.price} size={12} /></span>
+      {/* Until the first message is paid, the next one costs the start price */}
+      <span>{t(quote.started ? "chat.paid.eachMessage" : "chat.paid.startPrice")} <Points value={quote.price} size={12} /></span>
       {short > 0 ? (
         <span>
           <span style={{ color: "var(--unread)" }}>{around(t("chat.paid.short"), "n")[0]}<Points value={short} size={12} />{around(t("chat.paid.short"), "n")[1]}</span>{" "}

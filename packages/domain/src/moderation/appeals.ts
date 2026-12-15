@@ -10,7 +10,7 @@ import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import * as system from "../system/index.ts";
 import { setRemoved } from "./index.ts";
-import { decision, noticeRecipient, type PenaltyRow } from "./penalties.ts";
+import { decision, liftAutoRestriction, noticeRecipient, syncRestriction, type PenaltyRow } from "./penalties.ts";
 import { appealDecided, type Restored } from "./review.ts";
 
 /** Takedown subjects the domain restores; a group lives in its Conversation object and is restored by the caller */
@@ -92,11 +92,10 @@ export async function decideAppeal(
   const claimed = await run(core, "UPDATE appeals SET status = ?, decided_by = ?, note = ?, decided_at = ? WHERE id = ? AND status = 'open'", outcome, staffId, note, ctx.now, appealId);
   if (!claimed.meta.changes) throw new AppError("conflict");
   let restoreGroup: string | null = null;
-  if (outcome === "reversed") {
-    await run(core, "UPDATE account_penalties SET reversed_at = ? WHERE id = ?", ctx.now, a.id);
-    restoreGroup = await undoDecision(ctx, a);
-  }
+  if (outcome === "reversed") await run(core, "UPDATE account_penalties SET reversed_at = ? WHERE id = ?", ctx.now, a.id);
+  // The block follows first, so the restore below does not find it pending and overturn it a second time
   const { message } = await appealDecided(ctx, staffId, a.id, outcome);
+  if (outcome === "reversed") restoreGroup = await undoDecision(ctx, a);
   await ctx.jobs.dispatch({ type: "notify", accountId: await noticeRecipient(ctx, a.account_id), kind: `appeal_${outcome}`, actorId: "", subjectId: a.id });
   return { accountId: a.account_id, penaltyId: a.id, restoreGroup, restoreMessage: message };
 }
@@ -105,16 +104,7 @@ export async function decideAppeal(
 export async function undoDecision(ctx: Ctx, p: PenaltyRow): Promise<string | null> {
   const core = ctx.db.primary("core");
   if (p.kind === "restrict") {
-    // The rate limit that is left: the longest running one set after the last lift, other than reversed ones
-    const left = await one<{ until: number | null }>(
-      core,
-      `SELECT MAX(until) AS until FROM account_penalties WHERE account_id = ?1 AND kind = 'restrict' AND reversed_at IS NULL AND until > ?2
-         AND created_at > COALESCE((SELECT MAX(created_at) FROM account_penalties WHERE account_id = ?1 AND kind = 'lift'), 0)`,
-      p.account_id, ctx.now,
-    );
-    const until = left?.until ?? null;
-    await run(core, "UPDATE accounts SET restricted_until = ? WHERE id = ?", until, p.account_id);
-    await ctx.rate?.restrict(p.account_id, until);
+    await syncRestriction(ctx, p.account_id);
     return null;
   }
   if (p.kind === "suspend") {
@@ -127,7 +117,9 @@ export async function undoDecision(ctx: Ctx, p: PenaltyRow): Promise<string | nu
     if (latest?.id === p.id) await run(core, "UPDATE accounts SET status = 'active', updated_at = ? WHERE id = ? AND status = 'suspended'", ctx.now, p.account_id);
     return null;
   }
-  if (p.kind !== "takedown" || !p.subject || !p.subject_id) return null;
+  if (p.kind !== "takedown") return null;
+  await liftAutoRestriction(ctx, p);
+  if (!p.subject || !p.subject_id) return null;
   if (p.subject === "group") return p.subject_id;
   if (RESTORABLE.has(p.subject)) {
     try {
@@ -152,4 +144,22 @@ export async function undoDecision(ctx: Ctx, p: PenaltyRow): Promise<string | nu
   }
   // A blocked upload ("media") is put back from quarantine by review.appealDecided / reviewBlock.
   return null;
+}
+
+/**
+ * A card dispute we won: the rate limit a lost dispute of the same order set (reason chargeback, note = order id) is
+ * reversed like an upheld appeal, and the account is told. No-op when there is none or it was reversed already.
+ */
+export async function liftChargeback(ctx: Ctx, accountId: string, orderId: string): Promise<void> {
+  const core = ctx.db.primary("core");
+  const p = await one<PenaltyRow>(
+    core,
+    "SELECT * FROM account_penalties INDEXED BY account_penalties_account WHERE account_id = ? AND kind = 'restrict' AND reason = 'chargeback' AND note = ? AND reversed_at IS NULL",
+    accountId, orderId,
+  );
+  if (!p) return;
+  const r = await run(core, "UPDATE account_penalties SET reversed_at = ? WHERE id = ? AND reversed_at IS NULL", ctx.now, p.id);
+  if (!r.meta.changes) return;
+  await undoDecision(ctx, p);
+  await ctx.jobs.dispatch({ type: "notify", accountId: await noticeRecipient(ctx, accountId), kind: "penalty_lift", actorId: "", subjectId: p.id });
 }

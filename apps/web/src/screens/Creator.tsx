@@ -11,7 +11,7 @@ import { TIP_AMOUNTS } from "../components/TipSheet.tsx";
 import "../components/creator.css";
 import { ErrorView, QueryView } from "../components/States.tsx";
 import { api } from "../lib/api.ts";
-import { money, monthYear, shortDate } from "../lib/format.ts";
+import { money, monthYear, queueDay, shortDate } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
@@ -281,7 +281,7 @@ export function CreatorProgram() {
           if (c.status === "applied") {
             return (
               <div className="order-result">
-                <EmptyState icon="calendar" title={t("creator.pending.title")} text={t("creator.pending.text")}>
+                <EmptyState icon="sending" title={t("creator.pending.title")} text={c.appliedAt ? t("creator.pending.textAt", { time: queueDay(c.appliedAt, t).join(" ") }) : t("creator.pending.text")}>
                   <Button variant="secondary" onClick={() => navigate(-1)}>{t("common.back")}</Button>
                 </EmptyState>
               </div>

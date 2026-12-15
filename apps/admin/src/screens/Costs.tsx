@@ -4,7 +4,7 @@ import { Button, DataTable, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
-import { Bars, RangeChips, Stat } from "../components/Charts.tsx";
+import { Bars, Stat, useDayRange } from "../components/Charts.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { DashSkeleton, ErrorLine, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
@@ -23,8 +23,8 @@ export default function Costs() {
   const locale = useLocale();
   const qc = useQueryClient();
   const canPause = useCan("characters");
-  const [range, setRange] = useState<1 | 7 | 30>(7);
-  const q = useQuery({ queryKey: ["costs", range], queryFn: () => adminApi<CostReport>("/costs", { query: { days: String(range) } }) });
+  const { from, to, picker } = useDayRange(92);
+  const q = useQuery({ queryKey: ["costs", from, to], queryFn: () => adminApi<CostReport>("/costs", { query: { from: from!, to: to! } }), enabled: !!from });
   const usd = (c: number) => money(c, "USD", locale);
   const n = (v: number) => v.toLocaleString(locale);
   const dismiss = useMutation({
@@ -39,7 +39,7 @@ export default function Costs() {
   return (
     <>
       <PageHeader>
-        <RangeChips days={range} onChange={setRange} />
+        {picker}
       </PageHeader>
       <QueryView query={q} skeleton={<DashSkeleton stats={3} />}>
         {(r) => {

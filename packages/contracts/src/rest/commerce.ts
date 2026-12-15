@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { evmChecksumOk } from "../evm.ts";
 
 /** Per-tier entitlements (admin config `tiers`). chatPerDay null = unlimited. */
 export interface TierEntitlements {
@@ -79,7 +80,17 @@ export interface PointsBalance {
 }
 /** GET /me/earnings?from=&to= (ms): earned points per ledger reason in the range, for the creator page's month tiles */
 export interface EarningsSummary { items: Array<{ reason: string; points: number }>; total: number }
-export interface LedgerEntry { id: string; delta: number; bucket: "balance" | "earnings"; reason: string; refType: string | null; refId: string | null; createdAt: number }
+/**
+ * What a ledger row was for, shown instead of the bare reason: a code (i18n `points.detail.<code>`) and its params.
+ * name: the other account (or the Character a generation was for); title: a series; n: pictures in a generation.
+ */
+export const LEDGER_DETAILS = [
+  "tip_sent", "tip_received", "message_sent", "message_received", "asset_bought", "asset_sold", "unlock_paid", "unlock_earned",
+  "generation_images", "generation_images_by", "generation_video", "generation_character", "refund_generation", "refund_character", "refund_unlock", "invite_reward",
+] as const;
+export type LedgerDetailCode = (typeof LEDGER_DETAILS)[number];
+export interface LedgerDetail { code: LedgerDetailCode; params: { name?: string; title?: string; n?: number } }
+export interface LedgerEntry { id: string; delta: number; bucket: "balance" | "earnings"; reason: string; refType: string | null; refId: string | null; detail: LedgerDetail | null; createdAt: number }
 
 /** Where a tip notification leads: what was tipped, or the tipper's profile when the tip was for the account. */
 export type TipTarget =
@@ -98,7 +109,7 @@ export const CHAIN_FAMILIES = ["evm", "tron", "solana"] as const;
 export type ChainFamily = (typeof CHAIN_FAMILIES)[number];
 
 const BASE58 = "[1-9A-HJ-NP-Za-km-z]";
-/** Address formats per chain family; checksums are not verified, so staff check the address before sending */
+/** Address formats per chain family. EVM checksums (EIP-55) are verified; Tron and Solana ones are not, so staff check those before sending */
 const ADDRESS: Record<ChainFamily, RegExp> = {
   evm: /^0x[0-9a-fA-F]{40}$/,
   tron: new RegExp(`^T${BASE58}{33}$`),
@@ -109,7 +120,7 @@ const TX_HASH: Record<ChainFamily, RegExp> = {
   tron: /^[0-9a-fA-F]{64}$/,
   solana: new RegExp(`^${BASE58}{64,90}$`),
 };
-export const isPayoutAddress = (family: ChainFamily, address: string) => ADDRESS[family].test(address);
+export const isPayoutAddress = (family: ChainFamily, address: string) => ADDRESS[family].test(address) && (family !== "evm" || evmChecksumOk(address));
 export const isTxHash = (family: ChainFamily, hash: string) => TX_HASH[family].test(hash);
 
 /**
