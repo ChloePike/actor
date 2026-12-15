@@ -13,10 +13,15 @@ const PAGE = 400;
  */
 export async function fanoutPost(env: Env, job: Extract<Job, { type: "fanout.post" }>): Promise<void> {
   let createdAt = job.createdAt;
-  if (!createdAt) {
-    const p = await one<{ created_at: number }>(env.DB_CONTENT, "SELECT created_at FROM posts WHERE id = ? AND status = 'published'", job.postId);
+  if (!createdAt || !job.after) {
+    const p = await one<{ created_at: number; visibility: string }>(env.DB_CONTENT, "SELECT created_at, visibility FROM posts WHERE id = ? AND status = 'published'", job.postId);
     if (!p) return;
-    createdAt = p.created_at;
+    createdAt ??= p.created_at;
+    // Only-me posts go to the author's own timeline; followers-only posts fan out as usual (followers are the audience).
+    if (p.visibility === "private") {
+      await env.USER_HUB.getByName(job.authorId).timelinePush([{ postId: job.postId, authorId: job.authorId, createdAt }]);
+      return;
+    }
   }
   if (!job.after) {
     const a = await one<{ followers: number }>(env.DB_CORE, "SELECT followers FROM accounts WHERE id = ?", job.authorId);

@@ -87,7 +87,12 @@ transcoding and no direct uploads (they need real R2). The jobs build needs Dock
 ## Status / next work
 
 Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts (likes, bookmarks, boost, edits
-with an "edited" mark), feeds (Following = fan-out plus fan-in of large accounts, `posts.following`; For you =
+with an "edited" mark; up to 4 images claimed in the media registry as `post:<id>` so an image block takes the post
+down; image replies; free-text location; @mention and #topic pickers, mentions notify accounts in the post's audience;
+reposts as `kind = 'repost'` rows fanned out like posts, shown as the original with `repostedBy`; post tips, creator-gated;
+drafts and scheduled posts of one's own account at `/compose/drafts`, resumed in the composer via `/drafts/*`;
+per-post audience `posts.visibility` public / followers / only me, replies copy their parent's, enforced in hydrate,
+profile, public lists (`PUBLIC_POSTS`), fan-out, fan-in, recommend and link previews), feeds (Following = fan-out plus fan-in of large accounts, `posts.following`; For you =
 `domain/recommend`), follows and privacy (private accounts, follow requests, blocks, mutes, `graph.visibility`),
 chat over WS (paid messages: only the initiator, the first sender of a one-to-one DM, pays the other side's price
 (`apps/realtime/src/pricing.ts`); replies, the Character's model and its owner included, and group chats are free;
@@ -98,7 +103,7 @@ Character's feeling, a note brought up in a morning first text (Settings "Chats 
 first), merged and faded notes with the folded notes' vectors deleted; moments and sleep shift left out, see
 `packages/harness/README.md`), per-account time zone (`accounts.time_zone`, from the browser on sign-in or Settings,
 else `ai.default_timezone`), notifications and preferences,
-Stories (viewer, composer with album/library/camera, overlays, polls, Q&A sticker (answers pass the AI text check
+Stories (report from the viewer, viewer, composer with album/library/camera, overlays, polls, Q&A sticker (answers pass the AI text check
 after the fact and a blocked one leaves the author's list; the author can share an answer to a new Story as an
 `answer` overlay holding the question and the text, never the answerer), likes, quick reactions (kept on the
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
@@ -189,6 +194,8 @@ Open items (roughly in priority order):
    admin drama featured slots and categories.
 3. Story music: needs a licensed music provider, which is the user's decision.
 4. Pinning a post to the profile (spec "Publishing management"; no board shows where a pinned post sits or its menu row).
+5. Posts: location is a free-text label (a place search needs a geocoding service); quoted posts are stored
+   (`quoteOf`) but not rendered; mentions added by a later edit do not notify.
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see

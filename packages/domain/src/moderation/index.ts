@@ -246,7 +246,7 @@ export async function markMediaClean(ctx: Ctx, key: string): Promise<void> {
 
 /**
  * Take down a blocked upload: the Story that claimed it; or the chat message that claimed it (the caller strips the
- * media from the message, which lives in its conversation's Durable Object); or else the uploader's (and their
+ * media from the message, which lives in its conversation's Durable Object); or the post that claimed it; or else the uploader's (and their
  * Characters') published posts, Stories that reused it from the library, and avatars or banners that use it. The
  * objects are deleted by a media.delete job and the uploader is notified.
  */
@@ -264,6 +264,25 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
     message = { conversationId, messageId };
     await run(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key);
     await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: [] });
+  } else if (m.ref?.startsWith("post:")) {
+    // A post image (claimed by the post, whatever its status). The jobs Worker cannot reach CounterShard, so a reply's
+    // parent count is corrected in D1, only when this takedown unpublished it.
+    const postId = m.ref.slice("post:".length);
+    const p = await one<{ status: string; reply_to: string | null }>(content, "SELECT status, reply_to FROM posts WHERE id = ?", postId);
+    await batch(content, [
+      stmt(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key),
+      ...(p && p.status !== "removed"
+        ? [
+            stmt(content, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ? AND status = ?", ctx.now, postId, p.status),
+            ...(p.status === "published" && p.reply_to ? [stmt(content, "UPDATE posts SET replies = MAX(replies - 1, 0) WHERE id = ? AND changes() = 1", p.reply_to)] : []),
+          ]
+        : []),
+    ]);
+    await ctx.jobs.dispatchMany([
+      { type: "media.delete", keys: [key], prefixes: [] },
+      { type: "recommend.index", subject: "post", id: postId },
+      { type: "search.index", postId },
+    ]);
   } else {
     const core = ctx.db.get("core");
     const owned = await many<{ id: string }>(core, "SELECT id FROM accounts WHERE id = ? UNION ALL SELECT id FROM accounts WHERE owner_id = ? LIMIT 90", m.owner_id, m.owner_id);

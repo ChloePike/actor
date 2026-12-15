@@ -372,7 +372,7 @@ export async function indexItem(ctx: Ctx, subject: Feed, id: string): Promise<vo
   const db = ctx.db.get("content");
   const row =
     subject === "post"
-      ? await one<{ author_id: string; text: string; nsfw: number; created_at: number }>(db, "SELECT author_id, text, nsfw, created_at FROM posts WHERE id = ? AND status = 'published' AND ai_status IS NULL AND kind IN ('post', 'quote')", id)
+      ? await one<{ author_id: string; text: string; nsfw: number; created_at: number }>(db, "SELECT author_id, text, nsfw, created_at FROM posts WHERE id = ? AND status = 'published' AND visibility = 'public' AND ai_status IS NULL AND kind IN ('post', 'quote')", id)
       : await one<{ author_id: string; text: string; nsfw: number; created_at: number }>(
           db,
           "SELECT lead_id AS author_id, title || char(10) || synopsis AS text, nsfw, created_at FROM series WHERE id = ? AND status IN ('ongoing', 'completed')",

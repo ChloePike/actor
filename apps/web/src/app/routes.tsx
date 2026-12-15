@@ -37,6 +37,7 @@ const routes: RouteObject[] = [
           { path: "/messages/:id", lazy: screen(() => import("../screens/Chat.tsx")) },
           { path: "/notifications", lazy: screen(() => import("../screens/Notifications.tsx")) },
           { path: "/compose", lazy: screen(() => import("../screens/Compose.tsx")) },
+          { path: "/compose/drafts", lazy: screen(() => import("../screens/Drafts.tsx")) },
           { path: "/compose/story", lazy: named(() => import("../screens/Stories.tsx"), "StoryCompose") },
           { path: "/stories/highlights/:id", lazy: named(() => import("../screens/Stories.tsx"), "HighlightViewer") },
           { path: "/stories/:username", lazy: named(() => import("../screens/Stories.tsx"), "StoriesViewer") },

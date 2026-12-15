@@ -19,6 +19,7 @@ const BIT: Record<NotificationPrefKey, number> = {
 const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   like: "likes",
   comment_like: "likes",
+  repost: "likes",
   episode_comment_like: "likes",
   story_reaction: "likes",
   reply: "replies",

@@ -1,4 +1,4 @@
-import { CreateHighlight, CreatePost, CreateReport, CreateStory, EditPost, parseMessageReportId, PollVote, ReorderHighlights, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateHighlight } from "@app/contracts";
+import { CreateHighlight, CreatePost, CreateReport, CreateStory, EditPost, parseMessageReportId, PollVote, PostTip, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
 import { ErrorCode } from "@app/contracts/realtime";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -12,7 +12,9 @@ import * as v from "valibot";
 import { router } from "../lib/app.ts";
 import { openDm, sendRefused } from "../lib/dm.ts";
 import { limit, viewerOf } from "../lib/guards.ts";
-import { body, limitOf } from "../lib/validate.ts";
+import { body, limitOf, query } from "../lib/validate.ts";
+
+const DraftsQuery = v.object({ tab: v.optional(v.picklist(["drafts", "scheduled"]), "drafts"), cursor: v.optional(v.string()) });
 
 export const contentRoutes = router()
   .post("/posts", async (c) => {
@@ -26,16 +28,37 @@ export const contentRoutes = router()
       nsfw: input.nsfw,
       replyTo: input.replyTo,
       quoteOf: input.quoteOf,
+      visibility: input.visibility,
+      location: input.location,
       scheduledAt: input.scheduledAt ? Date.parse(input.scheduledAt) : undefined,
       draft: input.draft,
     });
     return c.json({ id }, 201);
   })
-  .get("/posts/:id", async (c) => {
-    const [p] = await posts.hydrate(c.get("ctx"), [c.req.param("id")], { direct: true });
-    if (!p) throw new AppError("not_found");
-    return c.json(p);
+  // The viewer's own drafts and scheduled posts; Characters' queues are under /characters/queue.
+  .get("/drafts", async (c) => {
+    const me = viewerOf(c);
+    const q = query(c, DraftsQuery);
+    return c.json(await posts.queue(c.get("ctx"), [me.id], q.tab, q.cursor, limitOf(c)));
   })
+  .get("/drafts/:id", async (c) => c.json(await posts.draft(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
+  .patch("/drafts/:id", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, UpdateDraft);
+    await posts.updateQueued(c.get("ctx"), me.id, c.req.param("id"), {
+      text: input.text,
+      nsfw: input.nsfw,
+      media: input.media,
+      visibility: input.visibility,
+      location: input.location,
+      publishAt: input.scheduledAt === undefined ? undefined : input.scheduledAt === null ? null : Date.parse(input.scheduledAt),
+    });
+    return c.body(null, 204);
+  })
+  // Published now, or scheduled when the draft has a future publish time
+  .post("/drafts/:id/publish", async (c) => c.json({ status: await posts.release(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false) }))
+  .get("/posts/:id", async (c) => c.json(await posts.detail(c.get("ctx"), c.req.param("id"))))
   .patch("/posts/:id", async (c) => {
     const me = viewerOf(c);
     await limit(c, c.env.RL_WRITE);
@@ -63,6 +86,28 @@ export const contentRoutes = router()
   .delete("/posts/:id/bookmark", async (c) => {
     await posts.bookmark(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
     return c.body(null, 204);
+  })
+  .put("/posts/:id/repost", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    await posts.repost(c.get("ctx"), me.id, c.req.param("id"), true);
+    return c.body(null, 204);
+  })
+  .delete("/posts/:id/repost", async (c) => {
+    await posts.repost(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
+    return c.body(null, 204);
+  })
+  .put("/posts/:id/visibility", async (c) => {
+    const { visibility } = await body(c, SetPostVisibility);
+    await posts.setVisibility(c.get("ctx"), viewerOf(c).id, c.req.param("id"), visibility);
+    return c.body(null, 204);
+  })
+  .post("/posts/:id/tip", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, PostTip);
+    const ctx = c.get("ctx");
+    const id = await posts.tip(ctx, me.id, c.req.param("id"), input.points, input.note ?? null, `post-tip:${me.id}:${c.req.header("idempotency-key") ?? ctx.now}`);
+    return c.json({ id }, 201);
   })
   // "Not interested" (post menu): the post and ones like it drop out of the viewer's For you feed.
   .post("/posts/:id/not-interested", async (c) => {

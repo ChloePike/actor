@@ -1,15 +1,17 @@
-import { effectiveTier, type PostView, type PublicConfig } from "@app/contracts";
+import { effectiveTier, type PostView, type PostVisibility, type PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Icon, NameLine, NsfwMask, Skeleton, TextField, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
+import { VISIBILITY_ICON } from "./ComposeExtras.tsx";
 import { LikeButton } from "./Like.tsx";
 import { PostMenu, type PostGone } from "./PostMenu.tsx";
+import { TipSheet } from "./TipSheet.tsx";
 import type { MessageKey } from "@app/i18n";
 
 function Action({ icon, label, count, pressed, onClick }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void }) {
@@ -22,20 +24,67 @@ function Action({ icon, label, count, pressed, onClick }: { icon: IconName; labe
   );
 }
 
+/** One image or video at its own ratio; several images in a two-column grid (the first spans both rows of three). */
 function Media({ post }: { post: PostView }) {
   const m = post.media[0];
   if (!m) return null;
-  const body =
-    m.kind === "video" ? (
-      <video src={m.hls ?? m.url} poster={m.poster} controls playsInline preload="none" />
-    ) : (
-      <img src={m.url} alt="" loading="lazy" decoding="async" width={m.width} height={m.height} />
+  if (post.media.length === 1) {
+    const body =
+      m.kind === "video" ? (
+        <video src={m.hls ?? m.url} poster={m.poster} controls playsInline preload="none" />
+      ) : (
+        <img src={m.url} alt="" loading="lazy" decoding="async" width={m.width} height={m.height} />
+      );
+    return (
+      <div className="post__media" style={{ aspectRatio: `${m.width || 4} / ${m.height || 5}`, maxHeight: 640 }}>
+        {post.nsfw ? <NsfwMask>{body}</NsfwMask> : body}
+      </div>
     );
-  return (
-    <div className="post__media" style={{ aspectRatio: `${m.width || 4} / ${m.height || 5}`, maxHeight: 640 }}>
-      {post.nsfw ? <NsfwMask>{body}</NsfwMask> : body}
+  }
+  const grid = (
+    <div className={`post__grid post__grid--${post.media.length}`}>
+      {post.media.map((x) => (
+        <img key={x.url} src={x.url} alt="" loading="lazy" decoding="async" />
+      ))}
     </div>
   );
+  return <div className="post__media" style={{ aspectRatio: "16 / 10" }}>{post.nsfw ? <NsfwMask>{grid}</NsfwMask> : grid}</div>;
+}
+
+const TOKEN = /(^|[^\p{L}\p{N}_@.&])([@#])([\p{L}\p{M}\p{N}_]{1,50})/gu;
+
+/** Post text with @mentions linked to profiles and #topics to topic pages */
+function RichText({ text }: { text: string }) {
+  const out: React.ReactNode[] = [];
+  let last = 0;
+  for (const m of text.matchAll(TOKEN)) {
+    const [, lead = "", sign, word = ""] = m;
+    const valid = sign === "@" ? /^[a-z][a-z0-9_]{3,31}$/i.test(word) : /\p{L}/u.test(word);
+    if (!valid) continue;
+    const at = m.index + lead.length;
+    out.push(text.slice(last, at));
+    out.push(
+      <Link key={at} to={sign === "@" ? `/u/${word.toLowerCase()}` : `/t/${encodeURIComponent(word)}`} className="post__token" onClick={(e) => e.stopPropagation()}>
+        {sign}
+        {word}
+      </Link>,
+    );
+    last = at + 1 + word.length;
+  }
+  out.push(text.slice(last));
+  return <>{out}</>;
+}
+
+function RepostButton({ post }: { post: PostView }) {
+  const [state, setState] = useState({ on: post.viewer.reposted, n: post.counts.reposts });
+  const toggle = useMutation({
+    mutationFn: (on: boolean) => api(`/posts/${post.id}/repost`, { method: on ? "PUT" : "DELETE" }),
+    onMutate: (on) => setState((s) => ({ on, n: Math.max(0, s.n + (on ? 1 : -1)) })),
+    onError: (_e, on) => setState((s) => ({ on: !on, n: Math.max(0, s.n + (on ? -1 : 1)) })),
+  });
+  // Only public posts can be reposted (the server refuses the rest).
+  const allowed = post.visibility === "public" || state.on;
+  return <Action icon="repost" label={state.on ? "post.undoRepost" : "post.repost"} count={state.n} pressed={state.on} onClick={allowed ? () => toggle.mutate(!state.on) : undefined} />;
 }
 
 /**
@@ -71,11 +120,17 @@ function PostEditor({ post, onDone }: { post: PostView; onDone: (text: string | 
   );
 }
 
-/** A feed item, and a reply under a post. Likes are optimistic; the server merges counts through CounterShard. */
-export function PostCard({ post }: { post: PostView }) {
+/**
+ * A feed item, and a reply under a post. Likes and reposts are optimistic; the server merges counts through
+ * CounterShard. `tippable` (post page only) adds the tip action.
+ */
+export function PostCard({ post, tippable }: { post: PostView; tippable?: boolean }) {
   const t = useT();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { me } = useSession();
+  const [visibility, setVisibility] = useState<PostVisibility>(post.visibility);
+  const [tipping, setTipping] = useState(false);
   const [saved, setSaved] = useState(post.viewer.bookmarked);
   const [text, setText] = useState(post.text);
   const [editedAt, setEditedAt] = useState(post.editedAt);
@@ -103,6 +158,12 @@ export function PostCard({ post }: { post: PostView }) {
   return (
     <article className="post">
       {post.boosted ? <div className="post__boost">{t("post.boosted")}</div> : null}
+      {post.repostedBy ? (
+        <Link to={`/u/${post.repostedBy.username}`} className="post__boost row" style={{ gap: 6 }}>
+          <Icon name="repost" size={14} />
+          {t("post.reposted", { name: post.repostedBy.displayName })}
+        </Link>
+      ) : null}
       <div className="post__head">
         <Link to={`/u/${post.author.username}`}>
           <Avatar src={post.author.avatar} size={36} alt={post.author.displayName} />
@@ -112,7 +173,19 @@ export function PostCard({ post }: { post: PostView }) {
           <span className="post__handle">
             @{post.author.username} · {relativeTime(post.createdAt)}
             {editedAt ? <span title={new Date(editedAt).toLocaleString()}> · {t("post.edited")}</span> : null}
+            {visibility !== "public" ? (
+              <span title={t(`compose.visibility.${visibility}`)}>
+                {" · "}
+                <Icon name={VISIBILITY_ICON[visibility]} size={13} label={t(`compose.visibility.${visibility}`)} />
+              </span>
+            ) : null}
           </span>
+          {post.location ? (
+            <span className="post__handle row" style={{ gap: 4 }}>
+              <Icon name="location" size={13} />
+              {post.location}
+            </span>
+          ) : null}
         </Link>
       </div>
       {editing ? (
@@ -127,9 +200,9 @@ export function PostCard({ post }: { post: PostView }) {
           }}
         />
       ) : text ? (
-        <Link to={`/p/${post.id}`} className="post__text" style={{ display: "block" }} dir="auto">
-          {text}
-        </Link>
+        <div className="post__text" style={{ cursor: "pointer" }} dir="auto" onClick={() => navigate(`/p/${post.id}`)}>
+          <RichText text={text} />
+        </div>
       ) : null}
       <Media post={post} />
       <div className="post__actions">
@@ -138,11 +211,15 @@ export function PostCard({ post }: { post: PostView }) {
           <Icon name="comment" size={20} />
           {post.counts.replies ? <span>{post.counts.replies.toLocaleString()}</span> : null}
         </Link>
-        <Action icon="repost" label="post.repost" count={post.counts.reposts} />
+        {me ? <RepostButton post={{ ...post, visibility }} /> : <Action icon="repost" label="post.repost" count={post.counts.reposts} />}
         <Action icon="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
+        {tippable ? <Action icon="gift" label="post.tip" onClick={() => setTipping(true)} /> : null}
         <Action icon="share" label="post.share" onClick={share} />
-        {me && !editing ? <PostMenu post={post} own={own} canEdit={canEdit} saved={saved} onBookmark={(on) => bookmark.mutate(on)} onEdit={() => setEditing(true)} onGone={setGone} /> : null}
+        {me && !editing ? (
+          <PostMenu post={{ ...post, visibility }} own={own} canEdit={canEdit} saved={saved} onBookmark={(on) => bookmark.mutate(on)} onEdit={() => setEditing(true)} onGone={setGone} onVisibility={setVisibility} />
+        ) : null}
       </div>
+      {tipping ? <TipSheet title={t("post.tipTitle", { name: post.author.displayName })} path={`/posts/${post.id}/tip`} onClose={() => setTipping(false)} /> : null}
     </article>
   );
 }
