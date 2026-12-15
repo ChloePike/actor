@@ -71,6 +71,10 @@ export interface CreatorView {
   /** When the current application was sent */
   appliedAt: number | null;
   decidedAt: number | null;
+  /** The latest takedown or restriction that fails the clean check: a decision of /me/decisions/:id */
+  strikeId: string | null;
+  /** The account and its Characters with a message price set */
+  pricedAccounts: number;
 }
 /**
  * GET /me/creator/rates: what applies to the viewer now. cuts are the effective platform cuts per category, with

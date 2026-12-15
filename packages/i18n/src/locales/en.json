@@ -2892,5 +2892,10 @@
   "membership.order.subscription": "Membership, {n} day|Membership, {n} days",
   "membership.order.slot": "Extra Character slot",
   "membership.order.status.refunded": "Refunded",
-  "membership.order.status.disputed": "Disputed"
+  "membership.order.status.disputed": "Disputed",
+  "creator.rejected.viewContent": "View that content",
+  "creator.pricedAccounts": "On for {n} account|On for {n} accounts",
+  "profile.usernameEvery": "You can change it once every {n} day|You can change it once every {n} days",
+  "profile.birthday": "Birthday",
+  "profile.birthdayPrivate": "Only you can see this"
 }

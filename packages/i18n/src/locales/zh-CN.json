@@ -2892,5 +2892,10 @@
   "membership.order.subscription": "会员 {n} 天",
   "membership.order.slot": "额外 Character 位",
   "membership.order.status.refunded": "已退款",
-  "membership.order.status.disputed": "有争议"
+  "membership.order.status.disputed": "有争议",
+  "creator.rejected.viewContent": "查看那条内容",
+  "creator.pricedAccounts": "已为 {n} 个账号开启",
+  "profile.usernameEvery": "每 {n} 天可修改一次",
+  "profile.birthday": "生日",
+  "profile.birthdayPrivate": "仅自己可见"
 }

@@ -93,11 +93,25 @@ export async function checks(ctx: Ctx, accountId: string): Promise<CreatorCheck[
 }
 
 export async function view(ctx: Ctx, accountId: string): Promise<CreatorView> {
-  const [row, list, agreement, reapplyDays] = await Promise.all([
-    one<{ status: CreatorStatus; applied_at: number | null; decided_at: number | null }>(ctx.db.get("core"), "SELECT status, applied_at, decided_at FROM creator_program WHERE account_id = ?", accountId),
+  const core = ctx.db.get("core");
+  const [row, list, agreement, reapplyDays, cleanDays, ids] = await Promise.all([
+    one<{ status: CreatorStatus; applied_at: number | null; decided_at: number | null }>(core, "SELECT status, applied_at, decided_at FROM creator_program WHERE account_id = ?", accountId),
     checks(ctx, accountId),
     ctx.config.get<string>("creator.agreement_version", CONFIG_DEFAULTS["creator.agreement_version"]),
     num(ctx, "creator.reapply_days"),
+    num(ctx, "creator.clean_days"),
+    family(ctx, accountId),
+  ]);
+  const [strike, priced] = await Promise.all([
+    list.find((c) => c.key === "clean")?.ok
+      ? null
+      : one<{ id: string }>(
+          core,
+          `SELECT id FROM account_penalties WHERE account_id IN (${placeholders(ids.length)}) AND kind IN ('takedown', 'restrict') AND reversed_at IS NULL AND created_at >= ? ORDER BY created_at DESC LIMIT 1`,
+          ...ids,
+          ctx.now - cleanDays * DAY,
+        ),
+    one<{ n: number }>(core, `SELECT COUNT(*) AS n FROM message_pricing WHERE account_id IN (${placeholders(ids.length)}) AND (start_price > 0 OR per_message > 0)`, ...ids),
   ]);
   const reapplyAt = row?.status === "rejected" && row.decided_at ? row.decided_at + reapplyDays * DAY : null;
   return {
@@ -108,6 +122,8 @@ export async function view(ctx: Ctx, accountId: string): Promise<CreatorView> {
     agreement,
     appliedAt: row?.applied_at ?? null,
     decidedAt: row?.decided_at ?? null,
+    strikeId: strike?.id ?? null,
+    pricedAccounts: priced?.n ?? 0,
   };
 }
 

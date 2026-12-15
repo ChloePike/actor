@@ -37,6 +37,10 @@ export interface MeView {
   deleteAfter: string | null;
   /** Earliest time the username can change again; null = now */
   usernameChangeableAt: string | null;
+  /** Days between username changes */
+  usernameChangeDays: number;
+  /** ISO date, shown only to the account itself */
+  birthday: string | null;
   /** IANA time zone; null until the first sign-in that sends one */
   timeZone: string | null;
   /** Characters may text this person first (the night's first text, initiated messages) */

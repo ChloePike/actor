@@ -301,13 +301,16 @@ function ProfileForm({ p, me }: { p: ProfileView; me: MeView }) {
           ) : (
             <>
               <UsernameField value={username} onChange={setUsername} taken={save.error instanceof ApiError && save.error.code === "conflict"} />
-              {username !== p.username ? <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>{t("profile.usernameChangeHint")}</p> : null}
+              <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>{t(username !== p.username ? "profile.usernameChangeHint" : "profile.usernameEvery", { n: me.usernameChangeDays })}</p>
             </>
           )}
         </div>
         <div className="edit-profile__field"><TextField label={t("character.bio")} hint={`${form.bio.length} / 300`} value={form.bio} onChange={set("bio")} multiline /></div>
         <div className="edit-profile__field"><TextField label={t("profile.location")} placeholder={t("profile.unset")} value={form.location} onChange={set("location")} /></div>
         <div className="edit-profile__field"><TextField label={t("profile.link")} type="url" placeholder={t("profile.unset")} value={form.link} onChange={set("link")} /></div>
+        {me.birthday ? (
+          <div className="edit-profile__field"><MenuRow description={t("profile.birthdayPrivate")}>{`${t("profile.birthday")} \u00b7 ${new Intl.DateTimeFormat(document.documentElement.lang || undefined, { dateStyle: "long", timeZone: "UTC" }).format(Date.parse(me.birthday))}`}</MenuRow></div>
+        ) : null}
         <div className="edit-profile__field"><SaveError error={save.error instanceof ApiError && save.error.code === "conflict" ? null : save.error} /></div>
         <div className="edit-profile__sep" />
         <div className="toggle-row">

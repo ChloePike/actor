@@ -28,6 +28,7 @@ beforeEach(() => {
 describe("creator program", () => {
   it("checks tier, followers and posts across the operator and its Characters, and the takedown record", async () => {
     const v = await view(as(), "op");
+    expect(v.strikeId).toBe(null);
     expect(v.checks).toEqual([
       { key: "tier", ok: true, value: 1, required: 1 },
       { key: "followers", ok: true, value: 110, required: 100 },
@@ -35,8 +36,9 @@ describe("creator program", () => {
       { key: "clean", ok: true, value: 0, required: 0 },
     ]);
     env.core.prepare("INSERT INTO account_penalties (id, account_id, kind, reason, created_at) VALUES ('x', 'mira', 'takedown', 'post', ?)").run(NOW - 10 * DAY);
+    env.core.prepare("INSERT INTO message_pricing (account_id, per_message, updated_at) VALUES ('mira', 5, 0)").run();
     const after = await view(as(), "op");
-    expect(after.eligible).toBe(false);
+    expect(after).toMatchObject({ eligible: false, strikeId: "x", pricedAccounts: 1 });
     await expect(apply(as(), "op", after.agreement)).rejects.toMatchObject({ code: "creator_not_eligible" });
     // Past the clean period it no longer counts
     expect((await view(as(NOW + 90 * DAY), "op")).checks.find((c) => c.key === "clean")?.ok).toBe(true);

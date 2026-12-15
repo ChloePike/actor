@@ -251,12 +251,13 @@ function Joined({ c, keep }: { c: CreatorView; keep: number | null }) {
         {month.error ? null : tile("wallet.income.messages", month.data ? byReason("message_received") : undefined)}
         {month.error ? null : tile("wallet.income.tips", month.data ? byReason("tip_received") : undefined)}
       </div>
+      <div className="cp-sheet__link"><LegalLink doc="creator-agreement" /></div>
       <RatesCard />
       <SetGroup>
         <SetLink icon="wallet" title={t("creator.benefit.wallet")} onClick={() => navigate("/wallet")} />
         {approved ? (
           <>
-            <SetLink icon="message" title={t("creator.benefit.paidMessages")} onClick={() => navigate("/settings/messaging")} />
+            <SetLink icon="message" title={t("creator.benefit.paidMessages")} value={c.pricedAccounts ? t("creator.pricedAccounts", { n: c.pricedAccounts }) : undefined} onClick={() => navigate("/settings/messaging")} />
             <SetLink icon="trend" title={t("analytics.title")} onClick={() => navigate("/analytics")} />
           </>
         ) : null}
@@ -291,7 +292,7 @@ export function CreatorProgram() {
             return (
               <div className="order-result">
                 <EmptyState icon="failed" title={t("creator.rejected.title")} text={t("creator.rejected.text", { date: shortDate(c.reapplyAt) })}>
-                  <Button variant="secondary" onClick={() => navigate("/settings/standing")}>{t("standing.title")}</Button>
+                  <Button variant="secondary" onClick={() => navigate(c.strikeId ? `/settings/standing/${c.strikeId}` : "/settings/standing")}>{t(c.strikeId ? "creator.rejected.viewContent" : "standing.title")}</Button>
                 </EmptyState>
               </div>
             );
