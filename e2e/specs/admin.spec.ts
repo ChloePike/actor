@@ -3,6 +3,7 @@ import { ADMIN, ADMIN_EMAIL } from "../support/env.ts";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures.ts";
 import { t } from "../support/i18n.ts";
+import { ensureCharacter, ensureCreator } from "../support/seed.ts";
 import { uiSignIn } from "../support/ui.ts";
 
 /** Opens the report on the post with `text` by `username` in the queue and returns its side panel. */
@@ -101,5 +102,28 @@ test.describe("admin console", () => {
     await expect(nav.getByText(t("admin.role.admin"), { exact: true })).toBeVisible();
     await page.getByRole("button", { name: t("admin.signOut") }).click();
     await expect(page.getByRole("heading", { name: t("admin.login.title") })).toBeVisible();
+  });
+
+  test("drama list: search by title or @operator, dismiss a series' reports together", async ({ as, user, staff, uniq }) => {
+    const maker = await user("maker");
+    const fan = await user("reporter");
+    await ensureCreator(maker, await staff());
+    const character = await ensureCharacter(maker, "free", "Chatty");
+    const title = `Harbor ${uniq("s")}`;
+    const { id } = await maker.api<{ id: string }>("POST", "/drama/series", { title, synopsis: "", leadCharacterId: character.id, pricing: { mode: "free" }, status: "ongoing" });
+    await fan.api("POST", "/reports", { subject: "series", id, reason: "spam" });
+
+    const page = await as(await staff());
+    await page.goto(`${ADMIN}/drama`);
+    await page.getByRole("searchbox").fill(title);
+    await expect(page.getByRole("row").filter({ hasText: title })).toHaveCount(1);
+    await page.getByRole("searchbox").fill(`@${maker.username}`);
+    await expect(page.getByRole("row").filter({ hasText: title })).toHaveCount(1);
+
+    await page.getByRole("button", { name: t("admin.drama.reported") }).click();
+    const row = page.getByRole("row").filter({ hasText: title });
+    await row.getByRole("button", { name: t("admin.drama.dismiss") }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: t("admin.drama.dismiss") }).click();
+    await expect(row).toHaveCount(0);
   });
 });

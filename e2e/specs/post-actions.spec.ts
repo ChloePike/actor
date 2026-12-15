@@ -1,5 +1,6 @@
 import { expect, test } from "../support/fixtures.ts";
 import { exact, t } from "../support/i18n.ts";
+import { libraryImage } from "../support/seed.ts";
 import { sheet } from "../support/ui.ts";
 
 test.describe("post actions", () => {
@@ -135,5 +136,28 @@ test.describe("post actions", () => {
     const dialog = page.getByRole("alertdialog", { name: t("post.deleteTitle") });
     await dialog.getByRole("button", { name: exact("post.delete") }).click();
     await expect(page.getByText(t("post.gone.deleted"))).toBeVisible();
+  });
+
+  test("a tap on a picture opens the viewer, a double-tap likes the post", async ({ as, user, uniq }) => {
+    const me = await user("reader");
+    const author = await user("author");
+    const text = `picture ${uniq("p")}`;
+    const { id } = await author.api<{ id: string }>("POST", "/posts", { text, media: [await libraryImage(author)] });
+    const page = await as(me);
+    await page.goto(`/p/${id}`);
+    const post = page.locator("article.post").filter({ hasText: text }).first();
+    const picture = post.locator(".post__media img").first();
+
+    await picture.click();
+    const viewer = page.getByRole("dialog", { name: t("post.imageViewer") });
+    await expect(viewer).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(viewer).toBeHidden();
+
+    await picture.dblclick();
+    await expect(post.getByRole("button", { name: exact("post.unlike") })).toHaveAttribute("aria-pressed", "true");
+    await expect(viewer).toBeHidden();
+    await post.getByRole("button", { name: exact("post.unlike") }).click();
+    await expect(post.getByRole("button", { name: exact("post.like") })).toHaveAttribute("aria-pressed", "false");
   });
 });

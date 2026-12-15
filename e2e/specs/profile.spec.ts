@@ -65,4 +65,19 @@ test.describe("profiles", () => {
       await asker.api("DELETE", `/accounts/${owner.id}/follow`);
     }
   });
+
+  test("one's own follow lists have a Mutual tab with accounts that follow back", async ({ as, user }) => {
+    const me = await user("fan");
+    const friend = await user("friend");
+    const stranger = await user("stranger");
+    await me.api("PUT", `/accounts/${friend.id}/follow`);
+    await friend.api("PUT", `/accounts/${me.id}/follow`);
+    await me.api("PUT", `/accounts/${stranger.id}/follow`);
+    const page = await as(me);
+    await page.goto(`/u/${me.username}/following`);
+    await page.getByRole("tab", { name: t("follows.mutual") }).click();
+    await expect(page).toHaveURL(new RegExp(`/u/${me.username}/mutual$`));
+    await expect(page.getByRole("main").getByText(`@${friend.username}`)).toBeVisible();
+    await expect(page.getByRole("main").getByText(`@${stranger.username}`)).toHaveCount(0);
+  });
 });

@@ -72,4 +72,19 @@ test.describe("commerce and creator tools", () => {
     await page.goto(`/studio/${character.id}/analytics`);
     await expect(page.locator(".stat__label").filter({ hasText: exact("analytics.chats") })).toBeVisible();
   });
+
+  test("wallet: income and withdrawal tabs, withdraw on its own screen", async ({ as, user, staff }) => {
+    const maker = await user("maker");
+    await ensureCreator(maker, await staff());
+    const page = await as(maker);
+    await page.goto("/wallet");
+    const tabs = page.getByRole("tablist");
+    await expect(tabs.getByRole("tab", { name: t("wallet.tab.income") })).toHaveAttribute("aria-selected", "true");
+    await tabs.getByRole("tab", { name: t("wallet.tab.records") }).click();
+    await expect(page).toHaveURL(/\/wallet\?tab=records$/);
+    await page.reload();
+    await expect(page.getByRole("tablist").getByRole("tab", { name: t("wallet.tab.records") })).toHaveAttribute("aria-selected", "true");
+    await page.goto("/wallet/withdraw");
+    await expect(page.getByRole("heading", { name: t("wallet.withdraw") })).toBeVisible();
+  });
 });

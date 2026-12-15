@@ -136,4 +136,28 @@ test.describe("composer", () => {
     const quote = page.locator("article.post").filter({ hasText: comment }).first();
     await expect(quote.getByRole("link", { name: t("post.quoteLabel", { name: peer.username }) })).toContainText(original);
   });
+
+  test("who can reply: only mentioned people get the reply box", async ({ as, user, uniq }) => {
+    const me = await user("writer");
+    const peer = await user("peer");
+    const other = await user("reader");
+    const page = await as(me);
+    await page.goto("/compose");
+    const text = `ask @${peer.username} ${uniq("rp")}`;
+    await page.getByPlaceholder(t("compose.placeholder")).fill(text);
+    await page.getByRole("button", { name: new RegExp(t("compose.replyPolicy")) }).click();
+    await sheet(page, t("compose.replyPolicy")).getByRole("button", { name: t("compose.replyPolicy.mentioned") }).click();
+    await expect(page.getByRole("button", { name: new RegExp(t("compose.replyPolicy")) })).toContainText(t("compose.replyPolicy.mentioned"));
+    await page.getByRole("main").getByRole("button", { name: exact("compose.submit") }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    const posts = await me.api<{ items: { id: string; text: string }[] }>("GET", `/accounts/u/${me.username}/posts`);
+    const id = posts.items.find((p) => p.text === text)!.id;
+    const outsider = await as(other);
+    await outsider.goto(`/p/${id}`);
+    await expect(outsider.getByRole("note")).toContainText(t("post.replyPolicy.mentioned", { username: me.username }));
+    await expect(outsider.getByPlaceholder(t("compose.replyPlaceholder"))).toHaveCount(0);
+    await expect(other.api("POST", "/posts", { text: "hi", replyTo: id })).rejects.toMatchObject({ code: "reply_restricted" });
+    await peer.api("POST", "/posts", { text: `answer ${uniq("a")}`, replyTo: id });
+  });
 });
