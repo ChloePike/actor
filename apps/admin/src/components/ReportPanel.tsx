@@ -9,7 +9,7 @@ import { dateTime } from "../lib/format.ts";
 import { ErrorLine } from "./States.tsx";
 
 /** Group chats are taken down through the same endpoint (/content/group/:id), held by their Conversation object */
-const MODERATED = new Set(["post", "story", "episode", "comment", "sound", "group"]);
+const MODERATED = new Set(["post", "story", "episode", "series", "comment", "sound", "group"]);
 
 /**
  * One open report beside the queue: what was reported, by whom, and the actions on it.

@@ -1,10 +1,10 @@
-import type { DramaFeedItem, SeriesView } from "@app/contracts";
+import type { DramaFeedItem, FollowedSeriesView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { useState } from "react";
 import { useLocation } from "react-router";
 import { DramaShelf, DramaTabs, WeeklyChart } from "../components/DramaSections.tsx";
 import { DramaFeed, DramaFeedFrame, DramaFeedSkeleton } from "../components/DramaFeed.tsx";
-import { SeriesGrid, SeriesGridSkeleton } from "../components/Series.tsx";
+import { FollowingList, SeriesGridSkeleton } from "../components/Series.tsx";
 import { Empty, ErrorView, QueryView } from "../components/States.tsx";
 import { useApi, usePaged } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
@@ -16,7 +16,7 @@ export default function Drama() {
   const initial = (useLocation().state as { tab?: string } | null)?.tab === "shelf" ? 2 : 0;
   const [tab, setTab] = useState(initial);
   const feed = usePaged<DramaFeedItem>(["drama", "feed"], `/drama/feed?limit=${FEED_PAGE}`, tab === 0);
-  const following = useApi<{ items: SeriesView[] }>(["drama", "following"], "/drama/following", tab === 1);
+  const following = useApi<{ items: FollowedSeriesView[] }>(["drama", "following"], "/drama/following", tab === 1);
   const tabs = <DramaTabs active={tab} onChange={setTab} />;
 
   if (tab === 0) {
@@ -42,7 +42,7 @@ export default function Drama() {
         <DramaShelf />
       ) : (
         <QueryView query={following} skeleton={<SeriesGridSkeleton />} empty={(d) => (d.items.length ? null : <Empty icon="shorts" title="drama.empty.following" />)}>
-          {(d) => <SeriesGrid items={d.items} />}
+          {(d) => <FollowingList items={d.items} />}
         </QueryView>
       )}
     </>

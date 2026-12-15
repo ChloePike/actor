@@ -28,6 +28,11 @@ export const dramaRoutes = router()
     return c.json((await drama.sections(ctx, resolveLocale(c.req.query("locale")), ids)) satisfies DramaShelfSections);
   })
   .get("/feed", async (c) => c.json(await recommend.dramaForYou(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
+  // Series menu "don't recommend this series": it and ones like it drop out of the drama For you feed
+  .post("/series/:id/not-interested", async (c) => {
+    await recommend.notInterested(c.get("ctx"), viewerOf(c).id, c.req.param("id"), "series");
+    return c.body(null, 204);
+  })
   .get("/following", async (c) => c.json({ items: await drama.following(c.get("ctx"), viewerOf(c).id) }))
   .get("/mine", async (c) => c.json((await drama.mine(c.get("ctx"), viewerOf(c).id, c.req.query("cursor"), limitOf(c))) satisfies Page<StudioSeries>))
   .get("/studio/series/:id", async (c) => c.json((await drama.studioSeries(c.get("ctx"), viewerOf(c).id, c.req.param("id"))) satisfies StudioSeriesDetail))

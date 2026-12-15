@@ -480,9 +480,9 @@ export async function forgetAuthor(ctx: Ctx, authorId: string): Promise<void> {
   for (let i = 0; i < ids.length; i += 1000) await vectors.deleteByIds(ids.slice(i, i + 1000));
 }
 
-/** "Not interested" on a post in a feed; applied off the request path by the recommend.signal job. */
-export async function notInterested(ctx: Ctx, accountId: string, postId: string): Promise<void> {
-  await ctx.jobs.dispatch({ type: "recommend.signal", accountId, signal: "not_interested", subject: "post", id: postId });
+/** "Not interested" on a post in a feed, or a series (series menu); applied off the request path by the recommend.signal job. */
+export async function notInterested(ctx: Ctx, accountId: string, id: string, subject: Feed = "post"): Promise<void> {
+  await ctx.jobs.dispatch({ type: "recommend.signal", accountId, signal: "not_interested", subject, id });
 }
 
 /** "Stop recommending this account" (profile menu): "not interested" with an account as the subject. */

@@ -188,6 +188,15 @@ export interface SeriesView extends SeriesCard {
   following: boolean;
 }
 
+/** GET /drama/following: a followed series with the viewer's progress (board DramaFollowing) */
+export interface FollowedSeriesView extends SeriesView {
+  /** The last episode the viewer played to the end; null when not started (or not among the newest 50 watched) */
+  watched: number | null;
+  lastEpisodeAt: string | null;
+  /** The next scheduled episode's publish time */
+  nextAt: string | null;
+}
+
 /** GET /accounts/u/:username/acting: a Character's live series (lead or cast), latest update first */
 export interface ActingInView {
   items: Array<{

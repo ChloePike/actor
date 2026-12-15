@@ -1,4 +1,4 @@
-import type { DramaPricing, SeriesCard as SeriesCardData, SeriesView } from "@app/contracts";
+import type { DramaPricing, FollowedSeriesView, SeriesCard as SeriesCardData, SeriesView } from "@app/contracts";
 import type { Translate } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Button, Skeleton } from "@app/ui";
@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { api } from "../lib/api.ts";
 import { useSession } from "../lib/session.tsx";
-import { compactNumber } from "../lib/format.ts";
+import { compactNumber, queueDay, relativeTime } from "../lib/format.ts";
 
 /** "24 episodes · up to 18 · 1.3M plays": planned length, progress or completion, plays (boards DramaShelf, DramaSearch) */
 export function seriesFacts(t: Translate, s: SeriesCardData, opts: { views?: boolean } = {}): string {
@@ -63,7 +63,7 @@ export function SeriesGridSkeleton() {
  * One series as a list row with its follow button (boards DramaShelf weekly chart, DramaSearch): optional rank,
  * 54px cover, title, lead and genre, facts. Signed-out viewers get no button.
  */
-export function SeriesListRow({ series, rank }: { series: SeriesView; rank?: number }) {
+export function SeriesListRow({ series, rank, facts, note }: { series: SeriesView; rank?: number; facts?: string; note?: string }) {
   const t = useT();
   const { signedIn } = useSession();
   const [following, setFollowing] = useState(series.following);
@@ -80,7 +80,8 @@ export function SeriesListRow({ series, rank }: { series: SeriesView; rank?: num
         <span className="series-row__body">
           <span className="series-row__title" dir="auto">{series.title}</span>
           <span className="series-row__lead">{starringLine(t, series)}</span>
-          <span className="series-row__facts">{seriesFacts(t, series)}</span>
+          <span className="series-row__facts">{facts ?? seriesFacts(t, series)}</span>
+          {note ? <span className="series-row__facts">{note}</span> : null}
         </span>
       </Link>
       {signedIn ? (
@@ -89,6 +90,37 @@ export function SeriesListRow({ series, rank }: { series: SeriesView; rank?: num
         </Button>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Drama > Following (board DramaFollowing): followed series in two groups, those with episodes the viewer has not
+ * watched and those caught up with; each row says how far the series and the viewer are, and when it updates next.
+ */
+export function FollowingList({ items }: { items: FollowedSeriesView[] }) {
+  const t = useT();
+  const behind = (s: FollowedSeriesView) => s.episodes > (s.watched ?? 0);
+  const row = (s: FollowedSeriesView) => {
+    const progress =
+      s.status === "completed" && !behind(s)
+        ? `${t("drama.status.completed")} · ${t("drama.episodes", { n: s.episodes })}`
+        : [t("drama.following.upTo", { n: s.episodes }), s.watched ? t("drama.following.watched", { n: s.watched }) : t("drama.following.notStarted")].join(" · ");
+    const note =
+      s.status === "completed" ? (behind(s) ? t("drama.status.completed") : t("drama.following.finished"))
+      : s.nextAt ? t("drama.following.next", { time: queueDay(Date.parse(s.nextAt), t).join(" ") })
+      : s.lastEpisodeAt ? t("drama.following.updated", { time: relativeTime(s.lastEpisodeAt) })
+      : undefined;
+    return <SeriesListRow key={s.id} series={s} facts={progress} note={note} />;
+  };
+  const fresh = items.filter(behind);
+  const done = items.filter((s) => !behind(s));
+  return (
+    <>
+      {fresh.length ? <div className="section-head"><h2>{t("drama.following.updates")}</h2></div> : null}
+      {fresh.map(row)}
+      {done.length ? <div className="section-head"><h2>{t("drama.following.caughtUp")}</h2></div> : null}
+      {done.map(row)}
+    </>
   );
 }
 

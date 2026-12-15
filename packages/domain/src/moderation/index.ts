@@ -97,7 +97,8 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
   const accountIds = ids(rows, "account");
   const commentIds = ids(rows, "comment");
   const soundIds = ids(rows, "sound");
-  const [posts, stories, episodes, comments, sounds] = await Promise.all([
+  const seriesIds = ids(rows, "series");
+  const [posts, stories, episodes, comments, sounds, series] = await Promise.all([
     postIds.length ? many<{ id: string; author_id: string; text: string; media: string; status: string }>(db, `SELECT id, author_id, text, media, status FROM posts WHERE id IN (${placeholders(postIds.length)})`, ...postIds) : [],
     storyIds.length ? many<{ id: string; author_id: string; media: string; removed_at: number | null }>(db, `SELECT id, author_id, media, removed_at FROM stories WHERE id IN (${placeholders(storyIds.length)})`, ...storyIds) : [],
     episodeIds.length
@@ -113,6 +114,9 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
     soundIds.length
       ? many<{ id: string; owner_id: string; title: string; media_key: string; removed_at: number | null }>(db, `SELECT id, owner_id, title, media_key, removed_at FROM sounds WHERE id IN (${placeholders(soundIds.length)})`, ...soundIds)
       : [],
+    seriesIds.length
+      ? many<{ id: string; owner_id: string; title: string; cover_key: string | null; status: string }>(db, `SELECT id, owner_id, title, cover_key, status FROM series WHERE id IN (${placeholders(seriesIds.length)})`, ...seriesIds)
+      : [],
   ]);
   const accts = accountIds.length
     ? await many<{ id: string; username: string | null; display_name: string; avatar_key: string | null; status: string }>(
@@ -126,7 +130,7 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
     ...stories.map((s) => [`story:${s.id}`, JSON.parse(s.media) as Media] as const),
   ]);
   const [handles, held] = await Promise.all([
-    accounts.usernames(ctx, [...posts.map((p) => p.author_id), ...stories.map((s) => s.author_id), ...episodes.map((e) => e.owner_id), ...comments.map((x) => x.author_id), ...sounds.map((x) => x.owner_id)]),
+    accounts.usernames(ctx, [...posts.map((p) => p.author_id), ...stories.map((s) => s.author_id), ...episodes.map((e) => e.owner_id), ...comments.map((x) => x.author_id), ...sounds.map((x) => x.owner_id), ...series.map((x) => x.owner_id)]),
     quarantined(ctx, [...firstMedia.values()].flatMap((m) => (m ? [m.key] : []))),
   ]);
   const author = (id: string) => ({ id, username: handles.get(id) ?? null });
@@ -164,6 +168,9 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
   }
   for (const x of sounds) {
     out.set(`sound:${x.id}`, { kind: "sound", id: x.id, author: author(x.owner_id), text: x.title, mediaUrl: null, audioUrl: ctx.media.publicUrl(x.media_key), removed: x.removed_at !== null });
+  }
+  for (const x of series) {
+    out.set(`series:${x.id}`, { kind: "series", id: x.id, author: author(x.owner_id), text: x.title, mediaUrl: x.cover_key ? ctx.media.publicUrl(x.cover_key) : null, removed: x.status === "removed" });
   }
   for (const a of accts) {
     out.set(`account:${a.id}`, { kind: "account", id: a.id, author: { id: a.id, username: a.username }, text: a.display_name, mediaUrl: a.avatar_key ? ctx.media.publicUrl(a.avatar_key) : null, removed: a.status === "suspended" });
@@ -319,7 +326,7 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
     const s = await one<{ owner_id: string }>(db, "SELECT owner_id FROM series WHERE id = ?", id);
     if (!s) throw new AppError("not_found");
     // Restore returns to the status the series had before its takedown.
-    const r = await run(
+    const set = stmt(
       db,
       removed
         ? "UPDATE series SET removed_from = status, status = 'removed', updated_at = ? WHERE id = ? AND status <> 'removed'"
@@ -327,7 +334,9 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
       ctx.now,
       id,
     );
-    await strike([r], s.owner_id);
+    const results = await batch(db, removed ? [set, closeReports] : [set]);
+    await strike(results, s.owner_id);
+    await closed(results);
     if (removed) await ctx.jobs.dispatch({ type: "drama.refund", seriesId: id, episodeIdx: null });
     return;
   }

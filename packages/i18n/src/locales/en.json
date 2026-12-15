@@ -2841,5 +2841,20 @@
   "settings.notInterestedTopics.empty": "Tap \"Not interested\" on a topic page to keep its posts out of For you",
   "topic.notInterested": "Not interested",
   "topic.interestedAgain": "Recommend again",
-  "topic.notInterestedNote": "Posts in this topic stay out of your For you"
+  "topic.notInterestedNote": "Posts in this topic stay out of your For you",
+  "drama.following.updates": "New episodes",
+  "drama.following.caughtUp": "Caught up",
+  "drama.following.upTo": "Up to episode {n}",
+  "drama.following.watched": "You watched episode {n}",
+  "drama.following.notStarted": "Not started",
+  "drama.following.finished": "Finished",
+  "drama.following.next": "Next: {time}",
+  "drama.following.updated": "Updated {time}",
+  "drama.share": "Share this series",
+  "drama.notInterested": "Don't recommend this series",
+  "drama.notInterestedDone": "You'll see fewer series like {title}",
+  "drama.gone.title": "This series is unavailable",
+  "drama.gone.text": "The creator may have taken it down. Points for episodes you unlocked go back to you.",
+  "drama.gone.back": "Back to the theater",
+  "report.title.series": "Report this series"
 }

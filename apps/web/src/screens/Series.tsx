@@ -6,7 +6,8 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { UnlockSheet } from "../components/Episode.tsx";
 import { pricingLine } from "../components/Series.tsx";
-import { QueryView } from "../components/States.tsx";
+import { SeriesActions } from "../components/AccountActions.tsx";
+import { Empty, QueryView } from "../components/States.tsx";
 import { api } from "../lib/api.ts";
 import { useSession } from "../lib/session.tsx";
 import { compactNumber } from "../lib/format.ts";
@@ -29,9 +30,14 @@ export default function Series() {
   });
   return (
     <div className="series-page">
-      <PageHeader back title={t("nav.drama")} />
+      <PageHeader back title={t("nav.drama")} trailing={q.data ? <SeriesActions seriesId={q.data.id} title={q.data.title} /> : null} />
       <QueryView
         query={q}
+        notFound={
+          <Empty icon="shorts" title="drama.gone.title" text="drama.gone.text">
+            <Button variant="secondary" onClick={() => void navigate("/drama", { state: { tab: "shelf" } })}>{t("drama.gone.back")}</Button>
+          </Empty>
+        }
         skeleton={
           <div className="series-head" aria-hidden>
             <div className="series-card__cover series-head__cover" />

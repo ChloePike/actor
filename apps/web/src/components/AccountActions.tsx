@@ -4,6 +4,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../lib/api.ts";
+import { useSession } from "../lib/session.tsx";
 import { ReportSheet } from "./Report.tsx";
 import { showToast } from "./Toast.tsx";
 
@@ -70,6 +71,41 @@ export function AccountActions({ accountId, username, muting, onChange }: { acco
           )
         : null}
       {open === "report" ? <ReportSheet subject="account" id={accountId} onClose={close} /> : null}
+    </>
+  );
+}
+
+/** Series page "more" (board DramaSeriesMenu): share, copy link, don't recommend this series, report */
+export function SeriesActions({ seriesId, title }: { seriesId: string; title: string }) {
+  const t = useT();
+  const { signedIn } = useSession();
+  const [open, setOpen] = useState<"menu" | "report" | null>(null);
+  const close = () => setOpen(null);
+  const path = `/s/${seriesId}`;
+  const stop = useMutation({
+    mutationFn: () => api(`/drama/series/${seriesId}/not-interested`, { method: "POST" }),
+    onSuccess: () => showToast(t("drama.notInterestedDone", { title })),
+  });
+  const act = (f: () => void) => () => {
+    close();
+    f();
+  };
+  return (
+    <>
+      <IconButton variant="plain" icon="share" label={t("drama.share")} onClick={() => shareLink(path)} />
+      <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")} />
+      {open === "menu"
+        ? createPortal(
+            <Sheet label={t("common.more")} onClose={close}>
+              <MenuRow onClick={act(() => shareLink(path))}>{t("drama.share")}</MenuRow>
+              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}${path}`))}>{t("post.copyLink")}</MenuRow>
+              {signedIn ? <MenuRow onClick={act(() => stop.mutate())}>{t("drama.notInterested")}</MenuRow> : null}
+              {signedIn ? <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow> : null}
+            </Sheet>,
+            document.body,
+          )
+        : null}
+      {open === "report" ? <ReportSheet subject="series" id={seriesId} onClose={close} /> : null}
     </>
   );
 }

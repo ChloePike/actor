@@ -2,7 +2,7 @@
  * Drama: a series belongs to one lead Character (plus supporting cast). Episodes are not generated here:
  * the external studio, authorized via OIDC (scope drama:write), delivers them through ingestEpisode.
  */
-import type { AccountSummary, ActingInView, AdminSeriesView, DramaCadence, DramaFeedItem, DramaGenre, DramaPricing, EpisodeCommentTarget, EpisodePlayback, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesStatus, SeriesView, StudioSeries } from "@app/contracts";
+import type { AccountSummary, ActingInView, AdminSeriesView, DramaCadence, DramaFeedItem, DramaGenre, DramaPricing, EpisodeCommentTarget, EpisodePlayback, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesStatus, SeriesView, StudioSeries, FollowedSeriesView } from "@app/contracts";
 import { AppError, commentCounterKey, decodeCursor, encodeCursor, episodeCounterKey, episodeSourcePrefix, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt, type Db } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -482,15 +482,38 @@ export async function ranking(ctx: Ctx, cursor: string | undefined, limit: numbe
 }
 
 /** Following tab: series I follow, most recently updated first */
-export async function following(ctx: Ctx, accountId: string): Promise<SeriesView[]> {
+export async function following(ctx: Ctx, accountId: string): Promise<FollowedSeriesView[]> {
+  const db = ctx.db.get("content");
   const rows = await many<SeriesRow>(
-    ctx.db.get("content"),
+    db,
     `SELECT ${SERIES_COLS.split(", ").map((col) => `s.${col}`).join(", ")}
        FROM series_follows f JOIN series s ON s.id = f.series_id
       WHERE f.account_id = ? AND s.status IN ('ongoing', 'completed') ORDER BY s.last_episode_at DESC LIMIT 100`,
     accountId,
   );
-  return toViews(ctx, await forViewer(ctx, rows, false));
+  const shown = await forViewer(ctx, rows, false);
+  const ids = shown.map((r) => r.id);
+  const [views, watched, next] = await Promise.all([
+    toViews(ctx, shown),
+    ctx.realtime.watching ? ctx.realtime.watching.recent(accountId, 50) : Promise.resolve([]),
+    ids.length
+      ? many<{ series_id: string; at: number }>(
+          db,
+          `SELECT series_id, MIN(publish_at) AS at FROM episodes INDEXED BY episodes_scheduled
+            WHERE series_id IN (SELECT value FROM json_each(?)) AND status = 'ready' AND publish_at > ? GROUP BY series_id`,
+          JSON.stringify(ids),
+          ctx.now,
+        )
+      : Promise.resolve([]),
+  ]);
+  const progress = new Map(watched.map((w) => [w.seriesId, w.episode]));
+  const nextAt = new Map(next.map((n) => [n.series_id, n.at]));
+  const last = new Map(shown.map((r) => [r.id, r.last_episode_at]));
+  return views.map((v) => {
+    const at = last.get(v.id);
+    const n = nextAt.get(v.id);
+    return { ...v, watched: progress.get(v.id) ?? null, lastEpisodeAt: at ? new Date(at).toISOString() : null, nextAt: n ? new Date(n).toISOString() : null };
+  });
 }
 
 /** Paid episodes get a stream URL only once unlocked; the URL is signed and expires (see @app/core playback). */

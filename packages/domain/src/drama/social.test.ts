@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { balance } from "../commerce/index.ts";
 import type { Ctx } from "../context.ts";
-import { decideAppeal, episodeScanSource, fileAppeal, markEpisodeClean, setRemoved, takeDownEpisode } from "../moderation/index.ts";
+import { decideAppeal, episodeScanSource, fileAppeal, markEpisodeClean, queue, report, setRemoved, takeDownEpisode } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import { comment, comments, deleteComment, like, playback, refundTakedown, search, series, takeDown, tip, unlock, upsertSeries } from "./index.ts";
 
@@ -203,6 +203,15 @@ describe("takedown refunds", () => {
     await drainRefunds();
     expect(points("fan").balance).toBe(100);
     expect((await balance(as("fan"), "fan")).balance).toBe(100);
+  });
+
+  it("takes reports on a series, shows it in the queue and closes them on takedown", async () => {
+    await report(as("fan"), "fan", "series", seriesId, "spam");
+    const page = await queue({ ...as("mod"), viewer: { id: "mod", tier: 0, role: "moderator" } }, undefined, 10);
+    expect(page.items[0]!.target).toMatchObject({ kind: "series", id: seriesId, author: { id: "op" }, removed: false });
+    await setRemoved({ ...as("mod"), viewer: { id: "mod", tier: 0, role: "moderator" } }, "series", seriesId, true);
+    expect(env.content.prepare("SELECT status FROM reports WHERE subject = 'series'").get()).toEqual({ status: "actioned" });
+    expect(env.jobs.some((j) => j.type === "notify" && j.kind === "report_actioned" && j.accountId === "fan")).toBe(true);
   });
 
   it("revokes refunded whole-series and per-episode unlocks, so a restore by appeal leaves them locked", async () => {

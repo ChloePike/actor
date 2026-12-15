@@ -2841,5 +2841,20 @@
   "settings.notInterestedTopics.empty": "在话题页点“不感兴趣”，它的帖子就不会出现在推荐里",
   "topic.notInterested": "不感兴趣",
   "topic.interestedAgain": "恢复推荐",
-  "topic.notInterestedNote": "这个话题的帖子不会出现在你的推荐里"
+  "topic.notInterestedNote": "这个话题的帖子不会出现在你的推荐里",
+  "drama.following.updates": "有更新",
+  "drama.following.caughtUp": "已看到最新",
+  "drama.following.upTo": "更新至第 {n} 集",
+  "drama.following.watched": "你看到第 {n} 集",
+  "drama.following.notStarted": "还没开始看",
+  "drama.following.finished": "看完了",
+  "drama.following.next": "{time} 更新",
+  "drama.following.updated": "{time}更新",
+  "drama.share": "分享这部剧",
+  "drama.notInterested": "不再推荐这部剧",
+  "drama.notInterestedDone": "以后会少给你推荐《{title}》这类剧",
+  "drama.gone.title": "这部剧看不了了",
+  "drama.gone.text": "可能已被创作者下架。你已解锁的集数会原路退回积分。",
+  "drama.gone.back": "返回剧场",
+  "report.title.series": "举报这部剧"
 }
