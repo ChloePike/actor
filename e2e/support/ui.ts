@@ -1,0 +1,70 @@
+import { deflateSync } from "node:zlib";
+import { expect, type Page } from "@playwright/test";
+import { otpFor } from "./auth.ts";
+import { JOBS_LOG } from "./env.ts";
+import { t } from "./i18n.ts";
+import { statSync, existsSync } from "node:fs";
+
+const crcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (buf: Buffer) => {
+  let c = 0xffffffff;
+  for (const b of buf) c = crcTable[(c ^ b) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+function chunk(type: string, data: Buffer) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([len, body, crc]);
+}
+
+/** A solid-colour RGB PNG with a horizontal gradient, for file pickers. */
+export function png(width: number, height: number): Buffer {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.writeUInt8(8, 8);
+  ihdr.writeUInt8(2, 9);
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const o = y * (width * 3 + 1);
+    for (let x = 0; x < width; x++) {
+      rows[o + 1 + x * 3] = Math.round((x / width) * 255);
+      rows[o + 2 + x * 3] = 120;
+      rows[o + 3 + x * 3] = 200;
+    }
+  }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/** Sign in through the app's or the console's login screen with an emailed code (retries while the shared auth rate limit is hit). */
+export async function uiSignIn(page: Page, email: string, loginUrl = "/login") {
+  await page.goto(loginUrl);
+  await page.getByLabel(t("login.email")).fill(email);
+  const send = page.getByRole("button", { name: t("login.sendCode") });
+  await expect(send).toBeEnabled();
+  for (let i = 0; ; i++) {
+    const from = existsSync(JOBS_LOG) ? statSync(JOBS_LOG).size : 0;
+    await send.click();
+    const outcome = await Promise.race([
+      page.getByLabel(t("login.code")).waitFor().then(() => "sent" as const),
+      page.getByRole("alert").filter({ hasText: t("error.rate_limited") }).waitFor().then(() => "limited" as const),
+    ]);
+    if (outcome === "sent") {
+      await page.getByLabel(t("login.code")).fill(await otpFor(email, from));
+      await page.getByRole("button", { name: t("login.verify"), exact: true }).click();
+      return;
+    }
+    if (i > 10) throw new Error("auth rate limit did not clear");
+    await page.waitForTimeout(10_000);
+  }
+}
+
+/** The open bottom sheet or dialog with this accessible name. */
+export const sheet = (page: Page, name: string) => page.getByRole("dialog", { name });

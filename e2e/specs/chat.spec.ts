@@ -1,0 +1,129 @@
+import { RUN } from "../support/env.ts";
+import { expect, test } from "../support/fixtures.ts";
+import { exact, t } from "../support/i18n.ts";
+import { ensureCharacter, ensureCreator, openDm } from "../support/seed.ts";
+import { sheet } from "../support/ui.ts";
+
+test.describe("chat", () => {
+  test("chat with a Character: send, reply, reactions, forward, unsend", async ({ as, user, uniq }) => {
+    const maker = await user("maker");
+    const character = await ensureCharacter(maker, "e2e_chat_free", "Chatty");
+    const me = await user("chatter");
+    const friend = await user("peer");
+    // A second chat to forward into
+    const friendChat = await openDm(me, friend.id);
+    const id = await openDm(me, character.id);
+
+    const page = await as(me);
+    await page.goto(`/messages/${id}`);
+    const input = page.getByRole("textbox", { name: t("chat.placeholder") });
+    const text = `hello there ${uniq("m")}`;
+    await input.fill(text);
+    await input.press("Enter");
+    const mine = page.locator(".chat__line[data-mine]").filter({ hasText: text });
+    await expect(mine).toBeVisible();
+    await expect(mine.getByRole("img", { name: /^(Delivered|Read)$/ })).toBeVisible();
+
+    // The Character answers (scripted model locally) through the jobs Worker
+    await expect(page.locator(".chat__line:not([data-mine])").last()).toBeVisible({ timeout: 60_000 });
+
+    // Message menu: react from the picker, then toggle the chip off
+    const bubble = mine.getByRole("button").first();
+    await bubble.click({ button: "right" });
+    let menu = sheet(page, t("chat.menu"));
+    const emoji = (await menu.getByRole("group", { name: t("chat.react") }).getByRole("button").first().innerText()).trim();
+    await menu.getByRole("group", { name: t("chat.react") }).getByRole("button").first().click();
+    const chip = mine.getByRole("button", { name: t("chat.reaction.count", { emoji, n: 1 }) });
+    await expect(chip).toHaveAttribute("aria-pressed", "true");
+    await chip.click();
+    await expect(chip).toHaveCount(0);
+
+    // Forward to the other chat
+    await bubble.click({ button: "right" });
+    menu = sheet(page, t("chat.menu"));
+    await menu.getByRole("button", { name: exact("chat.forward") }).click();
+    const forward = sheet(page, t("chat.forward.title"));
+    await forward.getByRole("button").filter({ hasText: friend.username }).first().click();
+    await forward.getByRole("button", { name: exact("chat.forward.send") }).click();
+    await expect(forward.getByRole("status")).toHaveText(t("chat.forward.done", { n: 1 }));
+    await forward.getByRole("button", { name: exact("common.close") }).click();
+
+    // Unsend within the window
+    await bubble.click({ button: "right" });
+    await sheet(page, t("chat.menu")).getByRole("button", { name: exact("chat.unsendAction") }).click();
+    await expect(page.getByText(t("chat.unsentMine")).last()).toBeVisible();
+
+    await page.goto(`/messages/${friendChat}`);
+    const forwarded = page.locator(".chat__line[data-mine]").filter({ hasText: text });
+    await expect(forwarded.getByText(t("chat.forwarded"))).toBeVisible();
+  });
+
+  test("paid chat: gate with shortfall, top-up link, pay and start", async ({ as, user, staff }) => {
+    const maker = await user("maker");
+    await ensureCreator(maker, await staff());
+    const character = await ensureCharacter(maker, "e2e_chat_paid", "Pricey");
+    // A new payer each run: the gate only shows before the first paid message
+    const payer = await user(`payer${RUN}`);
+    const id = await openDm(payer, character.id);
+    const { balance } = await payer.api<{ balance: number }>("GET", "/me/points");
+
+    await maker.api("PUT", "/me/message-pricing", { accountId: character.id, startPrice: balance + 100, perMessage: 2, exemptFollowed: false });
+    const page = await as(payer);
+    await page.goto(`/messages/${id}`);
+    let gate = page.getByRole("region", { name: t("chat.paid.title", { name: character.displayName }) });
+    await expect(gate).toBeVisible();
+    await expect(gate.getByRole("alert")).toHaveText(t("chat.paid.short", { n: 100 }));
+    await expect(page.getByRole("textbox", { name: t("chat.placeholder") })).toHaveCount(0);
+    await gate.getByRole("button", { name: t("chat.paid.topUp") }).click();
+    await expect(page).toHaveURL(/\/points$/);
+
+    await maker.api("PUT", "/me/message-pricing", { accountId: character.id, startPrice: 5, perMessage: 2, exemptFollowed: false });
+    await page.goto(`/messages/${id}`);
+    gate = page.getByRole("region", { name: t("chat.paid.title", { name: character.displayName }) });
+    await gate.getByRole("button", { name: t("chat.paid.payStart", { n: 5 }) }).click();
+    const input = page.getByRole("textbox", { name: t("chat.placeholder") });
+    await input.fill("paid hello");
+    await input.press("Enter");
+    await expect(page.getByText(t("chat.paidStart", { n: 5 }))).toBeVisible();
+    // After the start, each message shows its price above the input
+    await expect(page.locator(".paid-bar")).toContainText(t("chat.paid.perMessage"));
+    await expect.poll(async () => (await payer.api<{ balance: number }>("GET", "/me/points")).balance).toBe(balance - 5);
+  });
+
+  test("create a group, then rename it and set an announcement", async ({ as, user, uniq }) => {
+    const me = await user("grouper");
+    const a = await user("peer");
+    const b = await user("star");
+    const page = await as(me);
+    await page.goto("/messages/new");
+    const search = page.getByRole("searchbox", { name: t("chat.pick.search") }).or(page.getByLabel(t("chat.pick.search")));
+    for (const who of [a, b]) {
+      await search.fill(who.username);
+      await page.getByRole("checkbox", { name: who.username, exact: true }).check();
+    }
+    const create = page.getByRole("button", { name: exact("chat.group.create") });
+    await expect(create).toBeDisabled();
+    const name = uniq("crew");
+    await page.getByLabel(t("chat.group.name")).fill(name);
+    await create.click();
+    await expect(page).toHaveURL(/\/messages\/grp-/);
+    await expect(page.getByText(t("chat.system.created", { actor: t("chat.you") }))).toBeVisible();
+    await expect(page.getByText(t("chat.memberCount", { n: 3 }))).toBeVisible();
+
+    await page.getByRole("button", { name: t("chat.group.settings") }).click();
+    const renamed = `${name}x`;
+    const note = `Be nice ${uniq("n")}`;
+    await page.getByLabel(t("chat.group.name")).fill(renamed);
+    await page.getByLabel(t("chat.group.announcement")).fill(note);
+    await page.getByRole("button", { name: exact("common.save") }).click();
+    await expect(page.getByRole("main").getByText(renamed, { exact: true }).first()).toBeVisible();
+    const mute = page.getByRole("switch", { name: t("chat.mute") });
+    await mute.click();
+    await expect(mute).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator(".account-row, .chat-row, [class*=member]").filter({ hasText: `@${a.username}` }).first()).toBeVisible();
+
+    await page.goBack();
+    await expect(page.getByText(note)).toBeVisible();
+    await expect(page.getByText(t("chat.system.renamed", { actor: t("chat.you"), text: renamed }))).toBeVisible();
+  });
+});

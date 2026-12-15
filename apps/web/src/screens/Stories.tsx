@@ -55,7 +55,13 @@ export function StoriesViewer() {
             }}
             onPrev={() => step(-1)}
             onNext={() => step(1)}
-            onDelete={(id) => void api(`/stories/${id}`, { method: "DELETE" }).then(() => qc.invalidateQueries({ queryKey: ["stories"] }))}
+            onDelete={(id) =>
+              void api(`/stories/${id}`, { method: "DELETE" }).then(() => {
+                // Deleting the last Story leaves nothing to watch: close instead of showing an empty reel
+                if (r.items.length === 1) close();
+                return qc.invalidateQueries({ queryKey: ["stories"] });
+              })
+            }
           />
         )}
       </QueryView>

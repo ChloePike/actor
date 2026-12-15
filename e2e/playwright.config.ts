@@ -1,0 +1,24 @@
+import { defineConfig } from "@playwright/test";
+import { WEB } from "./support/env.ts";
+
+/**
+ * End-to-end suite against a running local stack (docs/dev.md, "End-to-end tests").
+ * One worker: specs share stable accounts whose refresh tokens rotate, and the stack is a single local instance.
+ */
+export default defineConfig({
+  testDir: "./specs",
+  outputDir: "./test-results",
+  workers: 1,
+  fullyParallel: false,
+  timeout: 90_000,
+  expect: { timeout: 10_000 },
+  retries: 0,
+  reporter: [["list"]],
+  use: {
+    baseURL: WEB,
+    trace: "off",
+    actionTimeout: 15_000,
+    navigationTimeout: 30_000,
+    launchOptions: process.env.E2E_CHROMIUM ? { executablePath: process.env.E2E_CHROMIUM } : {},
+  },
+});
