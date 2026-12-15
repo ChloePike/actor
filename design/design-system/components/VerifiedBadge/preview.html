@@ -1,0 +1,8 @@
+<!-- @dsCard group="身份" height=72 -->
+<div id="root" style="box-sizing:border-box;min-height:72px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:flex;align-items:center;gap:12px;flex-wrap:wrap"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(React.Fragment, null, h(S.VerifiedBadge, { label: "蓝标认证" }), h(S.VerifiedBadge, { kind: "gold", label: "金标认证" }), h(S.VerifiedBadge, { size: 23, label: "蓝标认证" }), h(S.VerifiedBadge, { size: 23, kind: "gold", label: "金标认证" })));
+})();
+</script>

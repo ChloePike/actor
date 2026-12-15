@@ -1,0 +1,8 @@
+<!-- @dsCard group="输入" height=80 -->
+<div id="root" style="box-sizing:border-box;min-height:80px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(React.Fragment, null, h("div", { style: { maxWidth: 358 } }, h(S.SearchField, { placeholder: "搜索" }))));
+})();
+</script>

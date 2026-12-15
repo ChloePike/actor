@@ -1,0 +1,8 @@
+<!-- @dsCard group="状态" height=72 -->
+<div id="root" style="box-sizing:border-box;min-height:72px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:flex;align-items:center;gap:12px;flex-wrap:wrap"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(React.Fragment, null, h(S.UnreadBadge, { label: "有未读" }), h(S.UnreadBadge, { count: 2 }), h(S.UnreadBadge, { count: 18 }), h(S.UnreadBadge, { count: 128 })));
+})();
+</script>

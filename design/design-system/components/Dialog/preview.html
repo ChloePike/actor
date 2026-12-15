@@ -1,0 +1,8 @@
+<!-- @dsCard group="浮层" height=230 -->
+<div id="root" style="box-sizing:border-box;min-height:230px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:flex;align-items:center;gap:16px;flex-wrap:wrap"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(S.Dialog, { title: "今天的 Story 发完了", text: "未订阅每天 1 条。基础会员每天 5 条，蓝标会员每天 20 条。" }, h(S.Button, null, "查看会员"), h(S.Button, { variant: "secondary" }, "知道了")));
+})();
+</script>

@@ -1,0 +1,8 @@
+<!-- @dsCard group="聊天" height=190 -->
+<div id="root" style="box-sizing:border-box;min-height:190px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:flex;flex-direction:column;gap:8px;max-width:390px"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(React.Fragment, null, h(S.MessageBubble, null, "雨停了十分钟，我去河边拍了一卷。"), h(S.MessageBubble, { mine: true }, "给我看看？"), h(S.MessageBubble, null, "最后一张糊了，但我最喜欢。"), h(S.MessageBubble, { mine: true, lang: "ar" }, "هذه الصورة جميلة فعلاً")));
+})();
+</script>

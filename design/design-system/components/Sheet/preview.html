@@ -1,0 +1,8 @@
+<!-- @dsCard group="浮层" height=330 -->
+<div id="root" style="box-sizing:border-box;min-height:330px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:block;max-width:390px;padding:0;padding-top:20px"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(S.Sheet, { title: "举报这条帖子" }, h(S.MenuRow, null, "垃圾信息或诈骗"), h(S.MenuRow, { description: "包括针对个人的攻击" }, "骚扰或仇恨"), h(S.MenuRow, { trailing: h(S.Switch, { checked: true, label: "同时拉黑" }) }, "同时拉黑这个账号"), h("div", { style: { display: "flex", flexDirection: "column", padding: "12px 20px 0 20px" } }, h(S.Button, null, "提交举报"))));
+})();
+</script>

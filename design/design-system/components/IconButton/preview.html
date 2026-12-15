@@ -1,0 +1,8 @@
+<!-- @dsCard group="操作" height=88 -->
+<div id="root" style="box-sizing:border-box;min-height:88px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:flex;align-items:center;gap:12px;flex-wrap:wrap"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(React.Fragment, null, h(S.IconButton, { icon: "message", label: "私信" }), h(S.IconButton, { icon: "gift", label: "打赏" }), h(S.IconButton, { icon: "bell", label: "开启更新提醒" }), h(S.IconButton, { icon: "more", label: "更多", variant: "plain" }), h(S.IconButton, { icon: "back", label: "返回", variant: "plain" })));
+})();
+</script>

@@ -1,0 +1,38 @@
+<!-- @dsCard height=288 width=960 -->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-sans)}
+.cover{position:relative;width:960px;height:288px;overflow:hidden;background:var(--bg)}
+svg{position:absolute;left:0;top:0;display:block}
+.ink{fill:var(--primary)}.accent{fill:var(--accent)}.verified{fill:var(--verified)}.edge{fill:var(--border)}.unread{fill:var(--unread)}
+.ring{fill:none;stroke:var(--bg);stroke-width:6;stroke-linecap:round}
+.name{position:absolute;left:32px;top:136px;margin:0;font-size:64px;line-height:.95;font-weight:700;letter-spacing:-0.01em;white-space:nowrap}
+.tag{position:absolute;left:32px;top:220px;margin:0;font-size:14px;line-height:20px;color:var(--text-muted)}
+</style>
+</head>
+<body>
+<div class="cover">
+<!--
+blocks: primary 304x104, accent 256x104, verified 160x104, border 144x104, unread 96x104
+arrangement: one flush strip of unequal bands across the top (top-band skeleton; the name is too wide for the left zone)
+pattern: segmented rings, the Story ring that is this system's one coloured motif, cut out of the blocks in the ground colour
+scales: band height = 26 x space-1; ring gap = space-2; square corners because media is full-bleed
+-->
+<svg width="960" height="104" viewBox="0 0 960 104" aria-hidden="true">
+<rect class="ink" x="0" y="0" width="304" height="104"/>
+<rect class="accent" x="304" y="0" width="256" height="104"/>
+<rect class="verified" x="560" y="0" width="160" height="104"/>
+<rect class="edge" x="720" y="0" width="144" height="104"/>
+<rect class="unread" x="864" y="0" width="96" height="104"/>
+<circle class="ring" cx="152" cy="52" r="30" stroke-dasharray="29.700 8" transform="rotate(-90 152 52)"/>
+<circle class="ring" cx="432" cy="52" r="30" stroke-dasharray="54.830 8" transform="rotate(-90 432 52)"/>
+<circle class="ring" cx="640" cy="52" r="30" stroke-dasharray="86.250 8" transform="rotate(-90 640 52)"/>
+</svg>
+<h1 class="name">社交平台设计规范</h1>
+<p class="tag">界面只用黑、白、灰，把颜色留给内容。</p>
+</div>
+</body>
+</html>

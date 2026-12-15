@@ -1,0 +1,8 @@
+<!-- @dsCard group="输入" height=230 -->
+<div id="root" style="box-sizing:border-box;min-height:230px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:flex;flex-direction:column;gap:14px;max-width:390px"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(React.Fragment, null, h(S.TextField, { label: "显示名", defaultValue: "Chloe", hint: "5 / 50" }), h(S.TextField, { label: "用户名", defaultValue: "@mira", hint: "每 30 天可修改一次", error: "这个用户名已被占用。" }), h(S.TextField, { label: "链接", placeholder: "未填写" })));
+})();
+</script>

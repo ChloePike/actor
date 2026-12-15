@@ -1,0 +1,821 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "AdminDrama.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "a",
+      "title": "后台 · 内容管理 · 短剧",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "AdminDramaLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "a",
+      "title": "后台 · 内容管理 · 短剧 · 浅色",
+      "w": 1440,
+      "x": 5800,
+      "y": 0
+    },
+    "DramaCaughtUp.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：追到最新一集",
+      "w": 390,
+      "x": 4180,
+      "y": 0
+    },
+    "DramaCaughtUpLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：追到最新一集 · 浅色",
+      "w": 390,
+      "x": 11970,
+      "y": 0
+    },
+    "DramaComments.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 评论面板（按集）",
+      "w": 390,
+      "x": 5590,
+      "y": 0
+    },
+    "DramaCommentsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 评论面板（按集） · 浅色",
+      "w": 390,
+      "x": 13380,
+      "y": 0
+    },
+    "DramaCreate.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 新建短剧",
+      "w": 390,
+      "x": 2300,
+      "y": 0
+    },
+    "DramaCreateLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 新建短剧 · 浅色",
+      "w": 390,
+      "x": 8100,
+      "y": 0
+    },
+    "DramaEpisodeFailed.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 状态：生成失败",
+      "w": 390,
+      "x": 4180,
+      "y": 0
+    },
+    "DramaEpisodeFailedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 状态：生成失败 · 浅色",
+      "w": 390,
+      "x": 9980,
+      "y": 0
+    },
+    "DramaEpisodeGenerating.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 状态：这一集生成中",
+      "w": 390,
+      "x": 3710,
+      "y": 0
+    },
+    "DramaEpisodeGeneratingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 状态：这一集生成中 · 浅色",
+      "w": 390,
+      "x": 9510,
+      "y": 0
+    },
+    "DramaEpisodeNew.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 新建一集",
+      "w": 390,
+      "x": 3240,
+      "y": 0
+    },
+    "DramaEpisodeNewLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 新建一集 · 浅色",
+      "w": 390,
+      "x": 9040,
+      "y": 0
+    },
+    "DramaEpisodes.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 分集管理",
+      "w": 390,
+      "x": 2770,
+      "y": 0
+    },
+    "DramaEpisodesLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 分集管理 · 浅色",
+      "w": 390,
+      "x": 8570,
+      "y": 0
+    },
+    "DramaFeed.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "w",
+      "title": "短剧 · 推荐（刷） · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "DramaFeedLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "w",
+      "title": "短剧 · 推荐（刷） · 桌面 · 浅色",
+      "w": 1280,
+      "x": 7790,
+      "y": 0
+    },
+    "DramaFeedMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 推荐（刷） · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    },
+    "DramaFeedMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 推荐（刷） · 手机 · 浅色",
+      "w": 390,
+      "x": 9150,
+      "y": 0
+    },
+    "DramaFollowing.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 追更列表",
+      "w": 390,
+      "x": 4650,
+      "y": 0
+    },
+    "DramaFollowingEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：还没有在追的剧",
+      "w": 390,
+      "x": 5120,
+      "y": 0
+    },
+    "DramaFollowingEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：还没有在追的剧 · 浅色",
+      "w": 390,
+      "x": 12910,
+      "y": 0
+    },
+    "DramaFollowingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 追更列表 · 浅色",
+      "w": 390,
+      "x": 12440,
+      "y": 0
+    },
+    "DramaLoadFail.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：加载失败",
+      "w": 390,
+      "x": 7000,
+      "y": 0
+    },
+    "DramaLoadFailLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：加载失败 · 浅色",
+      "w": 390,
+      "x": 14790,
+      "y": 0
+    },
+    "DramaLocked.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：这一集要解锁",
+      "w": 390,
+      "x": 2300,
+      "y": 0
+    },
+    "DramaLockedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：这一集要解锁 · 浅色",
+      "w": 390,
+      "x": 10090,
+      "y": 0
+    },
+    "DramaManage.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "c",
+      "title": "工坊 · 我的短剧 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "DramaManageEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 我的短剧：还没有剧",
+      "w": 390,
+      "x": 1830,
+      "y": 0
+    },
+    "DramaManageEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 我的短剧：还没有剧 · 浅色",
+      "w": 390,
+      "x": 7630,
+      "y": 0
+    },
+    "DramaManageLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "c",
+      "title": "工坊 · 我的短剧 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5800,
+      "y": 0
+    },
+    "DramaManageMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 我的短剧 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    },
+    "DramaManageMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 我的短剧 · 手机 · 浅色",
+      "w": 390,
+      "x": 7160,
+      "y": 0
+    },
+    "DramaNext.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：本集播完，自动下一集",
+      "w": 390,
+      "x": 3710,
+      "y": 0
+    },
+    "DramaNextLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：本集播完，自动下一集 · 浅色",
+      "w": 390,
+      "x": 11500,
+      "y": 0
+    },
+    "DramaNsfw.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：这一集带 NSFW 标记",
+      "w": 390,
+      "x": 6530,
+      "y": 0
+    },
+    "DramaNsfwLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：这一集带 NSFW 标记 · 浅色",
+      "w": 390,
+      "x": 14320,
+      "y": 0
+    },
+    "DramaPaused.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：暂停",
+      "w": 390,
+      "x": 6060,
+      "y": 0
+    },
+    "DramaPausedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：暂停 · 浅色",
+      "w": 390,
+      "x": 13850,
+      "y": 0
+    },
+    "DramaPicker.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 选集面板",
+      "w": 390,
+      "x": 1830,
+      "y": 0
+    },
+    "DramaPickerLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 选集面板 · 浅色",
+      "w": 390,
+      "x": 9620,
+      "y": 0
+    },
+    "DramaPricing.dc.html": {
+      "expand": "fill",
+      "h": 1040,
+      "page": "c",
+      "title": "工坊 · 短剧收费设置 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 1020
+    },
+    "DramaPricingFree.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 收费设置：全部免费",
+      "w": 390,
+      "x": 1830,
+      "y": 1020
+    },
+    "DramaPricingFreeLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 收费设置：全部免费 · 浅色",
+      "w": 390,
+      "x": 7630,
+      "y": 1020
+    },
+    "DramaPricingLight.dc.html": {
+      "expand": "fill",
+      "h": 1040,
+      "page": "c",
+      "title": "工坊 · 短剧收费设置 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5800,
+      "y": 1020
+    },
+    "DramaPricingLocked.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 收费设置：还没加入创作者计划",
+      "w": 390,
+      "x": 2300,
+      "y": 1020
+    },
+    "DramaPricingLockedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 收费设置：还没加入创作者计划 · 浅色",
+      "w": 390,
+      "x": 8100,
+      "y": 1020
+    },
+    "DramaPricingMobile.dc.html": {
+      "expand": "fill",
+      "h": 1040,
+      "page": "c",
+      "title": "工坊 · 短剧收费设置 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 1020
+    },
+    "DramaPricingMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1040,
+      "page": "c",
+      "title": "工坊 · 短剧收费设置 · 手机 · 浅色",
+      "w": 390,
+      "x": 7160,
+      "y": 1020
+    },
+    "DramaSearch.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "搜索结果 · 短剧标签",
+      "w": 390,
+      "x": 3240,
+      "y": 2720
+    },
+    "DramaSearchEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "搜索结果 · 短剧：没有结果",
+      "w": 390,
+      "x": 3710,
+      "y": 2720
+    },
+    "DramaSearchEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "搜索结果 · 短剧：没有结果 · 浅色",
+      "w": 390,
+      "x": 11500,
+      "y": 2720
+    },
+    "DramaSearchLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "搜索结果 · 短剧标签 · 浅色",
+      "w": 390,
+      "x": 11030,
+      "y": 2720
+    },
+    "DramaSeries.dc.html": {
+      "expand": "fill",
+      "h": 1180,
+      "page": "w",
+      "title": "短剧 · 剧集页 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 2720
+    },
+    "DramaSeriesFollowed.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 剧集页：已追剧",
+      "w": 390,
+      "x": 1830,
+      "y": 2720
+    },
+    "DramaSeriesFollowedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 剧集页：已追剧 · 浅色",
+      "w": 390,
+      "x": 9620,
+      "y": 2720
+    },
+    "DramaSeriesGone.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：这部剧已下架",
+      "w": 390,
+      "x": 2770,
+      "y": 2720
+    },
+    "DramaSeriesGoneLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：这部剧已下架 · 浅色",
+      "w": 390,
+      "x": 10560,
+      "y": 2720
+    },
+    "DramaSeriesLight.dc.html": {
+      "expand": "fill",
+      "h": 1180,
+      "page": "w",
+      "title": "短剧 · 剧集页 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 7790,
+      "y": 2720
+    },
+    "DramaSeriesMenu.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 剧集页：更多菜单",
+      "w": 390,
+      "x": 2300,
+      "y": 2720
+    },
+    "DramaSeriesMenuLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 剧集页：更多菜单 · 浅色",
+      "w": 390,
+      "x": 10090,
+      "y": 2720
+    },
+    "DramaSeriesMobile.dc.html": {
+      "expand": "fill",
+      "h": 1180,
+      "page": "w",
+      "title": "短剧 · 剧集页 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 2720
+    },
+    "DramaSeriesMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1180,
+      "page": "w",
+      "title": "短剧 · 剧集页 · 手机 · 浅色",
+      "w": 390,
+      "x": 9150,
+      "y": 2720
+    },
+    "DramaShelf.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "page": "w",
+      "title": "短剧 · 剧场（货架） · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 1060
+    },
+    "DramaShelfEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 剧场：这个分类还没有剧",
+      "w": 390,
+      "x": 2300,
+      "y": 1060
+    },
+    "DramaShelfEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 剧场：这个分类还没有剧 · 浅色",
+      "w": 390,
+      "x": 10090,
+      "y": 1060
+    },
+    "DramaShelfLight.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "page": "w",
+      "title": "短剧 · 剧场（货架） · 桌面 · 浅色",
+      "w": 1280,
+      "x": 7790,
+      "y": 1060
+    },
+    "DramaShelfLoading.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 剧场：骨架屏",
+      "w": 390,
+      "x": 1830,
+      "y": 1060
+    },
+    "DramaShelfLoadingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 剧场：骨架屏 · 浅色",
+      "w": 390,
+      "x": 9620,
+      "y": 1060
+    },
+    "DramaShelfMobile.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "page": "w",
+      "title": "短剧 · 剧场（货架） · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 1060
+    },
+    "DramaShelfMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "page": "w",
+      "title": "短剧 · 剧场（货架） · 手机 · 浅色",
+      "w": 390,
+      "x": 9150,
+      "y": 1060
+    },
+    "DramaStats.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 短剧数据",
+      "w": 390,
+      "x": 2770,
+      "y": 1020
+    },
+    "DramaStatsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "c",
+      "title": "工坊 · 短剧数据 · 浅色",
+      "w": 390,
+      "x": 8570,
+      "y": 1020
+    },
+    "DramaUnlock.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 解锁确认",
+      "w": 390,
+      "x": 2770,
+      "y": 0
+    },
+    "DramaUnlockLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 解锁确认 · 浅色",
+      "w": 390,
+      "x": 10560,
+      "y": 0
+    },
+    "DramaUnlockNoPoints.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：积分不足",
+      "w": 390,
+      "x": 3240,
+      "y": 0
+    },
+    "DramaUnlockNoPointsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "w",
+      "title": "短剧 · 状态：积分不足 · 浅色",
+      "w": 390,
+      "x": 11030,
+      "y": 0
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-12-14T09:30:00Z",
+    "v": 1
+  },
+  "designSystems": [
+    {
+      "artifact": "https://claude.ai/artifact/CtUTbPkCnWBiFR1wiZTCHJ",
+      "copiedAt": "2026-12-14T09:30:00Z",
+      "namespace": "socialui",
+      "title": "社交平台设计规范",
+      "version": "1797235157-e248"
+    }
+  ],
+  "launch": {
+    "page": "w",
+    "view": "canvas"
+  },
+  "notes": {},
+  "order": [
+    "DramaFeed.dc.html",
+    "DramaFeedMobile.dc.html",
+    "DramaPicker.dc.html",
+    "DramaLocked.dc.html",
+    "DramaUnlock.dc.html",
+    "DramaUnlockNoPoints.dc.html",
+    "DramaNext.dc.html",
+    "DramaCaughtUp.dc.html",
+    "DramaFollowing.dc.html",
+    "DramaFollowingEmpty.dc.html",
+    "DramaShelf.dc.html",
+    "DramaShelfMobile.dc.html",
+    "DramaShelfLoading.dc.html",
+    "DramaShelfEmpty.dc.html",
+    "DramaSeries.dc.html",
+    "DramaSeriesMobile.dc.html",
+    "DramaSeriesFollowed.dc.html",
+    "DramaSeriesMenu.dc.html",
+    "DramaSeriesGone.dc.html",
+    "DramaManage.dc.html",
+    "DramaManageMobile.dc.html",
+    "DramaManageEmpty.dc.html",
+    "DramaCreate.dc.html",
+    "DramaEpisodes.dc.html",
+    "DramaEpisodeNew.dc.html",
+    "DramaEpisodeGenerating.dc.html",
+    "DramaEpisodeFailed.dc.html",
+    "DramaPricing.dc.html",
+    "DramaPricingMobile.dc.html",
+    "DramaPricingFree.dc.html",
+    "DramaPricingLocked.dc.html",
+    "DramaStats.dc.html",
+    "DramaFeedLight.dc.html",
+    "DramaFeedMobileLight.dc.html",
+    "DramaPickerLight.dc.html",
+    "DramaLockedLight.dc.html",
+    "DramaUnlockLight.dc.html",
+    "DramaUnlockNoPointsLight.dc.html",
+    "DramaNextLight.dc.html",
+    "DramaCaughtUpLight.dc.html",
+    "DramaFollowingLight.dc.html",
+    "DramaFollowingEmptyLight.dc.html",
+    "DramaShelfLight.dc.html",
+    "DramaShelfMobileLight.dc.html",
+    "DramaShelfLoadingLight.dc.html",
+    "DramaShelfEmptyLight.dc.html",
+    "DramaSeriesLight.dc.html",
+    "DramaSeriesMobileLight.dc.html",
+    "DramaSeriesFollowedLight.dc.html",
+    "DramaSeriesMenuLight.dc.html",
+    "DramaSeriesGoneLight.dc.html",
+    "DramaManageLight.dc.html",
+    "DramaManageMobileLight.dc.html",
+    "DramaManageEmptyLight.dc.html",
+    "DramaCreateLight.dc.html",
+    "DramaEpisodesLight.dc.html",
+    "DramaEpisodeNewLight.dc.html",
+    "DramaEpisodeGeneratingLight.dc.html",
+    "DramaEpisodeFailedLight.dc.html",
+    "DramaPricingLight.dc.html",
+    "DramaPricingMobileLight.dc.html",
+    "DramaPricingFreeLight.dc.html",
+    "DramaPricingLockedLight.dc.html",
+    "DramaStatsLight.dc.html",
+    "DramaComments.dc.html",
+    "DramaPaused.dc.html",
+    "DramaNsfw.dc.html",
+    "DramaLoadFail.dc.html",
+    "DramaSearch.dc.html",
+    "DramaSearchEmpty.dc.html",
+    "AdminDrama.dc.html",
+    "DramaCommentsLight.dc.html",
+    "DramaPausedLight.dc.html",
+    "DramaNsfwLight.dc.html",
+    "DramaLoadFailLight.dc.html",
+    "DramaSearchLight.dc.html",
+    "DramaSearchEmptyLight.dc.html",
+    "AdminDramaLight.dc.html"
+  ],
+  "pages": [
+    {
+      "id": "w",
+      "name": "1 观看"
+    },
+    {
+      "id": "c",
+      "name": "2 创作与收费"
+    },
+    {
+      "id": "a",
+      "name": "3 运营后台"
+    }
+  ],
+  "title": "社交平台 UI · 短剧"
+}

@@ -1,0 +1,8 @@
+<!-- @dsCard group="导航" height=80 -->
+<div id="root" style="box-sizing:border-box;min-height:80px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);padding:0"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(React.Fragment, null, h(S.Tabs, { items: ["帖子", "Shorts", "喜欢"], active: 0 })));
+})();
+</script>

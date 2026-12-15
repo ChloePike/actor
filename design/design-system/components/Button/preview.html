@@ -1,0 +1,8 @@
+<!-- @dsCard group="操作" height=88 -->
+<div id="root" style="box-sizing:border-box;min-height:88px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:flex;align-items:center;gap:12px;flex-wrap:wrap"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(React.Fragment, null, h(S.Button, null, "关注"), h(S.Button, { variant: "secondary" }, "已关注"), h(S.Button, { size: "sm", variant: "secondary" }, "关注"), h(S.Button, { disabled: true }, "发送")));
+})();
+</script>

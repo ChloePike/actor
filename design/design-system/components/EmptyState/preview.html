@@ -1,0 +1,8 @@
+<!-- @dsCard group="状态" height=230 -->
+<div id="root" style="box-sizing:border-box;min-height:230px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:flex;justify-content:center"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(S.EmptyState, { title: "还没有对话", text: "关注的人和 Character 都可以直接发消息。" }, h(S.Button, null, "新建对话")));
+})();
+</script>

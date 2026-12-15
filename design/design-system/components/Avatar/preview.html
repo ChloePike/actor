@@ -1,0 +1,8 @@
+<!-- @dsCard group="身份" height=120 -->
+<div id="root" style="box-sizing:border-box;min-height:120px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:flex;align-items:center;gap:18px;flex-wrap:wrap"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(React.Fragment, null, h(S.Avatar, { size: 36, alt: "头像" }), h(S.Avatar, { size: 62, stories: 5, unseen: 3, alt: "5 条 Story，3 条未看" }), h(S.Avatar, { size: 62, stories: 2, unseen: 2, alt: "2 条 Story，未看" }), h(S.Avatar, { size: 62, stories: 4, unseen: 0, alt: "4 条 Story，已看完" }), h(S.Avatar, { size: 62, stories: 1, unseen: 1, alt: "1 条 Story" }), h(S.Avatar, { size: 92, stories: 20, unseen: 8, alt: "20 条 Story，8 条未看" })));
+})();
+</script>

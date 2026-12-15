@@ -1,0 +1,11 @@
+<!-- @dsCard group="商业化" height=110 -->
+<div id="root" style="box-sizing:border-box;min-height:110px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);font-size:15px;line-height:22px;display:flex;align-items:center;gap:28px;flex-wrap:wrap"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(React.Fragment, null,
+    h("span", { style: { fontSize: 34, lineHeight: "40px", fontWeight: 700 } }, h(S.Points, { value: "286", size: 30 })),
+    h(S.Points, { value: "50" }), h("span", { style: { color: "var(--text-muted)" } }, "每条消息 ", h(S.Points, { value: "5" })),
+    h(S.Points, { value: "1,200", sign: "+" }), h(S.Points, { value: "12", sign: "−" }), h(S.Button, null, "打赏 ", h(S.Points, { value: "50" }))));
+})();
+</script>

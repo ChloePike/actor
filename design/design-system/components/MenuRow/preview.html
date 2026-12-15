@@ -1,0 +1,8 @@
+<!-- @dsCard group="浮层" height=150 -->
+<div id="root" style="box-sizing:border-box;min-height:150px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:block;max-width:390px"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h("div", { style: { background: "var(--surface)", borderRadius: 16 } }, h(S.MenuRow, null, "复制链接"), h(S.MenuRow, { description: "对方看不到你的内容，也不能给你发消息" }, "拉黑 @miravale")));
+})();
+</script>

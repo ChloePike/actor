@@ -1,0 +1,4918 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "AdminBoost.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 买热度",
+      "w": 1440,
+      "x": 0,
+      "y": 8480
+    },
+    "AdminBoostLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 买热度 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 8480
+    },
+    "AdminCharacters.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · Character 管理",
+      "w": 1440,
+      "x": 0,
+      "y": 2120
+    },
+    "AdminCharactersLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · Character 管理 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 2120
+    },
+    "AdminContent.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 内容管理",
+      "w": 1440,
+      "x": 0,
+      "y": 3180
+    },
+    "AdminContentLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 内容管理 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 3180
+    },
+    "AdminContentSlots.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 内容管理 · 推荐位",
+      "w": 1440,
+      "x": 7000,
+      "y": 3180
+    },
+    "AdminContentSlotsLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 内容管理 · 推荐位 · 浅色",
+      "w": 1440,
+      "x": 15000,
+      "y": 3180
+    },
+    "AdminContentTopics.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 内容管理 · 话题",
+      "w": 1440,
+      "x": 10040,
+      "y": 3180
+    },
+    "AdminContentTopicsLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 内容管理 · 话题 · 浅色",
+      "w": 1440,
+      "x": 18040,
+      "y": 3180
+    },
+    "AdminContentTrending.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 内容管理 · 热门榜单",
+      "w": 1440,
+      "x": 8520,
+      "y": 3180
+    },
+    "AdminContentTrendingLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 内容管理 · 热门榜单 · 浅色",
+      "w": 1440,
+      "x": 16520,
+      "y": 3180
+    },
+    "AdminDashboard.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 数据看板",
+      "w": 1440,
+      "x": 0,
+      "y": 0
+    },
+    "AdminDashboardLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 数据看板 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 0
+    },
+    "AdminModAi.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 审核 · AI 拦截记录",
+      "w": 1440,
+      "x": 7000,
+      "y": 4240
+    },
+    "AdminModAiLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 审核 · AI 拦截记录 · 浅色",
+      "w": 1440,
+      "x": 15000,
+      "y": 4240
+    },
+    "AdminModAppeal.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 审核 · 申诉",
+      "w": 1440,
+      "x": 10040,
+      "y": 4240
+    },
+    "AdminModAppealLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 审核 · 申诉 · 浅色",
+      "w": 1440,
+      "x": 18040,
+      "y": 4240
+    },
+    "AdminModDone.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 审核 · 已处理",
+      "w": 1440,
+      "x": 8520,
+      "y": 4240
+    },
+    "AdminModDoneLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 审核 · 已处理 · 浅色",
+      "w": 1440,
+      "x": 16520,
+      "y": 4240
+    },
+    "AdminModels.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 模型与成本",
+      "w": 1440,
+      "x": 0,
+      "y": 9540
+    },
+    "AdminModelsLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 模型与成本 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 9540
+    },
+    "AdminModeration.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 审核",
+      "w": 1440,
+      "x": 0,
+      "y": 4240
+    },
+    "AdminModerationLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 审核 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 4240
+    },
+    "AdminOrders.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 订阅与订单",
+      "w": 1440,
+      "x": 0,
+      "y": 5300
+    },
+    "AdminOrdersLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 订阅与订单 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 5300
+    },
+    "AdminPayMsgs.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 创作者结算 · 消息收费流水",
+      "w": 1440,
+      "x": 8520,
+      "y": 7420
+    },
+    "AdminPayMsgsLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 创作者结算 · 消息收费流水 · 浅色",
+      "w": 1440,
+      "x": 16520,
+      "y": 7420
+    },
+    "AdminPayRates.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 创作者结算 · 抽成比例",
+      "w": 1440,
+      "x": 10040,
+      "y": 7420
+    },
+    "AdminPayRatesLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 创作者结算 · 抽成比例 · 浅色",
+      "w": 1440,
+      "x": 18040,
+      "y": 7420
+    },
+    "AdminPayTips.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 创作者结算 · 打赏流水",
+      "w": 1440,
+      "x": 7000,
+      "y": 7420
+    },
+    "AdminPayTipsLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 创作者结算 · 打赏流水 · 浅色",
+      "w": 1440,
+      "x": 15000,
+      "y": 7420
+    },
+    "AdminPayouts.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 创作者结算",
+      "w": 1440,
+      "x": 0,
+      "y": 7420
+    },
+    "AdminPayoutsLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 创作者结算 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 7420
+    },
+    "AdminPricing.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 价格与额度配置",
+      "w": 1440,
+      "x": 0,
+      "y": 6360
+    },
+    "AdminPricingLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 价格与额度配置 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 6360
+    },
+    "AdminRules.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 价格与额度配置 · 规则",
+      "w": 1440,
+      "x": 7000,
+      "y": 6360
+    },
+    "AdminRulesLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 价格与额度配置 · 规则 · 浅色",
+      "w": 1440,
+      "x": 15000,
+      "y": 6360
+    },
+    "AdminSysAdmins.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统 · 管理员与权限",
+      "w": 1440,
+      "x": 7000,
+      "y": 10600
+    },
+    "AdminSysAdminsLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统 · 管理员与权限 · 浅色",
+      "w": 1440,
+      "x": 15000,
+      "y": 10600
+    },
+    "AdminSysI18n.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统 · 多语言文案",
+      "w": 1440,
+      "x": 11560,
+      "y": 10600
+    },
+    "AdminSysI18nLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统 · 多语言文案 · 浅色",
+      "w": 1440,
+      "x": 19560,
+      "y": 10600
+    },
+    "AdminSysInvite.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统 · 邀请奖励",
+      "w": 1440,
+      "x": 13080,
+      "y": 10600
+    },
+    "AdminSysInviteLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统 · 邀请奖励 · 浅色",
+      "w": 1440,
+      "x": 21080,
+      "y": 10600
+    },
+    "AdminSysLogs.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统 · 操作日志",
+      "w": 1440,
+      "x": 8520,
+      "y": 10600
+    },
+    "AdminSysLogsLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统 · 操作日志 · 浅色",
+      "w": 1440,
+      "x": 16520,
+      "y": 10600
+    },
+    "AdminSysNotice.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统 · 公告与站内信",
+      "w": 1440,
+      "x": 10040,
+      "y": 10600
+    },
+    "AdminSysNoticeLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统 · 公告与站内信 · 浅色",
+      "w": 1440,
+      "x": 18040,
+      "y": 10600
+    },
+    "AdminSystem.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统",
+      "w": 1440,
+      "x": 0,
+      "y": 10600
+    },
+    "AdminSystemLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 系统 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 10600
+    },
+    "AdminUsers.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 用户与账号",
+      "w": 1440,
+      "x": 0,
+      "y": 1060
+    },
+    "AdminUsersLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "admin",
+      "title": "后台 · 用户与账号 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 1060
+    },
+    "AiImage.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b6",
+      "title": "AI 图片生成 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 2040
+    },
+    "AiImageEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片 · 状态：未填写",
+      "w": 390,
+      "x": 1830,
+      "y": 2040
+    },
+    "AiImageEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片 · 状态：未填写 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 2040
+    },
+    "AiImageLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b6",
+      "title": "AI 图片生成 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 2040
+    },
+    "AiImageLoading.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片 · 状态：生成中",
+      "w": 390,
+      "x": 2300,
+      "y": 2040
+    },
+    "AiImageLoadingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片 · 状态：生成中 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 2040
+    },
+    "AiImageMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片生成 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 2040
+    },
+    "AiImageMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片生成 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 2040
+    },
+    "AiImageNoPoints.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片 · 状态：积分不足",
+      "w": 390,
+      "x": 3710,
+      "y": 2040
+    },
+    "AiImageNoPointsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片 · 状态：积分不足 · 浅色",
+      "w": 390,
+      "x": 9110,
+      "y": 2040
+    },
+    "AiImageResult.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片 · 状态：生成结果",
+      "w": 390,
+      "x": 2770,
+      "y": 2040
+    },
+    "AiImageResultLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片 · 状态：生成结果 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 2040
+    },
+    "AiLibrary.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片 · 素材库（复用）",
+      "w": 390,
+      "x": 3240,
+      "y": 2040
+    },
+    "AiLibraryLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "AI 图片 · 素材库（复用） · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 2040
+    },
+    "Birthday.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "注册 · 填生日（年龄验证）",
+      "w": 390,
+      "x": 2770,
+      "y": 0
+    },
+    "BirthdayBlocked.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "注册 · 状态：未满 18 岁",
+      "w": 390,
+      "x": 3240,
+      "y": 0
+    },
+    "BirthdayBlockedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "注册 · 状态：未满 18 岁 · 浅色",
+      "w": 390,
+      "x": 9110,
+      "y": 0
+    },
+    "BirthdayLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "注册 · 填生日（年龄验证） · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 0
+    },
+    "Boost.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "买热度 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 4160
+    },
+    "BoostDone.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "买热度 · 状态：已结束",
+      "w": 390,
+      "x": 2300,
+      "y": 4160
+    },
+    "BoostDoneLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "买热度 · 状态：已结束 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 4160
+    },
+    "BoostLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "买热度 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 4160
+    },
+    "BoostMobile.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "买热度 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 4160
+    },
+    "BoostMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "买热度 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 4160
+    },
+    "BoostRejected.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "买热度 · 状态：不能投放",
+      "w": 390,
+      "x": 2770,
+      "y": 4160
+    },
+    "BoostRejectedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "买热度 · 状态：不能投放 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 4160
+    },
+    "BoostRunning.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "买热度 · 状态：投放中",
+      "w": 390,
+      "x": 1830,
+      "y": 4160
+    },
+    "BoostRunningLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "买热度 · 状态：投放中 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 4160
+    },
+    "Call.dc.html": {
+      "expand": "fill",
+      "h": 800,
+      "page": "hold",
+      "title": "语音通话 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "CallLight.dc.html": {
+      "expand": "fill",
+      "h": 800,
+      "page": "hold",
+      "title": "语音通话 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 0
+    },
+    "CallMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "hold",
+      "title": "语音通话 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    },
+    "CallMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "hold",
+      "title": "语音通话 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 0
+    },
+    "CallMuted.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "hold",
+      "title": "语音通话 · 状态：已静音",
+      "w": 390,
+      "x": 2300,
+      "y": 0
+    },
+    "CallMutedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "hold",
+      "title": "语音通话 · 状态：已静音 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 0
+    },
+    "CallNoPoints.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "hold",
+      "title": "语音通话 · 状态：积分不足",
+      "w": 390,
+      "x": 2770,
+      "y": 0
+    },
+    "CallNoPointsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "hold",
+      "title": "语音通话 · 状态：积分不足 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 0
+    },
+    "CallRinging.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "hold",
+      "title": "语音通话 · 状态：呼叫中",
+      "w": 390,
+      "x": 1830,
+      "y": 0
+    },
+    "CallRingingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "hold",
+      "title": "语音通话 · 状态：呼叫中 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 0
+    },
+    "CharComment.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "Character 设置 · 评论互动三档",
+      "w": 390,
+      "x": 1830,
+      "y": 2080
+    },
+    "CharCommentLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "Character 设置 · 评论互动三档 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 2080
+    },
+    "CharDelete.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "Character 设置 · 删除确认",
+      "w": 390,
+      "x": 2770,
+      "y": 2080
+    },
+    "CharDeleteLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "Character 设置 · 删除确认 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 2080
+    },
+    "CharLocked.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "Character 设置 · 付费墙：自动 Story",
+      "w": 390,
+      "x": 2300,
+      "y": 2080
+    },
+    "CharLockedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "Character 设置 · 付费墙：自动 Story · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 2080
+    },
+    "CharPaused.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "Character 设置 · 状态：已暂停",
+      "w": 390,
+      "x": 3240,
+      "y": 2080
+    },
+    "CharPausedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "Character 设置 · 状态：已暂停 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 2080
+    },
+    "CharSettings.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "b7",
+      "title": "Character 设置 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 2080
+    },
+    "CharSettingsLight.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "b7",
+      "title": "Character 设置 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 2080
+    },
+    "CharSettingsMobile.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "b7",
+      "title": "Character 设置 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 2080
+    },
+    "CharSettingsMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "b7",
+      "title": "Character 设置 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 2080
+    },
+    "Chat.dc.html": {
+      "expand": "fill",
+      "h": 800,
+      "page": "b3",
+      "title": "私信 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 1004
+    },
+    "ChatAttach.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 加号面板",
+      "w": 390,
+      "x": 1830,
+      "y": 2008
+    },
+    "ChatAttachLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 加号面板 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 2008
+    },
+    "ChatLight.dc.html": {
+      "expand": "fill",
+      "h": 800,
+      "page": "b3",
+      "title": "私信 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 1004
+    },
+    "ChatMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 1004
+    },
+    "ChatMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 1004
+    },
+    "ChatMsgMenu.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 长按消息菜单",
+      "w": 390,
+      "x": 2300,
+      "y": 2008
+    },
+    "ChatMsgMenuLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 长按消息菜单 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 2008
+    },
+    "ChatNew.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 状态：新对话",
+      "w": 390,
+      "x": 1830,
+      "y": 1004
+    },
+    "ChatNewLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 状态：新对话 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 1004
+    },
+    "ChatPaid.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 消息收费：聊天中",
+      "w": 390,
+      "x": 3710,
+      "y": 1004
+    },
+    "ChatPaidGate.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 消息收费：开始聊天前",
+      "w": 390,
+      "x": 3240,
+      "y": 1004
+    },
+    "ChatPaidGateLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 消息收费：开始聊天前 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 1004
+    },
+    "ChatPaidLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 消息收费：聊天中 · 浅色",
+      "w": 390,
+      "x": 9110,
+      "y": 1004
+    },
+    "ChatPaidNoPoints.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 消息收费：积分不足",
+      "w": 390,
+      "x": 4180,
+      "y": 1004
+    },
+    "ChatPaidNoPointsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 消息收费：积分不足 · 浅色",
+      "w": 390,
+      "x": 9580,
+      "y": 1004
+    },
+    "ChatQuota.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 状态：额度用完",
+      "w": 390,
+      "x": 2770,
+      "y": 1004
+    },
+    "ChatQuotaLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 状态：额度用完 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 1004
+    },
+    "ChatStates.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 状态：消息状态与回执",
+      "w": 390,
+      "x": 2300,
+      "y": 1004
+    },
+    "ChatStatesLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "私信 · 状态：消息状态与回执 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 1004
+    },
+    "Compose.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b6",
+      "title": "发帖 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "ComposeAccount.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 选择发布账号",
+      "w": 390,
+      "x": 2300,
+      "y": 0
+    },
+    "ComposeAccountLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 选择发布账号 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 0
+    },
+    "ComposeEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 状态：空",
+      "w": 390,
+      "x": 1830,
+      "y": 0
+    },
+    "ComposeEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 状态：空 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 0
+    },
+    "ComposeLeave.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 离开时存草稿",
+      "w": 390,
+      "x": 3240,
+      "y": 0
+    },
+    "ComposeLeaveLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 离开时存草稿 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 0
+    },
+    "ComposeLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b6",
+      "title": "发帖 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 0
+    },
+    "ComposeMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    },
+    "ComposeMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 0
+    },
+    "ComposeNsfw.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 状态：标记 NSFW 与定时",
+      "w": 390,
+      "x": 2770,
+      "y": 0
+    },
+    "ComposeNsfwLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 状态：标记 NSFW 与定时 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 0
+    },
+    "ComposeSending.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 状态：AI 审核未通过",
+      "w": 390,
+      "x": 3710,
+      "y": 0
+    },
+    "ComposeSendingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发帖 · 状态：AI 审核未通过 · 浅色",
+      "w": 390,
+      "x": 9110,
+      "y": 0
+    },
+    "Create.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b7",
+      "title": "新建 Character · 人设 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 1020
+    },
+    "Create1.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 基本信息",
+      "w": 390,
+      "x": 1830,
+      "y": 1020
+    },
+    "Create1Light.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 基本信息 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 1020
+    },
+    "Create3.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 形象",
+      "w": 390,
+      "x": 2300,
+      "y": 1020
+    },
+    "Create3Light.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 形象 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 1020
+    },
+    "Create4.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 发布方式",
+      "w": 390,
+      "x": 2770,
+      "y": 1020
+    },
+    "Create4Light.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 发布方式 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 1020
+    },
+    "CreateLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b7",
+      "title": "新建 Character · 人设 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 1020
+    },
+    "CreateMobile.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b7",
+      "title": "新建 Character · 人设 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 1020
+    },
+    "CreateMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b7",
+      "title": "新建 Character · 人设 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 1020
+    },
+    "CreateRejected.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 状态：审核未通过",
+      "w": 390,
+      "x": 4180,
+      "y": 1020
+    },
+    "CreateRejectedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 状态：审核未通过 · 浅色",
+      "w": 390,
+      "x": 9580,
+      "y": 1020
+    },
+    "CreateReview.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 状态：审核中",
+      "w": 390,
+      "x": 3710,
+      "y": 1020
+    },
+    "CreateReviewLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 状态：审核中 · 浅色",
+      "w": 390,
+      "x": 9110,
+      "y": 1020
+    },
+    "CreateTemplate.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 人设模板",
+      "w": 390,
+      "x": 3240,
+      "y": 1020
+    },
+    "CreateTemplateLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "新建 Character · 人设模板 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 1020
+    },
+    "CreatorApply.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "创作者计划 · 申请确认",
+      "w": 390,
+      "x": 2300,
+      "y": 5220
+    },
+    "CreatorApplyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "创作者计划 · 申请确认 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 5220
+    },
+    "CreatorJoined.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "创作者计划 · 已加入（创作者中心）",
+      "w": 390,
+      "x": 3710,
+      "y": 5220
+    },
+    "CreatorJoinedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "创作者计划 · 已加入（创作者中心） · 浅色",
+      "w": 390,
+      "x": 9110,
+      "y": 5220
+    },
+    "CreatorNotEligible.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "创作者计划 · 状态：条件未满足",
+      "w": 390,
+      "x": 1830,
+      "y": 5220
+    },
+    "CreatorNotEligibleLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "创作者计划 · 状态：条件未满足 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 5220
+    },
+    "CreatorPending.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "创作者计划 · 状态：审核中",
+      "w": 390,
+      "x": 2770,
+      "y": 5220
+    },
+    "CreatorPendingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "创作者计划 · 状态：审核中 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 5220
+    },
+    "CreatorProgram.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "page": "b8",
+      "title": "创作者计划 · 介绍与申请 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 5220
+    },
+    "CreatorProgramLight.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "page": "b8",
+      "title": "创作者计划 · 介绍与申请 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 5220
+    },
+    "CreatorProgramMobile.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "page": "b8",
+      "title": "创作者计划 · 介绍与申请 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 5220
+    },
+    "CreatorProgramMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "page": "b8",
+      "title": "创作者计划 · 介绍与申请 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 5220
+    },
+    "CreatorRejected.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "创作者计划 · 状态：未通过",
+      "w": 390,
+      "x": 3240,
+      "y": 5220
+    },
+    "CreatorRejectedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "创作者计划 · 状态：未通过 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 5220
+    },
+    "Dashboard.dc.html": {
+      "expand": "fill",
+      "h": 1120,
+      "page": "b7",
+      "title": "数据面板 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 4360
+    },
+    "DashboardEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "数据面板 · 状态：数据不足",
+      "w": 390,
+      "x": 1830,
+      "y": 4360
+    },
+    "DashboardEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "数据面板 · 状态：数据不足 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 4360
+    },
+    "DashboardLight.dc.html": {
+      "expand": "fill",
+      "h": 1120,
+      "page": "b7",
+      "title": "数据面板 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 4360
+    },
+    "DashboardMobile.dc.html": {
+      "expand": "fill",
+      "h": 1120,
+      "page": "b7",
+      "title": "数据面板 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 4360
+    },
+    "DashboardMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1120,
+      "page": "b7",
+      "title": "数据面板 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 4360
+    },
+    "DataExport.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 导出数据",
+      "w": 390,
+      "x": 4650,
+      "y": 1020
+    },
+    "DataExportLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 导出数据 · 浅色",
+      "w": 390,
+      "x": 11460,
+      "y": 1020
+    },
+    "DataExportPending.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 导出数据：准备中",
+      "w": 390,
+      "x": 5120,
+      "y": 1020
+    },
+    "DataExportPendingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 导出数据：准备中 · 浅色",
+      "w": 390,
+      "x": 11930,
+      "y": 1020
+    },
+    "DeleteAccount.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 删除账号",
+      "w": 390,
+      "x": 6760,
+      "y": 1020
+    },
+    "DeleteAccountLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 删除账号 · 浅色",
+      "w": 390,
+      "x": 12400,
+      "y": 1020
+    },
+    "EditProfile.dc.html": {
+      "expand": "fill",
+      "h": 960,
+      "page": "b2",
+      "title": "编辑资料 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 5920
+    },
+    "EditProfileError.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "编辑资料 · 状态：用户名被占用",
+      "w": 390,
+      "x": 1830,
+      "y": 5920
+    },
+    "EditProfileErrorLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "编辑资料 · 状态：用户名被占用 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 5920
+    },
+    "EditProfileLeave.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "编辑资料 · 未保存离开确认",
+      "w": 390,
+      "x": 2770,
+      "y": 5920
+    },
+    "EditProfileLeaveLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "编辑资料 · 未保存离开确认 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 5920
+    },
+    "EditProfileLight.dc.html": {
+      "expand": "fill",
+      "h": 960,
+      "page": "b2",
+      "title": "编辑资料 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 5920
+    },
+    "EditProfileMobile.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b2",
+      "title": "编辑资料 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 5920
+    },
+    "EditProfileMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b2",
+      "title": "编辑资料 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 5920
+    },
+    "EditProfileSaving.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "编辑资料 · 状态：保存中",
+      "w": 390,
+      "x": 2300,
+      "y": 5920
+    },
+    "EditProfileSavingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "编辑资料 · 状态：保存中 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 5920
+    },
+    "Explore.dc.html": {
+      "expand": "fill",
+      "h": 1180,
+      "page": "b5",
+      "title": "发现 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "ExploreLight.dc.html": {
+      "expand": "fill",
+      "h": 1180,
+      "page": "b5",
+      "title": "发现 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 0
+    },
+    "ExploreLoading.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "发现 · 状态：加载中",
+      "w": 390,
+      "x": 2770,
+      "y": 0
+    },
+    "ExploreLoadingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "发现 · 状态：加载中 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 0
+    },
+    "ExploreMobile.dc.html": {
+      "expand": "fill",
+      "h": 1120,
+      "page": "b5",
+      "title": "发现 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    },
+    "ExploreMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1120,
+      "page": "b5",
+      "title": "发现 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 0
+    },
+    "Follows.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "b2",
+      "title": "粉丝与关注 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 4760
+    },
+    "FollowsEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "粉丝与关注 · 状态：空",
+      "w": 390,
+      "x": 1830,
+      "y": 4760
+    },
+    "FollowsEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "粉丝与关注 · 状态：空 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 4760
+    },
+    "FollowsLight.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "b2",
+      "title": "粉丝与关注 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 4760
+    },
+    "FollowsMobile.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b2",
+      "title": "粉丝与关注 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 4760
+    },
+    "FollowsMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b2",
+      "title": "粉丝与关注 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 4760
+    },
+    "FollowsNoResult.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "粉丝与关注 · 状态：搜索无结果",
+      "w": 390,
+      "x": 2300,
+      "y": 4760
+    },
+    "FollowsNoResultLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "粉丝与关注 · 状态：搜索无结果 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 4760
+    },
+    "ForgotPassword.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "登录 · 状态：验证码错误或过期",
+      "w": 390,
+      "x": 6760,
+      "y": 0
+    },
+    "ForgotPasswordLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "登录 · 状态：验证码错误或过期 · 浅色",
+      "w": 390,
+      "x": 11460,
+      "y": 0
+    },
+    "GroupChat.dc.html": {
+      "expand": "fill",
+      "h": 800,
+      "page": "b3",
+      "title": "群聊 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 2008
+    },
+    "GroupChatLight.dc.html": {
+      "expand": "fill",
+      "h": 800,
+      "page": "b3",
+      "title": "群聊 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 2008
+    },
+    "GroupChatMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "群聊 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 2008
+    },
+    "GroupChatMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "群聊 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 2008
+    },
+    "GroupSettings.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "群聊 · 群设置",
+      "w": 390,
+      "x": 2770,
+      "y": 2008
+    },
+    "GroupSettingsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "群聊 · 群设置 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 2008
+    },
+    "Home.dc.html": {
+      "expand": "fill",
+      "h": 1420,
+      "page": "b1",
+      "title": "首页 · 桌面 · 深色",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "HomeEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b1",
+      "title": "首页 · 状态：关注为空",
+      "w": 390,
+      "x": 2300,
+      "y": 0
+    },
+    "HomeEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b1",
+      "title": "首页 · 状态：关注为空 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 0
+    },
+    "HomeError.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b1",
+      "title": "首页 · 状态：加载失败",
+      "w": 390,
+      "x": 2770,
+      "y": 0
+    },
+    "HomeErrorLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b1",
+      "title": "首页 · 状态：加载失败 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 0
+    },
+    "HomeLight.dc.html": {
+      "expand": "fill",
+      "h": 1420,
+      "page": "b1",
+      "title": "首页 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 0,
+      "y": 1540
+    },
+    "HomeLoading.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b1",
+      "title": "首页 · 状态：加载中",
+      "w": 390,
+      "x": 1830,
+      "y": 0
+    },
+    "HomeLoadingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b1",
+      "title": "首页 · 状态：加载中 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 0
+    },
+    "HomeMobile.dc.html": {
+      "expand": "fill",
+      "h": 1280,
+      "page": "b1",
+      "title": "首页 · 手机 · 深色",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    },
+    "HomeMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1280,
+      "page": "b1",
+      "title": "首页 · 手机 · 浅色",
+      "w": 390,
+      "x": 1360,
+      "y": 1540
+    },
+    "HomeNew.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b1",
+      "title": "首页 · 状态：有新帖 / 离线提示",
+      "w": 390,
+      "x": 3240,
+      "y": 0
+    },
+    "HomeNewLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b1",
+      "title": "首页 · 状态：有新帖 / 离线提示 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 0
+    },
+    "InstallPwa.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "入门 · 添加到主屏幕",
+      "w": 390,
+      "x": 5120,
+      "y": 0
+    },
+    "InstallPwaLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "入门 · 添加到主屏幕 · 浅色",
+      "w": 390,
+      "x": 10990,
+      "y": 0
+    },
+    "Invite.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 邀请奖励",
+      "w": 390,
+      "x": 4180,
+      "y": 1020
+    },
+    "InviteLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 邀请奖励 · 浅色",
+      "w": 390,
+      "x": 10990,
+      "y": 1020
+    },
+    "Light.dc.html": {
+      "h": 1080,
+      "page": "draft",
+      "title": "个人主页 · 浅色",
+      "w": 390,
+      "x": 470,
+      "y": 0
+    },
+    "Login.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b9",
+      "title": "登录（Google 与邮箱验证码） · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "LoginError.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "登录 · 输入邮箱",
+      "w": 390,
+      "x": 1830,
+      "y": 0
+    },
+    "LoginErrorLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "登录 · 输入邮箱 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 0
+    },
+    "LoginLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b9",
+      "title": "登录（Google 与邮箱验证码） · 桌面 · 浅色",
+      "w": 1280,
+      "x": 14130,
+      "y": 0
+    },
+    "LoginMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "登录（Google 与邮箱验证码） · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    },
+    "LoginMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "登录（Google 与邮箱验证码） · 手机 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 0
+    },
+    "Logout.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 退出登录确认",
+      "w": 390,
+      "x": 7700,
+      "y": 1020
+    },
+    "LogoutLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 退出登录确认 · 浅色",
+      "w": 390,
+      "x": 13340,
+      "y": 1020
+    },
+    "Main.dc.html": {
+      "h": 1080,
+      "page": "draft",
+      "title": "个人主页 · 深色",
+      "w": 390,
+      "x": 0,
+      "y": 0
+    },
+    "Messages.dc.html": {
+      "expand": "fill",
+      "h": 800,
+      "page": "b3",
+      "title": "消息列表 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "MessagesEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "消息列表 · 状态：空",
+      "w": 390,
+      "x": 1830,
+      "y": 0
+    },
+    "MessagesEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "消息列表 · 状态：空 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 0
+    },
+    "MessagesError.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "消息列表 · 状态：加载失败",
+      "w": 390,
+      "x": 2770,
+      "y": 0
+    },
+    "MessagesErrorLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "消息列表 · 状态：加载失败 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 0
+    },
+    "MessagesLight.dc.html": {
+      "expand": "fill",
+      "h": 800,
+      "page": "b3",
+      "title": "消息列表 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 0
+    },
+    "MessagesLoading.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "消息列表 · 状态：加载中",
+      "w": 390,
+      "x": 2300,
+      "y": 0
+    },
+    "MessagesLoadingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "消息列表 · 状态：加载中 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 0
+    },
+    "MessagesMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "消息列表 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    },
+    "MessagesMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "消息列表 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 0
+    },
+    "Motion.dc.html": {
+      "expand": "fill",
+      "h": 2180,
+      "page": "motion",
+      "title": "动效",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "MotionLight.dc.html": {
+      "expand": "fill",
+      "h": 2180,
+      "page": "motion",
+      "title": "动效 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 0
+    },
+    "NewChat.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "新建对话 · 选人",
+      "w": 390,
+      "x": 3240,
+      "y": 2008
+    },
+    "NewChatLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "新建对话 · 选人 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 2008
+    },
+    "Notifications.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b4",
+      "title": "通知 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 2008
+    },
+    "NotificationsEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "通知 · 状态：空",
+      "w": 390,
+      "x": 1830,
+      "y": 2008
+    },
+    "NotificationsEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "通知 · 状态：空 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 2008
+    },
+    "NotificationsLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b4",
+      "title": "通知 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 2008
+    },
+    "NotificationsLoading.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "通知 · 状态：加载中",
+      "w": 390,
+      "x": 2300,
+      "y": 2008
+    },
+    "NotificationsLoadingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "通知 · 状态：加载中 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 2008
+    },
+    "NotificationsMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "通知 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 2008
+    },
+    "NotificationsMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "通知 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 2008
+    },
+    "PaidSettings.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "消息收费 · 设置",
+      "w": 390,
+      "x": 3240,
+      "y": 0
+    },
+    "PaidSettingsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b3",
+      "title": "消息收费 · 设置 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 0
+    },
+    "PayMethod.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 选择支付方式",
+      "w": 390,
+      "x": 2770,
+      "y": 0
+    },
+    "PayMethodLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 选择支付方式 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 0
+    },
+    "PickFollows.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "注册 · 推荐关注",
+      "w": 390,
+      "x": 4650,
+      "y": 0
+    },
+    "PickFollowsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "注册 · 推荐关注 · 浅色",
+      "w": 390,
+      "x": 10520,
+      "y": 0
+    },
+    "PickInterests.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "注册 · 选兴趣",
+      "w": 390,
+      "x": 4180,
+      "y": 0
+    },
+    "PickInterestsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "注册 · 选兴趣 · 浅色",
+      "w": 390,
+      "x": 10050,
+      "y": 0
+    },
+    "PickUsername.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "注册 · 选用户名",
+      "w": 390,
+      "x": 3710,
+      "y": 0
+    },
+    "PickUsernameLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "注册 · 选用户名 · 浅色",
+      "w": 390,
+      "x": 9580,
+      "y": 0
+    },
+    "Points.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "积分充值 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 1060
+    },
+    "PointsDone.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "积分 · 状态：充值成功",
+      "w": 390,
+      "x": 2300,
+      "y": 1060
+    },
+    "PointsDoneLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "积分 · 状态：充值成功 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 1060
+    },
+    "PointsLedger.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "积分 · 明细",
+      "w": 390,
+      "x": 1830,
+      "y": 1060
+    },
+    "PointsLedgerEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "积分 · 状态：没有明细",
+      "w": 390,
+      "x": 2770,
+      "y": 1060
+    },
+    "PointsLedgerEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "积分 · 状态：没有明细 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 1060
+    },
+    "PointsLedgerLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "积分 · 明细 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 1060
+    },
+    "PointsLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "积分充值 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 1060
+    },
+    "PointsMobile.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "积分充值 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 1060
+    },
+    "PointsMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "积分充值 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 1060
+    },
+    "Post.dc.html": {
+      "expand": "fill",
+      "h": 1480,
+      "page": "b2",
+      "title": "帖子详情 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 3120
+    },
+    "PostDeleted.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "帖子详情 · 状态：已删除",
+      "w": 390,
+      "x": 2770,
+      "y": 3120
+    },
+    "PostDeletedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "帖子详情 · 状态：已删除 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 3120
+    },
+    "PostLight.dc.html": {
+      "expand": "fill",
+      "h": 1480,
+      "page": "b2",
+      "title": "帖子详情 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 3120
+    },
+    "PostMenu.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "帖子详情 · 更多菜单",
+      "w": 390,
+      "x": 3240,
+      "y": 3120
+    },
+    "PostMenuLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "帖子详情 · 更多菜单 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 3120
+    },
+    "PostMobile.dc.html": {
+      "expand": "fill",
+      "h": 1330,
+      "page": "b2",
+      "title": "帖子详情 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 3120
+    },
+    "PostMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1330,
+      "page": "b2",
+      "title": "帖子详情 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 3120
+    },
+    "PostNoComments.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "帖子详情 · 状态：没有评论",
+      "w": 390,
+      "x": 1830,
+      "y": 3120
+    },
+    "PostNoCommentsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "帖子详情 · 状态：没有评论 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 3120
+    },
+    "PostReplying.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "帖子详情 · 状态：正在回复",
+      "w": 390,
+      "x": 2300,
+      "y": 3120
+    },
+    "PostReplyingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "帖子详情 · 状态：正在回复 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 3120
+    },
+    "Profile.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "page": "b2",
+      "title": "Character 主页 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "ProfileBlocked.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "主页 · 状态：已拉黑",
+      "w": 390,
+      "x": 3710,
+      "y": 0
+    },
+    "ProfileBlockedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "主页 · 状态：已拉黑 · 浅色",
+      "w": 390,
+      "x": 9110,
+      "y": 0
+    },
+    "ProfileEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "主页 · 状态：没有内容",
+      "w": 390,
+      "x": 2770,
+      "y": 0
+    },
+    "ProfileEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "主页 · 状态：没有内容 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 0
+    },
+    "ProfileFollowing.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "Character 主页 · 状态：已关注",
+      "w": 390,
+      "x": 1830,
+      "y": 0
+    },
+    "ProfileFollowingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "Character 主页 · 状态：已关注 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 0
+    },
+    "ProfileLight.dc.html": {
+      "expand": "fill",
+      "h": 1500,
+      "page": "b2",
+      "title": "Character 主页 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 0
+    },
+    "ProfileMenu.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "主页 · 更多菜单",
+      "w": 390,
+      "x": 4180,
+      "y": 0
+    },
+    "ProfileMenuLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "主页 · 更多菜单 · 浅色",
+      "w": 390,
+      "x": 9580,
+      "y": 0
+    },
+    "ProfileMobile.dc.html": {
+      "expand": "fill",
+      "h": 1190,
+      "page": "b2",
+      "title": "Character 主页 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    },
+    "ProfileMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1190,
+      "page": "b2",
+      "title": "Character 主页 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 0
+    },
+    "ProfileNsfw.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "主页 · 状态：NSFW 账号确认",
+      "w": 390,
+      "x": 3240,
+      "y": 0
+    },
+    "ProfileNsfwLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "主页 · 状态：NSFW 账号确认 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 0
+    },
+    "ProfilePrivate.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "主页 · 状态：私密账号",
+      "w": 390,
+      "x": 2300,
+      "y": 0
+    },
+    "ProfilePrivateLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "主页 · 状态：私密账号 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 0
+    },
+    "ProfileSelf.dc.html": {
+      "expand": "fill",
+      "h": 1300,
+      "page": "b2",
+      "title": "我的主页 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 1660
+    },
+    "ProfileSelfLight.dc.html": {
+      "expand": "fill",
+      "h": 1300,
+      "page": "b2",
+      "title": "我的主页 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 1660
+    },
+    "ProfileSelfMobile.dc.html": {
+      "expand": "fill",
+      "h": 1080,
+      "page": "b2",
+      "title": "我的主页 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 1660
+    },
+    "ProfileSelfMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1080,
+      "page": "b2",
+      "title": "我的主页 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 1660
+    },
+    "Queue.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b7",
+      "title": "内容队列 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 3340
+    },
+    "QueueEdit.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "内容队列 · 修改一条",
+      "w": 390,
+      "x": 2300,
+      "y": 3340
+    },
+    "QueueEditLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "内容队列 · 修改一条 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 3340
+    },
+    "QueueEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "内容队列 · 状态：空",
+      "w": 390,
+      "x": 1830,
+      "y": 3340
+    },
+    "QueueEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "内容队列 · 状态：空 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 3340
+    },
+    "QueueLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b7",
+      "title": "内容队列 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 3340
+    },
+    "QueueMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "内容队列 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 3340
+    },
+    "QueueMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "内容队列 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 3340
+    },
+    "QueueScheduled.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "内容队列 · 已排期",
+      "w": 390,
+      "x": 2770,
+      "y": 3340
+    },
+    "QueueScheduledLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "内容队列 · 已排期 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 3340
+    },
+    "Report.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "举报 · 选择原因",
+      "w": 390,
+      "x": 3710,
+      "y": 3120
+    },
+    "ReportLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "举报 · 选择原因 · 浅色",
+      "w": 390,
+      "x": 9110,
+      "y": 3120
+    },
+    "SearchCharacters.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "搜索结果 · Character 标签",
+      "w": 390,
+      "x": 2300,
+      "y": 1340
+    },
+    "SearchCharactersLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "搜索结果 · Character 标签 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 1340
+    },
+    "SearchNoResult.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "搜索结果 · 状态：无结果",
+      "w": 390,
+      "x": 1830,
+      "y": 1340
+    },
+    "SearchNoResultLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "搜索结果 · 状态：无结果 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 1340
+    },
+    "SearchRecent.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "搜索 · 状态：聚焦未输入",
+      "w": 390,
+      "x": 1830,
+      "y": 0
+    },
+    "SearchRecentLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "搜索 · 状态：聚焦未输入 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 0
+    },
+    "SearchResults.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "b5",
+      "title": "搜索结果 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 1340
+    },
+    "SearchResultsLight.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "b5",
+      "title": "搜索结果 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 1340
+    },
+    "SearchResultsMobile.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "b5",
+      "title": "搜索结果 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 1340
+    },
+    "SearchResultsMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "b5",
+      "title": "搜索结果 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 1340
+    },
+    "SearchTyping.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "搜索 · 状态：输入中的建议",
+      "w": 390,
+      "x": 2300,
+      "y": 0
+    },
+    "SearchTypingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "搜索 · 状态：输入中的建议 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 0
+    },
+    "SetAccount.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 账号",
+      "w": 390,
+      "x": 1830,
+      "y": 1020
+    },
+    "SetAccountLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 账号 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 1020
+    },
+    "SetContent.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 内容偏好（NSFW）",
+      "w": 390,
+      "x": 3240,
+      "y": 1020
+    },
+    "SetContentLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 内容偏好（NSFW） · 浅色",
+      "w": 390,
+      "x": 10050,
+      "y": 1020
+    },
+    "SetLanguage.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 语言",
+      "w": 390,
+      "x": 3710,
+      "y": 1020
+    },
+    "SetLanguageLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 语言 · 浅色",
+      "w": 390,
+      "x": 10520,
+      "y": 1020
+    },
+    "SetNotif.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 通知",
+      "w": 390,
+      "x": 2770,
+      "y": 1020
+    },
+    "SetNotifLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 通知 · 浅色",
+      "w": 390,
+      "x": 9580,
+      "y": 1020
+    },
+    "SetPrivacy.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 隐私",
+      "w": 390,
+      "x": 2300,
+      "y": 1020
+    },
+    "SetPrivacyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "设置 · 隐私 · 浅色",
+      "w": 390,
+      "x": 9110,
+      "y": 1020
+    },
+    "Settings.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "b9",
+      "title": "设置 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 1020
+    },
+    "SettingsLight.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "b9",
+      "title": "设置 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 14130,
+      "y": 1020
+    },
+    "SettingsMobile.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "b9",
+      "title": "设置 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 1020
+    },
+    "SettingsMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "b9",
+      "title": "设置 · 手机 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 1020
+    },
+    "Share.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "分享面板",
+      "w": 390,
+      "x": 4180,
+      "y": 3120
+    },
+    "ShareLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b2",
+      "title": "分享面板 · 浅色",
+      "w": 390,
+      "x": 9580,
+      "y": 3120
+    },
+    "Signup.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "登录 · 输入邮箱验证码",
+      "w": 390,
+      "x": 2300,
+      "y": 0
+    },
+    "SignupLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "登录 · 输入邮箱验证码 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 0
+    },
+    "SkAdminDash.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 后台 · 数据看板",
+      "w": 1440,
+      "x": 1520,
+      "y": 13200
+    },
+    "SkAdminDashLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 后台 · 数据看板 · 浅色",
+      "w": 1440,
+      "x": 6920,
+      "y": 13200
+    },
+    "SkAdminTable.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 后台 · 列表页",
+      "w": 1440,
+      "x": 0,
+      "y": 13200
+    },
+    "SkAdminTableLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 后台 · 列表页 · 浅色",
+      "w": 1440,
+      "x": 5400,
+      "y": 13200
+    },
+    "SkBoost.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 买热度（投放中） · 桌面与手机",
+      "w": 1750,
+      "x": 1900,
+      "y": 11000
+    },
+    "SkBoostLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 买热度（投放中） · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 7300,
+      "y": 11000
+    },
+    "SkCharSettings.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "sk",
+      "title": "骨架 · Character 设置 · 桌面与手机",
+      "w": 1750,
+      "x": 1900,
+      "y": 7700
+    },
+    "SkCharSettingsLight.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "sk",
+      "title": "骨架 · Character 设置 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 7300,
+      "y": 7700
+    },
+    "SkChat.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "sk",
+      "title": "骨架 · 私信与群聊 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 3300
+    },
+    "SkChatLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "sk",
+      "title": "骨架 · 私信与群聊 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 3300
+    },
+    "SkDashboard.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "sk",
+      "title": "骨架 · 数据面板 · 桌面与手机",
+      "w": 1750,
+      "x": 1900,
+      "y": 8800
+    },
+    "SkDashboardLight.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "sk",
+      "title": "骨架 · 数据面板 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 7300,
+      "y": 8800
+    },
+    "SkEdit.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "sk",
+      "title": "骨架 · 编辑资料 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 2200
+    },
+    "SkEditLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "sk",
+      "title": "骨架 · 编辑资料 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 2200
+    },
+    "SkExplore.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "sk",
+      "title": "骨架 · 发现 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 5500
+    },
+    "SkExploreLight.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "sk",
+      "title": "骨架 · 发现 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 5500
+    },
+    "SkFollows.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "sk",
+      "title": "骨架 · 粉丝与关注 · 桌面与手机",
+      "w": 1750,
+      "x": 1900,
+      "y": 1100
+    },
+    "SkFollowsLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "sk",
+      "title": "骨架 · 粉丝与关注 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 7300,
+      "y": 1100
+    },
+    "SkHome.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "sk",
+      "title": "骨架 · 首页 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 0
+    },
+    "SkHomeLight.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "sk",
+      "title": "骨架 · 首页 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 0
+    },
+    "SkLibrary.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "sk",
+      "title": "骨架 · AI 图片 · 素材库 · 桌面与手机",
+      "w": 1750,
+      "x": 1900,
+      "y": 12100
+    },
+    "SkLibraryLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "sk",
+      "title": "骨架 · AI 图片 · 素材库 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 7300,
+      "y": 12100
+    },
+    "SkMessages.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "sk",
+      "title": "骨架 · 消息列表 · 桌面与手机",
+      "w": 1750,
+      "x": 1900,
+      "y": 2200
+    },
+    "SkMessagesLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "sk",
+      "title": "骨架 · 消息列表 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 7300,
+      "y": 2200
+    },
+    "SkNotif.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 通知 · 桌面与手机",
+      "w": 1750,
+      "x": 1900,
+      "y": 4400
+    },
+    "SkNotifLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 通知 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 7300,
+      "y": 4400
+    },
+    "SkPoints.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 积分 · 桌面与手机",
+      "w": 1750,
+      "x": 1900,
+      "y": 9900
+    },
+    "SkPointsLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 积分 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 7300,
+      "y": 9900
+    },
+    "SkPost.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "sk",
+      "title": "骨架 · 帖子详情 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 1100
+    },
+    "SkPostLight.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "sk",
+      "title": "骨架 · 帖子详情 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 1100
+    },
+    "SkProfile.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "sk",
+      "title": "骨架 · 主页（真人与 Character 相同） · 桌面与手机",
+      "w": 1750,
+      "x": 1900,
+      "y": 0
+    },
+    "SkProfileLight.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "sk",
+      "title": "骨架 · 主页（真人与 Character 相同） · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 7300,
+      "y": 0
+    },
+    "SkQueue.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 内容队列 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 8800
+    },
+    "SkQueueLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 内容队列 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 8800
+    },
+    "SkSearch.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "sk",
+      "title": "骨架 · 搜索结果 · 桌面与手机",
+      "w": 1750,
+      "x": 1900,
+      "y": 5500
+    },
+    "SkSearchLight.dc.html": {
+      "expand": "fill",
+      "h": 1100,
+      "page": "sk",
+      "title": "骨架 · 搜索结果 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 7300,
+      "y": 5500
+    },
+    "SkSettings.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "sk",
+      "title": "骨架 · 设置 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 12100
+    },
+    "SkSettingsLight.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "sk",
+      "title": "骨架 · 设置 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 12100
+    },
+    "SkStory.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "sk",
+      "title": "骨架 · Story 查看器 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 4400
+    },
+    "SkStoryLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "sk",
+      "title": "骨架 · Story 查看器 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 4400
+    },
+    "SkStudio.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "sk",
+      "title": "骨架 · 工坊 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 7700
+    },
+    "SkStudioLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "sk",
+      "title": "骨架 · 工坊 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 7700
+    },
+    "SkSubscribe.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 订阅 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 9900
+    },
+    "SkSubscribeLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 订阅 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 9900
+    },
+    "SkTopic.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "sk",
+      "title": "骨架 · 话题页 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 6600
+    },
+    "SkTopicLight.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "sk",
+      "title": "骨架 · 话题页 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 6600
+    },
+    "SkTrending.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 热门榜单 · 桌面与手机",
+      "w": 1750,
+      "x": 1900,
+      "y": 6600
+    },
+    "SkTrendingLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "sk",
+      "title": "骨架 · 热门榜单 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 7300,
+      "y": 6600
+    },
+    "SkWallet.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "sk",
+      "title": "骨架 · 钱包 · 桌面与手机",
+      "w": 1750,
+      "x": 0,
+      "y": 11000
+    },
+    "SkWalletLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "sk",
+      "title": "骨架 · 钱包 · 桌面与手机 · 浅色",
+      "w": 1750,
+      "x": 5400,
+      "y": 11000
+    },
+    "Story.dc.html": {
+      "expand": "fill",
+      "h": 800,
+      "page": "b4",
+      "title": "Story 查看器 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 1004
+    },
+    "StoryCompose.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b6",
+      "title": "发 Story · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 1020
+    },
+    "StoryComposeLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b6",
+      "title": "发 Story · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 1020
+    },
+    "StoryComposeMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发 Story · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 1020
+    },
+    "StoryComposeMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发 Story · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 1020
+    },
+    "StoryLight.dc.html": {
+      "expand": "fill",
+      "h": 800,
+      "page": "b4",
+      "title": "Story 查看器 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 1004
+    },
+    "StoryLimit.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "Story · 付费墙：每日上限",
+      "w": 390,
+      "x": 3240,
+      "y": 1004
+    },
+    "StoryLimitCompose.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发 Story · 付费墙：今日上限",
+      "w": 390,
+      "x": 2770,
+      "y": 1020
+    },
+    "StoryLimitComposeLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发 Story · 付费墙：今日上限 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 1020
+    },
+    "StoryLimitLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "Story · 付费墙：每日上限 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 1004
+    },
+    "StoryMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "Story 查看器 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 1004
+    },
+    "StoryMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "Story 查看器 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 1004
+    },
+    "StoryNsfw.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "Story · 状态：NSFW 遮罩",
+      "w": 390,
+      "x": 2770,
+      "y": 1004
+    },
+    "StoryNsfwLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "Story · 状态：NSFW 遮罩 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 1004
+    },
+    "StoryOwn.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "Story · 自己的 Story",
+      "w": 390,
+      "x": 1830,
+      "y": 1004
+    },
+    "StoryOwnLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "Story · 自己的 Story · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 1004
+    },
+    "StoryPick.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发 Story · 选择素材",
+      "w": 390,
+      "x": 1830,
+      "y": 1020
+    },
+    "StoryPickLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发 Story · 选择素材 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 1020
+    },
+    "StoryText.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发 Story · 添加文字",
+      "w": 390,
+      "x": 2300,
+      "y": 1020
+    },
+    "StoryTextLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b6",
+      "title": "发 Story · 添加文字 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 1020
+    },
+    "StoryViewers.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "Story · 谁看过",
+      "w": 390,
+      "x": 2300,
+      "y": 1004
+    },
+    "StoryViewersLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b4",
+      "title": "Story · 谁看过 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 1004
+    },
+    "Studio.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b7",
+      "title": "工坊 · Character 列表 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "StudioEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "工坊 · 状态：还没有 Character",
+      "w": 390,
+      "x": 1830,
+      "y": 0
+    },
+    "StudioEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "工坊 · 状态：还没有 Character · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 0
+    },
+    "StudioLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b7",
+      "title": "工坊 · Character 列表 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 0
+    },
+    "StudioLoading.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "工坊 · 状态：加载中",
+      "w": 390,
+      "x": 2770,
+      "y": 0
+    },
+    "StudioLoadingLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "工坊 · 状态：加载中 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 0
+    },
+    "StudioMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "工坊 · Character 列表 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    },
+    "StudioMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "工坊 · Character 列表 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 0
+    },
+    "StudioSlotLimit.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "工坊 · 付费墙：名额已满",
+      "w": 390,
+      "x": 2300,
+      "y": 0
+    },
+    "StudioSlotLimitLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b7",
+      "title": "工坊 · 付费墙：名额已满 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 0
+    },
+    "Subscribe.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "订阅 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "SubscribeCancel.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 取消确认",
+      "w": 390,
+      "x": 4650,
+      "y": 0
+    },
+    "SubscribeCancelLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 取消确认 · 浅色",
+      "w": 390,
+      "x": 10050,
+      "y": 0
+    },
+    "SubscribeCompare.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 档位对比",
+      "w": 390,
+      "x": 2300,
+      "y": 0
+    },
+    "SubscribeCompareLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 档位对比 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 0
+    },
+    "SubscribeDone.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 状态：成功",
+      "w": 390,
+      "x": 3240,
+      "y": 0
+    },
+    "SubscribeDoneLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 状态：成功 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 0
+    },
+    "SubscribeFailed.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 状态：支付失败",
+      "w": 390,
+      "x": 3710,
+      "y": 0
+    },
+    "SubscribeFailedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 状态：支付失败 · 浅色",
+      "w": 390,
+      "x": 9110,
+      "y": 0
+    },
+    "SubscribeLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "订阅 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 0
+    },
+    "SubscribeMine.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 已订阅的管理页",
+      "w": 390,
+      "x": 4180,
+      "y": 0
+    },
+    "SubscribeMineLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 已订阅的管理页 · 浅色",
+      "w": 390,
+      "x": 9580,
+      "y": 0
+    },
+    "SubscribeMobile.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "订阅 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    },
+    "SubscribeMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b8",
+      "title": "订阅 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 0
+    },
+    "SubscribeYear.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 按年",
+      "w": 390,
+      "x": 1830,
+      "y": 0
+    },
+    "SubscribeYearLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "订阅 · 按年 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 0
+    },
+    "SwitchAccount.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "切换账号",
+      "w": 390,
+      "x": 7230,
+      "y": 1020
+    },
+    "SwitchAccountLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b9",
+      "title": "切换账号 · 浅色",
+      "w": 390,
+      "x": 12870,
+      "y": 1020
+    },
+    "Tip.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b8",
+      "title": "打赏 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 3140
+    },
+    "TipDone.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "打赏 · 状态：成功提示",
+      "w": 390,
+      "x": 1830,
+      "y": 3140
+    },
+    "TipDoneLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "打赏 · 状态：成功提示 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 3140
+    },
+    "TipLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b8",
+      "title": "打赏 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 3140
+    },
+    "TipMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "打赏 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 3140
+    },
+    "TipMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "打赏 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 3140
+    },
+    "TipNoPoints.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "打赏 · 状态：积分不足",
+      "w": 390,
+      "x": 2300,
+      "y": 3140
+    },
+    "TipNoPointsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "打赏 · 状态：积分不足 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 3140
+    },
+    "Topic.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "b5",
+      "title": "话题页 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 2600
+    },
+    "TopicEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "话题页 · 状态：还没有帖子",
+      "w": 390,
+      "x": 1830,
+      "y": 2600
+    },
+    "TopicEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "话题页 · 状态：还没有帖子 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 2600
+    },
+    "TopicLight.dc.html": {
+      "expand": "fill",
+      "h": 1000,
+      "page": "b5",
+      "title": "话题页 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 2600
+    },
+    "TopicMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "话题页 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 2600
+    },
+    "TopicMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "话题页 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 2600
+    },
+    "Trending.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b5",
+      "title": "热门榜单 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 3760
+    },
+    "TrendingLight.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "page": "b5",
+      "title": "热门榜单 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 3760
+    },
+    "TrendingMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "热门榜单 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 3760
+    },
+    "TrendingMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b5",
+      "title": "热门榜单 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 3760
+    },
+    "Wallet.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b8",
+      "title": "钱包与提现 · 桌面",
+      "w": 1280,
+      "x": 0,
+      "y": 2120
+    },
+    "WalletEmpty.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "钱包 · 状态：还没有收入",
+      "w": 390,
+      "x": 3240,
+      "y": 2120
+    },
+    "WalletEmptyLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "钱包 · 状态：还没有收入 · 浅色",
+      "w": 390,
+      "x": 8640,
+      "y": 2120
+    },
+    "WalletLight.dc.html": {
+      "expand": "fill",
+      "h": 860,
+      "page": "b8",
+      "title": "钱包与提现 · 桌面 · 浅色",
+      "w": 1280,
+      "x": 5400,
+      "y": 2120
+    },
+    "WalletLocked.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "钱包 · 状态：未加入创作者计划",
+      "w": 390,
+      "x": 2770,
+      "y": 2120
+    },
+    "WalletLockedLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "钱包 · 状态：未加入创作者计划 · 浅色",
+      "w": 390,
+      "x": 8170,
+      "y": 2120
+    },
+    "WalletMobile.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "钱包与提现 · 手机",
+      "w": 390,
+      "x": 1360,
+      "y": 2120
+    },
+    "WalletMobileLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "钱包与提现 · 手机 · 浅色",
+      "w": 390,
+      "x": 6760,
+      "y": 2120
+    },
+    "Withdraw.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "钱包 · 提现表单",
+      "w": 390,
+      "x": 1830,
+      "y": 2120
+    },
+    "WithdrawLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "钱包 · 提现表单 · 浅色",
+      "w": 390,
+      "x": 7230,
+      "y": 2120
+    },
+    "WithdrawRecords.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "钱包 · 提现记录",
+      "w": 390,
+      "x": 2300,
+      "y": 2120
+    },
+    "WithdrawRecordsLight.dc.html": {
+      "expand": "fill",
+      "h": 844,
+      "page": "b8",
+      "title": "钱包 · 提现记录 · 浅色",
+      "w": 390,
+      "x": 7700,
+      "y": 2120
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-12-14T09:00:00Z",
+    "v": 1
+  },
+  "designSystems": [
+    {
+      "artifact": "https://claude.ai/artifact/CtUTbPkCnWBiFR1wiZTCHJ",
+      "copiedAt": "2026-12-14T07:42:04Z",
+      "namespace": "socialui",
+      "title": "社交平台设计规范",
+      "version": "1797234119-e833"
+    }
+  ],
+  "launch": {
+    "page": "b1",
+    "view": "canvas"
+  },
+  "notes": {
+    "n1": {
+      "page": "draft",
+      "text": "暗色、内容优先。Character 的主页与真人账号完全同构，区别只有两处：名字旁的 AI 标记，和资料行里的“由 @创建者 创建”。强调色是淡蓝，只用在 Story 光环未看的段和“由 @创建者 创建”的链接上。未读提示用红点。灰色块是图片的占位。",
+      "w": 320,
+      "x": 940,
+      "y": 0
+    },
+    "n2": {
+      "page": "b1",
+      "text": "自适应规则：同一份页面按宽度切换三种框架。\n小于 700：单栏，顶栏加底部导航。\n700 到 1160：左侧只有图标的导航栏，加 600 宽的内容栏。\n1160 以上：左侧带文字的导航栏、600 宽的内容栏、右侧栏（搜索、推荐关注、热门话题）。\n内容栏最宽 600，图片在栏内通栏。桌面和手机两张画板是同一份代码，只是画板宽度不同；全窗口打开后拖动宽度可以看到切换。",
+      "w": 360,
+      "x": 1830,
+      "y": 0
+    }
+  },
+  "order": [
+    "Home.dc.html",
+    "HomeMobile.dc.html",
+    "HomeLight.dc.html",
+    "HomeMobileLight.dc.html",
+    "Main.dc.html",
+    "Light.dc.html",
+    "Profile.dc.html",
+    "ProfileMobile.dc.html",
+    "ProfileSelf.dc.html",
+    "ProfileSelfMobile.dc.html",
+    "Post.dc.html",
+    "PostMobile.dc.html",
+    "Follows.dc.html",
+    "FollowsMobile.dc.html",
+    "EditProfile.dc.html",
+    "EditProfileMobile.dc.html",
+    "HomeLoading.dc.html",
+    "HomeEmpty.dc.html",
+    "HomeError.dc.html",
+    "HomeNew.dc.html",
+    "ProfileFollowing.dc.html",
+    "ProfilePrivate.dc.html",
+    "ProfileEmpty.dc.html",
+    "ProfileNsfw.dc.html",
+    "ProfileBlocked.dc.html",
+    "ProfileMenu.dc.html",
+    "PostNoComments.dc.html",
+    "PostReplying.dc.html",
+    "PostDeleted.dc.html",
+    "PostMenu.dc.html",
+    "Report.dc.html",
+    "Share.dc.html",
+    "FollowsEmpty.dc.html",
+    "FollowsNoResult.dc.html",
+    "EditProfileError.dc.html",
+    "EditProfileSaving.dc.html",
+    "EditProfileLeave.dc.html",
+    "Messages.dc.html",
+    "MessagesMobile.dc.html",
+    "Chat.dc.html",
+    "ChatMobile.dc.html",
+    "GroupChat.dc.html",
+    "GroupChatMobile.dc.html",
+    "Call.dc.html",
+    "CallMobile.dc.html",
+    "MessagesEmpty.dc.html",
+    "MessagesLoading.dc.html",
+    "MessagesError.dc.html",
+    "ChatNew.dc.html",
+    "ChatStates.dc.html",
+    "ChatQuota.dc.html",
+    "CallRinging.dc.html",
+    "CallMuted.dc.html",
+    "CallNoPoints.dc.html",
+    "ChatPaidGate.dc.html",
+    "ChatPaid.dc.html",
+    "ChatPaidNoPoints.dc.html",
+    "PaidSettings.dc.html",
+    "ChatAttach.dc.html",
+    "ChatMsgMenu.dc.html",
+    "GroupSettings.dc.html",
+    "NewChat.dc.html",
+    "Story.dc.html",
+    "StoryMobile.dc.html",
+    "StoryOwn.dc.html",
+    "StoryViewers.dc.html",
+    "StoryNsfw.dc.html",
+    "StoryLimit.dc.html",
+    "Notifications.dc.html",
+    "NotificationsMobile.dc.html",
+    "NotificationsEmpty.dc.html",
+    "NotificationsLoading.dc.html",
+    "Explore.dc.html",
+    "ExploreMobile.dc.html",
+    "SearchRecent.dc.html",
+    "SearchTyping.dc.html",
+    "ExploreLoading.dc.html",
+    "SearchResults.dc.html",
+    "SearchResultsMobile.dc.html",
+    "SearchNoResult.dc.html",
+    "SearchCharacters.dc.html",
+    "Topic.dc.html",
+    "TopicMobile.dc.html",
+    "TopicEmpty.dc.html",
+    "Trending.dc.html",
+    "TrendingMobile.dc.html",
+    "Compose.dc.html",
+    "ComposeMobile.dc.html",
+    "ComposeEmpty.dc.html",
+    "ComposeAccount.dc.html",
+    "ComposeNsfw.dc.html",
+    "ComposeLeave.dc.html",
+    "ComposeSending.dc.html",
+    "StoryCompose.dc.html",
+    "StoryComposeMobile.dc.html",
+    "StoryPick.dc.html",
+    "StoryText.dc.html",
+    "StoryLimitCompose.dc.html",
+    "AiImage.dc.html",
+    "AiImageMobile.dc.html",
+    "AiImageEmpty.dc.html",
+    "AiImageLoading.dc.html",
+    "AiImageResult.dc.html",
+    "AiLibrary.dc.html",
+    "AiImageNoPoints.dc.html",
+    "Studio.dc.html",
+    "StudioMobile.dc.html",
+    "StudioEmpty.dc.html",
+    "StudioSlotLimit.dc.html",
+    "StudioLoading.dc.html",
+    "Create.dc.html",
+    "CreateMobile.dc.html",
+    "Create1.dc.html",
+    "Create3.dc.html",
+    "Create4.dc.html",
+    "CreateTemplate.dc.html",
+    "CreateReview.dc.html",
+    "CreateRejected.dc.html",
+    "CharSettings.dc.html",
+    "CharSettingsMobile.dc.html",
+    "CharComment.dc.html",
+    "CharLocked.dc.html",
+    "CharDelete.dc.html",
+    "CharPaused.dc.html",
+    "Queue.dc.html",
+    "QueueMobile.dc.html",
+    "QueueEmpty.dc.html",
+    "QueueEdit.dc.html",
+    "QueueScheduled.dc.html",
+    "Dashboard.dc.html",
+    "DashboardMobile.dc.html",
+    "DashboardEmpty.dc.html",
+    "Subscribe.dc.html",
+    "SubscribeMobile.dc.html",
+    "SubscribeYear.dc.html",
+    "SubscribeCompare.dc.html",
+    "PayMethod.dc.html",
+    "SubscribeDone.dc.html",
+    "SubscribeFailed.dc.html",
+    "SubscribeMine.dc.html",
+    "SubscribeCancel.dc.html",
+    "Points.dc.html",
+    "PointsMobile.dc.html",
+    "PointsLedger.dc.html",
+    "PointsDone.dc.html",
+    "PointsLedgerEmpty.dc.html",
+    "Wallet.dc.html",
+    "WalletMobile.dc.html",
+    "Withdraw.dc.html",
+    "WithdrawRecords.dc.html",
+    "WalletLocked.dc.html",
+    "WalletEmpty.dc.html",
+    "Tip.dc.html",
+    "TipMobile.dc.html",
+    "TipDone.dc.html",
+    "TipNoPoints.dc.html",
+    "Boost.dc.html",
+    "BoostMobile.dc.html",
+    "BoostRunning.dc.html",
+    "BoostDone.dc.html",
+    "BoostRejected.dc.html",
+    "Login.dc.html",
+    "LoginMobile.dc.html",
+    "LoginError.dc.html",
+    "Signup.dc.html",
+    "Birthday.dc.html",
+    "BirthdayBlocked.dc.html",
+    "PickUsername.dc.html",
+    "PickInterests.dc.html",
+    "PickFollows.dc.html",
+    "InstallPwa.dc.html",
+    "ForgotPassword.dc.html",
+    "Settings.dc.html",
+    "SettingsMobile.dc.html",
+    "SetAccount.dc.html",
+    "SetPrivacy.dc.html",
+    "SetNotif.dc.html",
+    "SetContent.dc.html",
+    "SetLanguage.dc.html",
+    "Invite.dc.html",
+    "DataExport.dc.html",
+    "DataExportPending.dc.html",
+    "DeleteAccount.dc.html",
+    "SwitchAccount.dc.html",
+    "Logout.dc.html",
+    "AdminDashboard.dc.html",
+    "AdminUsers.dc.html",
+    "AdminCharacters.dc.html",
+    "AdminContent.dc.html",
+    "AdminModeration.dc.html",
+    "AdminOrders.dc.html",
+    "AdminPricing.dc.html",
+    "AdminPayouts.dc.html",
+    "AdminBoost.dc.html",
+    "AdminModels.dc.html",
+    "AdminSystem.dc.html",
+    "ProfileLight.dc.html",
+    "ProfileMobileLight.dc.html",
+    "ProfileSelfLight.dc.html",
+    "ProfileSelfMobileLight.dc.html",
+    "PostLight.dc.html",
+    "PostMobileLight.dc.html",
+    "FollowsLight.dc.html",
+    "FollowsMobileLight.dc.html",
+    "EditProfileLight.dc.html",
+    "EditProfileMobileLight.dc.html",
+    "HomeLoadingLight.dc.html",
+    "HomeEmptyLight.dc.html",
+    "HomeErrorLight.dc.html",
+    "HomeNewLight.dc.html",
+    "ProfileFollowingLight.dc.html",
+    "ProfilePrivateLight.dc.html",
+    "ProfileEmptyLight.dc.html",
+    "ProfileNsfwLight.dc.html",
+    "ProfileBlockedLight.dc.html",
+    "ProfileMenuLight.dc.html",
+    "PostNoCommentsLight.dc.html",
+    "PostReplyingLight.dc.html",
+    "PostDeletedLight.dc.html",
+    "PostMenuLight.dc.html",
+    "ReportLight.dc.html",
+    "ShareLight.dc.html",
+    "FollowsEmptyLight.dc.html",
+    "FollowsNoResultLight.dc.html",
+    "EditProfileErrorLight.dc.html",
+    "EditProfileSavingLight.dc.html",
+    "EditProfileLeaveLight.dc.html",
+    "MessagesLight.dc.html",
+    "MessagesMobileLight.dc.html",
+    "ChatLight.dc.html",
+    "ChatMobileLight.dc.html",
+    "GroupChatLight.dc.html",
+    "GroupChatMobileLight.dc.html",
+    "CallLight.dc.html",
+    "CallMobileLight.dc.html",
+    "MessagesEmptyLight.dc.html",
+    "MessagesLoadingLight.dc.html",
+    "MessagesErrorLight.dc.html",
+    "ChatNewLight.dc.html",
+    "ChatStatesLight.dc.html",
+    "ChatQuotaLight.dc.html",
+    "CallRingingLight.dc.html",
+    "CallMutedLight.dc.html",
+    "CallNoPointsLight.dc.html",
+    "ChatPaidGateLight.dc.html",
+    "ChatPaidLight.dc.html",
+    "ChatPaidNoPointsLight.dc.html",
+    "PaidSettingsLight.dc.html",
+    "ChatAttachLight.dc.html",
+    "ChatMsgMenuLight.dc.html",
+    "GroupSettingsLight.dc.html",
+    "NewChatLight.dc.html",
+    "StoryLight.dc.html",
+    "StoryMobileLight.dc.html",
+    "StoryOwnLight.dc.html",
+    "StoryViewersLight.dc.html",
+    "StoryNsfwLight.dc.html",
+    "StoryLimitLight.dc.html",
+    "NotificationsLight.dc.html",
+    "NotificationsMobileLight.dc.html",
+    "NotificationsEmptyLight.dc.html",
+    "NotificationsLoadingLight.dc.html",
+    "ExploreLight.dc.html",
+    "ExploreMobileLight.dc.html",
+    "SearchRecentLight.dc.html",
+    "SearchTypingLight.dc.html",
+    "ExploreLoadingLight.dc.html",
+    "SearchResultsLight.dc.html",
+    "SearchResultsMobileLight.dc.html",
+    "SearchNoResultLight.dc.html",
+    "SearchCharactersLight.dc.html",
+    "TopicLight.dc.html",
+    "TopicMobileLight.dc.html",
+    "TopicEmptyLight.dc.html",
+    "TrendingLight.dc.html",
+    "TrendingMobileLight.dc.html",
+    "ComposeLight.dc.html",
+    "ComposeMobileLight.dc.html",
+    "ComposeEmptyLight.dc.html",
+    "ComposeAccountLight.dc.html",
+    "ComposeNsfwLight.dc.html",
+    "ComposeLeaveLight.dc.html",
+    "ComposeSendingLight.dc.html",
+    "StoryComposeLight.dc.html",
+    "StoryComposeMobileLight.dc.html",
+    "StoryPickLight.dc.html",
+    "StoryTextLight.dc.html",
+    "StoryLimitComposeLight.dc.html",
+    "AiImageLight.dc.html",
+    "AiImageMobileLight.dc.html",
+    "AiImageEmptyLight.dc.html",
+    "AiImageLoadingLight.dc.html",
+    "AiImageResultLight.dc.html",
+    "AiLibraryLight.dc.html",
+    "AiImageNoPointsLight.dc.html",
+    "StudioLight.dc.html",
+    "StudioMobileLight.dc.html",
+    "StudioEmptyLight.dc.html",
+    "StudioSlotLimitLight.dc.html",
+    "StudioLoadingLight.dc.html",
+    "CreateLight.dc.html",
+    "CreateMobileLight.dc.html",
+    "Create1Light.dc.html",
+    "Create3Light.dc.html",
+    "Create4Light.dc.html",
+    "CreateTemplateLight.dc.html",
+    "CreateReviewLight.dc.html",
+    "CreateRejectedLight.dc.html",
+    "CharSettingsLight.dc.html",
+    "CharSettingsMobileLight.dc.html",
+    "CharCommentLight.dc.html",
+    "CharLockedLight.dc.html",
+    "CharDeleteLight.dc.html",
+    "CharPausedLight.dc.html",
+    "QueueLight.dc.html",
+    "QueueMobileLight.dc.html",
+    "QueueEmptyLight.dc.html",
+    "QueueEditLight.dc.html",
+    "QueueScheduledLight.dc.html",
+    "DashboardLight.dc.html",
+    "DashboardMobileLight.dc.html",
+    "DashboardEmptyLight.dc.html",
+    "SubscribeLight.dc.html",
+    "SubscribeMobileLight.dc.html",
+    "SubscribeYearLight.dc.html",
+    "SubscribeCompareLight.dc.html",
+    "PayMethodLight.dc.html",
+    "SubscribeDoneLight.dc.html",
+    "SubscribeFailedLight.dc.html",
+    "SubscribeMineLight.dc.html",
+    "SubscribeCancelLight.dc.html",
+    "PointsLight.dc.html",
+    "PointsMobileLight.dc.html",
+    "PointsLedgerLight.dc.html",
+    "PointsDoneLight.dc.html",
+    "PointsLedgerEmptyLight.dc.html",
+    "WalletLight.dc.html",
+    "WalletMobileLight.dc.html",
+    "WithdrawLight.dc.html",
+    "WithdrawRecordsLight.dc.html",
+    "WalletLockedLight.dc.html",
+    "WalletEmptyLight.dc.html",
+    "TipLight.dc.html",
+    "TipMobileLight.dc.html",
+    "TipDoneLight.dc.html",
+    "TipNoPointsLight.dc.html",
+    "BoostLight.dc.html",
+    "BoostMobileLight.dc.html",
+    "BoostRunningLight.dc.html",
+    "BoostDoneLight.dc.html",
+    "BoostRejectedLight.dc.html",
+    "LoginLight.dc.html",
+    "LoginMobileLight.dc.html",
+    "LoginErrorLight.dc.html",
+    "SignupLight.dc.html",
+    "BirthdayLight.dc.html",
+    "BirthdayBlockedLight.dc.html",
+    "PickUsernameLight.dc.html",
+    "PickInterestsLight.dc.html",
+    "PickFollowsLight.dc.html",
+    "InstallPwaLight.dc.html",
+    "ForgotPasswordLight.dc.html",
+    "SettingsLight.dc.html",
+    "SettingsMobileLight.dc.html",
+    "SetAccountLight.dc.html",
+    "SetPrivacyLight.dc.html",
+    "SetNotifLight.dc.html",
+    "SetContentLight.dc.html",
+    "SetLanguageLight.dc.html",
+    "InviteLight.dc.html",
+    "DataExportLight.dc.html",
+    "DataExportPendingLight.dc.html",
+    "DeleteAccountLight.dc.html",
+    "SwitchAccountLight.dc.html",
+    "LogoutLight.dc.html",
+    "AdminDashboardLight.dc.html",
+    "AdminUsersLight.dc.html",
+    "AdminCharactersLight.dc.html",
+    "AdminContentLight.dc.html",
+    "AdminModerationLight.dc.html",
+    "AdminOrdersLight.dc.html",
+    "AdminPricingLight.dc.html",
+    "AdminPayoutsLight.dc.html",
+    "AdminBoostLight.dc.html",
+    "AdminModelsLight.dc.html",
+    "AdminSystemLight.dc.html",
+    "AdminRules.dc.html",
+    "AdminRulesLight.dc.html",
+    "AdminContentSlots.dc.html",
+    "AdminContentSlotsLight.dc.html",
+    "AdminContentTrending.dc.html",
+    "AdminContentTrendingLight.dc.html",
+    "AdminContentTopics.dc.html",
+    "AdminContentTopicsLight.dc.html",
+    "AdminModAi.dc.html",
+    "AdminModAiLight.dc.html",
+    "AdminModDone.dc.html",
+    "AdminModDoneLight.dc.html",
+    "AdminModAppeal.dc.html",
+    "AdminModAppealLight.dc.html",
+    "AdminPayTips.dc.html",
+    "AdminPayTipsLight.dc.html",
+    "AdminPayMsgs.dc.html",
+    "AdminPayMsgsLight.dc.html",
+    "AdminPayRates.dc.html",
+    "AdminPayRatesLight.dc.html",
+    "AdminSysAdmins.dc.html",
+    "AdminSysAdminsLight.dc.html",
+    "AdminSysLogs.dc.html",
+    "AdminSysLogsLight.dc.html",
+    "AdminSysNotice.dc.html",
+    "AdminSysNoticeLight.dc.html",
+    "AdminSysI18n.dc.html",
+    "AdminSysI18nLight.dc.html",
+    "AdminSysInvite.dc.html",
+    "AdminSysInviteLight.dc.html",
+    "Motion.dc.html",
+    "MotionLight.dc.html",
+    "CreatorProgram.dc.html",
+    "CreatorProgramMobile.dc.html",
+    "CreatorNotEligible.dc.html",
+    "CreatorApply.dc.html",
+    "CreatorPending.dc.html",
+    "CreatorRejected.dc.html",
+    "CreatorJoined.dc.html",
+    "CreatorProgramLight.dc.html",
+    "CreatorProgramMobileLight.dc.html",
+    "CreatorNotEligibleLight.dc.html",
+    "CreatorApplyLight.dc.html",
+    "CreatorPendingLight.dc.html",
+    "CreatorRejectedLight.dc.html",
+    "CreatorJoinedLight.dc.html",
+    "SkHome.dc.html",
+    "SkProfile.dc.html",
+    "SkPost.dc.html",
+    "SkFollows.dc.html",
+    "SkEdit.dc.html",
+    "SkMessages.dc.html",
+    "SkChat.dc.html",
+    "SkStory.dc.html",
+    "SkNotif.dc.html",
+    "SkExplore.dc.html",
+    "SkSearch.dc.html",
+    "SkTopic.dc.html",
+    "SkTrending.dc.html",
+    "SkStudio.dc.html",
+    "SkCharSettings.dc.html",
+    "SkQueue.dc.html",
+    "SkDashboard.dc.html",
+    "SkSubscribe.dc.html",
+    "SkPoints.dc.html",
+    "SkWallet.dc.html",
+    "SkBoost.dc.html",
+    "SkSettings.dc.html",
+    "SkLibrary.dc.html",
+    "SkAdminTable.dc.html",
+    "SkAdminDash.dc.html",
+    "SkHomeLight.dc.html",
+    "SkProfileLight.dc.html",
+    "SkPostLight.dc.html",
+    "SkFollowsLight.dc.html",
+    "SkEditLight.dc.html",
+    "SkMessagesLight.dc.html",
+    "SkChatLight.dc.html",
+    "SkStoryLight.dc.html",
+    "SkNotifLight.dc.html",
+    "SkExploreLight.dc.html",
+    "SkSearchLight.dc.html",
+    "SkTopicLight.dc.html",
+    "SkTrendingLight.dc.html",
+    "SkStudioLight.dc.html",
+    "SkCharSettingsLight.dc.html",
+    "SkQueueLight.dc.html",
+    "SkDashboardLight.dc.html",
+    "SkSubscribeLight.dc.html",
+    "SkPointsLight.dc.html",
+    "SkWalletLight.dc.html",
+    "SkBoostLight.dc.html",
+    "SkSettingsLight.dc.html",
+    "SkLibraryLight.dc.html",
+    "SkAdminTableLight.dc.html",
+    "SkAdminDashLight.dc.html"
+  ],
+  "pages": [
+    {
+      "id": "b1",
+      "name": "1 首页与框架"
+    },
+    {
+      "id": "b2",
+      "name": "2 个人与内容"
+    },
+    {
+      "id": "b3",
+      "name": "3 聊天"
+    },
+    {
+      "id": "b4",
+      "name": "4 Story 与通知"
+    },
+    {
+      "id": "b5",
+      "name": "5 发现"
+    },
+    {
+      "id": "b6",
+      "name": "6 创作"
+    },
+    {
+      "id": "b7",
+      "name": "7 Character 工坊"
+    },
+    {
+      "id": "b8",
+      "name": "8 商业化"
+    },
+    {
+      "id": "b9",
+      "name": "9 入门与设置"
+    },
+    {
+      "id": "sk",
+      "name": "骨架屏"
+    },
+    {
+      "id": "admin",
+      "name": "运营后台"
+    },
+    {
+      "id": "motion",
+      "name": "动效"
+    },
+    {
+      "id": "hold",
+      "name": "搁置"
+    },
+    {
+      "id": "draft",
+      "name": "早期稿"
+    }
+  ],
+  "title": "社交平台 UI"
+}

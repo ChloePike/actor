@@ -1,0 +1,8 @@
+<!-- @dsCard group="身份" height=72 -->
+<div id="root" style="box-sizing:border-box;min-height:72px;padding:20px 24px;background:var(--bg);color:var(--text);font-family:var(--font-sans);display:flex;align-items:center;gap:12px;flex-wrap:wrap"></div>
+<script>
+(function () {
+  var S = window.SocialUI, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById("root")).render(h(React.Fragment, null, h(S.AiTag), h(S.AiTag, { size: 21 }), h(S.NameLine, { name: "Mira Vale", ai: true }), h(S.NameLine, { name: "Mira Vale", verified: true, ai: true })));
+})();
+</script>

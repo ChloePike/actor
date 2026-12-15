@@ -8,7 +8,7 @@ const errors = [];
 
 function* walk(dir) {
   for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name.startsWith(".") || name === "gen" || name === "dist") continue;
+    if (name === "node_modules" || name.startsWith(".") || name === "gen" || name === "dist" || name === "design") continue;
     const p = join(dir, name);
     if (statSync(p).isDirectory()) yield* walk(p);
     else yield p;
