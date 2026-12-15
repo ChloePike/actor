@@ -6,7 +6,8 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 ## Hard rules
 
 - **No Chinese (CJK) anywhere in code or docs**: comments, identifiers, strings, SQL, proto, CSS, and every Markdown
-  file (README, design docs, the functional spec). Comments and docs are English. Only the i18n catalogs hold Chinese.
+  file (README, design docs, the functional spec). Comments and docs are English. Only the i18n catalogs hold Chinese,
+  plus `packages/harness/src/data/` (model-only prompt data: CJK texting examples, helpline names, stop words).
 - **No slop**: write only what the task needs. No filler comments that restate the code, no speculative abstractions
   or options nobody asked for, no marketing tone in docs. A comment explains a constraint or a non-obvious why.
 - **All user-facing copy lives in `packages/i18n/src/locales/*.json`** (zh-CN is the reference; en must have the same keys).
@@ -40,8 +41,11 @@ infra/resources.ts   shared names/routes/sampling
 packages/i18n        catalogs + t()
 packages/ui          design-system components (tokens.css generated from tokens.json)
 packages/contracts   REST request schemas (valibot) and response types, realtime .proto (+ generated), persisted GraphQL
-packages/core        ids, tokens, D1 sessions, ConfigCache, JobBus, ports (payments, memory, LLM, moderation, media),
+packages/core        ids, tokens, D1 sessions, ConfigCache, JobBus, ports (payments, moderation, media, vectors),
                      payment provider adapters (payments.ts)
+packages/model       the only place that calls a model: per-purpose routes from admin config (`ai.models`),
+                     Workers AI + OpenAI-compatible backends, embeddings, ScriptedProvider for tests and local dev
+packages/harness     Character chat (ported from Emberlit): reply harness, memory, safety, pacing; pure TypeScript
 packages/db          migrations/{core,content,commerce} + SQL helpers
 packages/domain      business modules
 apps/web             SPA (React 19, React Router 8 data router, TanStack Query) + src/edge/worker.ts
@@ -50,6 +54,7 @@ apps/api             Hono REST + persisted GraphQL + OIDC provider + partner API
 apps/realtime        WS entry + UserHub / Conversation / CounterShard DOs (src/env.ts derives its Env from bindings.ts)
 apps/jobs            queue consumer, crons, Transcoder DO + ffmpeg container
 scripts/             provision, migrate, secrets, deploy, check-boundaries
+docs/dev.md          running the whole stack locally
 ```
 
 Config uses the `cf` CLI 1.x (`cloudflare.config.ts`, `defineWorker`), not Wrangler. Generated Env types: `cf workers types`
@@ -59,12 +64,14 @@ Config uses the `cf` CLI 1.x (`cloudflare.config.ts`, `defineWorker`), not Wrang
 
 ```bash
 pnpm install && pnpm gen
+for a in api realtime web jobs; do cp apps/$a/.dev.vars.example apps/$a/.dev.vars; done
 scripts/migrate.sh --local
-pnpm dev:realtime; pnpm dev:api; pnpm dev:web
+pnpm dev:realtime; pnpm dev:jobs; pnpm dev:api; pnpm dev:web; pnpm dev:admin   # in this order, see docs/dev.md
 pnpm check
 ```
 
-The jobs build needs Docker (transcoder image). Everything else builds without it.
+Locally: sandbox payments, scripted model answers (`MODEL_PROVIDER=scripted`), no Vectorize (fallbacks), no
+transcoding and no direct uploads (they need real R2). The jobs build needs Docker (transcoder image).
 
 ## Product decisions already made (do not re-litigate)
 
@@ -79,12 +86,25 @@ The jobs build needs Docker (transcoder image). Everything else builds without i
 
 ## Status / next work
 
-Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts/likes/bookmarks/boost, feeds,
-stories, follows, chat over WS with paid messages and read receipts, notifications, drama shelf/series/unlock,
-points ledger, creator program, OIDC provider, admin basics, transcoding pipeline, i18n zh-CN/en,
-payments (Stripe, see below), drama playback (signed `/play/*` URLs served by the web edge Worker
-from the private `sp-episodes` bucket, see `apps/web/src/edge/playback.ts`; hls.js loaded on demand; vertical "For you" feed), stories (viewer, composer with direct R2 uploads),
-explore (Character/topic/drama rankings, topic pages from hashtags, account search; `ftsQuery` in `@app/db` sanitizes MATCH input).
+Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts (likes, bookmarks, boost, edits
+with an "edited" mark), feeds (Following = fan-out plus fan-in of large accounts, `posts.following`; For you =
+`domain/recommend`), follows and privacy (private accounts, follow requests, blocks, mutes, `graph.visibility`),
+chat over WS (paid messages, read receipts, daily Character chat cap, image scanning), Character replies and memory
+(`packages/harness`), notifications and preferences, Stories (viewer, composer with album/library/camera, overlays,
+polls, likes, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
+playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
+takedown refunds), explore (rankings incl. rising Characters, topics with Top/Latest, admin topic blocking),
+Character studio (settings, content queue, publish modes, agency members, AI gate for generated posts and comments),
+payments (Stripe, see below), creator program, OIDC provider, admin console (staff sign-in, accounts, moderation
+queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log), account
+export to the private bucket, i18n zh-CN/en (plural forms "one|other").
+
+### Recommendations
+
+`packages/domain/src/recommend`: candidates from Vectorize (near the viewer's interest vector), affinity authors,
+follow timeline, trending and exploration, ranked by hand-tuned weights (`recommend.*` config); the ranked list is
+cached per user in the UserHub; Blue members get promoted slots. Posts are embedded (`recommend.index`) only after
+passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 
 ### Payments (how it works)
 
@@ -104,31 +124,32 @@ explore (Character/topic/drama rankings, topic pages from hashtags, account sear
 - Subscriptions are prepaid periods, no auto-charge. Same-or-lower tier purchases stack after the current period;
   upgrades start now. `accounts.tier` is a cache synced by `commerce.syncTier`; the web app refreshes the token after
   a paid order. Monthly points grants and expiry run in the 10-minute cron (`commerce.subscriptionTick`).
+- Granted points (`point_grants`) expire at the end of their month and are spent before bought points. The free tier
+  gets its monthly grant lazily on sign-in and on `GET /me/points` (`commerce.grantFreeMonthly`).
+- Refunds: admin `POST /admin/orders/:id/refund` -> `order.refund` job -> provider `refund`; the order is revoked
+  when the provider confirms. Drama takedowns refund unlocks (`drama.refund`).
 - Catalog: plans in the `plans` table (admin `PUT /admin/plans/:id`), packs in config `points.packs`.
 - Payouts: request debits earnings at once; admin approves (`POST /admin/payouts/:id`) -> `payout.process` job ->
   provider; rejection or failure returns the points. Creators removed from the program can still withdraw.
 - Tests: `packages/domain/src/commerce/payments.test.ts` runs the real migrations on `node:sqlite` via a D1 shim.
 
 Open items (roughly in priority order):
-1. Payments follow-ups: monthly granted points should expire at month end (spec) and are not yet separated from
-   bought points; refunds from the admin console need a `refund` method on the port; tier entitlements not yet
-   enforced: chat per day, editing, priority placement.
-2. Drama follow-ups: like/comment/tip on episodes, the "caught up" and "no points" unlock boards; studio source uploads
-   still land in the public media bucket (move them to the private bucket or delete after transcoding).
-3. Story follow-ups: viewers list, Highlights, stickers/polls/replies, the composer's library/AI/camera tabs, the
-   Story ring on profiles, cleanup of `story_views` for expired Stories, server-side 60 s video cap.
-4. Character settings screen (`/studio/:id`), content queue, agency members, publish-mode handling.
-5. Memory system adapter (`MemoryProvider` port; currently `noMemory`), image moderation, `media.image` job.
-6. Fan-in on read for very large accounts instead of fan-out on write.
-7. Admin console: real sign-in instead of pasted token, full panels (accounts, characters, content, orders, plans,
-   payouts, OIDC clients). The payout/order/plan endpoints exist; the UI does not.
-8. Explore follow-ups: the Characters ranking is by total followers (a growth ranking needs a per-day follow counter);
-   no series search; display-name search needs 3+ characters (trigram), so 2-character CJK names only match by username;
-   topic page has only "Latest"; admin topic blocking.
-9. Settings: sessions/devices, blocked accounts, notification preferences, privacy.
+1. Deploy setup (needs the Cloudflare account; do not do without being asked): `scripts/provision.sh` for the
+   Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
+   admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, optional `LLM_API_KEY`;
+   after deploy run `POST /api/v1/admin/maintenance/post-privacy` and the recommend reindex once.
+2. Character owner takeover: detection exists (`takeoverQuietMinutes`), but owners have no way to write as their
+   Character in chat yet; such a path must go through `Conversation.send(characterId, ...)`.
+3. Memory: Emberlit's nightly pass (faded notes, story summary) is not ported; the relationship summary is.
+4. Comments: likes, notifications, AI check and reports on comments; Story Q&A sticker, reactions and tips; music.
+5. Drama: "tipped the creator watches free" pricing; admin series takedown button; studio cadence UI.
+6. Explore: display-name search needs 3+ characters (trigram), so 2-character CJK names only match by username.
+7. R2 lifecycle rule for `exports/` in `sp-episodes`; a "report message" button in chat.
 
 Known issues:
-- `scripts/migrate.sh --local` fails: `cf d1 migrations apply` wants a database ID, not a name, even with `--local`.
+- A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see
+  `Conversation.init`).
+- In local dev the realtime WebSocket cannot be proxied by the web dev server; the SPA connects to :8788 directly.
 
 ## Design sources
 
