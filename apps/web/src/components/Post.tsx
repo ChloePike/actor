@@ -9,7 +9,7 @@ import { relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { LikeButton } from "./Like.tsx";
-import { ReportMenu } from "./Report.tsx";
+import { PostMenu, type PostGone } from "./PostMenu.tsx";
 import type { MessageKey } from "@app/i18n";
 
 function Action({ icon, label, count, pressed, onClick }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void }) {
@@ -80,7 +80,9 @@ export function PostCard({ post }: { post: PostView }) {
   const [text, setText] = useState(post.text);
   const [editedAt, setEditedAt] = useState(post.editedAt);
   const [editing, setEditing] = useState(false);
+  const [gone, setGone] = useState<PostGone | null>(null);
   const canEdit = useCanEdit(post);
+  const own = !!me && (post.author.id === me.id || post.author.creator?.id === me.id);
   const bookmark = useMutation({
     mutationFn: (on: boolean) => api(`/posts/${post.id}/bookmark`, { method: on ? "PUT" : "DELETE" }),
     onMutate: setSaved,
@@ -91,6 +93,13 @@ export function PostCard({ post }: { post: PostView }) {
     if (navigator.share) void navigator.share({ url });
     else void navigator.clipboard.writeText(url);
   };
+  if (gone) {
+    return (
+      <div className="post muted" role="status" style={{ padding: 16 }}>
+        {t(`post.gone.${gone}`, { username: post.author.username ?? "" })}
+      </div>
+    );
+  }
   return (
     <article className="post">
       {post.boosted ? <div className="post__boost">{t("post.boosted")}</div> : null}
@@ -132,8 +141,7 @@ export function PostCard({ post }: { post: PostView }) {
         <Action icon="repost" label="post.repost" count={post.counts.reposts} />
         <Action icon="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
         <Action icon="share" label="post.share" onClick={share} />
-        {canEdit && !editing ? <Action icon="edit" label="post.edit" onClick={() => setEditing(true)} /> : null}
-        {me && post.author.id !== me.id && post.author.creator?.id !== me.id ? <ReportMenu subject="post" id={post.id} /> : null}
+        {me && !editing ? <PostMenu post={post} own={own} canEdit={canEdit} saved={saved} onBookmark={(on) => bookmark.mutate(on)} onEdit={() => setEditing(true)} onGone={setGone} /> : null}
       </div>
     </article>
   );

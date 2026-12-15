@@ -1,4 +1,4 @@
-import type { EpisodeCommentTarget, ExportDownloadView, NotificationView } from "@app/contracts";
+import type { EpisodeCommentTarget, ExportDownloadView, NotificationView, TipTarget } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Tabs } from "@app/ui";
@@ -21,6 +21,14 @@ const TABS: Array<{ label: MessageKey; kinds: string[] | null }> = [
 /** Episode comment notices name only the comment; the row asks where it lives before opening its episode. */
 const EPISODE_COMMENT_KINDS = new Set(["episode_comment", "episode_comment_like"]);
 
+/** Tip notices name the tip; the row asks what was tipped before opening it. */
+function tipPath(r: TipTarget): string {
+  if (r.kind === "story") return `/stories/${r.username}?story=${encodeURIComponent(r.storyId)}`;
+  if (r.kind === "episode") return `/s/${r.seriesId}/e/${r.idx}`;
+  if (r.kind === "post") return `/p/${r.postId}`;
+  return `/u/${r.username}`;
+}
+
 /**
  * Removed Stories, uploads and comments no longer exist, so those notices lead to a new Story or stay on this page.
  * Answers and reactions to the viewer's Stories open their own reel, where the answers and viewers lists are.
@@ -30,7 +38,7 @@ function target(i: NotificationView, username: string | null | undefined): strin
   if (i.kind === "agency_invite") return "/studio";
   if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;
   if (i.kind === "story_too_long") return "/compose/story";
-  if (i.kind === "media_blocked" || i.kind === "comment_flagged") return "/notifications";
+  if (i.kind === "media_blocked" || i.kind === "comment_flagged" || i.kind === "report_actioned" || i.kind === "report_dismissed") return "/notifications";
   if (i.kind === "post_flagged") return i.actor ? `/studio/queue?c=${encodeURIComponent(i.actor.id)}` : "/studio";
   if (i.kind === "story_mention" && i.actor) return `/stories/${i.actor.username}`;
   if ((i.kind === "story_answer" || i.kind === "story_reaction") && username) return `/stories/${username}`;
@@ -53,13 +61,18 @@ export default function Notifications() {
     mutationFn: (commentId: string) => api<EpisodeCommentTarget>(`/drama/comments/${commentId}/target`),
     onSuccess: (r) => void navigate(`/s/${r.seriesId}/e/${r.idx}`),
   });
+  const openTip = useMutation({
+    mutationFn: (tipId: string) => api<TipTarget>(`/me/tips/${tipId}/target`),
+    onSuccess: (r) => void navigate(tipPath(r)),
+  });
+  const openError = openComment.error ?? openTip.error;
   return (
     <>
       <PageHeader title={t("notifications.title")}>
         <Tabs items={TABS.map((x) => t(x.label))} active={tab} onChange={setTab} />
       </PageHeader>
       {download.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(download.error instanceof ApiError && download.error.code === "export_expired" ? download.error.messageKey : "notifications.exportFailed")}</div> : null}
-      {openComment.error ? <div role="alert" className="page-section muted">{t(openComment.error instanceof ApiError ? openComment.error.messageKey : "common.error.title")}</div> : null}
+      {openError ? <div role="alert" className="page-section muted">{t(openError instanceof ApiError ? openError.messageKey : "common.error.title")}</div> : null}
       <QueryView query={q} skeleton={<ListSkeleton />} empty={(d) => (d.items.some((i) => !kinds || kinds.includes(i.kind)) ? null : <Empty icon="bell" title="notifications.empty.title" />)}>
         {(d) =>
           d.items
@@ -81,9 +94,10 @@ export default function Notifications() {
                   </button>
                 );
               }
-              if (EPISODE_COMMENT_KINDS.has(i.kind)) {
+              if (EPISODE_COMMENT_KINDS.has(i.kind) || i.kind === "tip") {
+                const open = i.kind === "tip" ? openTip : openComment;
                 return (
-                  <button key={i.id} type="button" className="list-row" style={{ ...style, width: "100%", textAlign: "start" }} disabled={openComment.isPending} onClick={() => openComment.mutate(i.subjectId)}>
+                  <button key={i.id} type="button" className="list-row" style={{ ...style, width: "100%", textAlign: "start" }} disabled={open.isPending} onClick={() => open.mutate(i.subjectId)}>
                     {body}
                   </button>
                 );

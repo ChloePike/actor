@@ -15,7 +15,7 @@ get trending (home) or the shelf order (drama), both without NSFW and, for home,
    - recent items by the top `recommend.affinity_authors` authors, plus the follow timeline;
    - trending (`posts.score` / `series.score`, refreshed by the 10-minute cron);
    - `recommend.explore_count` random picks from the newest items.
-4. Filters: already served, own items, NSFW unless the viewer is old enough (`age.min_nsfw`) and opted in,
+4. Filters: already served or marked "not interested", own items, NSFW unless the viewer is old enough (`age.min_nsfw`) and opted in,
    `graph.visibility` (private accounts, blocks, mutes), and boosted posts (organic ranking only).
 5. Score (`rank.ts`, weights `recommend.weights`), then a greedy fill with a per-author penalty
    (`recommend.author_penalty`) and cap (`recommend.max_per_author`).
@@ -39,8 +39,17 @@ and `recommend.affinity_half_life_days`.
 | `follow`   | `graph.follow`, approved follow requests                  | affinity             |
 | `visit`    | profile `GET /accounts/u/:username` (each visit adds up)  | affinity             |
 | `watched`  | `POST /drama/series/:id/watched`, sent by the player at the end of an episode | interest + affinity |
+| `not_interested` | `POST /posts/:id/not-interested` (post menu)        | avoid vector, affinity down, hides the item |
 
 Interactions with one's own items are ignored.
+
+"Not interested" is the one negative signal. In the UserHub it adds the post's vector to a separate decayed `avoid`
+sum (same half-life as the interest), subtracts the weight from the author's affinity (which can go below zero; the
+affinity feature saturates both ways, and only positive authors feed the affinity source), keeps the item in
+`rec_hidden` (the newest 500, never recommended again) and drops the feed's cached list, so the next page is ranked
+with the change. When ranking, a second Vectorize query near the avoid vector marks neighbours at or above
+`recommend.avoid_similarity`, and their score loses `weights.avoid` times that similarity. One summed vector means
+several unrelated dislikes blur into each other; the hidden item and the author penalty do not.
 
 ## Index sync
 
@@ -97,8 +106,9 @@ viewer and item gives the per-source and per-position interaction rates to tune 
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `recommend.weights` | similarity 3, affinity 2, follow 1.5, freshness 1, engagement 1.5, trending 1, priority 0.5, language 0.5, explore 1 | Score weights; each feature is in 0..1 |
-| `recommend.signals` | like 1, reply 2, bookmark 1.5, follow 3, visit 0.5, watched 2 | Weight per interaction |
+| `recommend.weights` | similarity 3, affinity 2, follow 1.5, freshness 1, engagement 1.5, trending 1, priority 0.5, language 0.5, explore 1, avoid 4 | Score weights; each feature is in 0..1 (avoid is subtracted) |
+| `recommend.signals` | like 1, reply 2, bookmark 1.5, follow 3, visit 0.5, watched 2, not_interested 3 | Weight per interaction |
+| `recommend.avoid_similarity` | 0.6 | Neighbours of the avoid vector at least this similar are ranked lower |
 | `recommend.author_penalty` | 0.5 | Multiplier per item already taken from the same author |
 | `recommend.max_per_author` | 3 | Hard cap per list |
 | `recommend.list_size` | 100 | Items per ranked list |
@@ -124,7 +134,7 @@ trending plus exploration, with the `language` weight preferring items in the ac
 
 ## Not done
 
-- Negative feedback ("not interested", "show less") from the spec.
+- "Show less of this" on the drama feed; "not interested" exists for posts only.
 - Media alt text is not stored, so posts without text are not embedded.
 - Promoted slots rotate boosted posts by end time; impression-priced boost budgets are not metered.
 - Interest is one vector for both feeds; a per-feed vector or several interest clusters would serve mixed tastes better.

@@ -95,9 +95,24 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
   return out;
 }
 
+/** Notification kind that tells a reporter how staff closed their report */
+const OUTCOME_KIND = { actioned: "report_actioned", dismissed: "report_dismissed" } as const;
+
+/** One notification per person whose report was closed; the AI scan's own reports have nobody to tell. */
+async function notifyReporters(ctx: Ctx, closed: Array<{ id: string; reporter_id: string }>, action: "actioned" | "dismissed"): Promise<void> {
+  const seen = new Set<string>();
+  const jobs = closed.flatMap((r) => {
+    if (r.reporter_id === SYSTEM_REPORTER || seen.has(r.reporter_id)) return [];
+    seen.add(r.reporter_id);
+    return [{ type: "notify" as const, accountId: r.reporter_id, kind: OUTCOME_KIND[action], actorId: "", subjectId: r.id }];
+  });
+  if (jobs.length) await ctx.jobs.dispatchMany(jobs);
+}
+
 export async function resolve(ctx: Ctx, reportId: string, action: "actioned" | "dismissed"): Promise<void> {
-  const r = await run(ctx.db.get("content"), "UPDATE reports SET status = ? WHERE id = ? AND status = 'open'", action, reportId);
-  if (!r.meta.changes) throw new AppError("not_found");
+  const r = await one<{ id: string; reporter_id: string }>(ctx.db.primary("content"), "UPDATE reports SET status = ? WHERE id = ? AND status = 'open' RETURNING id, reporter_id", action, reportId);
+  if (!r) throw new AppError("not_found");
+  await notifyReporters(ctx, [r], action);
 }
 
 export async function openReportCount(ctx: Ctx, subject: ReportSubject, subjectId: string): Promise<number> {
@@ -111,15 +126,20 @@ export async function openReportCount(ctx: Ctx, subject: ReportSubject, subjectI
  */
 export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, removed: boolean): Promise<void> {
   const db = ctx.db.primary("content");
-  const closeReports = stmt(db, "UPDATE reports SET status = 'actioned' WHERE subject = ? AND subject_id = ? AND status = 'open'", kind, id);
+  // Removal closes the item's open reports as actioned; RETURNING names the reporters to tell (last result of a batch).
+  const closeReports = stmt(db, "UPDATE reports SET status = 'actioned' WHERE subject = ? AND subject_id = ? AND status = 'open' RETURNING id, reporter_id", kind, id);
+  const closed = (results: D1Result[]) => notifyReporters(ctx, removed ? ((results[results.length - 1]?.results ?? []) as Array<{ id: string; reporter_id: string }>) : [], "actioned");
   if (kind === "post") {
-    const p = await one<{ status: string }>(db, "SELECT status FROM posts WHERE id = ?", id);
+    const p = await one<{ reply_to: string | null }>(db, "SELECT reply_to FROM posts WHERE id = ?", id);
     if (!p) throw new AppError("not_found");
     // Only published posts are taken down, so restore always returns to published.
     const set = removed
       ? stmt(db, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ? AND status = 'published'", ctx.now, id)
       : stmt(db, "UPDATE posts SET status = 'published', updated_at = ? WHERE id = ? AND status = 'removed'", ctx.now, id);
-    await batch(db, removed ? [set, closeReports] : [set]);
+    const results = await batch(db, removed ? [set, closeReports] : [set]);
+    // A reply counts toward its parent only while it is published.
+    if (p.reply_to && results[0]?.meta.changes) await ctx.realtime.bumpCounter(p.reply_to, "replies", removed ? -1 : 1);
+    await closed(results);
     // The search index drops or re-adds the post based on its status
     await ctx.jobs.dispatch({ type: "search.index", postId: id });
     return;
@@ -128,7 +148,7 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
     const s = await one(db, "SELECT 1 FROM stories WHERE id = ?", id);
     if (!s) throw new AppError("not_found");
     const set = stmt(db, "UPDATE stories SET removed_at = ? WHERE id = ?", removed ? ctx.now : null, id);
-    await batch(db, removed ? [set, closeReports] : [set]);
+    await closed(await batch(db, removed ? [set, closeReports] : [set]));
     return;
   }
   if (kind === "comment") {
@@ -137,9 +157,10 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
     const set = removed
       ? stmt(db, "UPDATE episode_comments SET removed_at = ? WHERE id = ? AND removed_at IS NULL", ctx.now, id)
       : stmt(db, "UPDATE episode_comments SET removed_at = NULL WHERE id = ? AND removed_at IS NOT NULL", id);
-    const [r] = await batch(db, removed ? [set, closeReports] : [set]);
+    const results = await batch(db, removed ? [set, closeReports] : [set]);
     // The episode's comment count only covers visible comments.
-    if (r?.meta.changes) await ctx.realtime.bumpCounter(episodeCounterKey(x.episode_id), "replies", removed ? -1 : 1);
+    if (results[0]?.meta.changes) await ctx.realtime.bumpCounter(episodeCounterKey(x.episode_id), "replies", removed ? -1 : 1);
+    await closed(results);
     return;
   }
   if (kind === "series") {
@@ -152,7 +173,7 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
   }
   const e = await one<{ series_id: string; idx: number }>(db, "SELECT series_id, idx FROM episodes WHERE id = ?", id);
   if (!e) throw new AppError("not_found");
-  await batch(db, removed ? [removeEpisode(ctx, id), episodeCount(ctx, e.series_id), closeReports] : [restoreEpisode(ctx, id), episodeCount(ctx, e.series_id)]);
+  await closed(await batch(db, removed ? [removeEpisode(ctx, id), episodeCount(ctx, e.series_id), closeReports] : [restoreEpisode(ctx, id), episodeCount(ctx, e.series_id)]));
   // Points spent on the episode go back to its buyers (spec: takedown refunds the original payer).
   if (removed) await ctx.jobs.dispatch({ type: "drama.refund", seriesId: e.series_id, episodeIdx: e.idx });
 }

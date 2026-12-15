@@ -16,11 +16,16 @@ export function d1(db: DatabaseSync) {
       bind: (...p: unknown[]) => ((params = p as SQLInputValue[]), s),
       first: async () => (db.prepare(sql).get(...params) as unknown) ?? null,
       all: async () => ({ results: db.prepare(sql).all(...params) }),
-      // D1 batch() returns the rows of a SELECT through run(); writes report their change count.
-      run: async () =>
-        /^\s*(SELECT|WITH)\b/i.test(sql)
-          ? { results: db.prepare(sql).all(...params), meta: { changes: 0 } }
-          : { results: [], meta: { changes: Number(db.prepare(sql).run(...params).changes) } },
+      // D1 batch() returns the rows of a SELECT, or of a write's RETURNING clause, through run(); writes report their
+      // change count.
+      run: async () => {
+        if (/^\s*(SELECT|WITH)\b/i.test(sql)) return { results: db.prepare(sql).all(...params), meta: { changes: 0 } };
+        if (/\bRETURNING\b/i.test(sql)) {
+          const rows = db.prepare(sql).all(...params);
+          return { results: rows, meta: { changes: rows.length } };
+        }
+        return { results: [], meta: { changes: Number(db.prepare(sql).run(...params).changes) } };
+      },
     };
     return s;
   };

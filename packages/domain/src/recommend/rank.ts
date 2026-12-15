@@ -20,6 +20,8 @@ export interface Weights {
   language: number;
   /** Flat bonus for the exploration picks, so a few unrelated items reach the list */
   explore: number;
+  /** Subtracted, times the similarity to what the viewer marked "not interested" */
+  avoid: number;
 }
 
 export interface Candidate {
@@ -28,6 +30,8 @@ export interface Candidate {
   createdAt: number;
   sources: Set<Source>;
   similarity: number;
+  /** Cosine similarity to the viewer's "not interested" vector; 0 unless close enough to count */
+  avoid: number;
   /** 0..1, 1 = top of trending */
   trending: number;
   /** Interactions per view (raw ratio) */
@@ -53,9 +57,12 @@ const SOURCE_ORDER: Source[] = ["vector", "follow", "affinity", "trending", "exp
 export function score(c: Candidate, o: Pick<RankOptions, "weights" | "now" | "freshnessHalfLifeMs">): number {
   const w = o.weights;
   const age = Math.max(0, o.now - c.createdAt);
+  // Saturates both ways: an author the viewer said "not interested" to sits below zero.
+  const affinity = c.affinity >= 0 ? c.affinity / (c.affinity + 1) : c.affinity / (1 - c.affinity);
   return (
-    w.similarity * Math.max(0, c.similarity) +
-    w.affinity * (c.affinity / (c.affinity + 1)) +
+    w.similarity * Math.max(0, c.similarity) -
+    w.avoid * Math.max(0, c.avoid) +
+    w.affinity * affinity +
     w.follow * (c.followed ? 1 : 0) +
     w.freshness * Math.pow(2, -age / Math.max(1, o.freshnessHalfLifeMs)) +
     w.engagement * (c.engagement / (c.engagement + 1)) +

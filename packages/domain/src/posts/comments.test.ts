@@ -43,4 +43,31 @@ describe("replies (post comments)", () => {
     await setRemoved(as(null), "post", reply, false);
     expect((await posts.replies(as("ann"), root, undefined, 10)).items.map((p) => p.id)).toEqual([reply]);
   });
+
+  it("keeps the parent's reply count right when a reply is taken down, restored or deleted", async () => {
+    const root = await posts.create(as("ann"), "ann", { authorId: "ann", text: "root", media: [], nsfw: false });
+    const staff = await posts.create(as("bo"), "bo", { authorId: "bo", text: "one", media: [], nsfw: false, replyTo: root });
+    const scanned = await posts.create(as("bo"), "bo", { authorId: "bo", text: "two", media: [], nsfw: false, replyTo: root });
+    expect(env.bumps).toEqual([[root, "replies", 1], [root, "replies", 1]]);
+    env.bumps.length = 0;
+
+    // Staff (API Worker): deltas through CounterShard, only when the status changes.
+    await setRemoved(as(null), "post", staff, true);
+    await setRemoved(as(null), "post", staff, true);
+    await setRemoved(as(null), "post", staff, false);
+    expect(env.bumps).toEqual([[root, "replies", -1], [root, "replies", 1]]);
+
+    // The AI check (jobs Worker, no CounterShard): corrected in D1, once.
+    env.content.prepare("UPDATE posts SET replies = 2 WHERE id = ?").run(root);
+    await posts.applyScan(as(null), scanned, ["spam"]);
+    await posts.applyScan(as(null), scanned, ["spam"]);
+    expect(env.content.prepare("SELECT replies FROM posts WHERE id = ?").get(root)).toEqual({ replies: 1 });
+
+    // The author deleting a reply; deleting it again or deleting one already taken down changes nothing.
+    env.bumps.length = 0;
+    await posts.remove(as("bo"), "bo", staff);
+    await posts.remove(as("bo"), "bo", staff);
+    await posts.remove(as("bo"), "bo", scanned);
+    expect(env.bumps).toEqual([[root, "replies", -1]]);
+  });
 });

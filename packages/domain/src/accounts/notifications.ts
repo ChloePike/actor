@@ -33,6 +33,8 @@ const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   media_blocked: "system",
   comment_flagged: "system",
   story_too_long: "system",
+  report_actioned: "system",
+  report_dismissed: "system",
 };
 
 /** Off = no unread badge for new chat messages; the conversations themselves are unaffected. */

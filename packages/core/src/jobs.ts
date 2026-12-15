@@ -41,7 +41,8 @@ export type Job =
   /** An interaction that feeds the account's interest vector and author affinity (kept in its UserHub) */
   | { type: "recommend.signal"; accountId: string; signal: RecommendSignal; subject: "post" | "series" | "account"; id: string };
 
-export type RecommendSignal = "like" | "reply" | "bookmark" | "follow" | "visit" | "watched";
+/** not_interested is negative: it hides the item and lowers similar items and the author (recommend.applySignal). */
+export type RecommendSignal = "like" | "reply" | "bookmark" | "follow" | "visit" | "watched" | "not_interested";
 
 export type JobType = Job["type"];
 

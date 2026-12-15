@@ -48,11 +48,12 @@ export interface Settings {
   affinityHalfLifeMs: number;
   engagementPrior: number;
   promotedEvery: number;
+  avoidSimilarity: number;
 }
 
 export async function settings(ctx: Ctx): Promise<Settings> {
   const get = <K extends keyof typeof CONFIG_DEFAULTS>(k: K) => ctx.config.get(k, CONFIG_DEFAULTS[k]) as Promise<(typeof CONFIG_DEFAULTS)[K]>;
-  const [weights, signals, authorPenalty, maxPerAuthor, listSize, cacheMin, seenH, topK, affN, trendK, explore, maxAgeD, freshH, interestD, affinityD, prior, promotedEvery] = await Promise.all([
+  const [weights, signals, authorPenalty, maxPerAuthor, listSize, cacheMin, seenH, topK, affN, trendK, explore, maxAgeD, freshH, interestD, affinityD, prior, promotedEvery, avoidSimilarity] = await Promise.all([
     get("recommend.weights"),
     get("recommend.signals"),
     get("recommend.author_penalty"),
@@ -70,6 +71,7 @@ export async function settings(ctx: Ctx): Promise<Settings> {
     get("recommend.affinity_half_life_days"),
     get("recommend.engagement_prior"),
     get("recommend.promoted_every"),
+    get("recommend.avoid_similarity"),
   ]);
   return {
     // Stored values may leave keys out; the defaults fill them in.
@@ -90,6 +92,7 @@ export async function settings(ctx: Ctx): Promise<Settings> {
     affinityHalfLifeMs: affinityD * DAY,
     engagementPrior: prior,
     promotedEvery,
+    avoidSimilarity,
   };
 }
 
@@ -270,18 +273,17 @@ async function priorityAuthors(ctx: Ctx, ids: string[]): Promise<Set<string>> {
 export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile: Profile, s: Settings): Promise<ListItem[]> {
   const prefs = await viewerPrefs(ctx, viewerId);
   const vectors = ctx.recommend?.vectors;
-  const authors = profile.affinity.slice(0, s.affinityAuthors).map((a) => a.id);
+  const authors = profile.affinity.filter((a) => a.score > 0).slice(0, s.affinityAuthors).map((a) => a.id);
   const filter: VectorFilter = { kind: feed, ...(prefs.nsfw ? {} : { nsfw: false }), ...(feed === "post" ? { created_at: { $gte: Math.floor((ctx.now - s.maxAgeMs) / 1000) } } : {}) };
-  const [src, hits] = await Promise.all([
-    feed === "post" ? postSources(ctx, authors, s) : seriesSources(ctx, authors, s),
-    // A failing index costs the vector source only; the rest of the feed still ranks.
-    vectors && profile.interest
-      ? vectors.query(profile.interest, { topK: s.vectorTopK, filter }).catch((e: unknown) => {
+  // A failing index costs the vector sources only; the rest of the feed still ranks.
+  const near = (v: number[] | null) =>
+    vectors && v
+      ? vectors.query(v, { topK: s.vectorTopK, filter }).catch((e: unknown) => {
           ctx.log.warn("recommend.vectors", { err: String(e) });
           return [];
         })
-      : Promise.resolve([]),
-  ]);
+      : Promise.resolve([]);
+  const [src, hits, avoidHits] = await Promise.all([feed === "post" ? postSources(ctx, authors, s) : seriesSources(ctx, authors, s), near(profile.interest), near(profile.avoid)]);
 
   const rows = new Map<string, Row>();
   const sources = new Map<string, Set<Source>>();
@@ -295,6 +297,9 @@ export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile:
   src.trending.forEach((r) => add(r, "trending"));
   const similarity = new Map<string, number>();
   for (const h of hits) if (h.id.startsWith(PREFIX[feed])) similarity.set(h.id.slice(2), h.score);
+  // Neighbours of what the viewer marked "not interested"; only close ones count, so a broad dislike sum stays mild.
+  const avoid = new Map<string, number>();
+  for (const h of avoidHits) if (h.id.startsWith(PREFIX[feed]) && h.score >= s.avoidSimilarity) avoid.set(h.id.slice(2), h.score);
   const followed = profile.followed ?? [];
   const missing = [...new Set([...similarity.keys(), ...followed.map((f) => f.id)])].filter((id) => !rows.has(id));
   const fetched = new Map((await src.byIds(missing)).map((r) => [r.id, r]));
@@ -331,6 +336,7 @@ export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile:
       createdAt: r.created_at,
       sources: sources.get(r.id)!,
       similarity: similarity.get(r.id) ?? 0,
+      avoid: avoid.get(r.id) ?? 0,
       trending: trendRank.get(r.id) ?? 0,
       engagement: r.interactions / (r.views + s.engagementPrior),
       followed: followedAuthors.has(r.author_id),
@@ -417,9 +423,15 @@ export async function forgetAuthor(ctx: Ctx, authorId: string): Promise<void> {
   for (let i = 0; i < ids.length; i += 1000) await vectors.deleteByIds(ids.slice(i, i + 1000));
 }
 
+/** "Not interested" on a post in a feed; applied off the request path by the recommend.signal job. */
+export async function notInterested(ctx: Ctx, accountId: string, postId: string): Promise<void> {
+  await ctx.jobs.dispatch({ type: "recommend.signal", accountId, signal: "not_interested", subject: "post", id: postId });
+}
+
 /**
  * recommend.signal: feed one interaction into the account's UserHub, as the item's vector (interest) and its author
- * (affinity), weighted by `recommend.signals`. Interactions with one's own content are ignored.
+ * (affinity), weighted by `recommend.signals`. "Not interested" goes the other way (SignalInput.negative). Interactions
+ * with one's own content are ignored.
  */
 export async function applySignal(ctx: Ctx, job: Extract<Job, { type: "recommend.signal" }>): Promise<void> {
   const store = ctx.recommend?.store;
@@ -427,6 +439,8 @@ export async function applySignal(ctx: Ctx, job: Extract<Job, { type: "recommend
   const s = await settings(ctx);
   const weight = s.signals[job.signal] ?? 0;
   if (weight <= 0) return;
+  const negative = job.signal === "not_interested" && job.subject !== "account" ? { feed: job.subject, itemId: job.id } : undefined;
+  if (job.signal === "not_interested" && !negative) return;
   const db = ctx.db.get("content");
   let authorId: string | null = null;
   if (job.subject === "account") authorId = job.id;
@@ -435,6 +449,6 @@ export async function applySignal(ctx: Ctx, job: Extract<Job, { type: "recommend
   if (!authorId || authorId === job.accountId) return;
   const vectors = ctx.recommend?.vectors;
   const vector = job.subject !== "account" && vectors ? ((await vectors.getByIds([vectorId(job.subject, job.id)]))[0]?.values ?? null) : null;
-  await store.signal(job.accountId, { authorId, vector, weight, now: ctx.now, interestHalfLifeMs: s.interestHalfLifeMs, affinityHalfLifeMs: s.affinityHalfLifeMs });
+  await store.signal(job.accountId, { authorId, vector, weight, negative, now: ctx.now, interestHalfLifeMs: s.interestHalfLifeMs, affinityHalfLifeMs: s.affinityHalfLifeMs });
   ctx.recommend?.events?.write({ index: job.accountId, blobs: ["interaction", job.signal, job.id, authorId], doubles: [weight] });
 }

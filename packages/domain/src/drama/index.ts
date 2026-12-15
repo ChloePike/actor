@@ -517,9 +517,10 @@ export async function deleteComment(ctx: Ctx, accountId: string, commentId: stri
   );
   if (!c) throw new AppError("not_found");
   if (c.author_id !== accountId && c.owner_id !== accountId) throw new AppError("forbidden");
-  const r = await run(db, "DELETE FROM episode_comments WHERE id = ?", commentId);
+  // Its likes go with it (a takedown keeps them, since staff can restore the comment).
+  const [r] = await batch(db, [stmt(db, "DELETE FROM episode_comments WHERE id = ?", commentId), stmt(db, "DELETE FROM episode_comment_likes WHERE comment_id = ?", commentId)]);
   // A comment already taken down was already subtracted from the count.
-  if (r.meta.changes && c.removed_at === null) await ctx.realtime.bumpCounter(episodeCounterKey(c.episode_id), "replies", -1);
+  if (r?.meta.changes && c.removed_at === null) await ctx.realtime.bumpCounter(episodeCounterKey(c.episode_id), "replies", -1);
 }
 
 /** A visible comment under a visible episode, whose author the viewer may see; not_found otherwise. */
@@ -541,6 +542,17 @@ export async function likeComment(ctx: Ctx, accountId: string, commentId: string
   if (!r.meta.changes) return;
   await ctx.realtime.bumpCounter(commentCounterKey(commentId), "likes", on ? 1 : -1);
   if (c && c.author_id !== accountId) await ctx.jobs.dispatch({ type: "notify", accountId: c.author_id, kind: "episode_comment_like", actorId: accountId, subjectId: commentId });
+}
+
+/** Series and episode number of a visible episode, so a tip notification can open it. */
+export async function episodeTarget(ctx: Ctx, episodeId: string): Promise<EpisodeCommentTarget> {
+  const t = await one<{ series_id: string; idx: number }>(
+    ctx.db.get("content"),
+    "SELECT e.series_id, e.idx FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id = ? AND e.status = 'published' AND s.status IN ('ongoing', 'completed')",
+    episodeId,
+  );
+  if (!t) throw new AppError("not_found");
+  return { seriesId: t.series_id, idx: t.idx };
 }
 
 /** Series and episode number of a visible comment, so a notification can open its episode. */

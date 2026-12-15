@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
 import { queue, report, setRemoved } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { applyCommentScan, comment, commentTarget, comments, deleteComment, likeComment, upsertSeries } from "./index.ts";
+import { applyCommentScan, comment, commentTarget, comments, deleteComment, episodeTarget, likeComment, upsertSeries } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 let env: TestEnv;
@@ -97,5 +97,22 @@ describe("episode comments", () => {
     expect((await queue(as(null), undefined, 10)).items).toEqual([]);
     await deleteComment(as("troll"), "troll", c.id);
     expect(env.bumps).toEqual([["e:ep1", "replies", -1]]);
+  });
+
+  it("deletes a comment's likes with it and leaves other comments' likes alone", async () => {
+    const gone = await comment(as("fan"), "fan", "ep1", "bye");
+    const kept = await comment(as("fan", NOW + 1), "fan", "ep1", "stay");
+    for (const who of ["op", "troll"]) {
+      await likeComment(as(who), who, gone.id, true);
+      await likeComment(as(who), who, kept.id, true);
+    }
+    await deleteComment(as("fan"), "fan", gone.id);
+    expect(env.content.prepare("SELECT comment_id FROM episode_comment_likes ORDER BY account_id").all()).toEqual([{ comment_id: kept.id }, { comment_id: kept.id }]);
+  });
+
+  it("locates an episode for a tip notification while it is visible", async () => {
+    expect(await episodeTarget(as("op"), "ep1")).toEqual({ seriesId, idx: 1 });
+    env.content.prepare("UPDATE episodes SET status = 'removed' WHERE id = 'ep1'").run();
+    await expect(episodeTarget(as("op"), "ep1")).rejects.toMatchObject({ code: "not_found" });
   });
 });

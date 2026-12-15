@@ -1,4 +1,4 @@
-import { CreateOrder, InviteMember, NotificationPrefsPatch, type ExportDownloadView, type LedgerEntry, type NotificationView, type PayoutList } from "@app/contracts";
+import { CreateOrder, InviteMember, NotificationPrefsPatch, type ExportDownloadView, type LedgerEntry, type NotificationView, type PayoutList, type TipTarget } from "@app/contracts";
 import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
@@ -7,6 +7,7 @@ import * as characters from "@app/domain/characters";
 import * as graph from "@app/domain/graph";
 import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
+import * as drama from "@app/domain/drama";
 import * as media from "@app/domain/media";
 import { many, run } from "@app/db";
 import { createT, resolveLocale, type MessageKey } from "@app/i18n";
@@ -68,6 +69,20 @@ export const meRoutes = router()
       ...(before ? [me.id, before, limitOf(c)] : [me.id, limitOf(c)]),
     );
     return c.json({ items: rows.map((r): LedgerEntry => ({ id: r.id, delta: r.delta, bucket: r.bucket, reason: r.reason, refType: r.ref_type, refId: r.ref_id, createdAt: r.created_at })) });
+  })
+  // A tip notification names the tip; this says what to open: the tipped Story, episode or post, or the tipper.
+  .get("/tips/:id/target", async (c) => {
+    const me = viewerOf(c);
+    const ctx = c.get("ctx");
+    const tip = await commerce.receivedTip(ctx, me.id, c.req.param("id"));
+    const s = tip.subject;
+    if (s?.type === "episode") return c.json({ kind: "episode", ...(await drama.episodeTarget(ctx, s.id)) } satisfies TipTarget);
+    if (s?.type === "post") return c.json({ kind: "post", postId: s.id } satisfies TipTarget);
+    // Story tips go to the Story's author, which is the recipient.
+    const who = s?.type === "story" ? me.id : tip.fromId;
+    const username = (await accounts.usernames(ctx, [who])).get(who);
+    if (!username) throw new AppError("not_found");
+    return c.json((s?.type === "story" ? { kind: "story", storyId: s.id, username } : { kind: "account", username }) satisfies TipTarget);
   })
   .post("/tips", async (c) => {
     const me = viewerOf(c);

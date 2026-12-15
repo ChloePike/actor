@@ -95,12 +95,18 @@ Stories (viewer, composer with album/library/camera, overlays, polls, Q&A sticke
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
 playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
 takedown refunds), comments (post replies are posts; episode comments have likes via CounterShard key `c:<id>`,
-owner and like notifications, the AI check after the fact, reports and staff takedown as subject `comment`), explore
+owner and like notifications, the AI check after the fact, reports and staff takedown as subject `comment`; deleting
+one deletes its likes; flat by design: the boards show no replies), explore
 (rankings incl. rising Characters, topics with Top/Latest, admin topic blocking),
 Character studio (settings, content queue, publish modes, agency members, AI gate for generated posts and comments,
 owner takeover: owners and managers read the Character's chats and write as it via `Conversation.send(characterId)`;
 such messages carry no AI mark, which keeps the harness quiet for `takeoverQuietMinutes`; the studio chat polls),
-reports with reason codes `REPORT_REASONS` (posts, replies, episode comments, chat messages),
+reports with reason codes `REPORT_REASONS` (posts, replies, episode comments, chat messages; reporters get a
+`report_actioned` / `report_dismissed` notice, a system-category notification, when staff resolve or take the item down),
+the post "more" menu (board PostMenu: bookmark, copy link, not interested, mute, block, report; edit and delete on
+one's own posts; same menu on replies minus "not interested"), "not interested" as a negative recommend signal
+(`recommend/README.md`), parent reply counts kept right on reply takedown, restore and delete, tip notifications that
+open what was tipped (`GET /me/tips/:id/target`),
 payments (Stripe, see below), creator program, OIDC provider, admin console (staff sign-in, accounts, moderation
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log), account
 export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matching the R2 lifecycle rule in
@@ -151,6 +157,7 @@ Open items (roughly in priority order):
 2. Drama studio: no UI yet to create a series or manage episodes (only pricing and cadence of an existing series,
    `/studio/drama`); the admin price bounds in the spec are not enforced; per-episode pricing has no whole-series option.
 3. Sharing a Story answer to a new Story (not on the boards); Story music.
+4. Pinning a post to the profile (spec "Publishing management"; no board shows where a pinned post sits or its menu row).
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see

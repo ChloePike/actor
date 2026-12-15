@@ -129,6 +129,13 @@ export async function tip(ctx: Ctx, fromId: string, toId: string, points: number
   return id;
 }
 
+/** A tip the account received: who sent it and what it was for (subject null = the account itself). */
+export async function receivedTip(ctx: Ctx, accountId: string, tipId: string): Promise<{ fromId: string; subject: { type: string; id: string } | null }> {
+  const t = await one<{ from_id: string; subject: string | null; subject_id: string | null }>(ctx.db.get("commerce"), "SELECT from_id, subject, subject_id FROM tips WHERE id = ? AND to_id = ?", tipId, accountId);
+  if (!t) throw new AppError("not_found");
+  return { fromId: t.from_id, subject: t.subject && t.subject_id ? { type: t.subject, id: t.subject_id } : null };
+}
+
 /** Which of `toIds` the account has ever tipped (tips are never refunded, so one tip counts for good) */
 export async function tippedAmong(ctx: Ctx, fromId: string, toIds: string[]): Promise<Set<string>> {
   const ids = [...new Set(toIds)].filter((id) => id !== fromId);

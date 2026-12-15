@@ -78,9 +78,11 @@ export const CONFIG_DEFAULTS = {
   /** Time zone for a person's local day and clock until accounts keep one */
   "ai.default_timezone": "UTC",
   /** Recommendation ranking weights; each feature is scaled to 0..1 (see recommend/README.md) */
-  "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1 },
+  "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4 },
   /** Signal weights added to the interest vector and to the author's affinity per interaction */
-  "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2 },
+  "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2, not_interested: 3 },
+  /** Items at least this similar to what the viewer marked "not interested" are ranked lower (weights.avoid) */
+  "recommend.avoid_similarity": 0.6,
   /** Each further item from the same author in one list is multiplied by this; and capped per list */
   "recommend.author_penalty": 0.5,
   "recommend.max_per_author": 3,
