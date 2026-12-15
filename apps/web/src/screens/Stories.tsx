@@ -2,7 +2,7 @@ import type { HighlightReelView, StoryReelView, StoryRingView } from "@app/contr
 import { useT } from "@app/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Empty, QueryView } from "../components/States.tsx";
 import { ringOrder } from "../components/StoryBar.tsx";
 import { type SharedAnswer, StoryComposer } from "../components/StoryComposer.tsx";
@@ -14,6 +14,8 @@ import { PageHeader } from "../layout/AppShell.tsx";
 
 export function StoriesViewer() {
   const { username = "" } = useParams();
+  // ?story= starts at that Story (a tip notification opens the Story that was tipped)
+  const [params] = useSearchParams();
   const navigate = useNavigate();
   const location = useLocation();
   const qc = useQueryClient();
@@ -45,6 +47,7 @@ export function StoriesViewer() {
           <StoryViewer
             key={r.account.id}
             reel={r}
+            startId={params.get("story") ?? undefined}
             onSeen={(id) => {
               qc.setQueryData<StoryReelView>(key, (old) => old && { ...old, items: old.items.map((s) => (s.id === id ? { ...s, seen: true } : s)) });
               void api(`/stories/${id}/seen`, { method: "PUT" });

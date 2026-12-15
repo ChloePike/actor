@@ -64,6 +64,11 @@ export const contentRoutes = router()
     await posts.bookmark(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
     return c.body(null, 204);
   })
+  // "Not interested" (post menu): the post and ones like it drop out of the viewer's For you feed.
+  .post("/posts/:id/not-interested", async (c) => {
+    await recommend.notInterested(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
+  })
   .post("/posts/:id/boost", async (c) => {
     const me = viewerOf(c);
     const { hours } = await body(c, v.object({ hours: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(168)) }));

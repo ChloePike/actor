@@ -1,5 +1,6 @@
 import type { Job } from "@app/core";
 import { beforeEach, describe, expect, it } from "vitest";
+import * as commerce from "../commerce/index.ts";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import {
@@ -338,7 +339,10 @@ describe("tips", () => {
     expect(points("bob")).toEqual({ balance: 50, earnings: 0 });
     expect(points("alice")).toEqual({ balance: 0, earnings: 40 });
     expect(env.commerce.prepare("SELECT id, subject, subject_id FROM tips").all()).toEqual([{ id: t1, subject: "story", subject_id: id }]);
-    expect(env.jobs.filter((j) => j.type === "notify" && j.kind === "tip")).toHaveLength(1);
+    expect(env.jobs.filter((j) => j.type === "notify" && j.kind === "tip")).toEqual([{ type: "notify", accountId: "alice", kind: "tip", actorId: "bob", subjectId: t1 }]);
+    // The notification names the tip; only its recipient can ask what was tipped.
+    expect(await commerce.receivedTip(ctx("alice"), "alice", t1)).toEqual({ fromId: "bob", subject: { type: "story", id } });
+    await expect(commerce.receivedTip(ctx("bob"), "bob", t1)).rejects.toMatchObject({ code: "not_found" });
     await expect(tip(ctx("bob"), "bob", id, 80, null, "k2")).rejects.toMatchObject({ code: "payment_required" });
     await expect(tip(ctx("alice"), "alice", id, 10, null, "k3")).rejects.toMatchObject({ code: "bad_request" });
   });

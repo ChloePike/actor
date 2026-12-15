@@ -1,0 +1,104 @@
+import type { PostView } from "@app/contracts";
+import { useT } from "@app/i18n/react";
+import { Button, Dialog, Icon, MenuRow, Sheet } from "@app/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { createPortal } from "react-dom";
+import { api } from "../lib/api.ts";
+import { useBlockToggle } from "./AccountActions.tsx";
+import { ReportSheet } from "./Report.tsx";
+
+/** Why a post left the viewer's screen; the card shows a line in its place. */
+export type PostGone = "notInterested" | "muted" | "blocked" | "deleted";
+
+/**
+ * The post "more" menu (board PostMenu). Someone else's post: bookmark, copy link, not interested (top-level posts
+ * only, since replies are never recommended), mute, block and report. One's own: bookmark, copy link, edit and delete.
+ */
+export function PostMenu({
+  post,
+  own,
+  canEdit,
+  saved,
+  onBookmark,
+  onEdit,
+  onGone,
+}: {
+  post: PostView;
+  own: boolean;
+  canEdit: boolean;
+  saved: boolean;
+  onBookmark: (on: boolean) => void;
+  onEdit: () => void;
+  onGone: (why: PostGone) => void;
+}) {
+  const t = useT();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState<"menu" | "report" | "block" | "delete" | null>(null);
+  const username = post.author.username ?? "";
+  const close = () => setOpen(null);
+  const graph = useBlockToggle(post.author.id, () => {});
+  const notInterested = useMutation({
+    mutationFn: () => api(`/posts/${post.id}/not-interested`, { method: "POST" }),
+    onSuccess: () => onGone("notInterested"),
+  });
+  const remove = useMutation({
+    mutationFn: () => api(`/posts/${post.id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["post", post.id] });
+      onGone("deleted");
+    },
+  });
+  const act = (f: () => void) => () => {
+    close();
+    f();
+  };
+  return (
+    <>
+      <button type="button" className="post__action" aria-label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")}>
+        <Icon name="more" size={20} />
+      </button>
+      {open === "menu"
+        ? createPortal(
+            <Sheet label={t("post.menu")} onClose={close}>
+              <MenuRow onClick={act(() => onBookmark(!saved))}>{t(saved ? "post.unbookmark" : "post.bookmark")}</MenuRow>
+              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/p/${post.id}`))}>{t("post.copyLink")}</MenuRow>
+              {own ? (
+                <>
+                  {canEdit ? <MenuRow onClick={act(onEdit)}>{t("post.edit")}</MenuRow> : null}
+                  <MenuRow onClick={() => setOpen("delete")}>{t("post.delete")}</MenuRow>
+                </>
+              ) : (
+                <>
+                  {post.replyTo ? null : <MenuRow onClick={act(() => notInterested.mutate())}>{t("post.notInterested")}</MenuRow>}
+                  <MenuRow onClick={act(() => graph.mutate({ kind: "mute", on: true }, { onSuccess: () => onGone("muted") }))}>{t("post.muteAuthor", { username })}</MenuRow>
+                  <MenuRow onClick={() => setOpen("block")}>{t("post.blockAuthor", { username })}</MenuRow>
+                  <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow>
+                </>
+              )}
+            </Sheet>,
+            document.body,
+          )
+        : null}
+      {open === "report" ? <ReportSheet subject="post" id={post.id} onClose={close} /> : null}
+      {open === "block"
+        ? createPortal(
+            <Dialog title={t("post.blockAuthor", { username })} text={t("profile.blockConfirm")} onClose={close}>
+              <Button disabled={graph.isPending} onClick={() => graph.mutate({ kind: "block", on: true }, { onSuccess: () => onGone("blocked") })}>{t("profile.block")}</Button>
+              <Button variant="secondary" onClick={close}>{t("common.cancel")}</Button>
+            </Dialog>,
+            document.body,
+          )
+        : null}
+      {open === "delete"
+        ? createPortal(
+            <Dialog title={t("post.deleteTitle")} text={t("post.deleteText")} onClose={close}>
+              <Button disabled={remove.isPending} onClick={() => remove.mutate(undefined, { onSuccess: close })}>{t("post.delete")}</Button>
+              <Button variant="secondary" onClick={close}>{t("common.cancel")}</Button>
+            </Dialog>,
+            document.body,
+          )
+        : null}
+    </>
+  );
+}

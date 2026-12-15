@@ -3,7 +3,7 @@ import { ScriptedProvider } from "@app/model";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, testRecommendStore, type TestEnv } from "../testing/index.ts";
-import { applySignal, dramaForYou, forYou, indexItem, type ListItem } from "./index.ts";
+import { applySignal, dramaForYou, forYou, indexItem, notInterested, type ListItem } from "./index.ts";
 import { rank, withPromoted, type Candidate, type Weights } from "./rank.ts";
 import { languageOf } from "./text.ts";
 
@@ -105,13 +105,14 @@ const feedIds = async (viewer: string, cursor?: string, limit = 50, now = NOW, p
 const authorsOf = (page: { items: Array<{ author: { id: string } }> }) => page.items.map((p) => p.author.id);
 
 describe("ranking", () => {
-  const w: Weights = { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1 };
+  const w: Weights = { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4 };
   const cand = (id: string, authorId: string, o: Partial<Candidate> = {}): Candidate => ({
     id,
     authorId,
     createdAt: NOW,
     sources: new Set(["trending"]),
     similarity: 0,
+    avoid: 0,
     trending: 0,
     engagement: 0,
     followed: false,
@@ -266,7 +267,7 @@ describe("indexing and signals", () => {
     const own = post("viewer", "my own post");
     await signal("viewer", "like", "post", own);
     const r = await store.read("viewer", "post", { listId: null, offset: 0, limit: 1, maxAgeMs: 1, seenTtlMs: 1, affinityHalfLifeMs: 1, affinityLimit: 10, since: 0, now: NOW });
-    expect(r).toEqual({ miss: { interest: null, affinity: [], seen: [], followed: [] } });
+    expect(r).toEqual({ miss: { interest: null, avoid: null, affinity: [], seen: [], followed: [] } });
   });
 
   it("decays affinity with time", async () => {
@@ -275,6 +276,33 @@ describe("indexing and signals", () => {
     const r = await store.read("viewer", "post", { listId: null, offset: 0, limit: 1, maxAgeMs: 1, seenTtlMs: 1, affinityHalfLifeMs: 21 * 24 * HOUR, affinityLimit: 10, since: 0, now: NOW });
     const aff = "miss" in r ? r.miss.affinity : [];
     expect(aff.map((a) => a.id)).toEqual(["dogs", "cats"]);
+  });
+});
+
+describe("not interested", () => {
+  it("drops the post from the next page and ranks similar posts and its author lower", async () => {
+    const disliked = post("cats", "crypto giveaway crypto coins giveaway", { score: 30 });
+    const similar = post("dogs", "crypto coins giveaway tonight", { score: 20 });
+    const sameAuthor = post("cats", "garden tomatoes ripening", { score: 15 });
+    const other = post("news", "rain expected over the weekend", { score: 10 });
+    await indexAll();
+    const first = await feedIds("viewer", undefined, 1);
+    expect(first.items.map((p) => p.id)).toEqual([disliked]);
+    // Another viewer's list shows the order without the signal.
+    expect((await feedIds("adult")).items.map((p) => p.id)).toEqual([disliked, similar, other, sameAuthor]);
+
+    env.jobs.length = 0;
+    await notInterested(ctx("viewer"), "viewer", disliked);
+    expect(env.jobs).toEqual([{ type: "recommend.signal", accountId: "viewer", signal: "not_interested", subject: "post", id: disliked }]);
+    await signal("viewer", "not_interested", "post", disliked);
+
+    // The cached list is dropped, so the next page is ranked again: the post is gone, the similar one sinks below
+    // unrelated posts, and the author's other post falls behind the unrelated one.
+    const next = await feedIds("viewer", first.next!);
+    expect(next.items.map((p) => p.id)).toEqual([other, sameAuthor, similar]);
+    // Much later it still stays out, though the served window has passed.
+    const later = await feedIds("viewer", undefined, 50, NOW + 7 * 24 * HOUR);
+    expect(later.items.map((p) => p.id)).not.toContain(disliked);
   });
 });
 

@@ -164,8 +164,11 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
     if (!p.reply_to) await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
     return null;
   }
+  // The jobs Worker cannot reach CounterShard, so a reply's parent count is corrected in D1 directly (only if the
+  // takedown changed a row); the shard only adds deltas on top.
   await batch(db, [
     stmt(db, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ? AND status = 'published'", ctx.now, postId),
+    ...(p.reply_to ? [stmt(db, "UPDATE posts SET replies = MAX(replies - 1, 0) WHERE id = ? AND changes() = 1", p.reply_to)] : []),
     stmt(db, "INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, 'post', ?, ?, ?)", newId(ctx.now), moderation.SYSTEM_REPORTER, postId, `ai: ${labels.join(", ")}`.slice(0, 500), ctx.now),
   ]);
   await moderation.logBlock(ctx, "post", postId, p.author_id, labels);
@@ -203,10 +206,12 @@ export async function afterPublish(ctx: Ctx, postId: string, authorId: string, r
 
 export async function remove(ctx: Ctx, actorId: string, postId: string): Promise<void> {
   const db = ctx.db.get("content");
-  const p = await one<{ author_id: string }>(db, "SELECT author_id FROM posts WHERE id = ?", postId);
+  const p = await one<{ author_id: string; status: string; reply_to: string | null }>(db, "SELECT author_id, status, reply_to FROM posts WHERE id = ?", postId);
   if (!p) throw new AppError("not_found");
   if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
-  await run(db, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ?", ctx.now, postId);
+  // Conditional on the status read, so only the delete that unpublishes a reply lowers its parent's count.
+  const r = await run(db, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ? AND status = ?", ctx.now, postId, p.status);
+  if (r.meta.changes && p.status === "published" && p.reply_to) await ctx.realtime.bumpCounter(p.reply_to, "replies", -1);
   await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
 }
 

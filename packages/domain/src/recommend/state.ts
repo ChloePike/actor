@@ -18,9 +18,11 @@ export interface ListItem {
 export interface Profile {
   /** Decayed sum of the embeddings the account interacted with; null before the first signal with a vector */
   interest: number[] | null;
-  /** Authors by decayed affinity, highest first */
+  /** Decayed sum of the embeddings of items marked "not interested"; null when there are none */
+  avoid: number[] | null;
+  /** Authors by decayed affinity, highest first; "not interested" can push an author below zero */
   affinity: Array<{ id: string; score: number }>;
-  /** Items served within the seen window */
+  /** Items served within the seen window, and items marked "not interested" (kept until the cap pushes them out) */
   seen: string[];
   /** Recent posts from followed accounts (home feed only; filled in by the UserHub from its timeline) */
   followed?: Array<{ id: string; authorId: string }>;
@@ -47,6 +49,12 @@ export interface SignalInput {
   authorId: string | null;
   vector: number[] | null;
   weight: number;
+  /**
+   * "Not interested" in this item: the vector goes to the avoid sum instead of the interest, the weight is taken off
+   * the author's affinity, the item is never recommended again and the feed's cached list is dropped, so the next
+   * page is ranked with the change.
+   */
+  negative?: { feed: Feed; itemId: string };
   now: number;
   interestHalfLifeMs: number;
   affinityHalfLifeMs: number;
@@ -63,6 +71,7 @@ export type SqlExec = (sql: string, ...params: Array<string | number | null>) =>
 
 const AFFINITY_CAP = 500;
 const SEEN_CAP = 2000;
+const HIDDEN_CAP = 500;
 
 export function decay(halfLifeMs: number, elapsedMs: number): number {
   return halfLifeMs > 0 && elapsedMs > 0 ? Math.pow(2, -elapsedMs / halfLifeMs) : 1;
@@ -83,6 +92,8 @@ export class RecommendState {
       "CREATE TABLE IF NOT EXISTS rec_seen (feed TEXT NOT NULL, item_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (feed, item_id))",
       "CREATE INDEX IF NOT EXISTS rec_seen_at ON rec_seen (feed, at DESC)",
       "CREATE TABLE IF NOT EXISTS rec_list (feed TEXT PRIMARY KEY, list_id TEXT NOT NULL, items TEXT NOT NULL, pos INTEGER NOT NULL, at INTEGER NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS rec_avoid (id INTEGER PRIMARY KEY CHECK (id = 1), vec TEXT NOT NULL, at INTEGER NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS rec_hidden (feed TEXT NOT NULL, item_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (feed, item_id))",
     ])
       sql(ddl);
   }
@@ -118,16 +129,24 @@ export class RecommendState {
 
   signal(s: SignalInput): void {
     if (s.vector?.length) {
-      const row = this.sql("SELECT vec, at FROM rec_interest WHERE id = 1")[0] as { vec: string; at: number } | undefined;
+      // Both sums live in a one-row table of the same shape.
+      const table = s.negative ? "rec_avoid" : "rec_interest";
+      const row = this.sql(`SELECT vec, at FROM ${table} WHERE id = 1`)[0] as { vec: string; at: number } | undefined;
       const v = unit(s.vector);
       const old = row ? (JSON.parse(row.vec) as number[]) : null;
       const k = row ? decay(s.interestHalfLifeMs, s.now - row.at) : 0;
       const next = v.map((x, i) => Math.round(((old && old.length === v.length ? old[i]! * k : 0) + x * s.weight) * 1e5) / 1e5);
-      this.sql("INSERT INTO rec_interest (id, vec, at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET vec = excluded.vec, at = excluded.at", JSON.stringify(next), s.now);
+      this.sql(`INSERT INTO ${table} (id, vec, at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET vec = excluded.vec, at = excluded.at`, JSON.stringify(next), s.now);
+    }
+    if (s.negative) {
+      const { feed, itemId } = s.negative;
+      this.sql("INSERT INTO rec_hidden (feed, item_id, at) VALUES (?, ?, ?) ON CONFLICT(feed, item_id) DO UPDATE SET at = excluded.at", feed, itemId, s.now);
+      this.sql("DELETE FROM rec_hidden WHERE feed = ? AND item_id NOT IN (SELECT item_id FROM rec_hidden WHERE feed = ? ORDER BY at DESC LIMIT ?)", feed, feed, HIDDEN_CAP);
+      this.sql("DELETE FROM rec_list WHERE feed = ?", feed);
     }
     if (s.authorId) {
       const row = this.sql("SELECT score, at FROM rec_affinity WHERE author_id = ?", s.authorId)[0] as { score: number; at: number } | undefined;
-      const score = (row ? row.score * decay(s.affinityHalfLifeMs, s.now - row.at) : 0) + s.weight;
+      const score = (row ? row.score * decay(s.affinityHalfLifeMs, s.now - row.at) : 0) + (s.negative ? -s.weight : s.weight);
       this.sql("INSERT INTO rec_affinity (author_id, score, at) VALUES (?, ?, ?) ON CONFLICT(author_id) DO UPDATE SET score = excluded.score, at = excluded.at", s.authorId, score, s.now);
       if (!row && (this.sql("SELECT COUNT(*) AS n FROM rec_affinity")[0]!.n as number) > AFFINITY_CAP) {
         const weakest = this.affinity(s.affinityHalfLifeMs, s.now).slice(AFFINITY_CAP);
@@ -139,9 +158,15 @@ export class RecommendState {
   private profile(feed: Feed, req: ReadRequest): Profile {
     this.sql("DELETE FROM rec_seen WHERE feed = ? AND at < ?", feed, req.now - req.seenTtlMs);
     const interest = this.sql("SELECT vec FROM rec_interest WHERE id = 1")[0] as { vec: string } | undefined;
-    const seen = this.sql("SELECT item_id FROM rec_seen WHERE feed = ? ORDER BY at DESC LIMIT ?", feed, SEEN_CAP).map((r) => r.item_id as string);
+    const avoid = this.sql("SELECT vec FROM rec_avoid WHERE id = 1")[0] as { vec: string } | undefined;
+    const seen = this.sql(
+      "SELECT item_id FROM rec_hidden WHERE feed = ?1 UNION SELECT item_id FROM (SELECT item_id FROM rec_seen WHERE feed = ?1 ORDER BY at DESC LIMIT ?2)",
+      feed,
+      SEEN_CAP,
+    ).map((r) => r.item_id as string);
     return {
       interest: interest ? (JSON.parse(interest.vec) as number[]) : null,
+      avoid: avoid ? (JSON.parse(avoid.vec) as number[]) : null,
       affinity: this.affinity(req.affinityHalfLifeMs, req.now).slice(0, req.affinityLimit),
       seen,
     };

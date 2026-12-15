@@ -59,6 +59,13 @@ export interface SubscriptionView { id: string; planId: string; tier: number; st
 export interface PointsBalance { balance: number; earnings: number; granted: number; nextExpiry: { points: number; at: number } | null }
 export interface LedgerEntry { id: string; delta: number; bucket: "balance" | "earnings"; reason: string; refType: string | null; refId: string | null; createdAt: number }
 
+/** Where a tip notification leads: what was tipped, or the tipper's profile when the tip was for the account. */
+export type TipTarget =
+  | { kind: "story"; storyId: string; username: string }
+  | { kind: "episode"; seriesId: string; idx: number }
+  | { kind: "post"; postId: string }
+  | { kind: "account"; username: string };
+
 export type CreatorStatus = "none" | "applied" | "approved" | "rejected" | "suspended";
 
 export type PayoutStatus = "requested" | "approved" | "processing" | "paid" | "rejected" | "failed";

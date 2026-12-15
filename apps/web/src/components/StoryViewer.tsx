@@ -70,6 +70,7 @@ export function StorySkeleton() {
 export function StoryViewer({
   reel,
   highlight,
+  startId,
   onSeen,
   onPrev,
   onNext,
@@ -78,6 +79,8 @@ export function StoryViewer({
 }: {
   reel: StoryReelView;
   highlight?: { id: string; title: string };
+  /** Story to open at; otherwise the first unseen one */
+  startId?: string;
   onSeen?: (id: string) => void;
   onPrev: () => void;
   onNext: () => void;
@@ -87,7 +90,10 @@ export function StoryViewer({
 }) {
   const t = useT();
   const { account, items } = reel;
-  const [index, setIndex] = useState(() => Math.max(0, items.findIndex((s) => !s.seen)));
+  const [index, setIndex] = useState(() => {
+    const start = startId ? items.findIndex((s) => s.id === startId) : -1;
+    return start >= 0 ? start : Math.max(0, items.findIndex((s) => !s.seen));
+  });
   const [progress, setProgress] = useState(0);
   const [held, setHeld] = useState(false);
   const [ready, setReady] = useState(false);
