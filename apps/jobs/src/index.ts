@@ -7,7 +7,7 @@ import { deleteObjects, image, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
 import * as recommend from "./handlers/recommend.ts";
-import { extract, syncVectors } from "./handlers/memory.ts";
+import { extract, night, nightScan, queueNight, syncVectors } from "./handlers/memory.ts";
 import { indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
 import { refundTakedown } from "@app/domain/drama";
@@ -34,6 +34,8 @@ const handlers: Handlers = {
   "character.autopost": character.autopost,
   "character.checkin": character.checkin,
   "memory.extract": extract,
+  "memory.night_scan": nightScan,
+  "memory.night": night,
   "export.account": exportAccount,
   "delete.account": deleteAccount,
   "posts.privacy": postPrivacy,
@@ -62,7 +64,7 @@ export default {
     );
   },
   async scheduled(controller, env, ctx): Promise<void> {
-    if (controller.cron === "*/10 * * * *") ctx.waitUntil(Promise.all([everyTenMinutes(env), syncVectors(env)]));
+    if (controller.cron === "*/10 * * * *") ctx.waitUntil(Promise.all([everyTenMinutes(env), syncVectors(env), queueNight(env)]));
     else ctx.waitUntil(everyMinute(env));
   },
 } satisfies ExportedHandler<Env, Job>;

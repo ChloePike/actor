@@ -24,6 +24,7 @@ export { recallPool } from "./memory/pool";
 export { noteRecall } from "./memory/recall";
 export { buildScrubPrompt, mentioning, parseScrub } from "./memory/scrub";
 export { buildSummaryPrompt, parseSummary } from "./memory/summary";
+export { consolidate, gistOf, guarded, nightPass, type Consolidation, type NightInput } from "./memory/night";
 export { LocalVectorStore, within, type NoteVector, type VectorHit, type VectorStore } from "./memory/vectors";
 
 export { crisisCountry, type Whereabouts } from "./safety/crisisCountry";

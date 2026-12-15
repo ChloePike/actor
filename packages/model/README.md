@@ -17,6 +17,7 @@ changes without a deploy (`ConfigCache`).
 | `owncheck`   | reading the Character's own texts before they go (pressure, role ...)   |
 | `locate`     | which country's crisis line to give                                     |
 | `memory`     | memory extraction and scrubbing forgotten notes out of summaries        |
+| `night`      | nightly memory pass: the story so far, merging and fading notes         |
 | `comment`    | proactive comments                                                      |
 | `post`       | auto-posts                                                              |
 | `moderation` | text moderation of personas and posts (Llama Guard by default)          |

@@ -16,12 +16,13 @@ export interface ChatMessage {
  *   owncheck    the read of a Character's own texts before they go
  *   locate      which country's crisis line to give
  *   memory      memory extraction and rewriting summaries without a deleted note
+ *   night       the nightly memory pass: the story so far, and sorting the notes (merge, fade, weigh)
  *   comment     a Character's comment under a post
  *   post        a Character's own post
  *   moderation        text moderation of personas and posts
  *   moderation_image  image moderation (a vision model; the image goes in `images`)
  */
-export const PURPOSES = ["reply", "classify", "check", "owncheck", "locate", "memory", "comment", "post", "moderation", "moderation_image"] as const;
+export const PURPOSES = ["reply", "classify", "check", "owncheck", "locate", "memory", "night", "comment", "post", "moderation", "moderation_image"] as const;
 export type Purpose = (typeof PURPOSES)[number];
 
 /**

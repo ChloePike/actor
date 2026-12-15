@@ -14,6 +14,7 @@ export const DEFAULT_ROUTES: Record<Purpose, Route> = {
   owncheck: { provider: "workers-ai", model: WORKERS_AI_TEXT },
   locate: { provider: "workers-ai", model: WORKERS_AI_TEXT },
   memory: { provider: "workers-ai", model: WORKERS_AI_TEXT },
+  night: { provider: "workers-ai", model: WORKERS_AI_TEXT },
   comment: { provider: "workers-ai", model: WORKERS_AI_TEXT },
   post: { provider: "workers-ai", model: WORKERS_AI_TEXT },
   moderation: { provider: "workers-ai", model: "@cf/meta/llama-guard-3-8b" },

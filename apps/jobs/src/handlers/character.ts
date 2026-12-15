@@ -261,7 +261,7 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
   await run(
     env.DB_CORE,
     `UPDATE relationships SET stage = ?, stage_days = ?, stage_day = ?, stage_messages = ?, flirt_days = flirt_days + ?, flirt_day = CASE WHEN ? THEN ? ELSE flirt_day END,
-       last_user_message_at = ?, check_in_from = CASE WHEN ? THEN ? WHEN ? THEN NULL ELSE check_in_from END, check_ins = CASE WHEN ? THEN 0 ELSE check_ins END, updated_at = ?
+       last_user_message_at = ?, conversation_id = ?, check_in_from = CASE WHEN ? THEN ? WHEN ? THEN NULL ELSE check_in_from END, check_ins = CASE WHEN ? THEN 0 ELSE check_ins END, updated_at = ?
      WHERE user_id = ? AND character_id = ?`,
     st.stage,
     st.days,
@@ -271,6 +271,7 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
     flirtDay ? 1 : 0,
     today,
     latest.createdAt,
+    job.conversationId,
     crisis ? 1 : 0,
     now.getTime(),
     !!read?.on.has("safe") ? 1 : 0,

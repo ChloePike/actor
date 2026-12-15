@@ -15,6 +15,25 @@ describe("migrations", () => {
     });
   }
 
+  it("deleting a note a gist was folded from deletes the gist and queues its vector delete", () => {
+    const db = new DatabaseSync(":memory:");
+    for (const f of readdirSync(root + MIGRATION_DIRS.core).sort()) db.exec(readFileSync(`${root}${MIGRATION_DIRS.core}/${f}`, "utf8"));
+    // No accounts rows: only the triggers are under test.
+    db.exec("PRAGMA foreign_keys = OFF");
+    const note = db.prepare("INSERT INTO memories (id, user_id, scope, text, merged_from, created_at, updated_at) VALUES (?, 'u', 'c', ?, ?, 0, 0)");
+    note.run("a", "Had ramen for lunch.", null);
+    note.run("b", "Had ramen for dinner.", null);
+    note.run("other", "Owns a bike.", null);
+    note.run("gist", "Had ramen for lunch and dinner.", JSON.stringify(["a", "b"]));
+    db.exec("DELETE FROM vector_outbox");
+    db.exec("DELETE FROM memories WHERE id = 'a'");
+    expect(db.prepare("SELECT id FROM memories ORDER BY id").all()).toEqual([{ id: "b" }, { id: "other" }]);
+    expect(db.prepare("SELECT memory_id, op FROM vector_outbox ORDER BY memory_id").all()).toEqual([
+      { memory_id: "a", op: "delete" },
+      { memory_id: "gist", op: "delete" },
+    ]);
+  });
+
   it("ledger transfer chain is all-or-nothing", () => {
     const db = new DatabaseSync(":memory:");
     db.exec(readFileSync(`${root}migrations/commerce/0001_init.sql`, "utf8"));
