@@ -32,6 +32,7 @@ export type ErrorCode =
   | "episode_has_unlocks"
   | "series_published"
   | "character_slots_full"
+  | "ai_unavailable"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -68,6 +69,7 @@ const STATUS: Record<ErrorCode, number> = {
   episode_has_unlocks: 409,
   series_published: 409,
   character_slots_full: 402,
+  ai_unavailable: 503,
   internal: 500,
 };
 

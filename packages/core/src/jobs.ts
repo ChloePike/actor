@@ -32,6 +32,10 @@ export type Job =
   | { type: "character.initiate"; characterId: string }
   /** A video for an initiated message, polled until the provider is done; attempt counts the polls, points were charged */
   | { type: "character.video"; characterId: string; userId: string; conversationId: string; videoId: string; points: number; attempt: number }
+  /** Pictures generated from the composer (domain/creation); the requester paid at the start */
+  | { type: "creation.image"; id: string }
+  /** A new photo of a Character for a fan's asset request that nothing in its library fit (chat.startAssetGeneration) */
+  | { type: "chat.asset_generate"; id: string }
   /** Check on someone who talked about harming themselves (packages/harness safety/checkin.ts) */
   | { type: "character.checkin"; characterId: string; userId: string; conversationId: string }
   /** Learn from one exchange: the person's messages and the Character's reply to them */

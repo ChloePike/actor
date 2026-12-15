@@ -21,6 +21,7 @@
     "./moderation": "./src/moderation/index.ts",
     "./media": "./src/media/index.ts",
     "./chat": "./src/chat/index.ts",
+    "./creation": "./src/creation/index.ts",
     "./recommend": "./src/recommend/index.ts",
     "./recommend/state": "./src/recommend/state.ts",
     "./analytics": "./src/analytics/index.ts",

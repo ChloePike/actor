@@ -21,6 +21,7 @@ export const DEFAULT_ROUTES: Record<Purpose, Route> = {
   post: TEXT,
   moderation: TEXT,
   moderation_image: TEXT,
+  copy: TEXT,
 };
 
 /**

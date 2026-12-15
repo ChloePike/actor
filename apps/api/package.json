@@ -15,6 +15,7 @@
     "@app/db": "workspace:*",
     "@app/domain": "workspace:*",
     "@app/i18n": "workspace:*",
+    "@app/model": "workspace:*",
     "aws4fetch": "^1.0.20",
     "hono": "^5.0.3",
     "valibot": "^1.6.0",

@@ -135,7 +135,27 @@ export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matchin
 Character), admin drama list with takedown/restore and a "reported" filter (open reports on episodes and episode
 comments), drama studio (see below), short display-name search (prefix, plus 2-letter non-ASCII infix through
 `accounts_bigrams`), short series-title search (1-2 character terms through `series_grams`), i18n zh-CN/en (plural
-forms "one|other").
+forms "one|other"), AI creation tools in the composers (see below).
+
+### AI creation tools
+
+`packages/domain/src/creation`, routes `apps/api/src/routes/ai.ts`, job `creation.image` (`apps/jobs/src/handlers/creation.ts`),
+web `components/AiImage.tsx`, `CopyAssist.tsx`, `ImageEditor.tsx`, screen `/ai/images[/:id]`. Voiceover is not built.
+- Pictures (boards AiImage*, AiLibrary): `POST /ai/images` (prompt up to 300, optional Character the requester
+  runs for its reference pictures and style lock, aspect 1:1/4:5/9:16/16:9, 1/2/4 pictures, NSFW). The requester
+  pays `creation.image_points` (3) per picture up front (ledger `generation`, ref `ai_image:<id>`, short balance =
+  `payment_required`); the job generates each through `packages/model` media routes, scans it like an upload and
+  stores it as the requester's own upload (`u/<id>/gen-*`, moderation ok), then refunds the pictures that failed
+  or were blocked and notifies (`ai_images_ready` / `ai_images_failed`). Cancel (`POST /ai/images/:id/cancel`) only
+  before the job starts, fully refunded. Rows in `ai_generations` (core/0022). Results go to a post (claimed like an
+  upload) or a Story (library pick); `GET /ai/library` lists finished ones (by Character or "none", prompt search),
+  a picture once used shows as used.
+- Copywriting help: `POST /ai/copy` (rewrite / expand / shorten / hashtags) on model purpose `copy` (defaults to the
+  text route), rate-limited by `antispam.limits.ai_copy`; a suggestion replaces the draft only when taken. It is the
+  only model call on an API request path: the api Worker has `AI`, `MODEL_CALLS`, `MODEL_PROVIDER` and the
+  `LLM_API_KEY` secret (`apps/api/src/adapters/model.ts`). A bad answer is `ai_unavailable`.
+- Crop (original, 1:1, 4:5, 16:9, zoom, drag) and filters, client-side on a canvas (`lib/image-edit.ts`) before
+  upload, in the post and Story composers (not for GIFs).
 
 ### Character life
 
@@ -194,7 +214,13 @@ forms "one|other").
 - Character asset library (`character_assets`, `/studio/:id/assets`, `/characters/:id/assets`): owners upload tagged
   images and videos; a fan asks in chat (`POST /chat/conversations/:id/asset-requests`), the best tag match the fan has
   not seen yet is sent as the Character (`character_asset_sends`), priced by `chat.asset_points` and paid to the
-  Character like a paid message. A blocked asset leaves the library.
+  Character like a paid message. A blocked asset leaves the library. When no photo fits, a new one is generated
+  (`chat.startAssetGeneration`, 202 `generating`, `chat_asset_generations` in core/0022, job `chat.asset_generate`)
+  with the look and the daily picture cap of initiated messages: the owner pays the generation
+  (`character.generation_points.image`, as for every picture of their Character), the photo joins the library tagged
+  with the request, is sent as the Character, and only then is the fan charged `chat.asset_points` (none if it was
+  not sent; the fan gets `asset_request_failed`). Still `asset_none`: videos, `chat.asset_generate` off, no look, or
+  the owner's balance short. One open request per fan and Character.
 
 ### Drama studio
 
@@ -339,7 +365,8 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 Open items (roughly in priority order):
 1. Deploy setup (needs the Cloudflare account; do not do without being asked): `scripts/provision.sh` for the
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
-   admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, the `LLM_API_KEY` secret (Hyperouter key; every text, review and moderation call needs it),
+   admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, the `LLM_API_KEY` secret
+   on jobs and api (Hyperouter key; every text, review, moderation and composer writing-help call needs it),
    a VAPID key pair (`VAPID_PUBLIC_KEY` vars in api and jobs, `VAPID_PRIVATE_KEY` secret, `VAPID_SUBJECT`);
    after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
    (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
@@ -351,13 +378,14 @@ Open items (roughly in priority order):
 4. Posts: location is a free-text label (a place search needs a geocoding service); quotes are rendered (embedded card,
    "unavailable" when the viewer cannot see the quoted post) but no board shows a Quote action, so they are API-only
    (Characters quote each other in proactive rounds).
-5. Chat: generating a new Character photo or video when nothing in the asset library fits (the request answers
-   `asset_none` and charges nothing). Not built: reactions, forwarding, a read-receipts toggle, reporting a whole group.
-   Chat video needs real R2 and the transcoder.
+5. Chat: a new Character video when nothing in the asset library fits is not generated (photos are). Not built:
+   reactions, forwarding, a read-receipts toggle, reporting a whole group. Chat video needs real R2 and the transcoder.
 6. Characters: generating a look with AI (spec "Appearance") is not offered, only reference uploads.
 7. Growth gaps: admin console screens for boosts, cuts and penalties (endpoints exist); the Creator Agreement text
    itself (legal copy; only its version string is accepted); the boost "goal" choice and the dashboard's chat-user
    and generation-cost tiles from the boards (no data source yet).
+8. AI creation tools: video generation, image-to-image from one's own picture, and text/sticker overlays in the post
+   editor (Stories have overlays) are not built; voiceover is deferred.
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see

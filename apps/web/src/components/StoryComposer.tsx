@@ -11,6 +11,8 @@ import { useActing } from "../lib/acting.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { completeUpload, mediaKind, probe, upload } from "../lib/upload.ts";
+import { type AiPick, AiImageTool } from "./AiImage.tsx";
+import { ImageEditor } from "./ImageEditor.tsx";
 import { PagedList } from "./PagedList.tsx";
 import { Empty } from "./States.tsx";
 import { StoryCamera } from "./StoryCamera.tsx";
@@ -45,16 +47,21 @@ const TOOLS: Array<{ kind: OverlayKind; icon: IconName; label: MessageKey }> = [
 ];
 
 /**
- * Story composer: take the media from the device (album), from earlier uploads (library) or the camera, add
- * overlays, publish as yourself or a managed Character. The AI tab of the design is left out: this platform does
- * not generate media.
+ * Story composer: take the media from the device (album), from earlier uploads (library), the camera or a generated
+ * picture (AI tab, or `ai` from the /ai/images screen; it is the viewer's own upload, so it goes as a library pick),
+ * crop and filter a picked image, add overlays, publish as yourself or a managed Character.
  * Upload order: presign -> PUT to R2 -> create the story -> complete (queues transcode/scan for that story). Library
  * picks are already processed and skip the upload.
  * The daily cap is checked before uploading so a capped user never uploads a file that cannot be posted.
  * Sharing a Q&A answer starts with its sticker placed and the author fixed to the account that was asked.
  * A sound (an audio upload, or `sound` from "use this sound") is uploaded on share, before the Story is created.
  */
-export function StoryComposer({ answer, sound: reused, onDone }: { answer?: SharedAnswer; sound?: SoundView; onDone: (username: string) => void }) {
+const aiItem = (pick: AiPick): Picked => {
+  const i = pick.items[0]!;
+  return { source: "library", item: { key: i.key, kind: "image", thumb: i.url, width: i.width, height: i.height, durationMs: null, createdAt: "" } };
+};
+
+export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: SharedAnswer; sound?: SoundView; ai?: AiPick; onDone: (username: string) => void }) {
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -63,14 +70,15 @@ export function StoryComposer({ answer, sound: reused, onDone }: { answer?: Shar
   const { acting } = useActing();
   const [asId, setAsId] = useState<string | null>(answer ? (answer.authorId !== me?.id ? answer.authorId : null) : acting?.account.id ?? null);
   const quota = useApi<StoryQuotaView>(["stories", "quota", asId], `/stories/quota${asId ? `?as=${encodeURIComponent(asId)}` : ""}`);
-  const [picked, setPicked] = useState<Picked | null>(null);
+  const [picked, setPicked] = useState<Picked | null>(() => (ai?.items.length ? aiItem(ai) : null));
+  const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState(0);
   const [initial] = useState<ComposerOverlay[]>(() =>
     answer ? [{ type: "answer", storyId: answer.storyId, responderId: answer.responderId, prompt: answer.prompt, text: answer.text, x: 0.5, y: 0.45, scale: 1, rotation: 0 }] : [],
   );
   const [overlays, setOverlays] = useState(initial);
   const [tool, setTool] = useState<OverlayKind | null>(null);
-  const [nsfw, setNsfw] = useState(false);
+  const [nsfw, setNsfw] = useState(!!ai?.nsfw);
   const [sound, setSound] = useState<PickedSound | null>(reused ? { source: "existing", sound: reused, startMs: 0 } : null);
   const [soundOpen, setSoundOpen] = useState(false);
   const [problem, setProblem] = useState<MessageKey | null>(null);
@@ -138,7 +146,7 @@ export function StoryComposer({ answer, sound: reused, onDone }: { answer?: Shar
   ) : null;
 
   if (!picked) {
-    const tabs: MessageKey[] = ["stories.tabs.album", "stories.tabs.library", "stories.tabs.camera"];
+    const tabs: MessageKey[] = ["stories.tabs.album", "stories.tabs.library", "stories.tabs.camera", "stories.tabs.ai"];
     return (
       <div className="stack" style={{ paddingTop: 12 }}>
         {chars.data?.items.length && !answer ? (
@@ -159,6 +167,7 @@ export function StoryComposer({ answer, sound: reused, onDone }: { answer?: Shar
         ) : null}
         {tab === 1 ? <StoryLibrary onPick={(item) => (setProblem(null), setPicked({ source: "library", item }))} /> : null}
         {tab === 2 ? <StoryCamera maxSeconds={MAX_VIDEO_S} onCapture={(f) => void choose(f)} /> : null}
+        {tab === 3 ? <AiImageTool targets={["story"]} maxPost={0} onUse={(pick) => (setProblem(null), setNsfw(pick.nsfw), setPicked(aiItem(pick)))} /> : null}
         {alert}
         {fileInput}
         {limitDialog}
@@ -184,6 +193,11 @@ export function StoryComposer({ answer, sound: reused, onDone }: { answer?: Shar
             <Icon name="close" size={20} />
           </button>
           <span className="grow" />
+          {picked.source === "file" && !video && picked.file.type !== "image/gif" ? (
+            <button type="button" className="story-compose__btn" aria-label={t("editor.open")} disabled={publish.isPending} onClick={() => setEditing(true)}>
+              <Icon name="edit" size={20} />
+            </button>
+          ) : null}
           {TOOLS.filter((x) => (x.kind !== "poll" && x.kind !== "question") || !overlays.some((o) => o.type === x.kind)).map((x) => (
             <button key={x.kind} type="button" className="story-compose__btn" aria-label={t(x.label)} disabled={overlays.length >= MAX_OVERLAYS || publish.isPending} onClick={() => setTool(x.kind)}>
               <Icon name={x.icon} size={20} />
@@ -229,6 +243,16 @@ export function StoryComposer({ answer, sound: reused, onDone }: { answer?: Shar
             document.body,
           )
         : null}
+      {editing && picked.source === "file" ? (
+        <ImageEditor
+          file={picked.file}
+          onClose={() => setEditing(false)}
+          onDone={(file, meta) => {
+            setPicked({ source: "file", file, url: URL.createObjectURL(file), meta });
+            setEditing(false);
+          }}
+        />
+      ) : null}
       {soundOpen ? <SoundSheet value={sound} clipMs={clipMs} onChange={setSound} onClose={() => setSoundOpen(false)} /> : null}
       {alert}
       {limitDialog}

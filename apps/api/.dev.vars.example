@@ -23,3 +23,6 @@ PAYMENT_API_KEY=
 PAYMENT_WEBHOOK_SECRET=local-dev-webhook-secret
 # Web Push (optional): keys from `npx web-push generate-vapid-keys`; the same public key goes into apps/jobs/.dev.vars
 VAPID_PUBLIC_KEY=
+# Canned model answers for the composer's copywriting help; remove and set LLM_API_KEY to use the configured routes
+MODEL_PROVIDER=scripted
+LLM_API_KEY=

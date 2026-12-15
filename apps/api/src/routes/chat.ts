@@ -89,7 +89,8 @@ export const chatRoutes = router()
   .get("/asset-prices", async (c) => c.json(await chat.assetPrices(c.get("ctx"))))
   /**
    * A Character in the chat sends a photo or video from its asset library (spec: Asset reuse for Character images),
-   * charged like a paid message to the Character. Nothing is charged when nothing fits.
+   * charged like a paid message to the Character. When no photo fits, a new one can be generated (202, `generating`;
+   * charged once it is sent); otherwise asset_none and nothing is charged.
    */
   .post("/conversations/:id/asset-requests", async (c) => {
     const me = viewerOf(c);
@@ -103,6 +104,10 @@ export const chatRoutes = router()
     const price = (await chat.assetPrices(ctx))[input.kind];
     if (price > input.maxPricePoints) throw new AppError("payment_required", undefined, { price });
     const asset = await chat.pickAsset(ctx, input.characterId, me.id, input.kind, input.hint);
+    if (!asset && input.kind === "image") {
+      const pending = await chat.startAssetGeneration(ctx, { userId: me.id, characterId: input.characterId, conversationId, hint: input.hint, price });
+      if (pending) return c.json({ messageId: null, charged: 0, generating: true } satisfies AssetRequestResult, 202);
+    }
     if (!asset || !(await chat.recordAssetSend(ctx, me.id, asset.id))) throw new AppError("asset_none");
     try {
       if (price > 0) {

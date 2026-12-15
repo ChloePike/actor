@@ -15,6 +15,7 @@ import { siteRoutes } from "./routes/site.ts";
 import { adminAuthRoutes, authRoutes } from "./routes/auth.ts";
 import { characterRoutes } from "./routes/characters.ts";
 import { chatRoutes } from "./routes/chat.ts";
+import { aiRoutes } from "./routes/ai.ts";
 import { configRoutes } from "./routes/config.ts";
 import { contentRoutes } from "./routes/content.ts";
 import { dramaRoutes } from "./routes/drama.ts";
@@ -52,6 +53,7 @@ const v1 = new Hono<AppEnv>()
   .route("/", growthRoutes)
   .route("/drama", dramaRoutes)
   .route("/chat", chatRoutes)
+  .route("/ai", aiRoutes)
   .route("/me", meRoutes)
   .route("/payments", paymentRoutes)
   .route("/config", configRoutes)

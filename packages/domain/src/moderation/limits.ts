@@ -7,7 +7,7 @@ import { AppError } from "@app/core";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
-export type LimitedAction = "post" | "reply" | "comment" | "message" | "follow";
+export type LimitedAction = "post" | "reply" | "comment" | "message" | "follow" | "ai_copy";
 
 export interface RateLimiter {
   /** Records the action and says whether it fits: `max` per window, `restrictedMax` while the account is restricted */
@@ -22,7 +22,8 @@ export async function checkRate(ctx: Ctx, accountId: string, action: LimitedActi
     ctx.config.get<Record<string, { max: number; minutes: number }>>("antispam.limits", CONFIG_DEFAULTS["antispam.limits"]),
     ctx.config.get<number>("antispam.restricted_factor", CONFIG_DEFAULTS["antispam.restricted_factor"]),
   ]);
-  const l = limits[action];
+  // A stored value saved before an action was added still limits it by its default
+  const l = limits[action] ?? CONFIG_DEFAULTS["antispam.limits"][action];
   if (!l || l.max <= 0) return;
   const ok = await ctx.rate.hit(accountId, action, { max: l.max, restrictedMax: Math.max(1, Math.floor(l.max * factor)), windowMs: l.minutes * 60_000 }, ctx.now);
   if (!ok) throw new AppError("rate_limited");

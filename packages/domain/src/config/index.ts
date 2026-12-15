@@ -116,6 +116,7 @@ export const CONFIG_DEFAULTS = {
     comment: { max: 120, minutes: 60 },
     message: { max: 300, minutes: 60 },
     follow: { max: 200, minutes: 60 },
+    ai_copy: { max: 30, minutes: 60 },
   } as Record<string, { max: number; minutes: number }>,
   /** Share of each limit a rate-limited account keeps, and the default length of a rate limit */
   "antispam.restricted_factor": 0.1,
@@ -182,6 +183,10 @@ export const CONFIG_DEFAULTS = {
   "chat.group_mention_replies": 3,
   /** Points per asset a Character sends on request (photo, video); paid to the Character like a paid message. 0 = free */
   "chat.asset_points": { image: 3, video: 60 },
+  /** Nothing in the library fits a photo request: a new photo of the Character is generated (its owner pays the generation) */
+  "chat.asset_generate": true,
+  /** Points per picture generated from the composer (domain/creation), paid by the person who asks */
+  "creation.image_points": 3,
   /** Chance per 10-minute slot that a proactive Character runs a round of likes, follows and comments (0-1) */
   "character.proactive_comment_rate": 0.15,
   /** Model routing per purpose, the OpenAI-compatible endpoint and timeouts (packages/model/README.md) */

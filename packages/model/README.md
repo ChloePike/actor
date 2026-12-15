@@ -22,6 +22,7 @@ changes without a deploy (`ConfigCache`).
 | `post`       | auto-posts                                                              |
 | `moderation` | text moderation of personas, posts, comments and answers (label vocabulary, JSON) |
 | `moderation_image` | image moderation (a vision model, same label vocabulary)           |
+| `copy`       | copywriting help in the post composer (rewrite, expand, shorten, hashtags; JSON) |
 
 A request may carry `images` (data: URLs, sent with the last user message as content parts) and `schema` (a JSON
 Schema for the answer). Both backends map them to the OpenAI-style `image_url` parts and `json_schema` response format.

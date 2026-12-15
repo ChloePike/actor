@@ -1,7 +1,20 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { takeDownMedia } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { addAsset, admit, assetScore, assets, pickAsset, recordAssetSend, setPrivacy } from "./index.ts";
+import {
+  addAsset,
+  addGeneratedAsset,
+  admit,
+  assetScore,
+  assets,
+  claimAssetGeneration,
+  hintTags,
+  pickAsset,
+  recordAssetSend,
+  setPrivacy,
+  settleAssetGeneration,
+  startAssetGeneration,
+} from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 let env: TestEnv;
@@ -96,5 +109,96 @@ describe("asset library", () => {
     await takeDownMedia(ctx(), "u/mira/bad.jpg", ["hate"]);
     expect(env.core.prepare("SELECT COUNT(*) AS n FROM character_assets").get()).toEqual({ n: 0 });
     expect(env.jobs[0]).toEqual({ type: "media.delete", keys: ["u/mira/bad.jpg"], prefixes: [] });
+  });
+});
+
+describe("a new photo when nothing fits", () => {
+  const balance = (id: string, points: number) =>
+    env.commerce.prepare("INSERT INTO points_balance (account_id, balance, updated_at) VALUES (?, ?, 0) ON CONFLICT(account_id) DO UPDATE SET balance = excluded.balance").run(id, points);
+  const pointsOf = (id: string) => env.commerce.prepare("SELECT balance, earnings FROM points_balance WHERE account_id = ?").get(id) as { balance: number; earnings: number } | undefined;
+  const request = { userId: "alice", characterId: "mira", conversationId: "dm-x", hint: "rainy pier, selfie", price: 3 };
+  const look = (refs: string[], appearance = "") =>
+    env.core.prepare("INSERT INTO characters (account_id, review_status, ref_images, appearance, created_at, updated_at) VALUES ('mira', 'approved', ?, ?, 0, 0)").run(JSON.stringify(refs), appearance);
+  const generated = (key: string) => {
+    env.content.prepare("INSERT INTO media (key, owner_id, kind, status, moderation, width, height, created_at) VALUES (?, 'mira', 'image', 'ready', 'ok', 8, 10, 0)").run(key);
+    return { key, width: 8, height: 10 };
+  };
+
+  beforeEach(() => {
+    env.config["character.generation_points"] = { image: 10 };
+    balance("carol", 10);
+    balance("alice", 5);
+  });
+
+  it("queues a generation only with a look, generation on and the owner able to pay", async () => {
+    expect(await startAssetGeneration(ctx(), request)).toBeNull();
+    look([], "short silver hair");
+    env.config["chat.asset_generate"] = false;
+    expect(await startAssetGeneration(ctx(), request)).toBeNull();
+    env.config["chat.asset_generate"] = true;
+    balance("carol", 9);
+    expect(await startAssetGeneration(ctx(), request)).toBeNull();
+    balance("carol", 10);
+    const id = await startAssetGeneration(ctx(), request);
+    expect(id).toBeTruthy();
+    expect(env.jobs).toEqual([{ type: "chat.asset_generate", id }]);
+    // Asking again while it runs returns the same request; nothing is charged yet.
+    expect(await startAssetGeneration(ctx(), request)).toBe(id);
+    expect(pointsOf("alice")?.balance).toBe(5);
+  });
+
+  it("refuses a fan who cannot pay the price", async () => {
+    look(["u/mira/ref.jpg"]);
+    balance("alice", 2);
+    await expect(startAssetGeneration(ctx(), request)).rejects.toMatchObject({ code: "payment_required" });
+    expect(await startAssetGeneration(ctx(), { ...request, price: 0 })).toBeTruthy();
+  });
+
+  it("charges the fan only once the photo is sent, and adds it to the library", async () => {
+    look(["u/mira/ref.jpg"]);
+    const id = (await startAssetGeneration(ctx(), request))!;
+    const g = await claimAssetGeneration(ctx(), id);
+    expect(g?.status).toBe("running");
+    expect(await claimAssetGeneration(ctx(), id)).toBeNull();
+    expect(pointsOf("alice")?.balance).toBe(5);
+    const asset = await addGeneratedAsset(ctx(), "mira", generated("u/mira/gen-1.jpg"), request.hint);
+    expect(env.content.prepare("SELECT ref FROM media WHERE key = 'u/mira/gen-1.jpg'").get()).toEqual({ ref: "asset:mira" });
+    expect(await settleAssetGeneration(ctx(), id, { assetId: asset.id })).toEqual({ charged: 3 });
+    expect(pointsOf("alice")?.balance).toBe(2);
+    expect(pointsOf("mira")?.earnings).toBe(3);
+    // Settling twice charges once; the fan never gets that asset again, another fan asking the same does.
+    expect(await settleAssetGeneration(ctx(), id, { assetId: asset.id })).toEqual({ charged: 0 });
+    expect(pointsOf("alice")?.balance).toBe(2);
+    expect(await pickAsset(ctx(), "mira", "alice", "image", "pier")).toBeNull();
+    expect((await pickAsset(ctx(), "mira", "bob", "image", "a selfie on the pier"))?.id).toBe(asset.id);
+    expect(env.core.prepare("SELECT status, charged FROM chat_asset_generations WHERE id = ?").get(id)).toEqual({ status: "sent", charged: 3 });
+  });
+
+  it("charges nothing when the photo could not be made or sent, and tells the fan", async () => {
+    look(["u/mira/ref.jpg"]);
+    const id = (await startAssetGeneration(ctx(), request))!;
+    await claimAssetGeneration(ctx(), id);
+    expect(await settleAssetGeneration(ctx(), id, null)).toEqual({ charged: 0 });
+    expect(pointsOf("alice")?.balance).toBe(5);
+    expect(pointsOf("mira")).toBeUndefined();
+    expect(env.jobs).toContainEqual({ type: "notify", accountId: "alice", kind: "asset_request_failed", actorId: "mira", subjectId: "dm-x" });
+    // The request is closed: a new one can start.
+    expect(await startAssetGeneration(ctx(), request)).not.toBe(id);
+  });
+
+  it("keeps the photo sent when the fan spent the points meanwhile", async () => {
+    look(["u/mira/ref.jpg"]);
+    const id = (await startAssetGeneration(ctx(), request))!;
+    await claimAssetGeneration(ctx(), id);
+    balance("alice", 1);
+    const asset = await addGeneratedAsset(ctx(), "mira", generated("u/mira/gen-2.jpg"), "");
+    expect(await settleAssetGeneration(ctx(), id, { assetId: asset.id })).toEqual({ charged: 0 });
+    expect(pointsOf("alice")?.balance).toBe(1);
+    expect(env.core.prepare("SELECT status FROM chat_asset_generations WHERE id = ?").get(id)).toEqual({ status: "sent" });
+  });
+
+  it("tags the photo with the words asked for", () => {
+    expect(hintTags("Rainy pier, selfie at night")).toEqual(["rainy", "pier", "selfie", "at", "night"]);
+    expect(hintTags("\u60f3\u770b\u6d77\u8fb9\u7684\u7167\u7247")).toEqual(["\u60f3\u770b\u6d77\u8fb9\u7684\u7167\u7247"]);
   });
 });

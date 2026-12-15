@@ -1,9 +1,10 @@
 import { POST_MEDIA_MAX, type DraftView, type PostVisibility, type StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, Icon, IconButton, Switch } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, Icon, IconButton, Sheet, Switch } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useBlocker } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { useActing } from "../lib/acting.ts";
@@ -11,6 +12,9 @@ import { plannedTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { probe, upload, type UploadedMedia } from "../lib/upload.ts";
+import { type AiPick, AiImageTool } from "./AiImage.tsx";
+import { CopyAssist } from "./CopyAssist.tsx";
+import { ImageEditor } from "./ImageEditor.tsx";
 import { LocationSheet, ScheduleSheet, TokenSuggestions, tokenAt, VISIBILITY_ICON, VisibilitySheet } from "./ComposeExtras.tsx";
 import { SettingRow } from "./Studio.tsx";
 
@@ -26,7 +30,12 @@ interface Picked {
   uploaded?: UploadedMedia;
 }
 
-type Sheet = "visibility" | "location" | "schedule" | null;
+type Sheet = "visibility" | "location" | "schedule" | "aiImage" | "aiCopy" | null;
+
+/** A GIF would lose its animation on the canvas */
+const editable = (im: Picked) => !!im.file && im.file.type !== "image/gif";
+
+const fromAi = (pick: AiPick): Picked[] => pick.items.map((i) => ({ id: i.key, preview: i.url, uploaded: { key: i.key, kind: "image", width: i.width, height: i.height } }));
 
 /**
  * Post composer (boards Compose, ComposeEmpty): identity (self or a managed Character), text with @mention and #topic
@@ -35,8 +44,10 @@ type Sheet = "visibility" | "location" | "schedule" | null;
  * inherit the parent's audience.
  * Leaving the full composer with unsaved content asks to save a draft (board ComposeLeave); closing the dialog keeps
  * editing.
+ * AI tools: generated pictures (AiImageTool, or `ai` from the /ai/images screen) and copywriting help on the full
+ * composer; crop and filters for picked images (ImageEditor, in the browser) everywhere.
  */
-export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: string; compact?: boolean; draftId?: string; onDone?: (saved: "posted" | "draft") => void }) {
+export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?: string; compact?: boolean; draftId?: string; ai?: AiPick; onDone?: (saved: "posted" | "draft") => void }) {
   const t = useT();
   const qc = useQueryClient();
   const { me } = useSession();
@@ -46,11 +57,12 @@ export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: st
   // Starts on the account picked in the switcher; an account marked NSFW starts with the flag on.
   const [asId, setAsId] = useState<string | null>(compact ? null : acting?.account.id ?? null);
   const [text, setText] = useState("");
-  const [nsfw, setNsfw] = useState(!compact && !acting && !!me?.nsfwAccount);
+  const [nsfw, setNsfw] = useState(!!ai?.nsfw || (!compact && !acting && !!me?.nsfwAccount));
   const [visibility, setVisibility] = useState<PostVisibility>("public");
   const [location, setLocation] = useState("");
   const [scheduledAt, setScheduledAt] = useState<number | null>(null);
-  const [images, setImages] = useState<Picked[]>([]);
+  const [images, setImages] = useState<Picked[]>(() => (ai ? fromAi(ai).slice(0, POST_MEDIA_MAX) : []));
+  const [editing, setEditing] = useState<Picked | null>(null);
   const [caret, setCaret] = useState(0);
   const [sheet, setSheet] = useState<Sheet>(null);
   const [problem, setProblem] = useState<{ key: MessageKey; n?: number } | null>(null);
@@ -59,7 +71,7 @@ export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: st
   // Set once a submit succeeded, so the navigation that follows is not held back.
   const finished = useRef(false);
   const snapshot = JSON.stringify([asId, text, nsfw, visibility, location, scheduledAt, images.map((im) => im.id)]);
-  const [baseline, setBaseline] = useState(snapshot);
+  const [baseline, setBaseline] = useState(() => JSON.stringify([asId, "", nsfw, visibility, location, scheduledAt, []]));
 
   const loaded = draft.data;
   useEffect(() => {
@@ -132,6 +144,18 @@ export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: st
     }
   };
 
+  const takeAi = (pick: AiPick) => {
+    setImages((xs) => [...xs, ...fromAi(pick).filter((p) => !xs.some((x) => x.id === p.id))].slice(0, POST_MEDIA_MAX));
+    if (pick.nsfw) setNsfw(true);
+    setSheet(null);
+  };
+  const edited = (im: Picked, file: File, meta: { width: number; height: number }) => {
+    URL.revokeObjectURL(im.preview);
+    setImages((xs) => xs.map((x) => (x === im ? { ...x, file, meta, preview: URL.createObjectURL(file), uploaded: undefined } : x)));
+    setEditing(null);
+  };
+  const addTags = (tags: string[]) => setText((cur) => `${cur.trimEnd()}${cur.trim() ? " " : ""}${tags.map((x) => `#${x}`).join(" ")}`.slice(0, MAX_TEXT));
+
   const token = tokenAt(text, caret);
   const complete = (value: string) => {
     if (!token) return;
@@ -189,6 +213,11 @@ export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: st
               <span style={{ position: "absolute", top: 6, insetInlineEnd: 6 }}>
                 <IconButton icon="close" label={t("compose.removeImage")} variant="plain" onClick={() => setImages((xs) => xs.filter((x) => x !== im))} />
               </span>
+              {editable(im) ? (
+                <span style={{ position: "absolute", bottom: 6, insetInlineEnd: 6 }}>
+                  <IconButton icon="edit" label={t("editor.open")} variant="plain" disabled={submit.isPending} onClick={() => setEditing(im)} />
+                </span>
+              ) : null}
             </div>
           ))}
         </div>
@@ -207,6 +236,8 @@ export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: st
       ) : null}
       <div className="row" style={{ gap: 4, borderTop: compact ? undefined : "1px solid var(--line)", paddingTop: compact ? 0 : 4 }}>
         <IconButton icon="images" variant="plain" label={t("compose.addImages")} disabled={images.length >= POST_MEDIA_MAX} onClick={() => files.current?.click()} />
+        {!compact ? <IconButton icon="character" variant="plain" label={t("compose.aiImage")} disabled={images.length >= POST_MEDIA_MAX} onClick={() => setSheet("aiImage")} /> : null}
+        {!compact ? <IconButton icon="sparkle" variant="plain" label={t("compose.aiCopy")} disabled={!text.trim()} onClick={() => setSheet("aiCopy")} /> : null}
         <IconButton icon="at-sign" variant="plain" label={t("compose.mention")} onClick={() => insert("@")} />
         {!compact ? <IconButton icon="trend" variant="plain" label={t("compose.topic")} onClick={() => insert("#")} /> : null}
         <input ref={files} type="file" accept={IMAGE_TYPES} multiple hidden onChange={(e) => (void pick(e.target.files), (e.target.value = ""))} />
@@ -224,6 +255,16 @@ export function ComposeBox({ replyTo, compact, draftId, onDone }: { replyTo?: st
       {sheet === "visibility" ? <VisibilitySheet value={visibility} onChange={setVisibility} onClose={() => setSheet(null)} /> : null}
       {sheet === "location" ? <LocationSheet value={location} onChange={setLocation} onClose={() => setSheet(null)} /> : null}
       {sheet === "schedule" ? <ScheduleSheet value={scheduledAt} onChange={setScheduledAt} onClose={() => setSheet(null)} /> : null}
+      {sheet === "aiImage"
+        ? createPortal(
+            <Sheet title={t("ai.title")} onClose={() => setSheet(null)}>
+              <AiImageTool targets={["post"]} maxPost={POST_MEDIA_MAX - images.length} onUse={takeAi} />
+            </Sheet>,
+            document.body,
+          )
+        : null}
+      {sheet === "aiCopy" ? <CopyAssist text={text} onReplace={setText} onAddTags={addTags} onClose={() => setSheet(null)} /> : null}
+      {editing?.file ? <ImageEditor file={editing.file} onDone={(file, meta) => edited(editing, file, meta)} onClose={() => setEditing(null)} /> : null}
       {blocker.state === "blocked" ? (
         <Dialog title={t("compose.leaveTitle")} text={t("compose.leaveText")} onClose={() => blocker.reset()}>
           <Button disabled={submit.isPending} onClick={() => submit.mutate("draft")}>{t("compose.leaveSave")}</Button>

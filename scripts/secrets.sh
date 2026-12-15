@@ -23,7 +23,9 @@ for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY PAYMENT_API_KEY 
 done
 
 # Key of the OpenAI-compatible model endpoint set in admin config `ai.openai` (optional; Workers AI needs none).
-put sp-jobs LLM_API_KEY
+# The api Worker needs it for the composer's copywriting help.
+read -r -s -p "LLM_API_KEY: " value; echo
+for w in sp-api sp-jobs; do cf workers secrets update LLM_API_KEY --worker "$w" --text "$value" --type secret_text; done
 
 # OIDC signing key (ES256) for the identity provider.
 OIDC_JWK="$(node scripts/gen-oidc-key.mjs)"

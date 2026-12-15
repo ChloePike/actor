@@ -144,7 +144,8 @@ function VoiceRecorder({ onDone }: { onDone: (r: { file: File; durationMs: numbe
 
 /**
  * Ask a Character for a photo or video: it comes from the Character's asset library, matched to what is asked,
- * never one the person already got. Charged like a paid message when the platform sets a price.
+ * never one the person already got. Charged like a paid message when the platform sets a price. When no photo fits,
+ * the Character may have a new one made: it arrives in the chat later and is charged only then.
  */
 function AskSheet({ conversationId, characters, onClose }: { conversationId: string; characters: AccountSummary[]; onClose: () => void }) {
   const t = useT();
@@ -154,13 +155,15 @@ function AskSheet({ conversationId, characters, onClose }: { conversationId: str
   const [hint, setHint] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | null>(null);
+  const [generating, setGenerating] = useState(false);
   const price = prices.data?.[kind] ?? 0;
   const send = async () => {
     setBusy(true);
     setError(null);
     try {
-      await api<AssetRequestResult>(`/chat/conversations/${conversationId}/asset-requests`, { method: "POST", body: { characterId, kind, hint, maxPricePoints: price } });
-      onClose();
+      const r = await api<AssetRequestResult>(`/chat/conversations/${conversationId}/asset-requests`, { method: "POST", body: { characterId, kind, hint, maxPricePoints: price } });
+      if (r.generating) setGenerating(true);
+      else onClose();
     } catch (e) {
       if (e instanceof ApiError) setError(e);
     } finally {
@@ -187,7 +190,14 @@ function AskSheet({ conversationId, characters, onClose }: { conversationId: str
             {error.code === "payment_required" ? <Link to="/points">{t("chat.paid.topUp")}</Link> : null}
           </div>
         ) : null}
-        <Button onClick={() => void send()} disabled={busy || prices.isPending}>{t("chat.ask.send")}</Button>
+        {generating ? (
+          <>
+            <div role="status" className="muted">{t("chat.ask.generating", { name: characters.find((c) => c.id === characterId)?.displayName ?? "" })}</div>
+            <Button onClick={onClose}>{t("common.close")}</Button>
+          </>
+        ) : (
+          <Button onClick={() => void send()} disabled={busy || prices.isPending}>{t("chat.ask.send")}</Button>
+        )}
       </div>
     </Sheet>
   );

@@ -78,6 +78,9 @@ importers:
       '@app/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@app/model':
+        specifier: workspace:*
+        version: link:../../packages/model
       aws4fetch:
         specifier: ^1.0.20
         version: 1.0.20

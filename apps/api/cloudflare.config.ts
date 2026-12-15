@@ -47,6 +47,11 @@ export const worker = defineWorker({
     VAPID_PUBLIC_KEY: bindings.text(process.env.VAPID_PUBLIC_KEY ?? ""),
     // "sandbox" settles instantly (local dev only); unset disables payments
     PAYMENT_PROVIDER: bindings.text(process.env.PAYMENT_PROVIDER ?? "none"),
+    // Copywriting help in the composer (POST /ai/copy) is the one model call on a request path; same routes as jobs
+    AI: bindings.ai(),
+    MODEL_CALLS: bindings.analyticsEngineDataset({ name: ANALYTICS.modelCalls }),
+    // "scripted": canned model answers (local dev)
+    MODEL_PROVIDER: bindings.text(process.env.MODEL_PROVIDER ?? "routes"),
     // Secrets: set with `cf workers secrets update`, never committed
     TOKEN_SECRET: bindings.secret(),
     GOOGLE_CLIENT_SECRET: bindings.secret(),
@@ -58,6 +63,7 @@ export const worker = defineWorker({
     PAYMENT_API_KEY: bindings.secret(),
     PAYMENT_WEBHOOK_SECRET: bindings.secret(),
     PLAYBACK_SECRET: bindings.secret(),
+    LLM_API_KEY: bindings.secret(),
   },
 });
 

@@ -11,7 +11,7 @@ import { jobCtx } from "../ctx.ts";
 import { inHours, person, persona, profile, takenOver, toChatLine, zoneOf, type Persona } from "./character.ts";
 import { notesAbout, opening, plainPost } from "./character-social.ts";
 
-const lookOf = (characterId: string, p: Persona): Look => ({
+export const lookOf = (characterId: string, p: Persona): Look => ({
   characterId,
   ownerId: p.owner_id,
   timeZone: p.time_zone,

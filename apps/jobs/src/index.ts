@@ -2,6 +2,7 @@ import { createLogger, type Job } from "@app/core";
 import { deleteAccount, exportAccount, postPrivacy, postPrivacyBackfill } from "./handlers/account.ts";
 import * as character from "./handlers/character.ts";
 import * as content from "./handlers/character-content.ts";
+import * as creation from "./handlers/creation.ts";
 import * as social from "./handlers/character-social.ts";
 import { sendOtp, staffAlert } from "./handlers/email.ts";
 import { fanoutPost } from "./handlers/fanout.ts";
@@ -46,6 +47,8 @@ const handlers: Handlers = {
   "character.autopost": content.autopost,
   "character.initiate": content.initiate,
   "character.video": content.video,
+  "creation.image": creation.image,
+  "chat.asset_generate": creation.assetGenerate,
   "character.checkin": character.checkin,
   "character.first_text": character.firstText,
   "memory.extract": extract,

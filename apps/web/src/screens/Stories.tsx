@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import { Empty, QueryView } from "../components/States.tsx";
 import { ringOrder } from "../components/StoryBar.tsx";
+import type { AiPick } from "../components/AiImage.tsx";
 import { type SharedAnswer, StoryComposer } from "../components/StoryComposer.tsx";
 import { StorySkeleton, StoryStage, StoryViewer } from "../components/StoryViewer.tsx";
 import { api } from "../lib/api.ts";
@@ -100,11 +101,11 @@ export function StoryCompose() {
   const t = useT();
   const navigate = useNavigate();
   const { state } = useLocation();
-  const { answer, sound } = (state as { answer?: SharedAnswer; sound?: SoundView } | null) ?? {};
+  const { answer, sound, ai } = (state as { answer?: SharedAnswer; sound?: SoundView; ai?: AiPick } | null) ?? {};
   return (
     <>
       <PageHeader back title={t("stories.new")} />
-      <StoryComposer answer={answer} sound={sound} onDone={(u) => navigate(`/stories/${u}`, { replace: true })} />
+      <StoryComposer answer={answer} sound={sound} ai={ai} onDone={(u) => navigate(`/stories/${u}`, { replace: true })} />
     </>
   );
 }

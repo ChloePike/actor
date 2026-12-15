@@ -89,7 +89,11 @@ export const AssetRequest = v.object({
   hint: v.pipe(v.string(), v.trim(), v.maxLength(100)),
   maxPricePoints: v.pipe(v.number(), v.integer(), v.minValue(0)),
 });
-export interface AssetRequestResult { messageId: string; charged: number }
+/**
+ * Sent from the library: the message id and the points charged. Nothing fit and the Character can have a new photo
+ * made (202): `generating`, no message yet and nothing charged; the price is charged once the photo is sent.
+ */
+export interface AssetRequestResult { messageId: string | null; charged: number; generating?: boolean }
 /** GET /chat/asset-prices: points per asset sent on request (0 = free) */
 export interface AssetPrices { image: number; video: number }
 
