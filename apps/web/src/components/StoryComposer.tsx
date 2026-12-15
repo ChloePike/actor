@@ -1,4 +1,4 @@
-import type { LibraryItemView, SoundView, StoryQuotaView, StudioCharacter } from "@app/contracts";
+import type { LibraryItemView, PublicConfig, SoundView, StoryQuotaView, StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, Icon, type IconName, Sheet, Skeleton } from "@app/ui";
@@ -70,6 +70,7 @@ export function StoryComposer({ answer, sound: reused, ai, onDone, onClose }: { 
   const { acting } = useActing();
   const [asId, setAsId] = useState<string | null>(answer ? (answer.authorId !== me?.id ? answer.authorId : null) : acting?.account.id ?? null);
   const quota = useApi<StoryQuotaView>(["stories", "quota", asId], `/stories/quota${asId ? `?as=${encodeURIComponent(asId)}` : ""}`);
+  const tiers = useApi<PublicConfig>(["config"], "/config").data?.tiers;
   const [picked, setPicked] = useState<Picked | null>(() => (ai?.items.length ? aiItem(ai) : null));
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState(0);
@@ -146,8 +147,15 @@ export function StoryComposer({ answer, sound: reused, ai, onDone, onClose }: { 
 
   const fileInput = <input ref={input} type="file" accept="image/*,video/*" hidden onChange={(e) => void choose(e.target.files?.[0])} />;
   const alert = problem ? <div role="alert" style={{ color: "var(--unread)", padding: "0 16px" }}>{t(problem, { s: MAX_VIDEO_S })}</div> : null;
+  // Board StoryLimit: the daily count of every tier, from the tier config
+  const limitText = tiers
+    ? Object.entries(tiers)
+        .sort(([a], [b]) => Number(a) - Number(b))
+        .map(([tier, e]) => t("stories.limitTier", { tier: t(`membership.tier${Math.min(Number(tier), 2)}` as MessageKey), n: e.storiesPerDay }))
+        .join(" ")
+    : t("stories.limitText", { n: quota.data?.limit ?? 1 });
   const limitDialog = limitOpen ? (
-    <Dialog title={t("error.story_limit")} text={t("stories.limitText", { n: quota.data?.limit ?? 1 })} onClose={() => setLimitOpen(false)}>
+    <Dialog title={t("error.story_limit")} text={limitText} onClose={() => setLimitOpen(false)}>
       <Button onClick={() => navigate("/membership")}>{t("stories.seeMembership")}</Button>
       <Button variant="secondary" onClick={() => (limitOpen === "start" ? onClose() : setLimitOpen(false))}>{t("stories.gotIt")}</Button>
     </Dialog>

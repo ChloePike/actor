@@ -2972,5 +2972,6 @@
   "wallet.incomeAll": "The income summary covers you and all your Characters; see it under Me.",
   "follows.mutual": "Mutual",
   "follows.mutualEmpty": "No mutual follows yet",
-  "follows.search.mutual": "Search mutual follows"
+  "follows.search.mutual": "Search mutual follows",
+  "stories.limitTier": "{tier}: {n} a day."
 }

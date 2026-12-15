@@ -2972,5 +2972,6 @@
   "wallet.incomeAll": "收入汇总包含你和你的全部 Character，在“我”下查看。",
   "follows.mutual": "共同关注",
   "follows.mutualEmpty": "还没有互相关注的人",
-  "follows.search.mutual": "搜索共同关注"
+  "follows.search.mutual": "搜索共同关注",
+  "stories.limitTier": "{tier}每天 {n} 条。"
 }
