@@ -1,31 +1,177 @@
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
-import { batch, many, one, stmt } from "@app/db";
-import type { Page } from "@app/contracts";
+import { batch, many, one, run, stmt } from "@app/db";
+import type { BlockedAccountView, FollowRequestView, FollowState, Page } from "@app/contracts";
+import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
+import { assertCanView } from "./visibility.ts";
 
-export async function follow(ctx: Ctx, followerId: string, followeeId: string): Promise<void> {
-  if (followerId === followeeId) throw new AppError("bad_request");
+export { assertCanView, relationship, visibility, type Relationship, type Visibility } from "./visibility.ts";
+
+/** Inserts the edge and bumps both counters; false when it already existed. */
+async function addFollow(ctx: Ctx, followerId: string, followeeId: string): Promise<boolean> {
   const db = ctx.db.get("core");
-  const blocked = await one(db, "SELECT 1 FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'", followeeId, followerId);
-  if (blocked) throw new AppError("forbidden");
   // INSERT OR IGNORE, and bump counters only when a row was actually inserted
   const [ins] = await batch(db, [stmt(db, "INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?)", followerId, followeeId, ctx.now)]);
-  if (!ins?.meta.changes) return;
+  if (!ins?.meta.changes) return false;
   await batch(db, [
     stmt(db, "UPDATE accounts SET following = following + 1 WHERE id = ?", followerId),
     stmt(db, "UPDATE accounts SET followers = followers + 1 WHERE id = ?", followeeId),
   ]);
-  await ctx.jobs.dispatch({ type: "notify", accountId: followeeId, kind: "follow", actorId: followerId, subjectId: followerId });
+  return true;
 }
 
+/**
+ * Follow, or request to follow a private account. Whoever manages the private account (owner, agency member)
+ * follows it directly. A pending request is announced to the account with a follow_request notification.
+ */
+export async function follow(ctx: Ctx, followerId: string, followeeId: string): Promise<FollowState> {
+  if (followerId === followeeId) throw new AppError("bad_request");
+  const db = ctx.db.get("core");
+  const target = await one<{ is_private: number; blocked: number; following: number; manages: number }>(
+    db,
+    `SELECT a.is_private,
+       EXISTS (SELECT 1 FROM blocks b WHERE b.account_id = a.id AND b.target_id = ?1 AND b.kind = 'block') AS blocked,
+       EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = ?1 AND f.followee_id = a.id) AS following,
+       (a.owner_id = ?1 OR EXISTS (SELECT 1 FROM agency_members m WHERE m.agency_id = a.owner_id AND m.member_id = ?1)) AS manages
+     FROM accounts a WHERE a.id = ?2 AND a.status = 'active'`,
+    followerId,
+    followeeId,
+  );
+  if (!target) throw new AppError("not_found");
+  if (target.blocked) throw new AppError("forbidden");
+  if (target.following) return "following";
+  if (target.is_private && !target.manages) {
+    const [ins] = await batch(db, [stmt(db, "INSERT OR IGNORE INTO follow_requests (requester_id, target_id, created_at) VALUES (?, ?, ?)", followerId, followeeId, ctx.now)]);
+    if (ins?.meta.changes) await ctx.jobs.dispatch({ type: "notify", accountId: followeeId, kind: "follow_request", actorId: followerId, subjectId: followeeId });
+    return "requested";
+  }
+  if (await addFollow(ctx, followerId, followeeId)) {
+    await ctx.jobs.dispatch({ type: "notify", accountId: followeeId, kind: "follow", actorId: followerId, subjectId: followerId });
+  }
+  return "following";
+}
+
+/** Unfollow; also withdraws a pending request. */
 export async function unfollow(ctx: Ctx, followerId: string, followeeId: string): Promise<void> {
   const db = ctx.db.get("core");
-  const [del] = await batch(db, [stmt(db, "DELETE FROM follows WHERE follower_id = ? AND followee_id = ?", followerId, followeeId)]);
+  const [del] = await batch(db, [
+    stmt(db, "DELETE FROM follows WHERE follower_id = ? AND followee_id = ?", followerId, followeeId),
+    stmt(db, "DELETE FROM follow_requests WHERE requester_id = ? AND target_id = ?", followerId, followeeId),
+  ]);
   if (!del?.meta.changes) return;
   await batch(db, [
     stmt(db, "UPDATE accounts SET following = MAX(following - 1, 0) WHERE id = ?", followerId),
     stmt(db, "UPDATE accounts SET followers = MAX(followers - 1, 0) WHERE id = ?", followeeId),
   ]);
+}
+
+async function requireManager(ctx: Ctx, actorId: string, accountId: string): Promise<void> {
+  if (!(await accounts.canManage(ctx, actorId, accountId))) throw new AppError("forbidden");
+}
+
+/** Pending requests to a private account, newest first. Cursor = (created_at, requester_id) */
+export async function followRequests(ctx: Ctx, actorId: string, accountId: string, cursor: string | undefined, limit: number): Promise<Page<FollowRequestView>> {
+  await requireManager(ctx, actorId, accountId);
+  const c = decodeCursor(cursor);
+  const rows = await many<{ requester_id: string; created_at: number }>(
+    ctx.db.get("core"),
+    `SELECT requester_id, created_at FROM follow_requests INDEXED BY follow_requests_target
+      WHERE target_id = ? ${c ? "AND (created_at, requester_id) < (?, ?)" : ""}
+      ORDER BY created_at DESC, requester_id DESC LIMIT ?`,
+    ...(c ? [accountId, Number(c[0]), c[1], limit + 1] : [accountId, limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  const s = await accounts.summaries(ctx, page.map((r) => r.requester_id));
+  return {
+    items: page.flatMap((r) => {
+      const account = s.get(r.requester_id);
+      return account ? [{ account, createdAt: new Date(r.created_at).toISOString() }] : [];
+    }),
+    next: rows.length > limit && last ? encodeCursor([last.created_at, last.requester_id]) : null,
+  };
+}
+
+/** Approve or decline one request. Approval turns it into a follow and tells the requester. */
+export async function answerFollowRequest(ctx: Ctx, actorId: string, accountId: string, requesterId: string, approve: boolean): Promise<void> {
+  await requireManager(ctx, actorId, accountId);
+  const db = ctx.db.get("core");
+  const [del] = await batch(db, [stmt(db, "DELETE FROM follow_requests WHERE requester_id = ? AND target_id = ?", requesterId, accountId)]);
+  if (!del?.meta.changes) throw new AppError("not_found");
+  if (approve && (await addFollow(ctx, requesterId, accountId))) {
+    await ctx.jobs.dispatch({ type: "notify", accountId: requesterId, kind: "follow_accepted", actorId: accountId, subjectId: accountId });
+  }
+}
+
+/** An account that turns public accepts every pending request at once (set-based, one transaction). */
+export async function acceptAllFollowRequests(ctx: Ctx, accountId: string): Promise<void> {
+  const db = ctx.db.get("core");
+  const fresh = "FROM follow_requests r WHERE r.target_id = ? AND NOT EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = r.requester_id AND f.followee_id = r.target_id)";
+  await batch(db, [
+    stmt(db, `UPDATE accounts SET following = following + 1 WHERE id IN (SELECT r.requester_id ${fresh})`, accountId),
+    stmt(db, `UPDATE accounts SET followers = followers + (SELECT COUNT(*) ${fresh}) WHERE id = ?`, accountId, accountId),
+    stmt(db, "INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) SELECT requester_id, target_id, ? FROM follow_requests WHERE target_id = ?", ctx.now, accountId),
+    stmt(db, "DELETE FROM follow_requests WHERE target_id = ?", accountId),
+  ]);
+}
+
+/**
+ * Block or mute. A block also removes follows and pending requests in both directions; a mute only hides the
+ * account from the muter's feeds. Muting an already blocked account keeps the block.
+ */
+export async function block(ctx: Ctx, accountId: string, targetId: string, kind: "block" | "mute"): Promise<void> {
+  if (accountId === targetId) throw new AppError("bad_request");
+  const db = ctx.db.get("core");
+  if (!(await one(db, "SELECT 1 FROM accounts WHERE id = ?", targetId))) throw new AppError("not_found");
+  if (kind === "mute") {
+    await run(db, "INSERT OR IGNORE INTO blocks (account_id, target_id, kind, created_at) VALUES (?, ?, 'mute', ?)", accountId, targetId, ctx.now);
+    return;
+  }
+  await batch(db, [
+    stmt(
+      db,
+      "INSERT INTO blocks (account_id, target_id, kind, created_at) VALUES (?, ?, 'block', ?) ON CONFLICT(account_id, target_id) DO UPDATE SET kind = 'block', created_at = excluded.created_at WHERE blocks.kind <> 'block'",
+      accountId,
+      targetId,
+      ctx.now,
+    ),
+    stmt(db, "DELETE FROM follow_requests WHERE (requester_id = ?1 AND target_id = ?2) OR (requester_id = ?2 AND target_id = ?1)", accountId, targetId),
+    // Counters first, while the edges they depend on still exist.
+    ...[
+      [accountId, targetId],
+      [targetId, accountId],
+    ].flatMap(([a, b]) => [
+      stmt(db, "UPDATE accounts SET following = MAX(following - 1, 0) WHERE id = ?1 AND EXISTS (SELECT 1 FROM follows WHERE follower_id = ?1 AND followee_id = ?2)", a, b),
+      stmt(db, "UPDATE accounts SET followers = MAX(followers - 1, 0) WHERE id = ?2 AND EXISTS (SELECT 1 FROM follows WHERE follower_id = ?1 AND followee_id = ?2)", a, b),
+    ]),
+    stmt(db, "DELETE FROM follows WHERE (follower_id = ?1 AND followee_id = ?2) OR (follower_id = ?2 AND followee_id = ?1)", accountId, targetId),
+  ]);
+}
+
+export async function unblock(ctx: Ctx, accountId: string, targetId: string, kind: "block" | "mute"): Promise<void> {
+  await run(ctx.db.get("core"), "DELETE FROM blocks WHERE account_id = ? AND target_id = ? AND kind = ?", accountId, targetId, kind);
+}
+
+/** Settings list of blocked or muted accounts, newest first. Cursor = (created_at, target_id) */
+export async function blocked(ctx: Ctx, accountId: string, kind: "block" | "mute", cursor: string | undefined, limit: number): Promise<Page<BlockedAccountView>> {
+  const c = decodeCursor(cursor);
+  const rows = await many<{ target_id: string; created_at: number }>(
+    ctx.db.get("core"),
+    `SELECT target_id, created_at FROM blocks INDEXED BY blocks_account_time
+      WHERE account_id = ? AND kind = ? ${c ? "AND (created_at, target_id) < (?, ?)" : ""}
+      ORDER BY created_at DESC, target_id DESC LIMIT ?`,
+    ...(c ? [accountId, kind, Number(c[0]), c[1], limit + 1] : [accountId, kind, limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  const s = await accounts.summaries(ctx, page.map((r) => r.target_id));
+  return {
+    items: page.flatMap((r) => {
+      const account = s.get(r.target_id);
+      return account ? [{ account, kind, createdAt: new Date(r.created_at).toISOString() }] : [];
+    }),
+    next: rows.length > limit && last ? encodeCursor([last.created_at, last.target_id]) : null,
+  };
 }
 
 export async function isFollowing(ctx: Ctx, followerId: string, followeeIds: string[]): Promise<Set<string>> {
@@ -39,8 +185,9 @@ export async function isFollowing(ctx: Ctx, followerId: string, followeeIds: str
   return new Set(rows.map((r) => r.followee_id));
 }
 
-/** Followers / following list; cursor = (created_at, id) */
+/** Followers / following list, gated like the account's posts; cursor = (created_at, id) */
 export async function list(ctx: Ctx, accountId: string, dir: "followers" | "following", cursor: string | undefined, limit: number): Promise<Page<string>> {
+  await assertCanView(ctx, accountId);
   const c = decodeCursor(cursor);
   const db = ctx.db.get("core");
   const [col, other, idx] = dir === "followers" ? ["followee_id", "follower_id", "follows_followee"] : ["follower_id", "followee_id", "follows_follower_time"];

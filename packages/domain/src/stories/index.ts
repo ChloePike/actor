@@ -4,6 +4,7 @@ import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { TierEntitlements } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
+import * as graph from "../graph/index.ts";
 
 const DAY = 24 * 3600_000;
 
@@ -79,15 +80,10 @@ export async function reel(ctx: Ctx, username: string): Promise<StoryReelView> {
   const author = await accounts.byUsername(ctx, username);
   if (!author) throw new AppError("not_found");
   const viewer = ctx.viewer?.id ?? "";
-  const canManage = viewer ? await accounts.canManage(ctx, viewer, author.id) : false;
-  if (!canManage) {
-    // Blocked viewers see nothing; private accounts show stories to followers only.
-    const [blocked, follows] = await Promise.all([
-      one(ctx.db.get("core"), "SELECT 1 FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'", author.id, viewer),
-      author.is_private ? one(ctx.db.get("core"), "SELECT 1 FROM follows WHERE follower_id = ? AND followee_id = ?", viewer, author.id) : Promise.resolve(true),
-    ]);
-    if (blocked || !follows) throw new AppError("not_found");
-  }
+  // Blocked viewers and non-followers of a private account get the same answer as for a missing reel.
+  const rel = await graph.relationship(ctx, author.id);
+  if (!rel.canView) throw new AppError("not_found");
+  const canManage = rel.manages;
   const [summaries, rows] = await Promise.all([
     accounts.summaries(ctx, [author.id]),
     many<{ id: string; media: string; nsfw: number; views: number; created_at: number; seen: number }>(

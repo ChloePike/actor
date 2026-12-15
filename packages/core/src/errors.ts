@@ -9,6 +9,7 @@ export type ErrorCode =
   | "story_limit"
   | "creator_program_required"
   | "age_restricted"
+  | "private_account"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -22,6 +23,7 @@ const STATUS: Record<ErrorCode, number> = {
   story_limit: 402,
   creator_program_required: 403,
   age_restricted: 403,
+  private_account: 403,
   internal: 500,
 };
 

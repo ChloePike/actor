@@ -103,19 +103,20 @@ export async function search(ctx: Ctx, q: string, kind: AccountSearchKind | unde
   const core = ctx.db.get("core");
   const input = q.trim();
   const handle = HANDLE.exec(input)?.[1]?.toLowerCase();
-  const kindSql = kind ? "AND a.kind = ?" : "";
-  const kindArg = kind ? [kind] : [];
+  // Accounts that blocked the viewer do not show up for them.
+  const filterSql = `${kind ? "AND a.kind = ?" : ""} ${ctx.viewer ? "AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.account_id = a.id AND b.target_id = ? AND b.kind = 'block')" : ""}`;
+  const filterArgs = [...(kind ? [kind] : []), ...(ctx.viewer ? [ctx.viewer.id] : [])];
   if (handle && (input.startsWith("@") || handle.length < 3)) {
     // Usernames are [a-z0-9_], all of which sort below "~".
-    const rows = await many<CardRow>(core, `SELECT ${CARD_COLS} FROM accounts a WHERE a.username >= ? AND a.username < ? AND ${LISTABLE} ${kindSql} ORDER BY a.username LIMIT ?`, handle, `${handle}~`, ...kindArg, limit);
+    const rows = await many<CardRow>(core, `SELECT ${CARD_COLS} FROM accounts a WHERE a.username >= ? AND a.username < ? AND ${LISTABLE} ${filterSql} ORDER BY a.username LIMIT ?`, handle, `${handle}~`, ...filterArgs, limit);
     return toCards(ctx, rows);
   }
   const match = ftsQuery(input);
   if (!match) return [];
-  // Over-fetch so the status/kind filter still leaves a full page; 100 is the IN-list cap.
-  const hits = await many<{ rowid: number }>(ctx.db.get("content"), "SELECT rowid FROM accounts_fts WHERE accounts_fts MATCH ? ORDER BY rank LIMIT 100", match);
+  // Over-fetch so the filters still leave a full page; the IN list plus filterArgs must stay within D1's 100 bound parameters.
+  const hits = await many<{ rowid: number }>(ctx.db.get("content"), "SELECT rowid FROM accounts_fts WHERE accounts_fts MATCH ? ORDER BY rank LIMIT ?", match, 100 - filterArgs.length);
   if (!hits.length) return [];
-  const rows = await many<CardRow & { r: number }>(core, `SELECT a.rowid AS r, ${CARD_COLS} FROM accounts a WHERE a.rowid IN (${placeholders(hits.length)}) AND ${LISTABLE} ${kindSql}`, ...hits.map((h) => h.rowid), ...kindArg);
+  const rows = await many<CardRow & { r: number }>(core, `SELECT a.rowid AS r, ${CARD_COLS} FROM accounts a WHERE a.rowid IN (${placeholders(hits.length)}) AND ${LISTABLE} ${filterSql}`, ...hits.map((h) => h.rowid), ...filterArgs);
   const byRowid = new Map(rows.map((r) => [r.r, r]));
   const ordered = hits.map((h) => byRowid.get(h.rowid)).filter((r): r is CardRow & { r: number } => !!r).slice(0, limit);
   return toCards(ctx, ordered);
@@ -187,5 +188,6 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
   sets.push("updated_at = ?");
   vals.push(ctx.now, targetId);
   await run(ctx.db.get("core"), `UPDATE accounts SET ${sets.join(", ")} WHERE id = ?`, ...vals);
+  if (patch.isPrivate === false) await graph.acceptAllFollowRequests(ctx, targetId);
   await ctx.jobs.dispatch({ type: "search.index", postId: `account:${targetId}` });
 }

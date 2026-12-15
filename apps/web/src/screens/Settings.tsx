@@ -11,8 +11,9 @@ import { getTheme, setTheme, type Theme } from "../lib/theme.ts";
 import { useLocaleSwitch } from "../app/LocaleSwitch.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-const SECTIONS: Array<{ to: string; icon: IconName; label: MessageKey }> = [
+const SECTIONS: Array<{ to: string; icon: IconName; label: MessageKey; hint?: MessageKey }> = [
   { to: "/settings/profile", icon: "edit", label: "profile.edit" },
+  { to: "/settings/privacy", icon: "lock", label: "settings.privacy", hint: "settings.privacyHint" },
   { to: "/settings/display", icon: "settings", label: "settings.display" },
   { to: "/settings/language", icon: "language", label: "settings.language" },
   { to: "/settings/messaging", icon: "cash", label: "settings.messaging" },
@@ -35,7 +36,7 @@ export function SettingsIndex() {
     <>
       <PageHeader title={t("settings.title")} />
       {SECTIONS.map((s) => (
-        <MenuRow key={s.to} onClick={() => navigate(s.to)} trailing={<Icon name="back" size={18} className="flip" />}>
+        <MenuRow key={s.to} onClick={() => navigate(s.to)} description={s.hint ? t(s.hint) : undefined} trailing={<Icon name="back" size={18} className="flip" />}>
           <span className="row"><Icon name={s.icon} size={20} />{t(s.label)}</span>
         </MenuRow>
       ))}
@@ -107,6 +108,9 @@ export function AccountSettings() {
   return (
     <>
       <PageHeader back title={t("settings.account")} />
+      <MenuRow onClick={() => navigate("/settings/sessions")} description={t("settings.sessionsHint")} trailing={<Icon name="back" size={18} className="flip" />}>
+        <span className="row"><Icon name="phone" size={20} />{t("settings.sessions")}</span>
+      </MenuRow>
       <MenuRow onClick={() => void api("/me/export", { method: "POST" })} description={t("settings.exportHint")}>
         <span className="row"><Icon name="export" size={20} />{t("settings.export")}</span>
       </MenuRow>

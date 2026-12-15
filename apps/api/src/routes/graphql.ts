@@ -26,7 +26,7 @@ function document(id: PersistedQueryId): DocumentNode {
 const root = {
   async profile({ username }: { username: string }, ctx: Ctx) {
     const a = await accounts.byUsername(ctx, username.toLowerCase());
-    if (!a) return null;
+    if (!a || (await graph.relationship(ctx, a.id)).blockedBy) return null;
     const summary = (await accounts.summaries(ctx, [a.id])).get(a.id)!;
     return {
       ...summary,
@@ -37,6 +37,7 @@ const root = {
       viewerFollows: async () => (ctx.viewer ? (await graph.isFollowing(ctx, ctx.viewer.id, [a.id])).has(a.id) : false),
       characters: async () => many(ctx.db.get("core"), "SELECT id, username, display_name AS displayName FROM accounts WHERE owner_id = ? AND status = 'active' ORDER BY id LIMIT 50", a.id),
       recentPosts: async ({ first }: { first: number }) => {
+        if (!(await graph.relationship(ctx, a.id)).canView) return [];
         const page = await posts.byAuthor(ctx, a.id, undefined, Math.min(first, 50));
         return page.items.map((p) => ({ ...p, likes: p.counts.likes, replies: p.counts.replies, reposts: p.counts.reposts, liked: p.viewer.liked }));
       },

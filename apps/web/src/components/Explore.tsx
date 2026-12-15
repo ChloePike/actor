@@ -26,7 +26,7 @@ export function AccountCardRow({ account, rank }: { account: AccountCard; rank?:
         </span>
         {account.bio ? <span className="ellipsis" style={{ fontSize: 14 }} dir="auto">{account.bio}</span> : null}
       </Link>
-      {account.following !== null ? <FollowButton accountId={account.id} initial={account.following} /> : null}
+      {account.following !== null ? <FollowButton accountId={account.id} initial={account.following ? "following" : "none"} /> : null}
     </div>
   );
 }
