@@ -90,7 +90,12 @@ Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), po
 with an "edited" mark), feeds (Following = fan-out plus fan-in of large accounts, `posts.following`; For you =
 `domain/recommend`), follows and privacy (private accounts, follow requests, blocks, mutes, `graph.visibility`),
 chat over WS (paid messages, read receipts, daily Character chat cap, image scanning), Character replies and memory
-(`packages/harness`, with the nightly pass: story summary, merged and faded notes), notifications and preferences,
+(`packages/harness`, with Emberlit's nightly pass at each person's local `memory.nightHour` via
+`relationships.night_due`: recap bullets and the "previously on" card in the web chat, story, dream, intentions, the
+Character's feeling, a note brought up in a morning first text (Settings "Chats with Characters": time zone, texting
+first), merged and faded notes with the folded notes' vectors deleted; moments and sleep shift left out, see
+`packages/harness/README.md`), per-account time zone (`accounts.time_zone`, from the browser on sign-in or Settings,
+else `ai.default_timezone`), notifications and preferences,
 Stories (viewer, composer with album/library/camera, overlays, polls, Q&A sticker, likes, quick reactions (kept on the
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
 playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
@@ -147,7 +152,8 @@ Open items (roughly in priority order):
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
    admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, optional `LLM_API_KEY`;
    after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
-   (fills `accounts_bigrams`) and the recommend reindex once.
+   (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
+   for pairs with no Character reply since core/0014, so their nights can read the chat) and the recommend reindex once.
 2. Drama studio: no UI yet to create a series or manage episodes (only pricing and cadence of an existing series,
    `/studio/drama`); the admin price bounds in the spec are not enforced; per-episode pricing has no whole-series option.
 3. Sharing a Story answer to a new Story (not on the boards); Story music.

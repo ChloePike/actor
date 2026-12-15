@@ -7,7 +7,7 @@ import { deleteObjects, image, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
 import * as recommend from "./handlers/recommend.ts";
-import { extract, night, nightScan, queueNight, syncVectors } from "./handlers/memory.ts";
+import { conversationBackfill, extract, night, nightScan, queueNight, syncVectors } from "./handlers/memory.ts";
 import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
 import { refundTakedown } from "@app/domain/drama";
@@ -34,9 +34,11 @@ const handlers: Handlers = {
   "character.comment": character.comment,
   "character.autopost": character.autopost,
   "character.checkin": character.checkin,
+  "character.first_text": character.firstText,
   "memory.extract": extract,
   "memory.night_scan": nightScan,
   "memory.night": night,
+  "memory.conversation_backfill": conversationBackfill,
   "export.account": exportAccount,
   "delete.account": deleteAccount,
   "posts.privacy": postPrivacy,

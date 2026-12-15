@@ -1,7 +1,8 @@
-import type { ChatHistory, ConversationSummary } from "@app/contracts";
+import type { ChatHistory, ConversationSummary, PreviouslyView } from "@app/contracts";
 import { ErrorCode } from "@app/contracts/realtime";
-import { AppError, sha256Hex } from "@app/core";
-import { many, placeholders } from "@app/db";
+import { AppError, dmConversationId } from "@app/core";
+import { many, one, placeholders } from "@app/db";
+import { CONFIG_DEFAULTS } from "@app/domain/config";
 import * as accounts from "@app/domain/accounts";
 import type { Context } from "hono";
 import type { AppEnv } from "./app.ts";
@@ -17,7 +18,7 @@ export async function openDm(c: Context<AppEnv>, meId: string, otherId: string):
   if (rows.length !== 2) throw new AppError("not_found");
   const blocked = await ctx.db.get("core").prepare("SELECT 1 FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'").bind(otherId, meId).first();
   if (blocked) throw new AppError("forbidden");
-  const id = "dm-" + (await sha256Hex([meId, otherId].sort().join(":"))).slice(0, 32);
+  const id = await dmConversationId(meId, otherId);
   await c.env.CONVERSATION.getByName(id).init(id, rows.map((r) => ({ accountId: r.id, kind: r.kind })));
   return id;
 }
@@ -43,4 +44,27 @@ export async function chatHistory(c: Context<AppEnv>, accountId: string, convers
   const peerId = Object.keys(page.readUpTo).find((id) => id !== accountId);
   const peer = peerId ? ((await accounts.summaries(c.get("ctx"), [peerId])).get(peerId) ?? null) : null;
   return { ...page, peer };
+}
+
+/**
+ * The "previously on" card of the viewer's chat with a Character: the newest night's recap and the dream it had since
+ * they last wrote, shown once they have been away `previouslyAfterHours`. Nothing for any other chat.
+ */
+export async function previously(c: Context<AppEnv>, accountId: string, conversationId: string): Promise<PreviouslyView> {
+  const ctx = c.get("ctx");
+  const db = ctx.db.get("core");
+  const none: PreviouslyView = { show: false, awayHours: 0, recap: [], dream: null };
+  const rel = await one<{ character_id: string; dream: string | null; night_at: number | null; last_user_message_at: number | null }>(
+    db,
+    "SELECT character_id, dream, night_at, last_user_message_at FROM relationships WHERE user_id = ? AND conversation_id = ?",
+    accountId,
+    conversationId,
+  );
+  if (!rel?.last_user_message_at) return none;
+  const episode = await one<{ bullets: string }>(db, "SELECT bullets FROM episodes WHERE user_id = ? AND character_id = ? ORDER BY day DESC LIMIT 1", accountId, rel.character_id);
+  const memory = { ...CONFIG_DEFAULTS["memory.settings"], ...(await ctx.config.get<Partial<(typeof CONFIG_DEFAULTS)["memory.settings"]>>("memory.settings", {})) };
+  const awayHours = Math.floor((ctx.now - rel.last_user_message_at) / 3_600_000);
+  const recap = episode ? (JSON.parse(episode.bullets) as string[]) : [];
+  const dream = rel.dream && (rel.night_at ?? 0) > rel.last_user_message_at ? rel.dream : null;
+  return { show: awayHours >= memory.previouslyAfterHours && (recap.length > 0 || !!dream), awayHours, recap, dream };
 }

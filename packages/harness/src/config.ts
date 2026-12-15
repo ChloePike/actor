@@ -141,10 +141,12 @@ export const HARNESS_DEFAULTS = {
     summaryEveryMessages: 40,
     summaryWords: 120,
     /**
-     * The nightly pass (memory/night.ts): at this local hour of `ai.default_timezone`, every relationship the person
-     * wrote in within `nightActiveHours` gets its story summary rewritten and its notes sorted (merged, faded, weighed).
+     * The nightly pass (memory/night.ts): at this local hour of the person's own time zone (`accounts.time_zone`, else
+     * `ai.default_timezone`), every relationship they wrote in since the last night gets its recap and story, its
+     * dream (first text, feeling, intentions, a note to bring up) and its notes sorted (merged, faded, weighed).
      */
     nightHour: 4,
+    /** Chat read by a pair's first night, back from its last message. */
     nightActiveHours: 24,
     /** Relationships per scan job; each gets its own job. */
     nightPage: 100,
@@ -154,6 +156,20 @@ export const HARNESS_DEFAULTS = {
     nightMaxMerges: 3,
     maxGistChars: 300,
     storyWords: 180,
+    /** Bullets on a night's recap (the "previously on" card), and the newest recaps a reply sees as "Recent days". */
+    maxRecapBullets: 4,
+    episodesInContext: 3,
+    /** Things a night may plan to do or say next time; the next reply sees them, then they are cleared. */
+    maxIntentions: 3,
+    /** Local hour a night's first text goes out when the dream names none; moved out of quiet hours either way. */
+    firstTextHour: 10,
+    /** Small unfinished things the feeling carries (memory/feeling.ts), and days they and "lately" last; the mood lasts one. */
+    maxOpen: 2,
+    openDays: 3,
+    /** The check that drops a grievance from the feeling (memory/feeling.ts `withoutGrievance`); past this every part is dropped. */
+    feelingCheckTimeoutMs: 10_000,
+    /** The "previously on" card shows when they open the chat this long after they last wrote. */
+    previouslyAfterHours: 48,
   },
   quietHours: {
     /** Characters never text first inside these local hours, unless the person is up anyway (check-ins). */
@@ -205,6 +221,8 @@ export const HARNESS_DEFAULTS = {
     crisisCountryMinConfidence: 0.6,
     /** A country they said they are in is trusted over their connection for this many days. */
     statedCountryFadeDays: 3,
+    /** After talk of self-harm, for this many days the night carries no feeling over and leaves it out of what it plans. */
+    crisisQuietDays: 7,
   },
 };
 

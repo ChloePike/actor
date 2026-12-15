@@ -1,4 +1,4 @@
-import { Username, type FollowState, type MeView, type ProfileView } from "@app/contracts";
+import { TimeZone, Username, type FollowState, type MeView, type ProfileView } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as graph from "@app/domain/graph";
@@ -20,6 +20,8 @@ const ProfilePatch = v.partial(
     isPrivate: v.boolean(),
     showNsfw: v.boolean(),
     locale: v.string(),
+    timeZone: TimeZone,
+    textFirst: v.boolean(),
   }),
 );
 
@@ -34,7 +36,7 @@ export const accountRoutes = router()
     const me = viewerOf(c);
     const a = await accounts.byId(c.get("ctx"), me.id);
     if (!a) throw new AppError("not_found");
-    return c.json({ id: a.id, username: a.username, displayName: a.display_name, tier: a.tier, verified: a.verified, status: a.status, role: a.role, isPrivate: !!a.is_private } satisfies MeView);
+    return c.json({ id: a.id, username: a.username, displayName: a.display_name, tier: a.tier, verified: a.verified, status: a.status, role: a.role, isPrivate: !!a.is_private, timeZone: a.time_zone, textFirst: !!a.text_first } satisfies MeView);
   })
   .patch("/:id/profile", async (c) => {
     const me = viewerOf(c);

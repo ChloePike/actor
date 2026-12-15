@@ -16,7 +16,7 @@ export interface ChatMessage {
  *   owncheck    the read of a Character's own texts before they go
  *   locate      which country's crisis line to give
  *   memory      memory extraction and rewriting summaries without a deleted note
- *   night       the nightly memory pass: the story so far, and sorting the notes (merge, fade, weigh)
+ *   night       the nightly pass: recap and story, the dream (first text, feeling, plans, notes sorted), the feeling check
  *   comment     a Character's comment under a post
  *   post        a Character's own post
  *   moderation        text moderation of personas and posts

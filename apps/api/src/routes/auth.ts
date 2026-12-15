@@ -1,5 +1,6 @@
-import { AdminGoogleSignIn, CompleteSignup, EmailOtpStart, EmailOtpVerify, type AdminAuthConfig, type AdminTokenResponse } from "@app/contracts";
+import { AdminGoogleSignIn, CompleteSignup, EmailOtpStart, EmailOtpVerify, GoogleSignIn, type AdminAuthConfig, type AdminTokenResponse } from "@app/contracts";
 import { AppError } from "@app/core";
+import * as accounts from "@app/domain/accounts";
 import * as auth from "@app/domain/auth";
 import * as commerce from "@app/domain/commerce";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -24,8 +25,9 @@ async function turnstile(c: Context<AppEnv>, token: string): Promise<void> {
   if (!j.success) throw new AppError("forbidden", "turnstile");
 }
 
-async function signIn(c: Context<AppEnv>, accountId: string) {
+async function signIn(c: Context<AppEnv>, accountId: string, timeZone: string | undefined) {
   const ctx = c.get("ctx");
+  if (timeZone) await accounts.adoptTimeZone(ctx, accountId, timeZone);
   const s = await auth.issueSession(ctx, accountId, c.env.TOKEN_SECRET, { userAgent: c.req.header("user-agent"), country: c.req.raw.cf?.country as string | undefined });
   setCookie(c, REFRESH_COOKIE, s.refreshToken, { httpOnly: true, secure: true, sameSite: "Lax", path: "/api/v1/auth", maxAge: auth.REFRESH_TTL_SEC });
   const acct = await ctx.db.get("core").prepare("SELECT username, status FROM accounts WHERE id = ?").bind(accountId).first<{ username: string | null; status: string }>();
@@ -44,14 +46,14 @@ export const authRoutes = router()
   .post("/email/verify", async (c) => {
     await limit(c, c.env.RL_AUTH);
     const input = await body(c, EmailOtpVerify);
-    return signIn(c, await auth.verifyEmailOtp(c.get("ctx"), input.email, input.code));
+    return signIn(c, await auth.verifyEmailOtp(c.get("ctx"), input.email, input.code), input.timeZone);
   })
   .post("/google", async (c) => {
     await limit(c, c.env.RL_AUTH);
-    const input = await body(c, v.object({ code: v.string(), redirectUri: v.pipe(v.string(), v.url()) }));
+    const input = await body(c, GoogleSignIn);
     if (!input.redirectUri.startsWith(c.env.PUBLIC_ORIGIN)) throw new AppError("bad_request");
     const id = await auth.signInWithGoogle(c.get("ctx"), { code: input.code, redirectUri: input.redirectUri, clientId: c.env.GOOGLE_CLIENT_ID, clientSecret: c.env.GOOGLE_CLIENT_SECRET });
-    return signIn(c, id);
+    return signIn(c, id, input.timeZone);
   })
   .post("/refresh", async (c) => {
     const token = getCookie(c, REFRESH_COOKIE);

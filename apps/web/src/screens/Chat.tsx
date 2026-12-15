@@ -1,10 +1,11 @@
 import { useT } from "@app/i18n/react";
-import type { ChatHistory } from "@app/contracts";
+import type { ChatHistory, PreviouslyView } from "@app/contracts";
 import { Composer } from "@app/ui";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ErrorCode } from "@app/contracts/realtime";
 import { ChatPeerTitle, MessageList, mergeMessages, type ChatMsg } from "../components/ChatThread.tsx";
+import { PreviouslyCard } from "../components/Previously.tsx";
 import { ErrorView } from "../components/States.tsx";
 import { useApi } from "../lib/hooks.ts";
 import { realtime } from "../lib/realtime.ts";
@@ -17,6 +18,9 @@ export default function Chat() {
   const { me } = useSession();
   const history = useApi<ChatHistory>(["chat", id], `/chat/conversations/${id}/messages`);
   const peer = history.data?.peer;
+  // Only a chat with a Character has a "previously on" card.
+  const previously = useApi<PreviouslyView>(["chat", id, "previously"], `/chat/conversations/${id}/previously`, peer?.kind === "character");
+  const [closed, setClosed] = useState(false);
   const [live, setLive] = useState<ChatMsg[]>([]);
   const [peerRead, setPeerRead] = useState(0);
   const [payment, setPayment] = useState<number | null>(null);
@@ -70,6 +74,7 @@ export default function Chat() {
   return (
     <div style={{ display: "flex", flexDirection: "column", minHeight: "100dvh" }}>
       <PageHeader back title={<ChatPeerTitle peer={peer} />} />
+      {previously.data?.show && !closed ? <PreviouslyCard view={previously.data} peer={peer} onClose={() => setClosed(true)} /> : null}
       {history.error ? (
         <ErrorView error={history.error} onRetry={() => void history.refetch()} />
       ) : (

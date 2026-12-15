@@ -19,7 +19,8 @@
     "./media": "./src/media/index.ts",
     "./recommend": "./src/recommend/index.ts",
     "./recommend/state": "./src/recommend/state.ts",
-    "./context": "./src/context.ts"
+    "./context": "./src/context.ts",
+    "./testing": "./src/testing/index.ts"
   },
   "scripts": { "typecheck": "tsc -p .", "test": "vitest run" },
   "dependencies": { "@app/core": "workspace:*", "@app/db": "workspace:*", "@app/contracts": "workspace:*", "@app/harness": "workspace:*", "@app/model": "workspace:*", "valibot": "^1.6.0" },
