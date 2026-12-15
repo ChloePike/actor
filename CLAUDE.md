@@ -241,7 +241,7 @@ web `components/AiImage.tsx`, `CopyAssist.tsx`, `ImageEditor.tsx`, screen `/ai/i
   A takedown or unsend of the original removes the object from forwards too.
 - Read receipts toggle `accounts.read_receipts` (core/0023, `/me/messaging-privacy`), reciprocal: the UserHub keeps a
   copy (`no_receipts`), skips sharing its reads and drops others' receipts; history `readUpTo` is filtered the same way.
-- Reporting a group: report subject `group` (id = conversation id, content/0025), reporter must be a member; the admin
+- Reporting a group: report subject `group` (id = conversation id, content/0026), reporter must be a member; the admin
   queue loads it from the DO (`reportedGroup`: name, owner, recent texts); `POST /admin/content/group/:id` remove or
   restore sets the DO's `removed` flag (nothing read, sent or changed, `ConversationInfo.removed`), closes its reports
   and records a takedown on the owner.
