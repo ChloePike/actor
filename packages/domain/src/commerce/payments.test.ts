@@ -1,10 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { sandboxPaymentProvider, type Job } from "@app/core";
+import { manualStablecoinPayouts, sandboxPaymentProvider, type Job } from "@app/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_DEFAULTS, entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
-import { applyPaymentEvent, balance, createOrder, grantFreeMonthly, processPayout, processRefund, requestPayout, requestRefund, reviewPayout, refreshPayoutMethod, settlePayout, spend, startPayoutSetup, subscriptionTick, subscriptionsOf, transfer } from "./index.ts";
+import { applyPaymentEvent, balance, createOrder, earningsOf, failPayout, grantFreeMonthly, markSent, payoutsOf, processPayout, processRefund, requestPayout, requestRefund, reviewPayout, setPayoutMethod, spend, subscriptionTick, subscriptionsOf, transfer, tip } from "./index.ts";
 
 const DAY = 86_400_000;
 const opts = { returnUrl: (id: string) => `https://app.test/points?order=${id}`, describe: () => "item" };
@@ -69,6 +69,7 @@ beforeEach(() => {
     realtime: { toAccount: async () => {}, bumpCounter: async () => {} },
     media: { presignPut: async () => ({}), publicUrl: (k: string) => k },
     payments: sandboxPaymentProvider("secret", "https://app.test"),
+    stablecoins: manualStablecoinPayouts,
     log: { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } },
     now: 1_000 * DAY,
     viewer: null,
@@ -183,46 +184,171 @@ describe("subscriptions", () => {
   });
 });
 
+const EVM = `0x${"a".repeat(40)}`;
+const TX = `0x${"b".repeat(64)}`;
+
 describe("payouts", () => {
   beforeEach(async () => {
-    commerce.raw.exec("INSERT INTO points_balance (account_id, balance, earnings, updated_at) VALUES ('u1', 0, 8000, 0)");
-    await startPayoutSetup(ctx, "u1", "https://app.test/wallet?setup=1");
-    await refreshPayoutMethod(ctx, "u1");
+    core.raw.exec("INSERT INTO accounts (id, kind, username, display_name, owner_id, created_at, updated_at) VALUES ('c1', 'character', 'c1', 'C1', 'u1', 0, 0), ('m1', 'human', 'm1', 'M1', NULL, 0, 0)");
+    commerce.raw.exec("INSERT INTO points_balance (account_id, balance, earnings, updated_at) VALUES ('u1', 0, 8000, 0), ('c1', 0, 7000, 0), ('m1', 0, 0, 0)");
+    await setPayoutMethod(ctx, "u1", { network: "base", token: "USDC", address: EVM });
   });
 
-  it("debits earnings on request and pays after approval", async () => {
-    const id = await requestPayout(ctx, "u1", 5000, "k1");
-    expect(await requestPayout(ctx, "u1", 5000, "k1")).toBe(id);
+  it("debits earnings on request; staff approve, send by hand and record the hash", async () => {
+    const id = await requestPayout(ctx, "u1", "u1", 5000, "k1");
+    expect(await requestPayout(ctx, "u1", "u1", 5000, "k1")).toBe(id);
     expect((await balance(ctx, "u1")).earnings).toBe(3000);
     await reviewPayout(ctx, id, true, null);
-    expect(jobs).toEqual([{ type: "payout.process", payoutId: id }]);
+    expect(jobs).toContainEqual({ type: "payout.process", payoutId: id });
+    // Manual mode: the job leaves it for staff
     await processPayout(ctx, id);
-    const row = commerce.raw.prepare("SELECT status, amount_minor, destination_ref FROM payouts WHERE id = ?").get(id);
-    expect(row).toEqual({ status: "paid", amount_minor: 5000, destination_ref: "sbx_dest_u1" });
+    await expect(markSent(ctx, id, "0x123", null)).rejects.toMatchObject({ code: "tx_hash_invalid" });
+    await markSent(ctx, id, TX, null);
+    await markSent(ctx, id, TX, null);
+    const [p] = await payoutsOf(ctx, { requestedBy: "u1" }, null, 10);
+    // 50.00 USD, Base network fee 0.10
+    expect(p).toMatchObject({ status: "sent", network: "base", token: "USDC", address: EVM, amountMinor: 5000, feeMinor: 10, txHash: TX, explorerUrl: `https://basescan.org/tx/${TX}` });
+    expect(jobs).toContainEqual({ type: "notify", accountId: "u1", kind: "payout_sent", actorId: "", subjectId: id });
   });
 
-  it("refuses until the payout method is ready", async () => {
-    commerce.raw.exec("UPDATE payout_methods SET ready = 0");
-    await expect(requestPayout(ctx, "u1", 5000, "k0")).rejects.toMatchObject({ code: "bad_request" });
+  it("checks the address against the network and holds a changed address", async () => {
+    await expect(setPayoutMethod(ctx, "u1", { network: "tron", token: "USDT", address: EVM })).rejects.toMatchObject({ code: "payout_address_invalid" });
+    await expect(setPayoutMethod(ctx, "u1", { network: "tron", token: "USDC", address: `T${"A".repeat(33)}` })).rejects.toMatchObject({ code: "bad_request" });
+    await expect(setPayoutMethod(ctx, "u1", { network: "solana", token: "USDC", address: "0OIl" + "1".repeat(30) })).rejects.toMatchObject({ code: "payout_address_invalid" });
+    const changed = await setPayoutMethod(ctx, "u1", { network: "tron", token: "USDT", address: `T${"A".repeat(33)}` });
+    expect(changed.usableAt).toBe(ctx.now + 48 * 3_600_000);
+    expect(jobs.filter((j) => j.type === "notify" && j.kind === "payout_method_changed")).toHaveLength(2);
+    await expect(requestPayout(ctx, "u1", "u1", 5000, "k2")).rejects.toMatchObject({ code: "payout_method_on_hold" });
+    await requestPayout(at(changed.usableAt), "u1", "u1", 5000, "k2");
   });
 
-  it("refuses below the minimum or above earnings", async () => {
-    await expect(requestPayout(ctx, "u1", 100, "k2")).rejects.toMatchObject({ code: "bad_request" });
-    await expect(requestPayout(ctx, "u1", 9000, "k3")).rejects.toMatchObject({ code: "payment_required" });
+  it("refuses without a method, below the network minimum or above the withdrawable earnings", async () => {
+    await expect(requestPayout(ctx, "m1", "m1", 5000, "k0")).rejects.toMatchObject({ code: "payout_method_missing" });
+    await expect(requestPayout(ctx, "u1", "u1", 100, "k2")).rejects.toMatchObject({ code: "payout_below_minimum" });
+    await expect(requestPayout(ctx, "u1", "u1", 9000, "k3")).rejects.toMatchObject({ code: "payment_required" });
+    await setPayoutMethod(ctx, "u1", { network: "ethereum", token: "USDT", address: EVM });
+    await expect(requestPayout(at(ctx.now + 49 * 3_600_000), "u1", "u1", 8000, "k4")).rejects.toMatchObject({ code: "payout_below_minimum" });
     expect((await balance(ctx, "u1")).earnings).toBe(8000);
   });
 
-  it("returns the points when rejected or when the transfer fails", async () => {
-    const a = await requestPayout(ctx, "u1", 5000, "a");
+  it("lets the owner, not a manager, withdraw a Character's earnings to the owner's method", async () => {
+    await setPayoutMethod(ctx, "m1", { network: "base", token: "USDC", address: EVM });
+    await expect(requestPayout(ctx, "m1", "c1", 5000, "x")).rejects.toMatchObject({ code: "forbidden" });
+    const id = await requestPayout(ctx, "u1", "c1", 6000, "c");
+    expect((await earningsOf(ctx, "c1")).available).toBe(1000);
+    expect((await earningsOf(ctx, "u1")).available).toBe(8000);
+    expect((await payoutsOf(ctx, { accountId: "c1" }, null, 10)).map((p) => [p.id, p.requestedBy])).toEqual([[id, "u1"]]);
+    await reviewPayout(ctx, id, false, "bad details");
+    expect((await earningsOf(ctx, "c1")).available).toBe(7000);
+  });
+
+  it("returns the points when rejected or when the send fails", async () => {
+    const a = await requestPayout(ctx, "u1", "u1", 5000, "a");
     await reviewPayout(ctx, a, false, "bad details");
     await reviewPayout(ctx, a, false, "bad details");
     expect((await balance(ctx, "u1")).earnings).toBe(8000);
 
-    const b = await requestPayout(ctx, "u1", 6000, "b");
+    const b = await requestPayout(ctx, "u1", "u1", 6000, "b");
     await reviewPayout(ctx, b, true, null);
-    await settlePayout(ctx, b, "failed");
-    await settlePayout(ctx, b, "failed");
+    await failPayout(ctx, b, "bounced");
+    await failPayout(ctx, b, "bounced");
     expect((await balance(ctx, "u1")).earnings).toBe(8000);
+  });
+});
+
+describe("earnings hold", () => {
+  it("keeps every credit pending for payout.hold_days, then makes it withdrawable", async () => {
+    commerce.raw.exec("INSERT INTO points_balance (account_id, balance, earnings, updated_at) VALUES ('u1', 1000, 0, 0), ('u2', 0, 100, 0)");
+    await tip(ctx, "u1", "u2", 500, null, null, "t1");
+    await tip(at(ctx.now + DAY), "u1", "u2", 250, null, null, "t2");
+    expect(await earningsOf(ctx, "u2")).toEqual({ available: 100, pending: 600, nextRelease: { points: 400, at: ctx.now + 14 * DAY } });
+    expect(await earningsOf(at(ctx.now + 14 * DAY), "u2")).toEqual({ available: 500, pending: 200, nextRelease: { points: 200, at: ctx.now + 15 * DAY } });
+    expect((await earningsOf(at(ctx.now + 15 * DAY), "u2")).available).toBe(700);
+  });
+});
+
+describe("clawbacks", () => {
+  const ledgerOf = (id: string, reason: string) => commerce.raw.prepare("SELECT delta FROM points_ledger WHERE account_id = ? AND reason = ? ORDER BY id").all(id, reason).map((r) => (r as { delta: number }).delta);
+  const topUp = async (c: Ctx = ctx) => {
+    const { orderId } = await createOrder(c, "u1", { kind: "points", sku: "p500" }, opts);
+    await applyPaymentEvent(c, "sandbox", paid(orderId, 499));
+    return orderId;
+  };
+  const event = (orderId: string, status: "refunded" | "disputed" | "dispute_lost", eventId = `${status}_${orderId}`) => ({ ...paid(orderId, 499, eventId), status });
+
+  beforeEach(() => {
+    core.raw.exec("INSERT INTO accounts (id, kind, username, display_name, created_at, updated_at) VALUES ('u2', 'human', 'u2', 'U2', 0, 0), ('u3', 'human', 'u3', 'U3', 0, 0)");
+  });
+
+  it("takes back what a refunded top-up paid out, newest transfer first, from pending earnings first", async () => {
+    commerce.raw.exec("INSERT INTO points_balance (account_id, balance, earnings, updated_at) VALUES ('u3', 0, 1000, 0)");
+    const order = await topUp();
+    await tip(ctx, "u1", "u2", 100, null, null, "t1");
+    // u3's earlier earnings are withdrawable; the new tip is held
+    await tip(at(ctx.now + 15 * DAY), "u1", "u3", 300, null, null, "t2");
+    await applyPaymentEvent(at(ctx.now + 16 * DAY), "sandbox", event(order, "refunded"));
+    await applyPaymentEvent(at(ctx.now + 16 * DAY), "sandbox", event(order, "refunded", "again"));
+    // 100 unspent points come back from u1; the other 400 from the payees: u3's 300 tip (240 net), then u2's 100 tip (80 net)
+    expect((await balance(ctx, "u1")).balance).toBe(0);
+    expect(ledgerOf("u3", "clawback")).toEqual([-240]);
+    expect(ledgerOf("u2", "clawback")).toEqual([-80]);
+    const later = at(ctx.now + 16 * DAY);
+    expect(await earningsOf(later, "u3")).toMatchObject({ available: 1000, pending: 0 });
+    // u2's tip was released already: it comes out of withdrawable earnings
+    expect(await earningsOf(later, "u2")).toMatchObject({ available: 0, pending: 0 });
+    expect(orderStatus(order)).toBe("refunded");
+    expect(jobs.filter((j) => j.type === "notify" && j.kind === "earnings_clawback").map((j) => (j as { accountId: string }).accountId).sort()).toEqual(["u2", "u3"]);
+  });
+
+  it("leaves a negative balance that blocks payouts until covered", async () => {
+    const order = await topUp();
+    await tip(ctx, "u1", "u2", 500, null, null, "t1");
+    const later = at(ctx.now + 20 * DAY);
+    commerce.raw.exec("UPDATE points_balance SET earnings = earnings - 300 WHERE account_id = 'u2'"); // 300 already withdrawn
+    await applyPaymentEvent(later, "sandbox", event(order, "refunded"));
+    expect(await earningsOf(later, "u2")).toMatchObject({ available: -300, pending: 0 });
+    await setPayoutMethod(later, "u2", { network: "base", token: "USDC", address: EVM });
+    // Later earnings cover the debt first: 4800 net minus 300 leaves 4500 withdrawable
+    commerce.raw.exec("INSERT INTO points_balance (account_id, balance, earnings, updated_at) VALUES ('u3', 6000, 0, 0)");
+    await tip(later, "u3", "u2", 6000, null, null, "t2");
+    const released = at(later.now + 15 * DAY);
+    expect((await earningsOf(released, "u2")).available).toBe(4500);
+    await expect(requestPayout(released, "u2", "u2", 5000, "p")).rejects.toMatchObject({ code: "payment_required" });
+  });
+
+  it("a dispute claws back like a refund; a lost one restricts the payer", async () => {
+    const order = await topUp();
+    await tip(ctx, "u1", "u2", 500, null, null, "t1");
+    await applyPaymentEvent(ctx, "sandbox", event(order, "disputed"));
+    expect(orderStatus(order)).toBe("disputed");
+    expect(ledgerOf("u2", "clawback")).toEqual([-400]);
+    expect(await earningsOf(ctx, "u2")).toMatchObject({ available: 0, pending: 0 });
+    await applyPaymentEvent(ctx, "sandbox", event(order, "dispute_lost"));
+    expect(ledgerOf("u2", "clawback")).toEqual([-400]);
+    const acct = core.raw.prepare("SELECT restricted_until FROM accounts WHERE id = 'u1'").get() as { restricted_until: number | null };
+    expect(acct.restricted_until).toBeGreaterThan(ctx.now);
+    // A refund after the dispute changes nothing
+    await applyPaymentEvent(ctx, "sandbox", event(order, "refunded"));
+    expect(orderStatus(order)).toBe("disputed");
+  });
+
+  it("does not take one transfer back twice for two refunded orders", async () => {
+    const a = await topUp();
+    const b = await topUp();
+    await tip(ctx, "u1", "u2", 1000, null, null, "t1");
+    await applyPaymentEvent(ctx, "sandbox", event(a, "refunded"));
+    await applyPaymentEvent(ctx, "sandbox", event(b, "refunded"));
+    expect(ledgerOf("u2", "clawback")).toEqual([-400, -400]);
+    expect(await earningsOf(ctx, "u2")).toMatchObject({ available: 0, pending: 0 });
+  });
+
+  it("takes back the grant points a refunded period spent", async () => {
+    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    await applyPaymentEvent(ctx, "sandbox", paid(orderId, 299));
+    await tip(ctx, "u1", "u2", 200, null, null, "t1");
+    await applyPaymentEvent(ctx, "sandbox", { ...paid(orderId, 299, "r1"), status: "refunded" });
+    expect(ledgerOf("u2", "clawback")).toEqual([-160]);
+    expect((await balance(ctx, "u1")).balance).toBe(0);
   });
 });
 
@@ -232,8 +358,8 @@ describe("transfer", () => {
     const input = { payerId: "u1", payeeId: "u2", points: 60, paidReason: "tip_sent" as const, earnedReason: "tip_received" as const, ref: { type: "tip", id: "t1" }, idemKey: "tip1" };
     await transfer(ctx, input);
     await expect(transfer(ctx, input)).resolves.toEqual({ fee: 12, net: 48, replayed: true });
-    expect(await balance(ctx, "u1")).toEqual({ balance: 40, earnings: 0, granted: 0, nextExpiry: null });
-    expect((await balance(ctx, "u2")).earnings).toBe(48);
+    expect(await balance(ctx, "u1")).toMatchObject({ balance: 40, earnings: 0, granted: 0, nextExpiry: null });
+    expect(await balance(ctx, "u2")).toMatchObject({ earnings: 0, pending: 48 });
   });
 });
 
@@ -247,14 +373,14 @@ describe("granted points", () => {
   it("expire at the end of their 30-day window and only what is left of them", async () => {
     await buy(ctx, { kind: "points", sku: "p500" }, 499);
     await buy(ctx, { kind: "subscription", planId: "basic_month" }, 299);
-    expect(await balance(ctx, "u1")).toEqual({ balance: 800, earnings: 0, granted: 300, nextExpiry: { points: 300, at: ctx.now + 30 * DAY } });
+    expect(await balance(ctx, "u1")).toMatchObject({ balance: 800, earnings: 0, granted: 300, nextExpiry: { points: 300, at: ctx.now + 30 * DAY } });
     await spend(ctx, "u1", 100, "boost", { type: "post", id: "p1" }, "b1");
     expect(await balance(ctx, "u1")).toMatchObject({ balance: 700, granted: 200 });
     await subscriptionTick(at(ctx.now + 30 * DAY - 1));
     expect((await balance(ctx, "u1")).granted).toBe(200);
     await subscriptionTick(at(ctx.now + 30 * DAY));
     await subscriptionTick(at(ctx.now + 30 * DAY));
-    expect(await balance(ctx, "u1")).toEqual({ balance: 500, earnings: 0, granted: 0, nextExpiry: null });
+    expect(await balance(ctx, "u1")).toMatchObject({ balance: 500, earnings: 0, granted: 0, nextExpiry: null });
     expect(ledger("grant_expired")).toEqual([-200]);
   });
 
@@ -296,7 +422,7 @@ describe("granted points", () => {
     const sub = await buy(ctx, { kind: "subscription", planId: "blue_month" }, 799);
     await spend(ctx, "u1", 400, "boost", { type: "post", id: "p1" }, "b1");
     await applyPaymentEvent(at(ctx.now + DAY), "sandbox", { ...paid(sub, 799, "r1"), status: "refunded" });
-    expect(await balance(ctx, "u1")).toEqual({ balance: 0, earnings: 0, granted: 0, nextExpiry: null });
+    expect(await balance(ctx, "u1")).toMatchObject({ balance: 0, earnings: 0, granted: 0, nextExpiry: null });
     expect(ledger("grant_expired")).toEqual([-600]);
   });
 });

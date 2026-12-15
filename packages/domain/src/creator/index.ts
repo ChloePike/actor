@@ -2,9 +2,10 @@
  * Creator program: gates wallet, payouts, tips, paid messages and drama pricing. Membership is per operator account
  * and covers its Characters: a Character without its own row has its owner's status.
  */
-import type { CreatorAnalytics, CreatorCheck, CreatorStatus, CreatorView } from "@app/contracts";
-import { AppError, idFloor } from "@app/core";
+import type { CreatorAnalytics, CreatorCheck, CreatorRates, CreatorStatus, CreatorView } from "@app/contracts";
+import { AppError, decodeCursor, encodeCursor, idFloor } from "@app/core";
 import { many, one, placeholders, run } from "@app/db";
+import * as commerce from "../commerce/index.ts";
 import { CONFIG_DEFAULTS, entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
@@ -128,9 +129,74 @@ export async function apply(ctx: Ctx, accountId: string, agreement: string): Pro
   );
 }
 
+/** Decides an open application; a decided one (approved, suspended, rejected) is left as it is, so a retry is a no-op */
 export async function decide(ctx: Ctx, adminId: string, accountId: string, approve: boolean, note?: string): Promise<void> {
-  const r = await run(ctx.db.get("core"), "UPDATE creator_program SET status = ?, decided_at = ?, decided_by = ?, note = ? WHERE account_id = ?", approve ? "approved" : "rejected", ctx.now, adminId, note ?? null, accountId);
+  const r = await run(ctx.db.get("core"), "UPDATE creator_program SET status = ?, decided_at = ?, decided_by = ?, note = ? WHERE account_id = ? AND status = 'applied'", approve ? "approved" : "rejected", ctx.now, adminId, note ?? null, accountId);
   if (r.meta.changes) await ctx.jobs.dispatch({ type: "notify", accountId, kind: approve ? "creator_approved" : "creator_rejected", actorId: "", subjectId: accountId });
+}
+
+/**
+ * Removes a member from the program (suspended, with the reason in note) or reinstates one. A removed member keeps
+ * access to the wallet to withdraw what was already earned (requireCanWithdraw). Repeating the same change is a no-op.
+ */
+export async function setSuspended(ctx: Ctx, adminId: string, accountId: string, suspended: boolean, reason: string): Promise<boolean> {
+  const [from, to] = suspended ? ["approved", "suspended"] : ["suspended", "approved"];
+  const r = await run(
+    ctx.db.primary("core"),
+    "UPDATE creator_program SET status = ?, decided_at = ?, decided_by = ?, note = ? WHERE account_id = ? AND status = ?",
+    to, ctx.now, adminId, reason, accountId, from,
+  );
+  if (!r.meta.changes) {
+    if ((await status(ctx, accountId)) === to) return false;
+    throw new AppError("conflict");
+  }
+  await ctx.jobs.dispatch({ type: "notify", accountId, kind: suspended ? "creator_suspended" : "creator_reinstated", actorId: "", subjectId: accountId });
+  return true;
+}
+
+/** Admin list of members by status, latest decision first; cursor = "<decided_at>:<account id>" */
+export async function members(ctx: Ctx, st: "approved" | "suspended", cursor: string | undefined, limit: number): Promise<{ items: Array<{ accountId: string; status: "approved" | "suspended"; decidedAt: number | null; note: string | null }>; next: string | null }> {
+  const c = decodeCursor(cursor);
+  const rows = await many<{ account_id: string; decided_at: number | null; note: string | null }>(
+    ctx.db.get("core"),
+    `SELECT account_id, decided_at, note FROM creator_program WHERE status = ? ${c ? "AND (COALESCE(decided_at, 0), account_id) < (?, ?)" : ""} ORDER BY COALESCE(decided_at, 0) DESC, account_id DESC LIMIT ?`,
+    ...(c ? [st, Number(c[0]), c[1], limit + 1] : [st, limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({ accountId: r.account_id, status: st, decidedAt: r.decided_at, note: r.note })),
+    next: rows.length > limit && last ? encodeCursor([String(last.decided_at ?? 0), last.account_id]) : null,
+  };
+}
+
+/** The rates that apply to the account now: platform cuts and where they come from, payout fee, hold and networks */
+export async function rates(ctx: Ctx, accountId: string): Promise<CreatorRates> {
+  const [overrides, acct, cuts, goldCuts, feePct, holdDays, networks] = await Promise.all([
+    commerce.cutOverrides(ctx, accountId, undefined, 10),
+    one<{ verified: string | null }>(ctx.db.get("core"), "SELECT verified FROM accounts WHERE id = ?", accountId),
+    ctx.config.get<Record<string, number>>("commerce.cuts", CONFIG_DEFAULTS["commerce.cuts"]),
+    ctx.config.get<Record<string, number>>("commerce.gold_cuts", CONFIG_DEFAULTS["commerce.gold_cuts"]),
+    commerce.cutPct(ctx, accountId, "payout"),
+    ctx.config.get<number>("payout.hold_days", CONFIG_DEFAULTS["payout.hold_days"]),
+    commerce.payoutNetworks(ctx),
+  ]);
+  const gold = acct?.verified === "gold";
+  const override = new Map(overrides.items.map((o) => [o.category, o.pct]));
+  const cut = (k: "tip" | "message" | "drama") => {
+    const o = override.get(k);
+    if (o !== undefined) return { pct: o, source: "override" as const };
+    const table = gold ? goldCuts : cuts;
+    return { pct: table[k] ?? CONFIG_DEFAULTS[gold ? "commerce.gold_cuts" : "commerce.cuts"][k] ?? 0, source: gold ? ("gold" as const) : ("default" as const) };
+  };
+  return {
+    cuts: { tip: cut("tip"), message: cut("message"), drama: cut("drama") },
+    gold,
+    payoutFeePct: feePct,
+    payoutFeeOverride: override.has("payout"),
+    holdDays,
+    networks: commerce.networkViews(networks),
+  };
 }
 
 /**

@@ -30,6 +30,11 @@ describe("stripe events", () => {
     expect(stripeEventToPayment({ id: "e5", type: "charge.refunded", data: { object: { refunded: true, amount: 999, currency: "usd", metadata: { order_id: "ord_1" } } } })?.status).toBe("refunded");
     expect(stripeEventToPayment({ id: "e6", type: "charge.refunded", data: { object: { refunded: false, amount: 999, currency: "usd", metadata: { order_id: "ord_1" } } } })).toBeNull();
     expect(stripeEventToPayment({ id: "e7", type: "customer.created", data: { object: {} } })).toBeNull();
+    const dispute = (status: string) => ({ amount: 999, currency: "usd", status, payment_intent: "pi_1" });
+    expect(stripeEventToPayment({ id: "e8", type: "charge.dispute.created", data: { object: dispute("needs_response") } }, "ord_1")?.status).toBe("disputed");
+    expect(stripeEventToPayment({ id: "e9", type: "charge.dispute.closed", data: { object: dispute("lost") } }, "ord_1")?.status).toBe("dispute_lost");
+    expect(stripeEventToPayment({ id: "e10", type: "charge.dispute.closed", data: { object: dispute("won") } }, "ord_1")).toBeNull();
+    expect(stripeEventToPayment({ id: "e11", type: "charge.dispute.created", data: { object: dispute("needs_response") } })).toBeNull();
   });
 });
 
@@ -72,6 +77,19 @@ describe("stripe api calls", () => {
 
   it("surfaces Stripe errors", async () => {
     const fetcher = (async () => new Response(JSON.stringify({ error: { code: "amount_too_small", message: "too small" } }), { status: 400 })) as unknown as typeof fetch;
-    await expect(stripePaymentProvider("sk_test", SECRET, fetcher).payout({ payoutId: "po_1", amountMinor: 1, currency: "USD", destinationRef: "acct_1" })).rejects.toThrow(/amount_too_small/);
+    await expect(stripePaymentProvider("sk_test", SECRET, fetcher).createCheckout({ orderId: "ord_1", amountMinor: 1, currency: "USD", description: "x", returnUrl: "https://app.test/" })).rejects.toThrow(/amount_too_small/);
+  });
+
+  it("finds a disputed order through the PaymentIntent's metadata", async () => {
+    const calls: string[] = [];
+    const fetcher = (async (url: string) => {
+      calls.push(url);
+      return new Response(JSON.stringify({ metadata: { order_id: "ord_1" } }));
+    }) as unknown as typeof fetch;
+    const body = JSON.stringify({ id: "evt_d", type: "charge.dispute.created", data: { object: { payment_intent: "pi_1", amount: 999, currency: "usd", status: "needs_response" } } });
+    const t = Math.floor(Date.now() / 1000);
+    const req = new Request("https://app.test/", { method: "POST", body, headers: { "stripe-signature": await signed(body, t) } });
+    expect(await stripePaymentProvider("sk_test", SECRET, fetcher).parseWebhook(req)).toEqual({ kind: "order", eventId: "evt_d", orderId: "ord_1", status: "disputed", amountMinor: 999, currency: "USD" });
+    expect(calls).toEqual(["https://api.stripe.com/v1/payment_intents/pi_1"]);
   });
 });

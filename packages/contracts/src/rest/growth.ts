@@ -1,7 +1,7 @@
 /** Boost, creator program and analytics, platform cuts, referrals, Web Push, quiet hours, account penalties. */
 import * as v from "valibot";
 import type { AccountSummary } from "./common.ts";
-import type { CreatorStatus } from "./commerce.ts";
+import type { CreatorStatus, PayoutNetworkView } from "./commerce.ts";
 import type { PostView } from "./content.ts";
 
 const Int = v.pipe(v.number(), v.integer());
@@ -58,6 +58,18 @@ export interface CreatorView {
   /** The agreement version an application must accept */
   agreement: string;
   decidedAt: number | null;
+}
+/**
+ * GET /me/creator/rates: what applies to the viewer now. cuts are the effective platform cuts per category, with
+ * where each comes from; payoutFeePct is the payout fee; networks the payout networks with minimum and network fee.
+ */
+export interface CreatorRates {
+  cuts: Record<"tip" | "message" | "drama", { pct: number; source: "default" | "gold" | "override" }>;
+  gold: boolean;
+  payoutFeePct: number;
+  payoutFeeOverride: boolean;
+  holdDays: number;
+  networks: PayoutNetworkView[];
 }
 export const ApplyCreator = v.object({ agreement: v.pipe(v.string(), v.minLength(1), v.maxLength(40)) });
 

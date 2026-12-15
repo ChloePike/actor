@@ -1,4 +1,4 @@
-import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, createLogger, paymentProvider, posterPath, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
+import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, createLogger, manualStablecoinPayouts, paymentProvider, posterPath, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 import type { RateLimiter } from "@app/domain/moderation";
@@ -66,6 +66,7 @@ export function jobCtx(env: Env): Ctx {
     realtime: realtimePort(env),
     media: mediaStore(env),
     payments: paymentProvider({ provider: env.PAYMENT_PROVIDER, webhookSecret: env.PAYMENT_WEBHOOK_SECRET, apiKey: env.PAYMENT_API_KEY, publicOrigin: "" }),
+    stablecoins: manualStablecoinPayouts,
     log,
     recommend: { vectors: vectorizeIndex(env.VECTORS), store: hubRecommendStore(env), events: analyticsEventLog(env.RECOMMEND_EVENTS), model: embedder(env, config) },
     rate: hubRateLimiter(env),
