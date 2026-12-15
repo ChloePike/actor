@@ -5,7 +5,7 @@
  */
 import type { HighlightReelView, HighlightView } from "@app/contracts";
 import { AppError, newId } from "@app/core";
-import { batch, many, one, placeholders, stmt } from "@app/db";
+import { batch, many, one, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import { access, mediaView, STORY_SELECT, storyViews, type StoredMedia, type StoryRow } from "./shared.ts";
@@ -15,7 +15,7 @@ const MAX_ITEMS = 100;
 
 /** Recount pinned from highlight_items, so concurrent edits cannot leave the counter wrong */
 const repin = (ctx: Ctx, storyIds: string[]) =>
-  stmt(ctx.db.get("content"), `UPDATE stories SET pinned = (SELECT COUNT(*) FROM highlight_items i WHERE i.story_id = stories.id) WHERE id IN (${placeholders(storyIds.length)})`, ...storyIds);
+  stmt(ctx.db.get("content"), `UPDATE stories SET pinned = (SELECT COUNT(*) FROM highlight_items i WHERE i.story_id = stories.id) WHERE id IN (SELECT value FROM json_each(?))`, JSON.stringify(storyIds));
 
 /** Adds those of the ids that are the author's Stories, still exist and are not taken down */
 function addStmts(ctx: Ctx, highlightId: string, authorId: string, storyIds: string[]) {
@@ -24,10 +24,10 @@ function addStmts(ctx: Ctx, highlightId: string, authorId: string, storyIds: str
     stmt(
       db,
       `INSERT OR IGNORE INTO highlight_items (highlight_id, story_id, added_at)
-       SELECT ?, id, ? FROM stories WHERE id IN (${placeholders(storyIds.length)}) AND author_id = ? AND removed_at IS NULL`,
+       SELECT ?, id, ? FROM stories WHERE id IN (SELECT value FROM json_each(?)) AND author_id = ? AND removed_at IS NULL`,
       highlightId,
       ctx.now,
-      ...storyIds,
+      JSON.stringify(storyIds),
       authorId,
     ),
     repin(ctx, storyIds),
@@ -36,7 +36,7 @@ function addStmts(ctx: Ctx, highlightId: string, authorId: string, storyIds: str
 
 async function ownedStories(ctx: Ctx, authorId: string, storyIds: string[]): Promise<void> {
   const uniq = [...new Set(storyIds)];
-  const rows = await many<{ id: string }>(ctx.db.get("content"), `SELECT id FROM stories WHERE id IN (${placeholders(uniq.length)}) AND author_id = ? AND removed_at IS NULL`, ...uniq, authorId);
+  const rows = await many<{ id: string }>(ctx.db.get("content"), `SELECT id FROM stories WHERE id IN (SELECT value FROM json_each(?)) AND author_id = ? AND removed_at IS NULL`, JSON.stringify(uniq), authorId);
   if (rows.length !== uniq.length) throw new AppError("not_found");
 }
 
@@ -82,8 +82,8 @@ export async function updateHighlight(ctx: Ctx, actorId: string, highlightId: st
     ...(patch.add.length ? addStmts(ctx, highlightId, h.account_id, patch.add) : []),
     ...(rm.length
       ? [
-          stmt(db, `DELETE FROM highlight_items WHERE highlight_id = ? AND story_id IN (${placeholders(rm.length)})`, highlightId, ...rm),
-          stmt(db, `UPDATE highlights SET cover_story_id = NULL WHERE id = ? AND cover_story_id IN (${placeholders(rm.length)})`, highlightId, ...rm),
+          stmt(db, `DELETE FROM highlight_items WHERE highlight_id = ? AND story_id IN (SELECT value FROM json_each(?))`, highlightId, JSON.stringify(rm)),
+          stmt(db, `UPDATE highlights SET cover_story_id = NULL WHERE id = ? AND cover_story_id IN (SELECT value FROM json_each(?))`, highlightId, JSON.stringify(rm)),
           repin(ctx, rm),
         ]
       : []),
@@ -122,7 +122,7 @@ interface HighlightRow { id: string; account_id: string; title: string; cover_st
 async function toViews(ctx: Ctx, rows: HighlightRow[]): Promise<HighlightView[]> {
   const coverIds = [...new Set(rows.flatMap((r) => [r.first_id, ...(r.cover_story_id ? [r.cover_story_id] : [])]))];
   const media = coverIds.length
-    ? await many<{ id: string; media: string }>(ctx.db.get("content"), `SELECT id, media FROM stories WHERE id IN (${placeholders(coverIds.length)}) AND removed_at IS NULL`, ...coverIds)
+    ? await many<{ id: string; media: string }>(ctx.db.get("content"), `SELECT id, media FROM stories WHERE id IN (SELECT value FROM json_each(?)) AND removed_at IS NULL`, JSON.stringify(coverIds))
     : [];
   const byId = new Map(media.map((m) => [m.id, JSON.parse(m.media) as StoredMedia]));
   return rows.map((r) => {

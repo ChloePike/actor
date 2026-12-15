@@ -493,7 +493,7 @@ const QUEUE_COLS = "id, author_id, text, media, nsfw, status, review, ai_status,
 export async function queue(ctx: Ctx, authorIds: string[], tab: QueueTab, cursor: string | undefined, limit: number): Promise<Page<QueueItem>> {
   if (!authorIds.length) return { items: [], next: null };
   const c = decodeCursor(cursor);
-  const authors = `author_id IN (${placeholders(authorIds.length)})`;
+  const authors = `author_id IN (SELECT value FROM json_each(?))`;
   let sql: string;
   let args: unknown[];
   if (tab === "scheduled") {
@@ -505,7 +505,7 @@ export async function queue(ctx: Ctx, authorIds: string[], tab: QueueTab, cursor
     sql = `SELECT ${QUEUE_COLS} FROM posts WHERE ${authors} AND ${where} ${c ? `AND id ${asc ? ">" : "<"} ?` : ""} ORDER BY id ${asc ? "ASC" : "DESC"} LIMIT ?`;
     args = c ? [c[0]] : [];
   }
-  const rows = await many<QueueRow>(ctx.db.get("content"), sql, ...authorIds, ...args, limit + 1);
+  const rows = await many<QueueRow>(ctx.db.get("content"), sql, JSON.stringify(authorIds), ...args, limit + 1);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   const people = await accounts.summaries(ctx, page.map((r) => r.author_id));
@@ -536,8 +536,8 @@ export async function pendingCounts(ctx: Ctx, authorIds: string[]): Promise<Map<
   if (!authorIds.length) return new Map();
   const rows = await many<{ author_id: string; n: number }>(
     ctx.db.get("content"),
-    `SELECT author_id, COUNT(*) AS n FROM posts WHERE author_id IN (${placeholders(authorIds.length)}) AND status = 'draft' AND review = 1 GROUP BY author_id`,
-    ...authorIds,
+    `SELECT author_id, COUNT(*) AS n FROM posts WHERE author_id IN (SELECT value FROM json_each(?)) AND status = 'draft' AND review = 1 GROUP BY author_id`,
+    JSON.stringify(authorIds),
   );
   return new Map(rows.map((r) => [r.author_id, r.n]));
 }
@@ -547,8 +547,8 @@ export async function backlogCounts(ctx: Ctx, authorIds: string[]): Promise<Map<
   if (!authorIds.length) return new Map();
   const rows = await many<{ author_id: string; n: number }>(
     ctx.db.get("content"),
-    `SELECT author_id, COUNT(*) AS n FROM posts WHERE author_id IN (${placeholders(authorIds.length)}) AND status = 'draft' AND (review = 1 OR ai_status IS NOT NULL) GROUP BY author_id`,
-    ...authorIds,
+    `SELECT author_id, COUNT(*) AS n FROM posts WHERE author_id IN (SELECT value FROM json_each(?)) AND status = 'draft' AND (review = 1 OR ai_status IS NOT NULL) GROUP BY author_id`,
+    JSON.stringify(authorIds),
   );
   return new Map(rows.map((r) => [r.author_id, r.n]));
 }
@@ -638,8 +638,8 @@ export async function approveAll(ctx: Ctx, authorIds: string[], limit = 50): Pro
   if (!authorIds.length) return 0;
   const rows = await many<ReleaseRow>(
     ctx.db.get("content"),
-    `SELECT id, author_id, publish_at, reply_to, review, ai_status FROM posts WHERE author_id IN (${placeholders(authorIds.length)}) AND status = 'draft' AND review = 1 ORDER BY id LIMIT ?`,
-    ...authorIds,
+    `SELECT id, author_id, publish_at, reply_to, review, ai_status FROM posts WHERE author_id IN (SELECT value FROM json_each(?)) AND status = 'draft' AND review = 1 ORDER BY id LIMIT ?`,
+    JSON.stringify(authorIds),
     limit,
   );
   let n = 0;
