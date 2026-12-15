@@ -2817,5 +2817,11 @@
   "settings.notify.earnings": "收到打赏",
   "settings.notify.account": "会员到期和积分不足提醒",
   "settings.notify.groupCharacters": "我的 Character",
-  "settings.notify.groupAccount": "账户"
+  "settings.notify.groupAccount": "账户",
+  "error.story_post_no_image": "只有带图片的公开帖子可以发到 Story",
+  "error.reply_restricted": "作者限制了谁可以回复这条帖子",
+  "share.repost": "转发到我的主页",
+  "share.reposted": "已转发",
+  "share.toStory": "发到 Story",
+  "share.toStoryDone": "已发到 Story"
 }

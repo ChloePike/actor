@@ -7,6 +7,7 @@ import type { TierEntitlements } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 import * as creator from "../creator/index.ts";
 import * as graph from "../graph/index.ts";
+import * as posts from "../posts/index.ts";
 import { access, DAY, hlsPrefix, mediaView, STORY_SELECT, storyViews, tippable, type StoredMedia, type StoryRow } from "./shared.ts";
 import { useSound } from "./sounds.ts";
 
@@ -36,14 +37,18 @@ export async function quota(ctx: Ctx, authorId: string): Promise<StoryQuotaView>
 export async function create(
   ctx: Ctx,
   actorId: string,
-  input: { authorId: string; media?: Omit<StoredMedia, "hls" | "poster">; library?: string; overlays?: StoryOverlayInput[]; nsfw: boolean; sound?: { id: string; startMs: number } },
+  input: { authorId: string; media?: Omit<StoredMedia, "hls" | "poster">; library?: string; post?: string; overlays?: StoryOverlayInput[]; nsfw: boolean; sound?: { id: string; startMs: number } },
 ): Promise<string> {
   if (!(await accounts.canManage(ctx, actorId, input.authorId))) throw new AppError("forbidden");
   const maxSeconds = await ctx.config.get<number>("story.max_video_seconds", 60);
   const tooLong = (ms: number | undefined | null) => ms != null && ms > maxSeconds * 1000;
   const db = ctx.db.get("content");
   let media: StoredMedia;
-  if (input.library !== undefined) {
+  // A shared post: its picture under a card of the post, which the Story does not own (like a library pick)
+  const shared = input.post !== undefined ? await posts.storyCard(ctx, input.post, actorId) : null;
+  if (shared) {
+    media = { key: shared.media.key, kind: "image", width: shared.media.width, height: shared.media.height };
+  } else if (input.library !== undefined) {
     const m = await one<{ kind: string; width: number | null; height: number | null; duration_ms: number | null; hls_key: string | null }>(
       db,
       "SELECT kind, width, height, duration_ms, hls_key FROM media WHERE key = ? AND owner_id = ? AND ref IS NULL AND status = 'ready' AND (moderation IS NULL OR moderation = 'ok') AND kind IN ('image', 'video')",
@@ -69,6 +74,8 @@ export async function create(
     media = { key, kind, width, height, durationMs };
   } else throw new AppError("bad_request");
   const overlays = await resolveOverlays(ctx, input.authorId, input.overlays ?? []);
+  if (shared) overlays.push({ type: "post", postId: input.post!, username: shared.username, displayName: shared.displayName, text: shared.text, x: 0.5, y: 0.5, scale: 1, rotation: 0 });
+  const claims = input.library === undefined && !shared;
   const poll = overlays.find((o) => o.type === "poll");
   const q = await quota(ctx, input.authorId);
   if (q.used >= q.limit) throw new AppError("story_limit", "daily story limit reached", { limit: q.limit });
@@ -76,12 +83,12 @@ export async function create(
   const id = newId(ctx.now);
   const insert = stmt(
     db,
-    `INSERT INTO stories (id, author_id, posted_by, media, nsfw, overlays, poll_counts, sound_id, sound_start_ms, expires_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? ${input.library === undefined ? "WHERE changes() = 1" : ""}`,
+    `INSERT INTO stories (id, author_id, posted_by, media, nsfw, overlays, poll_counts, sound_id, sound_start_ms, expires_at, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? ${claims ? "WHERE changes() = 1" : ""}`,
     id,
     input.authorId,
     actorId === input.authorId ? null : actorId,
     JSON.stringify(media),
-    input.nsfw ? 1 : 0,
+    input.nsfw || !!shared?.nsfw ? 1 : 0,
     overlays.length ? JSON.stringify(overlays) : null,
     poll ? JSON.stringify(poll.options.map(() => 0)) : null,
     input.sound?.id ?? null,
@@ -89,7 +96,7 @@ export async function create(
     ctx.now + q.ttlHours * 3600_000,
     ctx.now,
   );
-  if (input.library === undefined) {
+  if (claims) {
     const [, inserted] = await batch(db, [stmt(db, "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = ? AND ref IS NULL", `story:${id}`, media.key, actorId, media.kind), insert, ...countUse]);
     if (!inserted?.meta.changes) throw new AppError("media_in_use");
   } else await batch(db, [insert, ...countUse]);
@@ -118,6 +125,7 @@ async function resolveOverlays(ctx: Ctx, authorId: string, input: StoryOverlayIn
         if (!a || !question) throw new AppError("not_found");
         return { type: "answer", prompt: question.prompt, text: a.text, x, y, scale, rotation };
       }
+      if (o.type === "post") throw new AppError("bad_request");
       if (o.type !== "mention") return o;
       const a = await accounts.byUsername(ctx, o.username.replace(/^@/, ""));
       if (!a || a.status !== "active" || !a.username) throw new AppError("not_found", "unknown mention");

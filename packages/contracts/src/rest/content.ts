@@ -102,6 +102,8 @@ export const StoryOverlayInput = v.variant("type", [
   v.object({ type: v.literal("question"), prompt: Line(80), ...OverlayPlacement }),
   /** Shares one answer to the author's Q&A sticker; the server fills in the question and the answer */
   v.object({ type: v.literal("answer"), storyId: v.string(), responderId: v.string(), ...OverlayPlacement }),
+  /** A post shared to a Story (board Share): the server fills in its author and text; tapping opens the post */
+  v.object({ type: v.literal("post"), postId: v.string(), ...OverlayPlacement }),
 ]);
 export type StoryOverlayInput = v.InferOutput<typeof StoryOverlayInput>;
 
@@ -112,15 +114,20 @@ type Placed = Pick<StoryOverlayInput, "x" | "y" | "scale" | "rotation">;
  * answer text, never who answered.
  */
 export type StoryOverlay =
-  | Exclude<StoryOverlayInput, { type: "mention" | "answer" }>
+  | Exclude<StoryOverlayInput, { type: "mention" | "answer" | "post" }>
   | (Extract<StoryOverlayInput, { type: "mention" }> & { accountId: string })
-  | ({ type: "answer"; prompt: string; text: string } & Placed);
+  | ({ type: "answer"; prompt: string; text: string } & Placed)
+  | ({ type: "post"; postId: string; username: string; displayName: string; text: string } & Placed);
 
-/** A new upload (media) or one of the poster's earlier uploads (library key), never both */
+/**
+ * A new upload (media), one of the poster's earlier uploads (library key), or a public post with a picture (post id:
+ * its first picture with a card of the post on top), exactly one of them
+ */
 export const CreateStory = v.pipe(
   v.object({
     media: v.optional(MediaInput),
     library: v.optional(v.string()),
+    post: v.optional(v.string()),
     overlays: v.optional(
       v.pipe(
         v.array(StoryOverlayInput),
@@ -128,6 +135,7 @@ export const CreateStory = v.pipe(
         v.check((o) => o.filter((x) => x.type === "poll").length <= 1, "one poll per story"),
         v.check((o) => o.filter((x) => x.type === "question").length <= 1, "one question per story"),
         v.check((o) => o.filter((x) => x.type === "answer").length <= 1, "one shared answer per story"),
+        v.check((o) => !o.some((x) => x.type === "post"), "the post card comes from `post`"),
       ),
       [],
     ),
@@ -136,7 +144,7 @@ export const CreateStory = v.pipe(
     sound: v.optional(v.object({ id: v.string(), startMs: v.pipe(v.number(), v.integer(), v.minValue(0)) })),
     asAccountId: v.optional(v.string()),
   }),
-  v.check((s) => !s.media !== !s.library, "media or library"),
+  v.check((s) => [s.media, s.library, s.post].filter((x) => x !== undefined).length === 1, "media, library or post"),
 );
 
 /** POST /sounds: turn an audio upload (media kind "audio") into a sound that Stories can use */

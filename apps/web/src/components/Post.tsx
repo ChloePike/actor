@@ -291,7 +291,12 @@ export function PostCard({
   );
   const sheets = (
     <>
-      {sharing ? <SharePost postId={post.id} onClose={() => setSharing(false)} /> : null}
+      {sharing ? <SharePost
+          postId={post.id}
+          onClose={() => setSharing(false)}
+          reposted={me && post.visibility === "public" ? post.viewer.reposted : undefined}
+          toStory={!!me && post.visibility === "public" && post.media.some((x) => x.kind === "image")}
+        /> : null}
       {tipping ? <TipSheet to={post.author} path={`/posts/${post.id}/tip`} onClose={() => setTipping(false)} /> : null}
     </>
   );

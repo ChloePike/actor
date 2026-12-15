@@ -156,7 +156,7 @@ export const contentRoutes = router()
     const me = viewerOf(c);
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreateStory);
-    const id = await stories.create(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, media: input.media, library: input.library, overlays: input.overlays, nsfw: input.nsfw, sound: input.sound });
+    const id = await stories.create(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, media: input.media, library: input.library, post: input.post, overlays: input.overlays, nsfw: input.nsfw, sound: input.sound });
     return c.json({ id }, 201);
   })
   .post("/sounds", async (c) => {

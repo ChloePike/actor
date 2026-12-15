@@ -49,6 +49,8 @@ export type ErrorCode =
   | "two_factor_invalid"
   | "two_factor_required"
   | "topic_follow_limit"
+  | "story_post_no_image"
+  | "reply_restricted"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -102,6 +104,8 @@ const STATUS: Record<ErrorCode, number> = {
   tx_hash_invalid: 400,
   two_factor_invalid: 400,
   two_factor_required: 409,
+  story_post_no_image: 422,
+  reply_restricted: 403,
   internal: 500,
 };
 

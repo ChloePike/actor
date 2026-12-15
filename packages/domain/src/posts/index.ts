@@ -608,6 +608,24 @@ export async function replies(ctx: Ctx, postId: string, cursor: string | undefin
   return { ...page, items: page.items.map((p) => ({ ...p, thread: nested.filter((r) => r.replyTo === p.id) })) };
 }
 
+/**
+ * A public post shared to a Story (board Share): its first picture, which must have passed the scan, plus what the
+ * card on top shows. The picture is not claimed: the post keeps owning it.
+ */
+export async function storyCard(ctx: Ctx, postId: string, viewerId: string): Promise<{ media: { key: string; width: number; height: number }; nsfw: boolean; username: string; displayName: string; text: string }> {
+  const p = await visiblePost(ctx, postId, viewerId);
+  if (p.visibility !== "public" || p.author_private) throw new AppError("not_found");
+  const row = await one<{ media: string; nsfw: number; text: string }>(ctx.db.get("content"), "SELECT media, nsfw, text FROM posts WHERE id = ?", postId);
+  const image = row ? (JSON.parse(row.media) as StoredMedia[]).find((m) => m.kind === "image") : undefined;
+  if (!row || !image) throw new AppError("story_post_no_image");
+  const [scanned, author] = await Promise.all([
+    one<{ ok: number }>(ctx.db.get("content"), "SELECT 1 AS ok FROM media WHERE key = ? AND status = 'ready' AND (moderation IS NULL OR moderation = 'ok')", image.key),
+    accounts.byId(ctx, p.author_id),
+  ]);
+  if (!scanned || !author?.username) throw new AppError("story_post_no_image");
+  return { media: { key: image.key, width: image.width, height: image.height }, nsfw: !!row.nsfw, username: author.username, displayName: author.display_name, text: row.text.slice(0, 140) };
+}
+
 /** Notification thumbnails: the first image (or a video's poster) of each published post */
 export async function thumbnails(ctx: Ctx, ids: string[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();

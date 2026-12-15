@@ -2817,5 +2817,11 @@
   "settings.notify.earnings": "Tips received",
   "settings.notify.account": "Membership ending and low points",
   "settings.notify.groupCharacters": "My Characters",
-  "settings.notify.groupAccount": "Account"
+  "settings.notify.groupAccount": "Account",
+  "error.story_post_no_image": "Only public posts with a picture can go to a Story",
+  "error.reply_restricted": "The author limited who can reply to this post",
+  "share.repost": "Repost to my profile",
+  "share.reposted": "Reposted",
+  "share.toStory": "Post to Story",
+  "share.toStoryDone": "Posted to your Story"
 }

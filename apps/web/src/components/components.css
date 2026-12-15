@@ -156,6 +156,9 @@
 .story-ov__text { display: inline-block; font-size: 24px; font-weight: 700; line-height: 1.25; text-align: center; white-space: pre-wrap; word-break: break-word; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
 .story-ov__text--bg { padding: 4px 10px; border-radius: 8px; text-shadow: none; }
 .story-ov__emoji { font-size: 56px; line-height: 1; }
+.story-ov__post { display: flex; flex-direction: column; gap: 2px; width: 240px; padding: 12px; border-radius: 12px; background: #fff; color: #000; font-size: 14px; line-height: 20px; text-align: start; }
+.story-ov__post .muted { color: #536471; }
+.story-ov__post-text { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .story-ov__chip { display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border-radius: 10px; background: #fff; color: #000; font-weight: 700; white-space: nowrap; }
 .story-ov__poll { display: flex; flex-direction: column; gap: 6px; width: 240px; padding: 12px; border-radius: 14px; background: #fff; color: #000; text-align: center; }
 .story-ov__option { position: relative; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border: 1px solid #d9d9d9; border-radius: 18px; background: #fff; color: #000; font: inherit; overflow: hidden; cursor: pointer; }
