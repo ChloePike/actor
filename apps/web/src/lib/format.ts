@@ -38,7 +38,8 @@ export function clockTime(ms: number, locale = document.documentElement.lang || 
 /** Minor units (cents) to a localized price; currencies with other exponents are handled by Intl */
 export function money(minor: number, currency: string, locale = document.documentElement.lang || undefined): string {
   const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  return new Intl.NumberFormat(locale, { style: "currency", currency }).format(minor / 10 ** digits);
+  // "$4.99" rather than "US$4.99" (boards Points, Subscribe, Wallet)
+  return new Intl.NumberFormat(locale, { style: "currency", currency, currencyDisplay: "narrowSymbol" }).format(minor / 10 ** digits);
 }
 
 /** "Sep 2026" (profile join date) */

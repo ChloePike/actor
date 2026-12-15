@@ -9,7 +9,7 @@ import { api, ApiError } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { showToast } from "./Toast.tsx";
 
-const TIP_AMOUNTS = [10, 50, 100, 500, 1000];
+export const TIP_AMOUNTS = [10, 50, 100, 500, 1000];
 const NOTE_MAX = 60;
 
 type Recipient = Pick<AccountSummary, "displayName" | "avatar" | "verified" | "kind">;

@@ -1,4 +1,4 @@
-import { ContentPrefsPatch, CreateOrder, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type ExportDownloadView, type LedgerEntry, type MessagingPrivacy, type NotificationView, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
+import { ContentPrefsPatch, CreateOrder, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type EarningsSummary, type ExportDownloadView, type LedgerEntry, type MessagingPrivacy, type NotificationView, type Page, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
 import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
@@ -64,13 +64,28 @@ export const meRoutes = router()
   })
   .get("/points/ledger", async (c) => {
     const me = viewerOf(c);
-    const before = c.req.query("before");
+    const before = c.req.query("cursor") ?? c.req.query("before");
+    const direction = c.req.query("direction");
+    const limit = limitOf(c);
+    const where = [before ? "AND id < ?" : "", direction === "in" ? "AND delta > 0" : direction === "out" ? "AND delta < 0" : ""].join(" ");
     const rows = await many<{ id: string; delta: number; bucket: LedgerEntry["bucket"]; reason: string; ref_type: string | null; ref_id: string | null; created_at: number }>(
       c.get("ctx").db.get("commerce"),
-      `SELECT id, delta, bucket, reason, ref_type, ref_id, created_at FROM points_ledger WHERE account_id = ? ${before ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
-      ...(before ? [me.id, before, limitOf(c)] : [me.id, limitOf(c)]),
+      `SELECT id, delta, bucket, reason, ref_type, ref_id, created_at FROM points_ledger WHERE account_id = ? ${where} ORDER BY id DESC LIMIT ?`,
+      ...(before ? [me.id, before, limit] : [me.id, limit]),
     );
-    return c.json({ items: rows.map((r): LedgerEntry => ({ id: r.id, delta: r.delta, bucket: r.bucket, reason: r.reason, refType: r.ref_type, refId: r.ref_id, createdAt: r.created_at })) });
+    const items = rows.map((r): LedgerEntry => ({ id: r.id, delta: r.delta, bucket: r.bucket, reason: r.reason, refType: r.ref_type, refId: r.ref_id, createdAt: r.created_at }));
+    return c.json({ items, next: rows.length === limit ? rows.at(-1)!.id : null } satisfies Page<LedgerEntry>);
+  })
+  .get("/earnings", async (c) => {
+    const me = viewerOf(c);
+    const from = Number(c.req.query("from")) || 0;
+    const to = Number(c.req.query("to")) || Number.MAX_SAFE_INTEGER;
+    const rows = await many<{ reason: string; points: number }>(
+      c.get("ctx").db.get("commerce"),
+      "SELECT reason, SUM(delta) AS points FROM points_ledger WHERE account_id = ? AND bucket = 'earnings' AND delta > 0 AND reason IN ('tip_received', 'message_received', 'unlock_earned') AND created_at >= ? AND created_at < ? GROUP BY reason ORDER BY points DESC",
+      me.id, from, to,
+    );
+    return c.json({ items: rows, total: rows.reduce((n, r) => n + r.points, 0) } satisfies EarningsSummary);
   })
   // A tip notification names the tip; this says what to open: the tipped Story, episode or post, or the tipper.
   .get("/tips/:id/target", async (c) => {

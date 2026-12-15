@@ -137,6 +137,12 @@ export interface PublicConfig {
   /** VAPID public key for Web Push subscriptions; empty when push is not configured */
   vapidPublicKey: string;
   minNsfwAge: number;
+  /** Sign-up is refused below this age (config `age.min_signup`) */
+  minSignupAge: number;
+  /** Days a deletion can be undone (config `account.delete_undo_days`) */
+  deleteUndoDays: number;
+  /** What points buy, shown on the points page: an AI picture (`creation.image_points`), a Character video (`character.generation_points.video`), and a point's value in US cents */
+  pointPrices: { image: number; video: number; centsPerPoint: number };
   dramaPriceBounds: DramaPriceBounds;
   /** Story sound uploads */
   soundLimits: { maxBytes: number; maxSeconds: number };
