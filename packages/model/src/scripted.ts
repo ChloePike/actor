@@ -31,7 +31,7 @@ export class ScriptedProvider implements ModelProvider {
     return texts.map((text) => {
       const v = new Array<number>(256).fill(0);
       const lower = text.toLowerCase();
-      const terms = [...(lower.match(/\p{Script=Latin}{3,}/gu) ?? []), ...[...(lower.match(/[぀-ヿ一-鿿가-힯]+/g) ?? [])].flatMap((r) => [...r].slice(1).map((c, i) => r[i] + c))];
+      const terms = [...(lower.match(/\p{Script=Latin}{3,}/gu) ?? []), ...[...(lower.match(/[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]+/g) ?? [])].flatMap((r) => [...r].slice(1).map((c, i) => r[i] + c))];
       for (const t of terms) {
         let h = 2166136261;
         for (const ch of t) h = Math.imul(h ^ ch.codePointAt(0)!, 16777619);
