@@ -3,7 +3,8 @@ import type { AccountSummary } from "./common.ts";
 
 /**
  * Pricing is chosen by the creator. `freeForTippers`: anyone who has ever tipped the series owner or its lead
- * Character watches every episode without unlocking.
+ * Character watches every episode without unlocking. Per-episode pricing with a `seriesPrice` also sells the whole
+ * series (episodes published so far and later ones) in one unlock. Prices are checked against DramaPriceBounds.
  */
 export const DramaPricing = v.variant("mode", [
   v.object({ mode: v.literal("free") }),
@@ -11,6 +12,7 @@ export const DramaPricing = v.variant("mode", [
     mode: v.literal("per_episode"),
     freeEpisodes: v.pipe(v.number(), v.integer(), v.minValue(0)),
     pricePerEpisode: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    seriesPrice: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
     freeForTippers: v.optional(v.boolean()),
   }),
   v.object({ mode: v.literal("series_only"), seriesPrice: v.pipe(v.number(), v.integer(), v.minValue(1)), freeForTippers: v.optional(v.boolean()) }),
@@ -21,15 +23,40 @@ export type DramaPricing = v.InferOutput<typeof DramaPricing>;
 export const DramaCadence = v.picklist(["daily", "twice_weekly", "weekly", "irregular"]);
 export type DramaCadence = v.InferOutput<typeof DramaCadence>;
 
+/**
+ * Admin bounds on creator pricing (config "drama.pricing_bounds"), enforced whenever pricing is saved.
+ * maxFreeEpisodes null = no limit; 0 = charging starts at episode 1.
+ */
+export interface DramaPriceBounds {
+  episodePrice: { min: number; max: number };
+  seriesPrice: { min: number; max: number };
+  maxFreeEpisodes: number | null;
+}
+
+export const DRAMA_GENRES = ["suspense", "urban", "slice_of_life", "romance", "fantasy"] as const;
+export const DramaGenre = v.picklist(DRAMA_GENRES);
+export type DramaGenre = v.InferOutput<typeof DramaGenre>;
+
+/** Statuses the owner sets; "removed" only comes from a takedown */
+export const OwnerSeriesStatus = v.picklist(["draft", "ongoing", "completed"]);
+
+/**
+ * POST /drama/series creates, PUT /drama/series/:id edits. The lead Character is fixed after creation. On edit an
+ * omitted coverKey keeps the cover and an omitted status
+ * keeps the status (a new series starts ongoing).
+ */
 export const UpsertSeries = v.object({
-  title: v.pipe(v.string(), v.minLength(1), v.maxLength(60)),
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(60)),
   synopsis: v.pipe(v.string(), v.maxLength(500)),
   leadCharacterId: v.string(),
-  supportingCharacterIds: v.optional(v.array(v.string()), []),
+  supportingCharacterIds: v.optional(v.pipe(v.array(v.string()), v.maxLength(10)), []),
   coverKey: v.optional(v.string()),
   nsfw: v.optional(v.boolean(), false),
   pricing: DramaPricing,
-  cadence: v.optional(DramaCadence),
+  cadence: v.optional(v.nullable(DramaCadence)),
+  genre: v.optional(v.nullable(DramaGenre)),
+  plannedEpisodes: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(999)))),
+  status: v.optional(OwnerSeriesStatus),
 });
 
 /** Studio settings of an existing series; omitted fields stay as they are, a null cadence clears it */
@@ -47,10 +74,79 @@ export interface StudioSeries {
   cover: string | null;
   lead: { id: string; username: string; displayName: string };
   status: SeriesStatus;
+  /** Published episodes */
   episodes: number;
+  /** Delivered episodes that are not taken down, published or not */
+  delivered: number;
+  plannedEpisodes: number | null;
   pricing: DramaPricing;
   cadence: DramaCadence | null;
+  /** Earliest scheduled publish time */
+  nextEpisodeAt: number | null;
 }
+
+/** GET /drama/studio/series/:id: every editable field of a series the viewer owns */
+export interface StudioSeriesDetail {
+  id: string;
+  title: string;
+  synopsis: string;
+  cover: string | null;
+  lead: AccountSummary;
+  supporting: AccountSummary[];
+  genre: DramaGenre | null;
+  plannedEpisodes: number | null;
+  cadence: DramaCadence | null;
+  pricing: DramaPricing;
+  nsfw: boolean;
+  status: SeriesStatus;
+  episodes: number;
+}
+
+export type EpisodeStatus = "processing" | "ready" | "failed" | "published" | "removed";
+
+/**
+ * An episode in the studio. "ready" with publishAt null is held: delivered and transcoded, waiting for the owner
+ * to schedule or publish it.
+ */
+export interface StudioEpisode {
+  id: string;
+  idx: number;
+  title: string;
+  status: EpisodeStatus;
+  publishAt: number | null;
+  durationMs: number;
+  poster: string | null;
+  views: number;
+  likes: number;
+  comments: number;
+  /** Open per-episode unlocks (whole-series unlocks are counted on the series) */
+  unlocks: number;
+  /** Locked under the current pricing for viewers who have not unlocked it */
+  paid: boolean;
+  createdAt: number;
+}
+
+export interface StudioEpisodes {
+  items: StudioEpisode[];
+  /** Open whole-series unlocks */
+  seriesUnlocks: number;
+}
+
+/**
+ * Owner actions on a delivered episode. schedule: publish at a future time (processing or held episodes);
+ * publish: now; unpublish: back to held, refused while it has buyers; remove: take down (buyers are refunded) or,
+ * for an episode that never got transcoded, discard it so the studio can deliver that number again; retry: transcode
+ * a failed episode again; rename: fix the title.
+ */
+export const StudioEpisodeAction = v.variant("action", [
+  v.object({ action: v.literal("schedule"), at: v.pipe(v.number(), v.integer()) }),
+  v.object({ action: v.literal("publish") }),
+  v.object({ action: v.literal("unpublish") }),
+  v.object({ action: v.literal("remove") }),
+  v.object({ action: v.literal("retry") }),
+  v.object({ action: v.literal("rename"), title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)) }),
+]);
+export type StudioEpisodeAction = v.InferOutput<typeof StudioEpisodeAction>;
 
 /** Called by the external studio (authorized via OIDC) to deliver a finished episode */
 export const IngestEpisode = v.object({
@@ -106,6 +202,11 @@ export interface DramaFeedItem {
 export interface SeriesDetail extends SeriesView {
   episodeList: EpisodeView[];
   cadence: DramaCadence | null;
+  genre: DramaGenre | null;
+  plannedEpisodes: number | null;
+  status: SeriesStatus;
+  /** The viewer holds a whole-series unlock */
+  seriesUnlocked: boolean;
   /** Earliest episode transcoded and scheduled but not yet published */
   nextEpisode: { idx: number; at: number } | null;
   tippable: boolean;

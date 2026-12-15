@@ -124,8 +124,24 @@ payments (Stripe, see below), creator program, OIDC provider, admin console (sta
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log), account
 export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matching the R2 lifecycle rule in
 `scripts/provision.sh`), drama "free for tippers" pricing (any tip ever from the viewer to the series owner or lead
-Character), admin drama list with takedown/restore, short display-name search (prefix, plus 2-letter non-ASCII infix
-through `accounts_bigrams`), i18n zh-CN/en (plural forms "one|other").
+Character), admin drama list with takedown/restore and a "reported" filter (open reports on episodes and episode
+comments), drama studio (see below), short display-name search (prefix, plus 2-letter non-ASCII infix through
+`accounts_bigrams`), short series-title search (1-2 character terms through `series_grams`), i18n zh-CN/en (plural
+forms "one|other").
+
+### Drama studio
+
+`/studio/drama`: create a series (title, cover, synopsis, genre, lead and supporting Characters the owner runs,
+NSFW, planned episode count, cadence, draft or published) and edit it later (`POST`/`PUT /drama/series`; the lead is
+fixed once created; a series viewers can watch does not go back to draft; a takedown restore returns to the earlier
+status via `series.removed_from`). Pricing has its own screen. Episodes come only from the partner studio
+(`/api/v1/partner/episodes`, which may redeliver a number that failed); the owner manages them in
+`domain/drama/studio.ts` (`POST /drama/studio/episodes/:id`): schedule, publish now (`drama.published` job notifies
+followers), unpublish back to held (`ready` with no `publish_at`; refused while it has per-episode buyers), take down
+(refunds), discard a never-transcoded one, retry a failed transcode, rename. Price bounds are admin config
+`drama.pricing_bounds` (episode and series price ranges, max free episodes), checked whenever pricing changes,
+shown in the studio (`PublicConfig.dramaPriceBounds`) and editable from the admin drama page. Per-episode pricing may
+add `seriesPrice`: unlock episode 0 buys the whole series at full price.
 
 ### Recommendations
 
@@ -167,9 +183,10 @@ Open items (roughly in priority order):
    admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, optional `LLM_API_KEY`;
    after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
    (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
-   for pairs with no Character reply since core/0014, so their nights can read the chat) and the recommend reindex once.
-2. Drama studio: no UI yet to create a series or manage episodes (only pricing and cadence of an existing series,
-   `/studio/drama`); the admin price bounds in the spec are not enforced; per-episode pricing has no whole-series option.
+   for pairs with no Character reply since core/0014, so their nights can read the chat),
+   `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
+2. Drama analytics (board DramaStats: plays, follows, unlock revenue, per-episode retention, revenue sources) and the
+   admin drama featured slots and categories.
 3. Story music: needs a licensed music provider, which is the user's decision.
 4. Pinning a post to the profile (spec "Publishing management"; no board shows where a pinned post sits or its menu row).
 

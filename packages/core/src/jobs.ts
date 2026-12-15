@@ -40,6 +40,10 @@ export type Job =
   | { type: "order.refund"; orderId: string }
   /** Refund unlocks after a takedown: of one episode, or of the whole series when episodeIdx is null */
   | { type: "drama.refund"; seriesId: string; episodeIdx: number | null }
+  /** The owner published an episode from the studio: series counts, last update and follower notifications */
+  | { type: "drama.published"; episodeId: string }
+  /** One-off backfill of series_grams (after migration content/0018), a page per run (after = series rowid) */
+  | { type: "drama.search_backfill"; after?: number }
   /** Embed a post or series into the recommendation index, or drop its vector when it is no longer published */
   | { type: "recommend.index"; subject: "post" | "series"; id: string }
   /** An interaction that feeds the account's interest vector and author affinity (kept in its UserHub) */

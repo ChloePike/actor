@@ -1,4 +1,4 @@
-import { BLUE_TIER, effectiveTier, type TierEntitlements } from "@app/contracts";
+import { BLUE_TIER, effectiveTier, type DramaPriceBounds, type TierEntitlements } from "@app/contracts";
 import type { ConfigSource } from "@app/core";
 import { many, one, run, stmt, batch } from "@app/db";
 import { HARNESS_DEFAULTS } from "@app/harness/config";
@@ -20,6 +20,8 @@ export const CONFIG_DEFAULTS = {
     { sku: "p1200", points: 1200, priceMinor: 999, currency: "USD" },
     { sku: "p6500", points: 6500, priceMinor: 4999, currency: "USD" },
   ],
+  /** Bounds on creator drama pricing, in points (DramaPriceBounds); maxFreeEpisodes null = no limit */
+  "drama.pricing_bounds": { episodePrice: { min: 5, max: 200 }, seriesPrice: { min: 100, max: 1200 }, maxFreeEpisodes: null } satisfies DramaPriceBounds,
   /** Minimum payout, in points */
   "payout.min_points": 5000,
   /** Payout currency; amounts are points x points.usd_cents_per_point */

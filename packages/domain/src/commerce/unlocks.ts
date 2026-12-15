@@ -87,3 +87,13 @@ export async function refundUnlock(ctx: Ctx, seriesId: string, payeeId: string, 
     stmt(db, "UPDATE points_balance SET earnings = earnings - MIN(?, earnings), updated_at = ? WHERE account_id = ? AND EXISTS (SELECT 1 FROM points_ledger WHERE id = ?)", u.earned, ctx.now, payeeId, clawId),
   ]);
 }
+
+/** Open unlocks of a series per episode number (0 = whole series), for the studio episode list. */
+export async function unlockCounts(ctx: Ctx, seriesId: string): Promise<Map<number, number>> {
+  const rows = await many<{ episode_idx: number; n: number }>(
+    ctx.db.get("commerce"),
+    "SELECT episode_idx, COUNT(*) AS n FROM unlocks INDEXED BY unlocks_series WHERE series_id = ? AND refunded_at IS NULL GROUP BY episode_idx",
+    seriesId,
+  );
+  return new Map(rows.map((r) => [r.episode_idx, r.n]));
+}

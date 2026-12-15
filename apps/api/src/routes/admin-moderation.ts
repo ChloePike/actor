@@ -1,4 +1,4 @@
-import { AdminSeriesQuery, ContentAction, ModeratedKind, PageQuery, ResolveReport, parseMessageReportId, type AdminSeriesView, type Page, type ReportView } from "@app/contracts";
+import { AdminSeriesQuery, ContentAction, ModeratedKind, PageQuery, ResolveReport, parseMessageReportId, type AdminSeriesView, type DramaPriceBounds, type Page, type ReportView } from "@app/contracts";
 import { MediaKind } from "@app/contracts/realtime";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -51,6 +51,11 @@ export const adminModerationRoutes = router()
     await moderation.resolve(ctx, c.req.param("id"), action);
     await audit(ctx.db.primary("core"), me.id, `report.${action}`, c.req.param("id"), null);
     return c.body(null, 204);
+  })
+  // Current price bounds for the drama rules editor; saved like any config key ("drama.pricing_bounds").
+  .get("/series/rules", async (c) => {
+    adminOf(c, "moderator");
+    return c.json((await drama.priceBounds(c.get("ctx"))) satisfies DramaPriceBounds);
   })
   // Drama list for takedowns; removal and restore go through /content/series/:id like any moderated item.
   .get("/series", async (c) => {

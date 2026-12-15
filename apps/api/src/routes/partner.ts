@@ -31,8 +31,8 @@ export const partnerRoutes = router()
     return c.json({ id, status: "processing" }, 202);
   })
   .get("/series/:id", async (c) => {
-    await partner(c, "drama:read");
-    const s = await drama.series(c.get("ctx"), c.req.param("id"));
+    const p = await partner(c, "drama:read");
+    const s = await drama.series(c.get("ctx"), c.req.param("id"), { draftsFor: p.sub });
     if (!s) throw new AppError("not_found");
     return c.json(s);
   });

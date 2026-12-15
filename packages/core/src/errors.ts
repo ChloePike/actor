@@ -15,6 +15,9 @@ export type ErrorCode =
   | "age_restricted"
   | "private_account"
   | "export_expired"
+  | "price_out_of_range"
+  | "episode_has_unlocks"
+  | "series_published"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -34,6 +37,9 @@ const STATUS: Record<ErrorCode, number> = {
   age_restricted: 403,
   private_account: 403,
   export_expired: 410,
+  price_out_of_range: 400,
+  episode_has_unlocks: 409,
+  series_published: 409,
   internal: 500,
 };
 

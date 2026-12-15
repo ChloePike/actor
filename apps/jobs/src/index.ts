@@ -3,14 +3,14 @@ import { deleteAccount, exportAccount, postPrivacy, postPrivacyBackfill } from "
 import * as character from "./handlers/character.ts";
 import { sendOtp } from "./handlers/email.ts";
 import { fanoutPost } from "./handlers/fanout.ts";
-import { deleteObjects, image, transcode } from "./handlers/media.ts";
+import { deleteObjects, image, refreshSeries, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
 import * as recommend from "./handlers/recommend.ts";
 import { conversationBackfill, extract, night, nightScan, queueNight, syncVectors } from "./handlers/memory.ts";
 import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
-import { refundTakedown } from "@app/domain/drama";
+import { refundTakedown, searchBackfill } from "@app/domain/drama";
 import { jobCtx } from "./ctx.ts";
 import { everyMinute, everyTenMinutes } from "./scheduled.ts";
 
@@ -48,6 +48,8 @@ const handlers: Handlers = {
   "recommend.index": recommend.index,
   "recommend.signal": recommend.signal,
   "drama.refund": (env, job) => refundTakedown(jobCtx(env), job.seriesId, job.episodeIdx),
+  "drama.published": (env, job) => refreshSeries(env, job.episodeId),
+  "drama.search_backfill": (env, job) => searchBackfill(jobCtx(env), job.after),
 };
 
 export default {

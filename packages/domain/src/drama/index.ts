@@ -2,69 +2,40 @@
  * Drama: a series belongs to one lead Character (plus supporting cast). Episodes are not generated here:
  * the external studio, authorized via OIDC (scope drama:write), delivers them through ingestEpisode.
  */
-import type { AccountSummary, AdminSeriesView, DramaCadence, DramaFeedItem, DramaPricing, EpisodeCommentTarget, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesStatus, SeriesView, StudioSeries } from "@app/contracts";
+import type { AccountSummary, AdminSeriesView, DramaCadence, DramaFeedItem, DramaGenre, DramaPricing, EpisodeCommentTarget, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesStatus, SeriesView, StudioSeries } from "@app/contracts";
 import { AppError, commentCounterKey, decodeCursor, encodeCursor, episodeCounterKey, episodeSourcePrefix, newId } from "@app/core";
-import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
+import { batch, ftsQuery, many, one, placeholders, run, stmt, type Db } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
 import * as creator from "../creator/index.ts";
 import type { Ctx } from "../context.ts";
 import * as graph from "../graph/index.ts";
 import * as moderation from "../moderation/index.ts";
+import { checkPricing } from "./studio.ts";
 
 export type Pricing = DramaPricing;
 
-export async function upsertSeries(
-  ctx: Ctx,
-  actorId: string,
-  input: { id?: string; title: string; synopsis: string; leadCharacterId: string; supportingCharacterIds: string[]; coverKey?: string; nsfw: boolean; pricing: Pricing; cadence?: DramaCadence },
-): Promise<string> {
-  if (!(await accounts.canManage(ctx, actorId, input.leadCharacterId))) throw new AppError("forbidden");
-  if (input.pricing.mode !== "free") await creator.requireCreator(ctx, actorId);
-  const db = ctx.db.get("content");
-  const id = input.id ?? newId(ctx.now);
-  const stmts = [
-    stmt(
-      db,
-      `INSERT INTO series (id, lead_id, owner_id, title, synopsis, cover_key, nsfw, pricing, cadence, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET title = excluded.title, synopsis = excluded.synopsis, cover_key = excluded.cover_key, nsfw = excluded.nsfw, pricing = excluded.pricing,
-         cadence = excluded.cadence, updated_at = excluded.updated_at
-       WHERE series.owner_id = excluded.owner_id`,
-      id,
-      input.leadCharacterId,
-      actorId,
-      input.title,
-      input.synopsis,
-      input.coverKey ?? null,
-      input.nsfw ? 1 : 0,
-      JSON.stringify(input.pricing),
-      input.cadence ?? null,
-      ctx.now,
-      ctx.now,
-    ),
-    stmt(db, "DELETE FROM series_cast WHERE series_id = ?", id),
-    stmt(db, "INSERT INTO series_cast (series_id, character_id, role) VALUES (?, ?, 'lead')", id, input.leadCharacterId),
-    ...input.supportingCharacterIds.filter((c) => c !== input.leadCharacterId).map((c) => stmt(db, "INSERT OR IGNORE INTO series_cast (series_id, character_id, role) VALUES (?, ?, 'supporting')", id, c)),
-  ];
-  await batch(db, stmts);
-  await ctx.jobs.dispatch({ type: "recommend.index", subject: "series", id });
-  return id;
-}
+export * from "./studio.ts";
 
 /**
  * External studio delivers an episode; transcoding is handed to the container. The source must be one this account
- * uploaded through /partner/uploads, i.e. a key in the private bucket (never a public media key).
+ * uploaded through /partner/uploads, i.e. a key in the private bucket (never a public media key). An episode number
+ * that failed to transcode can be delivered again; any other taken number is a conflict.
  */
 export async function ingestEpisode(ctx: Ctx, clientId: string, accountId: string, input: { seriesId: string; index: number; title: string; sourceKey: string; durationMs: number; publishAt?: number }): Promise<string> {
   if (!input.sourceKey.startsWith(episodeSourcePrefix(accountId))) throw new AppError("forbidden");
   const db = ctx.db.get("content");
-  const s = await one<{ owner_id: string; lead_id: string }>(db, "SELECT owner_id, lead_id FROM series WHERE id = ?", input.seriesId);
-  if (!s) throw new AppError("not_found");
+  const s = await one<{ owner_id: string; lead_id: string; status: SeriesStatus }>(db, "SELECT owner_id, lead_id, status FROM series WHERE id = ?", input.seriesId);
+  if (!s || s.status === "removed") throw new AppError("not_found");
   if (!(await accounts.canManage(ctx, accountId, s.lead_id))) throw new AppError("forbidden");
   const id = newId(ctx.now);
-  await run(
+  const r = await run(
     db,
-    "INSERT INTO episodes (id, series_id, idx, title, source_key, duration_ms, status, publish_at, source_client, created_at) VALUES (?, ?, ?, ?, ?, ?, 'processing', ?, ?, ?)",
+    `INSERT INTO episodes (id, series_id, idx, title, source_key, duration_ms, status, publish_at, source_client, created_at) VALUES (?, ?, ?, ?, ?, ?, 'processing', ?, ?, ?)
+     ON CONFLICT(series_id, idx) DO UPDATE SET id = excluded.id, title = excluded.title, source_key = excluded.source_key, duration_ms = excluded.duration_ms,
+       status = 'processing', publish_at = excluded.publish_at, source_client = excluded.source_client, created_at = excluded.created_at,
+       hls_key = NULL, poster_key = NULL, poster_moderation = NULL
+     WHERE episodes.status = 'failed'`,
     id,
     input.seriesId,
     input.index,
@@ -75,6 +46,7 @@ export async function ingestEpisode(ctx: Ctx, clientId: string, accountId: strin
     clientId,
     ctx.now,
   );
+  if (!r.meta.changes) throw new AppError("conflict");
   await ctx.jobs.dispatch({ type: "media.transcode", key: input.sourceKey, ownerId: accountId, target: "episode", refId: id });
   return id;
 }
@@ -97,20 +69,34 @@ async function tippersFree(ctx: Ctx, viewerId: string | undefined, rows: Array<{
   return rows.map((r, i) => wants[i]! && (tipped.has(r.owner_id) || tipped.has(r.lead_id)));
 }
 
-/** Unlocks are permanent until a takedown refunds them; only published episodes of a visible series can be bought. */
+/** Price of the whole series in one unlock, or null when the pricing does not sell it */
+export function seriesPriceOf(pricing: Pricing): number | null {
+  if (pricing.mode === "series_only") return pricing.seriesPrice;
+  return pricing.mode === "per_episode" ? (pricing.seriesPrice ?? null) : null;
+}
+
+/**
+ * Unlocks are permanent until a takedown refunds them; only published episodes of a visible series can be bought.
+ * Episode 0 buys the whole series, where the pricing sells it (series_only, or per_episode with a series price); with
+ * series_only pricing any episode number does. A whole-series unlock costs the full series price even if the
+ * viewer bought some episodes one by one.
+ */
 export async function unlock(ctx: Ctx, accountId: string, seriesId: string, episodeIdx: number): Promise<void> {
   const db = ctx.db.get("content");
   const s = await one<{ pricing: string; owner_id: string; lead_id: string }>(db, "SELECT pricing, owner_id, lead_id FROM series WHERE id = ? AND status IN ('ongoing', 'completed')", seriesId);
   if (!s) throw new AppError("not_found");
   const pricing = JSON.parse(s.pricing) as Pricing;
-  const p = priceOf(pricing, episodeIdx);
-  if (!p.locked) return;
+  if (pricing.mode === "free") return;
+  const whole = episodeIdx === 0 || pricing.mode === "series_only";
+  const price = whole ? seriesPriceOf(pricing) : priceOf(pricing, episodeIdx).price;
+  if (price === null) throw new AppError("bad_request");
+  if (!price) return;
   const [free] = await tippersFree(ctx, accountId, [{ pricing, owner_id: s.owner_id, lead_id: s.lead_id }]);
   if (free) return;
-  if (!p.wholeSeries && !(await one(db, "SELECT 1 FROM episodes WHERE series_id = ? AND idx = ? AND status = 'published'", seriesId, episodeIdx))) throw new AppError("not_found");
-  const idx = p.wholeSeries ? 0 : episodeIdx;
+  if (!whole && !(await one(db, "SELECT 1 FROM episodes WHERE series_id = ? AND idx = ? AND status = 'published'", seriesId, episodeIdx))) throw new AppError("not_found");
+  const idx = whole ? 0 : episodeIdx;
   if (await commerce.hasUnlocked(ctx, accountId, seriesId, idx)) return;
-  await commerce.buyUnlock(ctx, { accountId, payeeId: s.owner_id, seriesId, episodeIdx: idx, points: p.price });
+  await commerce.buyUnlock(ctx, { accountId, payeeId: s.owner_id, seriesId, episodeIdx: idx, points: price });
 }
 
 /** Creator takedown of their own series; the points of every unlock are refunded by a drama.refund job. */
@@ -119,17 +105,17 @@ export async function takeDown(ctx: Ctx, actorId: string, seriesId: string): Pro
   const s = await one<{ owner_id: string }>(db, "SELECT owner_id FROM series WHERE id = ? AND status <> 'removed'", seriesId);
   if (!s) throw new AppError("not_found");
   if (s.owner_id !== actorId) throw new AppError("forbidden");
-  await run(db, "UPDATE series SET status = 'removed', updated_at = ? WHERE id = ?", ctx.now, seriesId);
+  await run(db, "UPDATE series SET removed_from = status, status = 'removed', updated_at = ? WHERE id = ?", ctx.now, seriesId);
   await ctx.jobs.dispatch({ type: "drama.refund", seriesId, episodeIdx: null });
 }
 
 /** Studio pricing and cadence of an existing series. Only its owner may change them; paid pricing needs the creator program. */
 export async function updateSettings(ctx: Ctx, actorId: string, seriesId: string, patch: { pricing?: Pricing; cadence?: DramaCadence | null }): Promise<void> {
   const db = ctx.db.get("content");
-  const s = await one<{ owner_id: string }>(db, "SELECT owner_id FROM series WHERE id = ? AND status <> 'removed'", seriesId);
+  const s = await one<{ owner_id: string; pricing: string }>(db, "SELECT owner_id, pricing FROM series WHERE id = ? AND status <> 'removed'", seriesId);
   if (!s) throw new AppError("not_found");
   if (s.owner_id !== actorId) throw new AppError("forbidden");
-  if (patch.pricing && patch.pricing.mode !== "free") await creator.requireCreator(ctx, actorId);
+  if (patch.pricing && JSON.stringify(patch.pricing) !== s.pricing) await checkPricing(ctx, actorId, patch.pricing);
   // COALESCE keeps a field that is not in the patch; the cadence flag tells "clear it" (null) from "leave it".
   await run(
     db,
@@ -142,23 +128,38 @@ export async function updateSettings(ctx: Ctx, actorId: string, seriesId: string
   );
 }
 
-interface ListRow { id: string; title: string; cover_key: string | null; lead_id: string; owner_id: string; status: SeriesStatus; episodes: number; pricing: string; cadence: DramaCadence | null; created_at: number }
-const LIST_COLS = "id, title, cover_key, lead_id, owner_id, status, episodes, pricing, cadence, created_at";
+interface ListRow { id: string; title: string; cover_key: string | null; lead_id: string; owner_id: string; status: SeriesStatus; episodes: number; pricing: string; cadence: DramaCadence | null; planned_episodes: number | null; created_at: number }
+const LIST_COLS = "id, title, cover_key, lead_id, owner_id, status, episodes, pricing, cadence, planned_episodes, created_at";
 
 /** Studio "My dramas": every series the account owns, newest first, taken-down ones included. Cursor = id. */
 export async function mine(ctx: Ctx, ownerId: string, cursor: string | undefined, limit: number): Promise<Page<StudioSeries>> {
   const c = decodeCursor(cursor);
+  const db = ctx.db.get("content");
   const rows = await many<ListRow>(
-    ctx.db.get("content"),
+    db,
     `SELECT ${LIST_COLS} FROM series INDEXED BY series_owner WHERE owner_id = ? ${c ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
     ...(c ? [ownerId, c[0], limit + 1] : [ownerId, limit + 1]),
   );
   const page = rows.slice(0, limit);
-  const leads = await accounts.summaries(ctx, page.map((r) => r.lead_id));
+  const ids = page.map((r) => r.id);
+  const [leads, counts] = await Promise.all([
+    accounts.summaries(ctx, page.map((r) => r.lead_id)),
+    ids.length
+      ? many<{ series_id: string; delivered: number; next_at: number | null }>(
+          db,
+          `SELECT series_id, SUM(status <> 'removed') AS delivered, MIN(CASE WHEN status = 'ready' AND publish_at > ? THEN publish_at END) AS next_at
+             FROM episodes WHERE series_id IN (${placeholders(ids.length)}) GROUP BY series_id`,
+          ctx.now,
+          ...ids,
+        )
+      : Promise.resolve([]),
+  ]);
+  const bySeries = new Map(counts.map((r) => [r.series_id, r]));
   const last = page[page.length - 1];
   return {
     items: page.map((r) => {
       const lead = leads.get(r.lead_id);
+      const n = bySeries.get(r.id);
       return {
         id: r.id,
         title: r.title,
@@ -166,26 +167,51 @@ export async function mine(ctx: Ctx, ownerId: string, cursor: string | undefined
         lead: { id: r.lead_id, username: lead?.username ?? "", displayName: lead?.displayName ?? "" },
         status: r.status,
         episodes: r.episodes,
+        delivered: n?.delivered ?? 0,
+        plannedEpisodes: r.planned_episodes,
         pricing: JSON.parse(r.pricing) as Pricing,
         cadence: r.cadence,
+        nextEpisodeAt: n?.next_at ?? null,
       };
     }),
     next: rows.length > limit && last ? encodeCursor([last.id]) : null,
   };
 }
 
-/** Admin drama list, newest first, optionally one status. Cursor = id. */
-export async function adminList(ctx: Ctx, status: SeriesStatus | "all", cursor: string | undefined, limit: number): Promise<Page<AdminSeriesView>> {
+/**
+ * Admin drama list, newest first: all, one status, or "reported" (series with open reports on their episodes or
+ * episode comments, read from the open reports only). Cursor = id.
+ */
+export async function adminList(ctx: Ctx, status: SeriesStatus | "all" | "reported", cursor: string | undefined, limit: number): Promise<Page<AdminSeriesView>> {
   const c = decodeCursor(cursor);
-  const rows = await many<ListRow>(
-    ctx.db.get("content"),
-    status === "all"
-      ? `SELECT ${LIST_COLS} FROM series ${c ? "WHERE id < ?" : ""} ORDER BY id DESC LIMIT ?`
-      : `SELECT ${LIST_COLS} FROM series INDEXED BY series_status WHERE status = ? ${c ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
-    ...(status === "all" ? [] : [status]),
-    ...(c ? [c[0]] : []),
-    limit + 1,
-  );
+  const db = ctx.db.get("content");
+  let rows: Array<ListRow & { open_reports?: number }>;
+  if (status === "reported") {
+    rows = await many<ListRow & { open_reports: number }>(
+      db,
+      `WITH open AS (
+         SELECT e.series_id FROM reports r INDEXED BY reports_open_subject JOIN episodes e ON e.id = r.subject_id WHERE r.subject = 'episode' AND r.status = 'open'
+         UNION ALL
+         SELECT e.series_id FROM reports r INDEXED BY reports_open_subject JOIN episode_comments x ON x.id = r.subject_id JOIN episodes e ON e.id = x.episode_id
+          WHERE r.subject = 'comment' AND r.status = 'open'
+       )
+       SELECT ${LIST_COLS.split(", ").map((col) => `s.${col}`).join(", ")}, o.n AS open_reports
+         FROM (SELECT series_id, COUNT(*) AS n FROM open GROUP BY series_id) o JOIN series s ON s.id = o.series_id
+        ${c ? "WHERE s.id < ?" : ""} ORDER BY s.id DESC LIMIT ?`,
+      ...(c ? [c[0]] : []),
+      limit + 1,
+    );
+  } else {
+    rows = await many<ListRow>(
+      db,
+      status === "all"
+        ? `SELECT ${LIST_COLS} FROM series ${c ? "WHERE id < ?" : ""} ORDER BY id DESC LIMIT ?`
+        : `SELECT ${LIST_COLS} FROM series INDEXED BY series_status WHERE status = ? ${c ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
+      ...(status === "all" ? [] : [status]),
+      ...(c ? [c[0]] : []),
+      limit + 1,
+    );
+  }
   const page = rows.slice(0, limit);
   const names = await accounts.usernames(ctx, page.flatMap((r) => [r.lead_id, r.owner_id]));
   const last = page[page.length - 1];
@@ -199,6 +225,7 @@ export async function adminList(ctx: Ctx, status: SeriesStatus | "all", cursor: 
       episodes: r.episodes,
       pricing: JSON.parse(r.pricing) as Pricing,
       createdAt: r.created_at,
+      openReports: r.open_reports ?? null,
     })),
     next: rows.length > limit && last ? encodeCursor([last.id]) : null,
   };
@@ -310,7 +337,7 @@ export async function following(ctx: Ctx, accountId: string): Promise<SeriesView
     ctx.db.get("content"),
     `SELECT s.id, s.title, s.synopsis, s.cover_key, s.lead_id, s.owner_id, s.episodes, s.pricing, s.nsfw, s.score, s.last_episode_at
        FROM series_follows f JOIN series s ON s.id = f.series_id
-      WHERE f.account_id = ? ORDER BY s.last_episode_at DESC LIMIT 100`,
+      WHERE f.account_id = ? AND s.status IN ('ongoing', 'completed') ORDER BY s.last_episode_at DESC LIMIT 100`,
     accountId,
   );
   return toViews(ctx, await forViewer(ctx, rows, false));
@@ -351,23 +378,38 @@ async function viewerUnlocked(ctx: Ctx, seriesId: string, pricing: Pricing, idx:
   return viewer ? commerce.hasUnlocked(ctx, viewer, seriesId, idx) : false;
 }
 
-export async function series(ctx: Ctx, id: string): Promise<SeriesDetail | null> {
+/**
+ * Series page. A draft is shown only to its owner, or to `draftsFor` (the partner studio account delivering to it,
+ * when it may manage the lead).
+ */
+export async function series(ctx: Ctx, id: string, opts: { draftsFor?: string } = {}): Promise<SeriesDetail | null> {
   const db = ctx.db.get("content");
-  const row = await one<SeriesRow & { cadence: DramaCadence | null }>(db, `SELECT ${SERIES_COLS}, cadence FROM series WHERE id = ? AND status <> 'removed'`, id);
+  const row = await one<SeriesRow & { cadence: DramaCadence | null; genre: DramaGenre | null; planned_episodes: number | null; status: SeriesStatus }>(
+    db,
+    `SELECT ${SERIES_COLS}, cadence, genre, planned_episodes, status FROM series WHERE id = ? AND status <> 'removed'`,
+    id,
+  );
   if (!row || !(await forViewer(ctx, [row], false)).length) return null;
-  const [[view], eps, next, tippable] = await Promise.all([
+  if (row.status === "draft" && row.owner_id !== ctx.viewer?.id && !(opts.draftsFor && (await accounts.canManage(ctx, opts.draftsFor, row.lead_id)))) return null;
+  const viewer = ctx.viewer?.id;
+  const pricing = JSON.parse(row.pricing) as Pricing;
+  const [[view], eps, next, tippable, seriesUnlocked] = await Promise.all([
     toViews(ctx, [row]),
     many<EpisodeRow>(db, `SELECT ${EPISODE_COLS} FROM episodes WHERE series_id = ? AND status = 'published' ORDER BY idx`, id),
     one<{ idx: number; publish_at: number }>(db, "SELECT idx, publish_at FROM episodes WHERE series_id = ? AND status = 'ready' AND publish_at > ? ORDER BY publish_at LIMIT 1", id, ctx.now),
     creator.approvedAmong(ctx, [row.owner_id]),
+    viewer && seriesPriceOf(pricing) !== null ? commerce.hasUnlocked(ctx, viewer, id, 0) : Promise.resolve(false),
   ]);
-  const pricing = JSON.parse(row.pricing) as Pricing;
   const [liked, [tipperFree]] = await Promise.all([likedByViewer(ctx, eps.map((e) => e.id)), tippersFree(ctx, ctx.viewer?.id, [{ pricing, owner_id: row.owner_id, lead_id: row.lead_id }])]);
-  const episodeList = await Promise.all(eps.map(async (e) => episodeView(ctx, e, priceOf(pricing, e.idx).price, await viewerUnlocked(ctx, id, pricing, e.idx, tipperFree!), liked.has(e.id))));
+  const episodeList = await Promise.all(eps.map(async (e) => episodeView(ctx, e, priceOf(pricing, e.idx).price, seriesUnlocked || (await viewerUnlocked(ctx, id, pricing, e.idx, tipperFree!)), liked.has(e.id))));
   return {
     ...view!,
     episodeList,
     cadence: row.cadence,
+    genre: row.genre,
+    plannedEpisodes: row.planned_episodes,
+    status: row.status,
+    seriesUnlocked,
     nextEpisode: next ? { idx: next.idx, at: next.publish_at } : null,
     tippable: tippable.has(row.owner_id),
     tipperFree: tipperFree!,
@@ -605,10 +647,41 @@ export async function tip(ctx: Ctx, fromId: string, episodeId: string, points: n
   return commerce.tip(ctx, fromId, e.owner_id, points, { type: "episode", id: episodeId }, note, idemKey);
 }
 
+/** Search folding, as in the account search: NFKC, then ASCII case only. */
+const fold = (s: string) => s.normalize("NFKC").replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+const GRAM_CHAR = /^[\p{L}\p{N}]$/u;
+
 /**
- * Series search by title, best matches first (a top-N list, no pagination). The trigram index needs 3+ characters
- * per term; a shorter query (common for CJK titles) walks the visible series in rank order and stops at `limit`
- * matches, which reads at most every visible series.
+ * series_grams entries of a title: every non-ASCII letter or digit on its own (a 1-character CJK query is a real
+ * search; a single ASCII letter is not) and every pair of adjacent letters or digits.
+ */
+export function titleGrams(title: string): string[] {
+  const cps = [...fold(title)];
+  const grams = new Set<string>();
+  for (const [i, ch] of cps.entries()) {
+    if (!GRAM_CHAR.test(ch)) continue;
+    if (ch.codePointAt(0)! > 0x7f) grams.add(ch);
+    const nx = cps[i + 1];
+    if (nx && GRAM_CHAR.test(nx)) grams.add(ch + nx);
+  }
+  return [...grams];
+}
+
+/** Statements that rewrite a series' grams; run in the batch that writes its title. */
+export function gramStatements(db: Db, seriesId: string, title: string): D1PreparedStatement[] {
+  return [
+    stmt(db, "DELETE FROM series_grams WHERE series_rowid = (SELECT rowid FROM series WHERE id = ?)", seriesId),
+    stmt(db, "INSERT OR IGNORE INTO series_grams (gram, series_rowid) SELECT g.value, s.rowid FROM json_each(?) g, series s WHERE s.id = ?", JSON.stringify(titleGrams(title)), seriesId),
+  ];
+}
+
+/** Gram hits are re-ranked by score; capped so a common gram stays one bounded read. */
+const GRAM_HITS = 200;
+
+/**
+ * Series search by title, best matches first (a top-N list, no pagination). A query with a term of 3+ characters
+ * goes through the trigram index. A shorter one (common for CJK titles) looks up its most selective term in
+ * series_grams, then keeps the visible series whose title holds every term.
  */
 export async function search(ctx: Ctx, q: string, limit: number): Promise<SeriesView[]> {
   const db = ctx.db.get("content");
@@ -616,13 +689,18 @@ export async function search(ctx: Ctx, q: string, limit: number): Promise<Series
   if (!input) return [];
   const match = ftsQuery(input);
   if (!match) {
+    const terms = [...new Set(fold(input).split(/[\s\p{Cc}]+/u).filter(Boolean))];
+    const grams = terms.filter((t) => titleGrams(t).includes(t)).sort((a, b) => [...b].length - [...a].length);
+    if (!grams.length) return [];
     const rows = await many<SeriesRow>(
       db,
-      `SELECT ${SERIES_COLS} FROM series INDEXED BY series_rank WHERE status IN ('ongoing', 'completed') AND instr(title, ?) > 0 ORDER BY score DESC, id DESC LIMIT ?`,
-      input,
-      limit,
+      `SELECT ${SERIES_COLS} FROM series WHERE rowid IN (SELECT series_rowid FROM series_grams WHERE gram = ? LIMIT ?) AND status IN ('ongoing', 'completed')
+        ORDER BY score DESC, id DESC`,
+      grams[0],
+      GRAM_HITS,
     );
-    return toViews(ctx, await forViewer(ctx, rows, true));
+    const hits = rows.filter((r) => terms.every((t) => fold(r.title).includes(t))).slice(0, limit);
+    return toViews(ctx, await forViewer(ctx, hits, true));
   }
   const hits = await many<{ rowid: number }>(db, "SELECT rowid FROM series_fts WHERE series_fts MATCH ? ORDER BY rank LIMIT ?", match, limit);
   if (!hits.length) return [];
@@ -633,4 +711,15 @@ export async function search(ctx: Ctx, q: string, limit: number): Promise<Series
   );
   const byRowid = new Map(rows.map((r) => [r.r, r]));
   return toViews(ctx, await forViewer(ctx, hits.map((h) => byRowid.get(h.rowid)).filter((r): r is SeriesRow & { r: number } => !!r), true));
+}
+
+const BACKFILL_PAGE = 100;
+
+/** drama.search_backfill job: series_grams for series written before migration content/0018, a page per run. */
+export async function searchBackfill(ctx: Ctx, after = 0): Promise<void> {
+  const db = ctx.db.primary("content");
+  const page = await many<{ rowid: number; id: string; title: string }>(db, "SELECT rowid, id, title FROM series WHERE rowid > ? ORDER BY rowid LIMIT ?", after, BACKFILL_PAGE);
+  if (page.length) await batch(db, page.flatMap((r) => gramStatements(db, r.id, r.title)));
+  const last = page[page.length - 1];
+  if (page.length === BACKFILL_PAGE && last) await ctx.jobs.dispatch({ type: "drama.search_backfill", after: last.rowid });
 }

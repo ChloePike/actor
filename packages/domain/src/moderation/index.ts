@@ -166,8 +166,15 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
   if (kind === "series") {
     const s = await one(db, "SELECT 1 FROM series WHERE id = ?", id);
     if (!s) throw new AppError("not_found");
-    // Series are created ongoing and nothing marks them completed yet, so restore returns to ongoing.
-    await run(db, `UPDATE series SET status = ?, updated_at = ? WHERE id = ? AND status ${removed ? "<> 'removed'" : "= 'removed'"}`, removed ? "removed" : "ongoing", ctx.now, id);
+    // Restore returns to the status the series had before its takedown.
+    await run(
+      db,
+      removed
+        ? "UPDATE series SET removed_from = status, status = 'removed', updated_at = ? WHERE id = ? AND status <> 'removed'"
+        : "UPDATE series SET status = COALESCE(removed_from, 'ongoing'), removed_from = NULL, updated_at = ? WHERE id = ? AND status = 'removed'",
+      ctx.now,
+      id,
+    );
     if (removed) await ctx.jobs.dispatch({ type: "drama.refund", seriesId: id, episodeIdx: null });
     return;
   }

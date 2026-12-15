@@ -43,15 +43,23 @@ export function SeriesGridSkeleton() {
 /** One line describing a series' pricing (series page, studio list) */
 export function pricingLine(t: Translate, p: DramaPricing): string {
   if (p.mode === "free") return t("drama.pricing.free");
-  return p.mode === "per_episode" ? t("drama.pricing.perEpisode", { n: p.freeEpisodes, price: p.pricePerEpisode }) : t("drama.pricing.seriesOnly", { price: p.seriesPrice });
+  if (p.mode === "series_only") return t("drama.pricing.seriesOnly", { price: p.seriesPrice });
+  const each = t("drama.pricing.perEpisode", { n: p.freeEpisodes, price: p.pricePerEpisode });
+  return p.seriesPrice === undefined ? each : `${each} · ${t("drama.pricing.wholeSeries", { price: p.seriesPrice })}`;
 }
 
 /** Series page: update schedule, pricing, and whether the viewer watches free for having tipped the creator. */
 export function SeriesTerms({ series }: { series: SeriesDetail }) {
   const t = useT();
   const p = series.pricing;
+  const about = [
+    series.genre ? t(`drama.genre.${series.genre}`) : null,
+    series.plannedEpisodes ? t("drama.planned", { n: series.plannedEpisodes }) : null,
+    series.status === "completed" ? t("drama.status.completed") : null,
+  ].filter(Boolean);
   return (
     <div className="muted stack" style={{ gap: 2, fontSize: 14 }}>
+      {about.length ? <span>{about.join(" · ")}</span> : null}
       {series.cadence ? <span>{t(`drama.cadence.${series.cadence}`)}</span> : null}
       <span>{pricingLine(t, p)}</span>
       {p.mode !== "free" && p.freeForTippers ? <span>{t("drama.pricing.tippers")}</span> : null}
