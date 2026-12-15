@@ -18,7 +18,9 @@ const BIT: Record<NotificationPrefKey, number> = {
 /** Notification kinds (the `notify` job's `kind`) per category; unlisted kinds cannot be switched off. */
 const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   like: "likes",
+  story_reaction: "likes",
   reply: "replies",
+  story_answer: "replies",
   mention: "mentions",
   follow: "follows",
   follow_accepted: "follows",

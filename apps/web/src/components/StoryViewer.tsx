@@ -1,7 +1,7 @@
-import type { StoryReelView, StoryView, StoryViewerView } from "@app/contracts";
+import { STORY_REACTIONS, type StoryAnswerView, type StoryReelView, type StoryView, type StoryViewerView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Dialog, Icon, IconButton, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, StoryProgress } from "@app/ui";
+import { Avatar, Button, Dialog, Icon, IconButton, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, StoryProgress, TextField } from "@app/ui";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router";
@@ -12,6 +12,7 @@ import { HighlightActions, SaveToHighlight } from "./Highlights.tsx";
 import { PagedList } from "./PagedList.tsx";
 import { Empty, ListSkeleton } from "./States.tsx";
 import { StoryOverlays } from "./StoryOverlays.tsx";
+import { TipSheet } from "./TipSheet.tsx";
 
 const IMAGE_MS = 5000;
 const HOLD_MS = 200;
@@ -61,8 +62,9 @@ export function StorySkeleton() {
 /**
  * Plays one account's reel: tap the left third to go back, elsewhere to go forward; hold to pause.
  * Images run for IMAGE_MS, videos for their own length. Leaving either end hands over to the caller
- * (previous / next account). Starts at the first unseen story. Viewers can like, vote and reply; managers see
- * views and manage the Story (and, when playing a Highlight, the Highlight).
+ * (previous / next account). Starts at the first unseen story. Viewers can like, vote, answer the Q&A sticker,
+ * react, tip and reply; managers see views and answers and manage the Story (and, when playing a Highlight, the
+ * Highlight).
  */
 export function StoryViewer({
   reel,
@@ -94,14 +96,18 @@ export function StoryViewer({
   const [menuOpen, setMenuOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [typing, setTyping] = useState(false);
-  // Local results of likes and votes, so the reel does not refetch mid-play
-  const [local, setLocal] = useState<Record<string, Partial<Pick<StoryView, "liked" | "poll">>>>({});
+  const [answering, setAnswering] = useState(false);
+  const [answersOpen, setAnswersOpen] = useState(false);
+  const [tipping, setTipping] = useState(false);
+  // Local results of likes, votes, answers and reactions, so the reel does not refetch mid-play
+  const [local, setLocal] = useState<Record<string, Partial<Local>>>({});
   const video = useRef<HTMLVideoElement>(null);
   const press = useRef<{ timer: number; held: boolean } | null>(null);
   const current = items[Math.min(index, items.length - 1)]!;
   const story = { ...current, ...local[current.id] };
   const masked = story.nsfw && !revealed.has(story.id);
-  const paused = held || masked || confirming || viewersOpen || menuOpen || saving || typing || !ready;
+  const paused = held || masked || confirming || viewersOpen || menuOpen || saving || typing || answering || answersOpen || tipping || !ready;
+  const question = story.overlays.some((o) => o.type === "question");
 
   const go = (step: 1 | -1) => {
     const n = index + step;
@@ -118,7 +124,7 @@ export function StoryViewer({
     if (!story.seen) onSeen?.(story.id);
   }, [story.id]);
 
-  const patch = (id: string, p: Partial<Pick<StoryView, "liked" | "poll">>) => setLocal((l) => ({ ...l, [id]: { ...l[id], ...p } }));
+  const patch = (id: string, p: Partial<Local>) => setLocal((l) => ({ ...l, [id]: { ...l[id], ...p } }));
   const like = () => {
     const on = !story.liked;
     patch(story.id, { liked: on });
@@ -127,6 +133,15 @@ export function StoryViewer({
   const vote = (option: number) => {
     const id = story.id;
     api<NonNullable<StoryView["poll"]>>(`/stories/${id}/vote`, { method: "POST", body: { option } }).then((poll) => patch(id, { poll }), () => undefined);
+  };
+  const react = (emoji: string) => {
+    const id = story.id;
+    const before = story.reaction;
+    patch(id, { reaction: emoji });
+    return api(`/stories/${id}/reaction`, { method: "PUT", body: { emoji } }).catch((e: unknown) => {
+      patch(id, { reaction: before });
+      throw e;
+    });
   };
 
   useEffect(() => {
@@ -217,7 +232,7 @@ export function StoryViewer({
         onPointerLeave={cancel}
         onContextMenu={(e) => e.preventDefault()}
       />
-      {masked ? null : <StoryOverlays story={story} onVote={reel.canManage ? undefined : vote} />}
+      {masked ? null : <StoryOverlays story={story} onVote={reel.canManage ? undefined : vote} onAnswer={reel.canManage ? undefined : () => setAnswering(true)} />}
       <div className="story__progress">
         <StoryProgress total={items.length} index={index} progress={progress} />
       </div>
@@ -234,11 +249,29 @@ export function StoryViewer({
             {t("stories.views", { n: story.views ?? 0 })}
             {story.likes ? <> · {t("stories.likes", { n: story.likes })}</> : null}
           </button>
+          {question ? (
+            <button type="button" className="story__views" aria-haspopup="dialog" onClick={() => setAnswersOpen(true)}>
+              {t("stories.answers", { n: story.answers ?? 0 })}
+            </button>
+          ) : null}
           <IconButton variant="plain" icon="more" label={t("stories.manage")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
         </div>
       ) : (
-        <ReplyBar key={`reply-${story.id}`} storyId={story.id} name={account.displayName} liked={story.liked} onLike={like} onFocus={setTyping} />
+        <ReplyBar
+          key={`reply-${story.id}`}
+          storyId={story.id}
+          name={account.displayName}
+          liked={story.liked}
+          reaction={story.reaction}
+          onLike={like}
+          onReact={react}
+          onTip={reel.tippable ? () => setTipping(true) : undefined}
+          onFocus={setTyping}
+        />
       )}
+      {answering ? <AnswerSheet storyId={story.id} prompt={questionPrompt(story)} onSent={() => patch(story.id, { answered: true })} onClose={() => setAnswering(false)} /> : null}
+      {answersOpen ? <StoryAnswers storyId={story.id} count={story.answers ?? 0} onClose={() => setAnswersOpen(false)} /> : null}
+      {tipping ? <TipSheet title={t("stories.tip.title", { name: account.displayName })} path={`/stories/${story.id}/tip`} onClose={() => setTipping(false)} /> : null}
       {menuOpen
         ? createPortal(
             <Sheet label={t("stories.manage")} onClose={() => setMenuOpen(false)}>
@@ -294,6 +327,7 @@ function StoryViewers({ storyId, views, onClose }: { storyId: string; views: num
               account={v.account}
               trailing={
                 <span className="row muted" style={{ gap: 6, fontSize: 13 }}>
+                  {v.reaction ? <span role="img" aria-label={t("stories.viewerReacted", { emoji: v.reaction })}>{v.reaction}</span> : null}
                   {v.liked ? <span className="sui-like-on" role="img" aria-label={t("stories.viewerLiked")}><Icon name="heart" size={16} /></span> : null}
                   {v.replied ? <span>{t("stories.viewerReplied")}</span> : null}
                   {relativeTime(v.viewedAt)}
@@ -309,11 +343,32 @@ function StoryViewers({ storyId, views, onClose }: { storyId: string; views: num
 }
 
 /**
- * Reply and like, for viewers. A reply is sent as a DM to the author quoting the Story; a paid DM asks once for
- * the price, and sending again agrees to pay it.
+ * Reply, like, react and tip, for viewers. A reply is sent as a DM to the author quoting the Story; a paid DM asks
+ * once for the price, and sending again agrees to pay it. Quick reactions show while the empty reply field has focus;
+ * they are not DMs (see the API). The tip button only shows for creator-program members (onTip).
  */
-function ReplyBar({ storyId, name, liked, onLike, onFocus }: { storyId: string; name: string; liked: boolean; onLike: () => void; onFocus: (on: boolean) => void }) {
+function ReplyBar({
+  storyId,
+  name,
+  liked,
+  reaction,
+  onLike,
+  onReact,
+  onTip,
+  onFocus,
+}: {
+  storyId: string;
+  name: string;
+  liked: boolean;
+  reaction: string | null;
+  onLike: () => void;
+  onReact: (emoji: string) => Promise<unknown>;
+  onTip?: () => void;
+  onFocus: (on: boolean) => void;
+}) {
   const t = useT();
+  const field = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [price, setPrice] = useState(0);
@@ -346,8 +401,32 @@ function ReplyBar({ storyId, name, liked, onLike, onFocus }: { storyId: string; 
         void send();
       }}
     >
+      {focused && !text ? (
+        <div className="story__reactions" role="group" aria-label={t("stories.react")}>
+          {STORY_REACTIONS.map((e) => (
+            <button
+              key={e}
+              type="button"
+              className="story__reaction"
+              aria-pressed={reaction === e}
+              // Keep the field focused so the row stays put until the reaction is sent
+              onPointerDown={(ev) => ev.preventDefault()}
+              onClick={() => {
+                field.current?.blur();
+                onReact(e).then(
+                  () => setNote({ key: "stories.reactionSent" }),
+                  (err: unknown) => setNote({ key: err instanceof ApiError ? err.messageKey : "common.error.title" }),
+                );
+              }}
+            >
+              {e}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {note ? <div className="story__note" role="status">{t(note.key, { n: note.n ?? 0 })}</div> : null}
       <input
+        ref={field}
         className="story__input grow"
         value={text}
         maxLength={1000}
@@ -355,14 +434,79 @@ function ReplyBar({ storyId, name, liked, onLike, onFocus }: { storyId: string; 
         aria-label={t("stories.replyTo", { name })}
         dir="auto"
         onChange={(e) => setText(e.target.value)}
-        onFocus={() => onFocus(true)}
-        onBlur={() => onFocus(false)}
+        onFocus={() => (setFocused(true), onFocus(true))}
+        onBlur={() => (setFocused(false), onFocus(false))}
       />
       {text.trim() ? (
         <IconButton variant="plain" type="submit" icon="send" label={t("common.send")} disabled={busy} />
       ) : (
-        <IconButton variant="plain" icon="heart" className={liked ? "sui-like-on" : undefined} label={t(liked ? "stories.unlike" : "stories.like")} aria-pressed={liked} onClick={onLike} />
+        <>
+          <IconButton variant="plain" icon="heart" className={liked ? "sui-like-on" : undefined} label={t(liked ? "stories.unlike" : "stories.like")} aria-pressed={liked} onClick={onLike} />
+          {onTip ? <IconButton variant="plain" icon="gift" label={t("stories.tip.label")} aria-haspopup="dialog" onClick={onTip} /> : null}
+        </>
       )}
     </form>
+  );
+}
+
+type Local = Pick<StoryView, "liked" | "poll" | "answered" | "reaction">;
+
+const questionPrompt = (s: StoryView) => s.overlays.flatMap((o) => (o.type === "question" ? [o.prompt] : []))[0] ?? "";
+
+/** Answer the Q&A sticker. Portaled so the sheet takes the app theme. */
+function AnswerSheet({ storyId, prompt, onSent, onClose }: { storyId: string; prompt: string; onSent: () => void; onClose: () => void }) {
+  const t = useT();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<MessageKey | null>(null);
+  const send = async () => {
+    if (!text.trim() || busy) return;
+    setBusy(true);
+    try {
+      await api(`/stories/${storyId}/answer`, { method: "POST", body: { text: text.trim() } });
+      onSent();
+      onClose();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.messageKey : "common.error.title");
+      setBusy(false);
+    }
+  };
+  return createPortal(
+    <Sheet title={prompt} label={t("stories.question.answer")} onClose={onClose}>
+      <form
+        className="stack"
+        style={{ padding: "8px 20px 20px" }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        <TextField label={t("stories.question.answer")} placeholder={t("stories.question.placeholder")} value={text} multiline onChange={(v) => setText(v.slice(0, 300))} />
+        <span className="muted">{t("stories.question.private")}</span>
+        <Button type="submit" block disabled={!text.trim() || busy}>{t("common.send")}</Button>
+        {error ? <div role="alert" style={{ color: "var(--unread)" }}>{t(error)}</div> : null}
+      </form>
+    </Sheet>,
+    document.body,
+  );
+}
+
+/** Answers to the Q&A sticker (owners and managers only), most recent first */
+function StoryAnswers({ storyId, count, onClose }: { storyId: string; count: number; onClose: () => void }) {
+  const t = useT();
+  return createPortal(
+    <Sheet title={t("stories.answers", { n: count })} onClose={onClose}>
+      <div className="story-viewers">
+        <PagedList<StoryAnswerView>
+          queryKey={["stories", "answers", storyId]}
+          path={`/stories/${storyId}/answers`}
+          skeleton={<ListSkeleton rows={4} avatar={44} lines={2} />}
+          empty={<Empty icon="help" title="stories.answersEmpty" />}
+        >
+          {(a) => <AccountRow key={a.account.id} account={a.account} detail={a.text} trailing={<span className="muted" style={{ fontSize: 13 }}>{relativeTime(a.answeredAt)}</span>} />}
+        </PagedList>
+      </div>
+    </Sheet>,
+    document.body,
   );
 }

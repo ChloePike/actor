@@ -9,16 +9,20 @@ import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
 import { api } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
+import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
 const TABS: Array<{ label: MessageKey; kinds: string[] | null }> = [
   { label: "notifications.tabs.all", kinds: null },
-  { label: "notifications.tabs.mentions", kinds: ["mention", "reply", "story_mention"] },
+  { label: "notifications.tabs.mentions", kinds: ["mention", "reply", "story_mention", "story_answer"] },
   { label: "notifications.tabs.follows", kinds: ["follow", "follow_request", "follow_accepted"] },
 ];
 
-/** Removed Stories and uploads no longer exist, so those notices lead to a new Story or stay on this page. */
-function target(i: NotificationView): string {
+/**
+ * Removed Stories and uploads no longer exist, so those notices lead to a new Story or stay on this page. Answers and
+ * reactions to the viewer's Stories open their own reel, where the answers and viewers lists are.
+ */
+function target(i: NotificationView, username: string | null | undefined): string {
   if (i.kind === "follow_request") return "/settings/follow-requests";
   if (i.kind === "agency_invite") return "/studio";
   if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;
@@ -26,11 +30,13 @@ function target(i: NotificationView): string {
   if (i.kind === "media_blocked") return "/notifications";
   if (i.kind === "post_flagged") return i.actor ? `/studio/queue?c=${encodeURIComponent(i.actor.id)}` : "/studio";
   if (i.kind === "story_mention" && i.actor) return `/stories/${i.actor.username}`;
+  if ((i.kind === "story_answer" || i.kind === "story_reaction") && username) return `/stories/${username}`;
   return `/p/${i.subjectId}`;
 }
 
 export default function Notifications() {
   const t = useT();
+  const { me } = useSession();
   const [tab, setTab] = useState(0);
   const q = useApi<{ items: NotificationView[] }>(["notifications"], "/me/notifications");
   useEffect(() => void api("/me/notifications/read", { method: "POST" }).catch(() => {}), []);
@@ -66,7 +72,7 @@ export default function Notifications() {
                   </button>
                 );
               }
-              return <Link key={i.id} to={target(i)} className="list-row" style={style}>{body}</Link>;
+              return <Link key={i.id} to={target(i, me?.username)} className="list-row" style={style}>{body}</Link>;
             })
         }
       </QueryView>

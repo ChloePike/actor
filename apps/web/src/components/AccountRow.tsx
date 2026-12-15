@@ -27,7 +27,8 @@ export function FollowButton({ accountId, initial, size = "sm", onChange }: { ac
   );
 }
 
-export function AccountRow({ account, trailing }: { account: AccountSummary; trailing?: React.ReactNode }) {
+/** detail: a line of the account's own text under the handle (a Story answer) */
+export function AccountRow({ account, detail, trailing }: { account: AccountSummary; detail?: string; trailing?: React.ReactNode }) {
   return (
     <div className="account-row">
       <Link to={`/u/${account.username}`}>
@@ -36,6 +37,7 @@ export function AccountRow({ account, trailing }: { account: AccountSummary; tra
       <Link to={`/u/${account.username}`} className="grow" style={{ display: "flex", flexDirection: "column" }}>
         <NameLine name={account.displayName} verified={account.verified} ai={account.kind === "character"} />
         <span className="muted" style={{ fontSize: 14 }}>@{account.username}</span>
+        {detail ? <span dir="auto" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{detail}</span> : null}
       </Link>
       {trailing}
     </div>

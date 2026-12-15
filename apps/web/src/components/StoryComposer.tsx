@@ -28,6 +28,7 @@ const TOOLS: Array<{ kind: OverlayKind; icon: IconName; label: MessageKey }> = [
   { kind: "mention", icon: "at-sign", label: "stories.overlay.mention" },
   { kind: "link", icon: "link", label: "stories.overlay.link" },
   { kind: "poll", icon: "poll", label: "stories.overlay.poll" },
+  { kind: "question", icon: "help", label: "stories.overlay.question" },
 ];
 
 /**
@@ -160,7 +161,7 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
             <Icon name="close" size={20} />
           </button>
           <span className="grow" />
-          {TOOLS.filter((x) => x.kind !== "poll" || !overlays.some((o) => o.type === "poll")).map((x) => (
+          {TOOLS.filter((x) => (x.kind !== "poll" && x.kind !== "question") || !overlays.some((o) => o.type === x.kind)).map((x) => (
             <button key={x.kind} type="button" className="story-compose__btn" aria-label={t(x.label)} disabled={overlays.length >= MAX_OVERLAYS || publish.isPending} onClick={() => setTool(x.kind)}>
               <Icon name={x.icon} size={20} />
             </button>

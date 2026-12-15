@@ -73,7 +73,7 @@ export async function credit(ctx: Ctx, accountId: string, points: number, reason
 export async function transfer(
   ctx: Ctx,
   input: { payerId: string; payeeId: string; points: number; paidReason: Reason; earnedReason: Reason; ref: { type: string; id: string }; idemKey: string },
-): Promise<{ fee: number; net: number }> {
+): Promise<{ fee: number; net: number; replayed: boolean }> {
   if (input.points <= 0) throw new AppError("bad_request");
   const feePct = await ctx.config.get<number>("commerce.platform_fee_pct", 20);
   const fee = Math.floor((input.points * feePct) / 100);
@@ -81,7 +81,7 @@ export async function transfer(
   const db = ctx.db.primary("commerce");
   const debitId = newId(ctx.now);
   // Replay of a request that already succeeded (checked first: by then the debit may no longer fit)
-  if (await one(db, "SELECT 1 FROM points_ledger WHERE idem_key = ?", `${input.idemKey}:pay`)) return { fee, net };
+  if (await one(db, "SELECT 1 FROM points_ledger WHERE idem_key = ?", `${input.idemKey}:pay`)) return { fee, net, replayed: true };
   try {
     const results = await batch(db, [
       stmt(db, "UPDATE points_balance SET balance = balance - ?, updated_at = ? WHERE account_id = ? AND balance >= ?", input.points, ctx.now, input.payerId, input.points),
@@ -101,10 +101,10 @@ export async function transfer(
     if (!results[0]?.meta.changes) throw new AppError("payment_required", "insufficient points");
   } catch (e) {
     if (e instanceof AppError) throw e;
-    if (String(e).includes("idem_key")) return { fee, net }; // idempotent replay
+    if (String(e).includes("idem_key")) return { fee, net, replayed: true }; // idempotent replay
     throw e;
   }
-  return { fee, net };
+  return { fee, net, replayed: false };
 }
 
 export async function spend(ctx: Ctx, accountId: string, points: number, reason: Reason, ref: { type: string; id: string }, idemKey: string): Promise<void> {
@@ -118,10 +118,12 @@ export async function spend(ctx: Ctx, accountId: string, points: number, reason:
   if (!upd?.meta.changes) throw new AppError("payment_required", "insufficient points");
 }
 
+/** A replayed request returns the first tip's id without recording or announcing the tip again. */
 export async function tip(ctx: Ctx, fromId: string, toId: string, points: number, subject: { type: string; id: string } | null, note: string | null, idemKey: string): Promise<string> {
   if (fromId === toId) throw new AppError("bad_request");
   const id = newId(ctx.now);
-  await transfer(ctx, { payerId: fromId, payeeId: toId, points, paidReason: "tip_sent", earnedReason: "tip_received", ref: { type: "tip", id }, idemKey });
+  const { replayed } = await transfer(ctx, { payerId: fromId, payeeId: toId, points, paidReason: "tip_sent", earnedReason: "tip_received", ref: { type: "tip", id }, idemKey });
+  if (replayed) return (await one<{ ref_id: string }>(ctx.db.primary("commerce"), "SELECT ref_id FROM points_ledger WHERE idem_key = ?", `${idemKey}:pay`))?.ref_id ?? id;
   await run(ctx.db.get("commerce"), "INSERT INTO tips (id, from_id, to_id, points, subject, subject_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, fromId, toId, points, subject?.type ?? null, subject?.id ?? null, note, ctx.now);
   await ctx.jobs.dispatch({ type: "notify", accountId: toId, kind: "tip", actorId: fromId, subjectId: id });
   return id;

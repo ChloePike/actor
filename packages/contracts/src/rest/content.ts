@@ -1,5 +1,6 @@
 import * as v from "valibot";
 import type { AccountSummary } from "./common.ts";
+import { EpisodeTip } from "./drama.ts";
 
 export const MediaInput = v.object({
   key: v.string(),
@@ -48,6 +49,8 @@ export const StoryOverlayInput = v.variant("type", [
     ...OverlayPlacement,
   }),
   v.object({ type: v.literal("poll"), question: Line(80), options: v.pipe(v.array(Line(25)), v.minLength(2), v.maxLength(4)), ...OverlayPlacement }),
+  /** Q&A sticker: viewers answer the prompt; only the author's managers read the answers */
+  v.object({ type: v.literal("question"), prompt: Line(80), ...OverlayPlacement }),
 ]);
 export type StoryOverlayInput = v.InferOutput<typeof StoryOverlayInput>;
 
@@ -59,7 +62,15 @@ export const CreateStory = v.pipe(
   v.object({
     media: v.optional(MediaInput),
     library: v.optional(v.string()),
-    overlays: v.optional(v.pipe(v.array(StoryOverlayInput), v.maxLength(10), v.check((o) => o.filter((x) => x.type === "poll").length <= 1, "one poll per story")), []),
+    overlays: v.optional(
+      v.pipe(
+        v.array(StoryOverlayInput),
+        v.maxLength(10),
+        v.check((o) => o.filter((x) => x.type === "poll").length <= 1, "one poll per story"),
+        v.check((o) => o.filter((x) => x.type === "question").length <= 1, "one question per story"),
+      ),
+      [],
+    ),
     nsfw: v.optional(v.boolean(), false),
     asAccountId: v.optional(v.string()),
   }),
@@ -75,6 +86,16 @@ export const StoryReply = v.object({
 });
 
 export const PollVote = v.object({ option: v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(3)) });
+
+/** Answer to a Story's Q&A sticker: one per viewer, final */
+export const StoryAnswer = v.object({ text: Line(300) });
+
+/** Quick reactions offered under a Story */
+export const STORY_REACTIONS = ["\u{1F602}", "\u{1F62E}", "\u{1F60D}", "\u{1F622}", "\u{1F44F}", "\u{1F525}", "\u{1F389}", "\u{1F4AF}"] as const;
+export const StoryReaction = v.object({ emoji: v.picklist(STORY_REACTIONS) });
+
+/** Tips on Stories go to the author, who must be in the creator program */
+export const StoryTip = EpisodeTip;
 
 const HighlightTitle = Line(30);
 export const CreateHighlight = v.object({
@@ -137,6 +158,12 @@ export interface StoryView {
   liked: boolean;
   /** Only for accounts the viewer manages */
   likes: number | null;
+  /** The viewer answered the Q&A sticker */
+  answered: boolean;
+  /** Answers to the Q&A sticker; only for accounts the viewer manages */
+  answers: number | null;
+  /** The viewer's quick reaction */
+  reaction: string | null;
 }
 
 /** One account's live Stories, oldest first */
@@ -144,6 +171,8 @@ export interface StoryReelView {
   account: AccountSummary;
   items: StoryView[];
   canManage: boolean;
+  /** The author is in the creator program, so the viewer can tip */
+  tippable: boolean;
 }
 
 /** GET /stories/:id/viewers (managers of the author only), most recent first */
@@ -152,6 +181,14 @@ export interface StoryViewerView {
   viewedAt: string;
   liked: boolean;
   replied: boolean;
+  reaction: string | null;
+}
+
+/** GET /stories/:id/answers (managers of the author only), most recent first */
+export interface StoryAnswerView {
+  account: AccountSummary;
+  text: string;
+  answeredAt: string;
 }
 
 export interface HighlightView {
