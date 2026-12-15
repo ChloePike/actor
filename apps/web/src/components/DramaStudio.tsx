@@ -26,12 +26,13 @@ export function StudioSeriesRow({ item }: { item: StudioSeries }) {
   const unpublished = item.delivered - item.episodes;
   const body = (
     <>
-      <div className="series-card__cover" style={{ width: 54, flex: "none", backgroundImage: item.cover ? `url("${item.cover}")` : undefined }} />
+      <div className="series-card__cover" style={{ width: 66, flex: "none", backgroundImage: item.cover ? `url("${item.cover}")` : undefined }} />
       <span className="grow" style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-        <span className="ellipsis">{item.title}</span>
-        <span className="muted ellipsis" style={{ fontSize: 14 }}>
-          {[t(`drama.status.${item.status}`), t("studio.drama.lead", { name: item.lead.displayName })].join(" · ")}
+        <span className="row" style={{ gap: 6, minWidth: 0 }}>
+          <b className="ellipsis">{item.title}</b>
+          <span className="status-tag">{t(`drama.status.${item.status}`)}</span>
         </span>
+        <span className="muted ellipsis" style={{ fontSize: 13 }}>{t("studio.drama.lead", { name: item.lead.displayName })}</span>
         <span className="muted ellipsis" style={{ fontSize: 13 }}>
           {item.status === "draft" && !item.episodes ? t("studio.drama.draftDelivered", { n: item.delivered }) : progressLine(t, item, item.nextEpisodeAt)}
           {item.status !== "draft" && unpublished > 0 ? ` · ${t("studio.drama.unpublishedCount", { n: unpublished })}` : null}

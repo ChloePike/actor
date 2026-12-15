@@ -63,7 +63,7 @@ export function Composer({ placeholder, onSend, onAdd, onMic, onType }: { placeh
   };
   return (
     <div className="sui-composer">
-      <button type="button" className="sui-composer__add" aria-label={t("common.more")} onClick={onAdd}><Icon name="add" size={20} /></button>
+      <button type="button" className="sui-composer__add" aria-label={t("chat.attach")} onClick={onAdd}><Icon name="add" size={20} /></button>
       <label className="sui-composer__box">
         <input
           value={text}

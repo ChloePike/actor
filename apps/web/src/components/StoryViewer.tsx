@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
-import { relativeTime } from "../lib/format.ts";
+import { relativeTime, shortAge } from "../lib/format.ts";
 import { AccountRow } from "./AccountRow.tsx";
 import { HighlightActions, SaveToHighlight } from "./Highlights.tsx";
 import { PagedList } from "./PagedList.tsx";
@@ -271,7 +271,7 @@ export function StoryViewer({
           <Avatar src={account.avatar} size={32} alt={account.displayName} />
           <NameLine name={account.displayName} verified={account.verified} ai={account.kind === "character"} />
         </Link>
-        <span className="story__time">{highlight ? highlight.title : relativeTime(story.createdAt)}</span>
+        <span className="story__time">{highlight ? highlight.title : shortAge(story.createdAt)}</span>
         {story.sound ? (
           <span style={{ marginInlineStart: "auto" }}>
             <IconButton variant="plain" icon={muted ? "volume-off" : "volume"} label={t(muted ? "stories.unmute" : "stories.mute")} aria-pressed={muted} onClick={() => setMuted(!muted)} />
@@ -318,7 +318,7 @@ export function StoryViewer({
       {answering ? <AnswerSheet storyId={story.id} prompt={questionPrompt(story)} onSent={() => patch(story.id, { answered: true })} onClose={() => setAnswering(false)} /> : null}
       {answersOpen ? <StoryAnswers authorId={account.id} storyId={story.id} prompt={questionPrompt(story)} count={story.answers ?? 0} onClose={() => setAnswersOpen(false)} /> : null}
       {reporting ? <ReportSheet subject="story" id={story.id} onClose={() => setReporting(false)} /> : null}
-      {tipping ? <TipSheet title={t("stories.tip.title", { name: account.displayName })} path={`/stories/${story.id}/tip`} onClose={() => setTipping(false)} /> : null}
+      {tipping ? <TipSheet to={account} path={`/stories/${story.id}/tip`} onClose={() => setTipping(false)} /> : null}
       {menuOpen
         ? createPortal(
             <Sheet label={t("stories.manage")} onClose={() => setMenuOpen(false)}>

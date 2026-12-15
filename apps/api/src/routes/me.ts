@@ -1,4 +1,4 @@
-import { ContentPrefsPatch, CreateOrder, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, SetInterests, type ExportDownloadView, type LedgerEntry, type MessagingPrivacy, type NotificationView, type PayoutList, type TipTarget } from "@app/contracts";
+import { ContentPrefsPatch, CreateOrder, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type EarningsSummary, type ExportDownloadView, type LedgerEntry, type MessagingPrivacy, type NotificationView, type Page, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
 import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
@@ -77,13 +77,28 @@ export const meRoutes = router()
   })
   .get("/points/ledger", async (c) => {
     const me = viewerOf(c);
-    const before = c.req.query("before");
+    const before = c.req.query("cursor") ?? c.req.query("before");
+    const direction = c.req.query("direction");
+    const limit = limitOf(c);
+    const where = [before ? "AND id < ?" : "", direction === "in" ? "AND delta > 0" : direction === "out" ? "AND delta < 0" : ""].join(" ");
     const rows = await many<{ id: string; delta: number; bucket: LedgerEntry["bucket"]; reason: string; ref_type: string | null; ref_id: string | null; created_at: number }>(
       c.get("ctx").db.get("commerce"),
-      `SELECT id, delta, bucket, reason, ref_type, ref_id, created_at FROM points_ledger WHERE account_id = ? ${before ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
-      ...(before ? [me.id, before, limitOf(c)] : [me.id, limitOf(c)]),
+      `SELECT id, delta, bucket, reason, ref_type, ref_id, created_at FROM points_ledger WHERE account_id = ? ${where} ORDER BY id DESC LIMIT ?`,
+      ...(before ? [me.id, before, limit] : [me.id, limit]),
     );
-    return c.json({ items: rows.map((r): LedgerEntry => ({ id: r.id, delta: r.delta, bucket: r.bucket, reason: r.reason, refType: r.ref_type, refId: r.ref_id, createdAt: r.created_at })) });
+    const items = rows.map((r): LedgerEntry => ({ id: r.id, delta: r.delta, bucket: r.bucket, reason: r.reason, refType: r.ref_type, refId: r.ref_id, createdAt: r.created_at }));
+    return c.json({ items, next: rows.length === limit ? rows.at(-1)!.id : null } satisfies Page<LedgerEntry>);
+  })
+  .get("/earnings", async (c) => {
+    const me = viewerOf(c);
+    const from = Number(c.req.query("from")) || 0;
+    const to = Number(c.req.query("to")) || Number.MAX_SAFE_INTEGER;
+    const rows = await many<{ reason: string; points: number }>(
+      c.get("ctx").db.get("commerce"),
+      "SELECT reason, SUM(delta) AS points FROM points_ledger WHERE account_id = ? AND bucket = 'earnings' AND delta > 0 AND reason IN ('tip_received', 'message_received', 'unlock_earned') AND created_at >= ? AND created_at < ? GROUP BY reason ORDER BY points DESC",
+      me.id, from, to,
+    );
+    return c.json({ items: rows, total: rows.reduce((n, r) => n + r.points, 0) } satisfies EarningsSummary);
   })
   // A tip notification names the tip; this says what to open: the tipped Story, episode or post, or the tipper.
   .get("/tips/:id/target", async (c) => {
@@ -135,27 +150,38 @@ export const meRoutes = router()
   .get("/orders/:id", async (c) => c.json(await commerce.getOrder(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
   .get("/subscriptions", async (c) => c.json({ items: await commerce.subscriptionsOf(c.get("ctx"), viewerOf(c).id) }))
   .get("/payout-method", async (c) => c.json({ method: await commerce.payoutMethod(c.get("ctx"), viewerOf(c).id) }))
-  // Payout details are entered on the provider's onboarding page; the user comes back to /wallet?setup=1
-  .post("/payout-method/setup", async (c) => {
+  // A stablecoin address; a changed one is usable after payout.address_change_hold_hours
+  .put("/payout-method", async (c) => {
     const me = viewerOf(c);
+    const input = await body(c, SetPayoutMethod);
     const ctx = c.get("ctx");
     await creator.requireCanWithdraw(ctx, me.id);
-    return c.json(await commerce.startPayoutSetup(ctx, me.id, `${c.env.PUBLIC_ORIGIN}/wallet?setup=1`));
+    await limit(c, c.env.RL_WRITE);
+    return c.json({ method: await commerce.setPayoutMethod(ctx, me.id, input) });
   })
-  .post("/payout-method/refresh", async (c) => c.json({ method: await commerce.refreshPayoutMethod(c.get("ctx"), viewerOf(c).id) }))
+  // ?account= one of the viewer's own Characters; default the viewer (whose list includes payouts from their Characters)
   .get("/payouts", async (c) => {
     const ctx = c.get("ctx");
     const me = viewerOf(c);
-    const [items, quote] = await Promise.all([commerce.payoutsOf(ctx, me.id, c.req.query("before") ?? null, limitOf(c)), commerce.payoutQuote(ctx, me.id, 0)]);
-    return c.json({ items, minPoints: quote.minPoints, currency: quote.currency } satisfies PayoutList);
+    const account = c.req.query("account");
+    if (account) await commerce.requireWithdrawSource(ctx, me.id, account);
+    const before = c.req.query("before") ?? null;
+    const [items, earnings, networks, hold] = await Promise.all([
+      commerce.payoutsOf(ctx, account ? { accountId: account } : { requestedBy: me.id }, before, limitOf(c)),
+      commerce.earningsOf(ctx, account ?? me.id),
+      commerce.payoutNetworks(ctx),
+      commerce.holdFor(ctx, account ?? me.id),
+    ]);
+    return c.json({ items, earnings, networks: commerce.networkViews(networks), hold } satisfies PayoutList);
   })
-  .get("/payouts/quote", async (c) => c.json(await commerce.payoutQuote(c.get("ctx"), viewerOf(c).id, Math.max(0, Math.floor(Number(c.req.query("points")) || 0)))))
+  .get("/payouts/sources", async (c) => c.json({ items: (await commerce.payoutSources(c.get("ctx"), viewerOf(c).id)) satisfies PayoutSource[] }))
+  .get("/payouts/quote", async (c) => c.json((await commerce.payoutQuote(c.get("ctx"), viewerOf(c).id, Math.max(0, Math.floor(Number(c.req.query("points")) || 0)))) satisfies PayoutQuote))
   .post("/payouts", async (c) => {
     const me = viewerOf(c);
-    const { points } = await body(c, v.object({ points: v.pipe(v.number(), v.integer(), v.minValue(1)) }));
+    const { points, accountId } = await body(c, RequestPayout);
     const ctx = c.get("ctx");
     await creator.requireCanWithdraw(ctx, me.id);
-    const id = await commerce.requestPayout(ctx, me.id, points, c.req.header("idempotency-key") ?? `${ctx.now}`);
+    const id = await commerce.requestPayout(ctx, me.id, accountId ?? me.id, points, c.req.header("idempotency-key") ?? `${ctx.now}`);
     return c.json({ id }, 201);
   })
   .put("/message-pricing", async (c) => {

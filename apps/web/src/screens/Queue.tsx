@@ -1,15 +1,32 @@
 import { QUEUE_TABS, type QueueItem, type QueueTab, type StudioCharacter } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, Dialog, Tabs } from "@app/ui";
+import { Button, Chip, Dialog, Skeleton, Tabs } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { PagedList } from "../components/PagedList.tsx";
-import { Empty, ListSkeleton } from "../components/States.tsx";
-import { QueueCard, QueueEditor } from "../components/Studio.tsx";
+import { Empty } from "../components/States.tsx";
+import { QueueCard, QueueEditor, QueueLine } from "../components/Studio.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
+
+function QueueSkeleton() {
+  return (
+    <div aria-hidden>
+      {[0, 1, 2].map((i) => (
+        <div key={i} className="queue-card">
+          <Skeleton width="35%" height={10} />
+          <div className="queue-card__body">
+            <div className="grow stack" style={{ gap: 6 }}><Skeleton width="90%" height={12} /><Skeleton width="60%" height={12} /></div>
+            <Skeleton width={72} height={72} />
+          </div>
+          <div className="queue-card__actions">{[56, 52, 52].map((w, j) => <Skeleton key={j} width={w} height={32} />)}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 /** /studio/queue?c=<id>: pending review, scheduled, published and drafts for one or all managed Characters. */
 export default function Queue() {
@@ -46,7 +63,7 @@ export default function Queue() {
         <Tabs items={QUEUE_TABS.map((k) => t(`studio.queue.tabs.${k}`))} active={QUEUE_TABS.indexOf(tab)} onChange={(i) => setTab(QUEUE_TABS[i]!)} />
       </PageHeader>
       {chars.data && chars.data.items.length > 1 ? (
-        <div className="page-section row" style={{ flexWrap: "wrap", gap: 8 }}>
+        <div className="queue-chips">
           <Chip selected={!character} onClick={() => setParams({})}>{t("studio.queue.all")}</Chip>
           {chars.data.items.map(({ account: a }) => (
             <Chip key={a.id} selected={character === a.id} onClick={() => setParams({ c: a.id })}>{a.displayName}</Chip>
@@ -58,10 +75,13 @@ export default function Queue() {
         key={path}
         queryKey={["queue", tab, character]}
         path={path}
-        skeleton={<ListSkeleton rows={3} lines={3} avatar={20} />}
-        empty={<Empty icon="calendar" title={`studio.queue.empty.${tab}`} text={tab === "pending" ? "studio.queue.empty.pendingText" : undefined} />}
+        skeleton={<QueueSkeleton />}
+        empty={<Empty title={`studio.queue.empty.${tab}`} text={tab === "pending" ? "studio.queue.empty.pendingText" : undefined} />}
       >
-        {(item) => (
+        {(item) =>
+          tab === "scheduled" ? (
+            <QueueLine key={item.id} item={item} showAuthor={!character} onOpen={() => setEditing(item)} />
+          ) : (
           <QueueCard key={item.id} item={item} showAuthor={!character}>
             {item.status === "draft" && item.ai?.status !== "pending" ? (
               <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ id: item.id, action: "approve" })}>
@@ -76,7 +96,8 @@ export default function Queue() {
               </>
             ) : null}
           </QueueCard>
-        )}
+          )
+        }
       </PagedList>
       {editing ? <QueueEditor item={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} /> : null}
       {discarding ? (

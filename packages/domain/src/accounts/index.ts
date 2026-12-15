@@ -99,6 +99,14 @@ async function forViewer<T extends { id: string }>(ctx: Ctx, rows: T[]): Promise
   return rows.filter((r) => !vis.hidden.has(r.id) && !vis.filtered.has(r.id));
 }
 
+/** Cards for a page of accounts in the given order (follower lists): bio and the viewer's follow state, no listing filter. */
+export async function cards(ctx: Ctx, ids: string[]): Promise<AccountCard[]> {
+  if (!ids.length) return [];
+  const rows = await many<CardRow>(ctx.db.get("core"), `SELECT ${CARD_COLS} FROM accounts a WHERE a.id IN (${placeholders(ids.length)})`, ...ids);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return toCards(ctx, ids.map((id) => byId.get(id)).filter((r): r is CardRow => !!r));
+}
+
 /** Cards for hand-picked accounts (featured slots), in the given order; unlisted, private and hidden ones are dropped. */
 export async function cardsByIds(ctx: Ctx, ids: string[]): Promise<AccountCard[]> {
   if (!ids.length) return [];

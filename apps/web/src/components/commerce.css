@@ -1,0 +1,51 @@
+/* Points, membership, wallet and creator program (boards Points*, Subscribe*, Wallet*, Withdraw*, Creator*) */
+.tnum { font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.points-head { flex: none; padding: 20px 16px 8px; }
+.points-head__label { font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.points-head__value { font-size: 34px; line-height: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.points-head__grant { margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--text-muted); }
+
+.pack-card { display: flex; align-items: center; gap: 12px; width: calc(100% - 32px); margin: 8px 16px 0; padding: 14px 16px; box-sizing: border-box; border-radius: 16px; border: 1px solid var(--border); background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.pack-card[aria-checked="true"] { border: 2px solid var(--text); padding: 13px 15px; }
+.pack-card:focus-visible, .plan-card:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.pack-card__points { display: block; font-size: 18px; line-height: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pack-card__sub { display: block; font-size: 13px; line-height: 18px; color: var(--text-muted); }
+.pack-card b { font-weight: 700; }
+
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px; }
+.kv > span:first-child { color: var(--text-muted); }
+.kv > span:last-child { font-variant-numeric: tabular-nums; text-align: end; }
+
+.buy-bar { margin-top: auto; position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--bg); }
+.buy-bar__note { flex: 1; font-size: 13px; line-height: 18px; color: var(--text-muted); }
+@container (max-width: 699px) { .buy-bar { bottom: 72px; } }
+
+.ledger-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.ledger-row__time { display: block; font-size: 13px; line-height: 18px; color: var(--text-muted); }
+
+.plan-card { display: block; width: calc(100% - 32px); margin: 12px 16px 0; padding: 16px; box-sizing: border-box; border-radius: 16px; border: 1px solid var(--border); background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+.plan-card[aria-checked="true"] { border: 2px solid var(--text); padding: 15px; }
+.plan-card__head { display: flex; align-items: center; gap: 6px; }
+.plan-card__name { font-size: 18px; line-height: 24px; font-weight: 700; }
+.plan-card__current { padding: 0 8px; border-radius: 999px; background: var(--surface); font-size: 12px; line-height: 20px; color: var(--text-muted); }
+.plan-card__price { display: block; margin-top: 4px; }
+.plan-card__price b { font-size: 26px; line-height: 32px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.plan-card__lines { display: flex; flex-direction: column; margin-top: 8px; font-size: 14px; line-height: 22px; color: var(--text-muted); }
+.plan-mine { margin: 16px 16px 0; padding: 16px; border-radius: 16px; border: 1px solid var(--border); }
+.plan-compare { display: block; padding: 16px; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--text); text-decoration: none; }
+.plan-compare:hover { text-decoration: underline; }
+
+.cmp { width: calc(100% - 32px); margin: 8px 16px 0; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.cmp th, .cmp td { padding: 8px 0; border-bottom: 1px solid var(--line); font-weight: 400; text-align: center; }
+.cmp thead th { font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.cmp tbody th { text-align: start; }
+.cmp tbody th > .set-row__icon { display: inline-flex; vertical-align: middle; margin-inline-end: 10px; background: var(--surface); }
+.cmp td { width: 66px; color: var(--text-muted); }
+.cmp td.cmp__top { color: var(--text); font-weight: 700; }
+.cmp td .sui-icon { margin: 0 auto; }
+
+.order-result { display: flex; flex-direction: column; justify-content: center; min-height: 70dvh; }
+.order-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.status-pill { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; line-height: 20px; color: var(--text-muted); }

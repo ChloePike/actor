@@ -98,11 +98,11 @@ Details are in the [Points, subscriptions and purchases terms](/legal/paid-servi
 
 ## 10. Creator program and earnings
 
-Receiving tips, paid messages and paid drama income, and withdrawing earnings, require membership of the creator program and acceptance of the [Creator Agreement](/legal/creator-agreement). Payouts are made through Stripe Connect, and Stripe may ask you for identity and bank details. Platform fees and payout fees are shown in the app before they apply.
+Receiving tips, paid messages and paid drama income, and withdrawing earnings, require membership of the creator program and acceptance of the [Creator Agreement](/legal/creator-agreement). Payouts are made in USDC or USDT to a crypto wallet address you provide. Platform fees and payout fees are shown in the app before they apply.
 
 ## 11. Third-party services
 
-- Signing in with Google is subject to Google's terms. Payments and payouts are subject to Stripe's terms.
+- Signing in with Google is subject to Google's terms. Payments are subject to Stripe's terms.
 - Some drama series are produced by partner studios that connect to the Service through our sign-in for apps. When you allow an app to access your account, you share with it what the consent screen shows. That app is responsible for its own use of your data.
 - We are not responsible for third-party sites or services you reach through links on the Service.
 

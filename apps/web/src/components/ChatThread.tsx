@@ -3,13 +3,13 @@ import { CHAT_REACTIONS, messageReportId } from "@app/contracts";
 import { MediaKind, type ChatMessage } from "@app/contracts/realtime";
 import { useT } from "@app/i18n/react";
 import { Avatar, Icon, MenuRow, MessageBubble, MessageMeta, MessageReactions, NameLine, ReactionPicker, Sheet, UnreadBadge, type MessageStatus } from "@app/ui";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { clockTime, relativeTime } from "../lib/format.ts";
+import { clockTime } from "../lib/format.ts";
 import { useHls } from "../lib/hls.ts";
-import { ListSkeleton } from "./States.tsx";
 import { StoryQuote, type StoryRef } from "./StoryQuote.tsx";
 import { ReportSheet } from "./Report.tsx";
+import "./chat.css";
 
 export interface ChatMedia { url: string; width: number; height: number; kind: "image" | "video" | "audio"; durationMs?: number; posterUrl?: string | null }
 
@@ -116,34 +116,73 @@ export function previewText(t: ReturnType<typeof useT>, preview: string): string
   return token ? t(`chat.preview.${token}` as "chat.preview.image") : preview;
 }
 
-/** One chat in an inbox: the other member or the group, the newest text and whether it is unread. */
-export function ConversationRow({ item: c, to, onMenu }: { item: ConversationSummary; to: string; onMenu?: () => void }) {
+/** One chat in an inbox (board Messages): the other member or the group, the newest text and how many are unread. */
+export function ConversationRow({ item: c, to, active, onMenu }: { item: ConversationSummary; to: string; active?: boolean; onMenu?: () => void }) {
   const t = useT();
   const group = c.kind === "group";
   const name = group ? c.title : (c.peer?.displayName ?? "");
   const preview = previewText(t, c.preview);
+  const unread = c.unread ? Math.max(1, c.lastSeq - c.lastReadSeq) : 0;
+  const press = useMenuPress(onMenu);
   return (
-    <div className="row chat-row">
-      <Link to={to} className="list-row grow" style={{ minWidth: 0 }}>
-        <Avatar src={group ? c.avatar : c.peer?.avatar} size={52} alt={name} />
-        <div className="grow" style={{ minWidth: 0 }}>
-          <div className="row" style={{ gap: 6 }}>
-            <span className="grow" style={{ minWidth: 0 }}>{group ? <b>{name}</b> : <NameLine name={name} verified={c.peer?.verified} ai={c.peer?.kind === "character"} />}</span>
+    <div className="chat-row" {...press}>
+      <Link to={to} className="chat-row__link" aria-current={active || undefined}>
+        {group && !c.avatar ? (
+          <span className="chat-row__group" aria-hidden>
+            <Avatar size={32} />
+            <span><Avatar src={c.lastSender?.avatar} size={28} /></span>
+          </span>
+        ) : (
+          <Avatar src={group ? c.avatar : c.peer?.avatar} size={48} alt={name} />
+        )}
+        <span className="chat-row__body">
+          <span className="chat-row__top">
+            <span className="chat-row__name">{group ? <NameLine name={name} /> : <NameLine name={name} verified={c.peer?.verified} ai={c.peer?.kind === "character"} />}</span>
             {c.pinned ? <Icon name="pin" size={14} label={t("chat.pinned")} /> : null}
             {c.muted ? <Icon name="eye-off" size={14} label={t("chat.muted")} /> : null}
-            <span className="muted" style={{ fontSize: 13 }}>{relativeTime(c.updatedAt)}</span>
-          </div>
-          <div className="row" style={{ gap: 6 }}>
-            <span className="grow muted chat-row__preview" style={{ fontWeight: c.unread ? 600 : 400, color: c.unread ? "var(--text)" : undefined }}>
+            <span className="chat-row__time">{inboxTime(t, c.updatedAt)}</span>
+          </span>
+          <span className="chat-row__bottom">
+            <span className="chat-row__preview" data-unread={unread ? "" : undefined}>
               {group && c.lastSender && c.preview !== "[system]" ? t("chat.preview.from", { name: c.lastSender.displayName, text: preview }) : preview}
             </span>
-            {c.unread && !c.muted ? <UnreadBadge /> : null}
-          </div>
-        </div>
+            {unread && !c.muted ? <UnreadBadge count={unread} label={t("chat.unreadCount", { n: unread })} /> : null}
+          </span>
+        </span>
       </Link>
       {onMenu ? <button type="button" className="chat-row__more" aria-label={t("chat.menu")} onClick={onMenu}><Icon name="more" size={18} /></button> : null}
     </div>
   );
+}
+
+/** Inbox times as the board writes them: "2 min", "1 h", "Yesterday", a weekday, then a date */
+function inboxTime(t: ReturnType<typeof useT>, ms: number): string {
+  const locale = document.documentElement.lang || undefined;
+  const diff = Date.now() - ms;
+  if (diff < 60_000) return t("chat.time.now");
+  if (diff < 3_600_000) return t("chat.time.minutes", { n: Math.floor(diff / 60_000) });
+  const days = dayDiff(ms);
+  if (days === 0) return t("chat.time.hours", { n: Math.floor(diff / 3_600_000) });
+  if (days === 1) return t("chat.day.yesterday");
+  if (days < 7) return new Intl.DateTimeFormat(locale, { weekday: "short" }).format(ms);
+  return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }).format(ms);
+}
+
+/** Whole calendar days between a time and today, in the viewer's time zone */
+function dayDiff(ms: number): number {
+  const a = new Date(ms);
+  const b = new Date();
+  return Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()).getTime() - new Date(a.getFullYear(), a.getMonth(), a.getDate()).getTime()) / 86_400_000);
+}
+
+/** The divider between days in a chat: Today, Yesterday, a weekday, then a date */
+function dayLabel(t: ReturnType<typeof useT>, ms: number): string {
+  const locale = document.documentElement.lang || undefined;
+  const days = dayDiff(ms);
+  if (days === 0) return t("chat.day.today");
+  if (days === 1) return t("chat.day.yesterday");
+  if (days < 7) return new Intl.DateTimeFormat(locale, { weekday: "long" }).format(ms);
+  return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: days > 300 ? "numeric" : undefined }).format(ms);
 }
 
 /** Header title of a chat: the other member, with the AI mark for a Character. */
@@ -160,6 +199,45 @@ export function ChatPeerTitle({ peer }: { peer: AccountSummary | null | undefine
 
 const LONG_PRESS_MS = 500;
 
+/**
+ * Right click or a long press opens a menu. A long press that opened it swallows the click that follows, so a row
+ * that is also a link does not navigate.
+ */
+export function useMenuPress(onOpen?: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fired = useRef(false);
+  if (!onOpen) return {};
+  const cancel = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  };
+  return {
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      cancel();
+      onOpen();
+    },
+    onPointerDown: (e: React.PointerEvent) => {
+      fired.current = false;
+      if (e.pointerType !== "touch") return;
+      cancel();
+      timer.current = setTimeout(() => {
+        fired.current = true;
+        onOpen();
+      }, LONG_PRESS_MS);
+    },
+    onPointerUp: cancel,
+    onPointerLeave: cancel,
+    onPointerCancel: cancel,
+    onClickCapture: (e: React.MouseEvent) => {
+      if (!fired.current) return;
+      fired.current = false;
+      e.preventDefault();
+      e.stopPropagation();
+    },
+  };
+}
+
 export interface MessageActions {
   /** Unsend window in ms; the viewer's own messages younger than this offer Unsend */
   unsendWindowMs: number;
@@ -168,13 +246,19 @@ export interface MessageActions {
   /** Set (or with "" take back) the viewer's reaction */
   onReact: (m: ChatMsg, emoji: string) => void;
   onForward: (m: ChatMsg) => void;
+  /** Sends a failed message again */
+  onRetry?: (m: ChatMsg) => void;
 }
+
+/** Media sent on their own show without a bubble, the time on a label over them (board Chat, ChatStates). */
+const bare = (m: ChatMsg) => !!m.media?.length && !m.text && !m.story && !m.post && !m.forwarded && !m.unsent && m.media.every((x) => x.kind !== "audio");
 
 /**
  * The messages of one chat. `selfId` is whoever the viewer writes as (themselves, or a Character they took over).
  * `members` names the senders in a group and the people in its event lines. With `reportable`, others' messages
  * offer Report (only a member can report, so a takeover view leaves it off); with `actions`, the viewer's own offer
- * Unsend while it is allowed, and every message reactions, Forward and Delete for me.
+ * Unsend while it is allowed, and every message reactions, Forward and Delete for me. `intro` sits above the first
+ * message (the AI disclosure line), `typing` below the last.
  */
 export function MessageList({
   conversationId,
@@ -186,6 +270,8 @@ export function MessageList({
   group,
   members,
   actions,
+  intro,
+  typing,
 }: {
   conversationId: string;
   messages: ChatMsg[];
@@ -196,6 +282,8 @@ export function MessageList({
   group?: boolean;
   members?: Map<string, AccountSummary>;
   actions?: MessageActions;
+  intro?: React.ReactNode;
+  typing?: string | null;
 }) {
   const t = useT();
   const bottom = useRef<HTMLDivElement>(null);
@@ -205,55 +293,85 @@ export function MessageList({
   // Braces matter: newer browsers return a Promise from scrollIntoView, and an effect may only return a cleanup.
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: "end" });
-  }, [messages.length]);
+  }, [messages.length, typing, loading]);
 
   const firstPaid = messages.find((m) => m.senderId === selfId && (m.charged ?? 0) > 0);
   const nameOf = (id: string) => members?.get(id)?.displayName ?? t("chat.someone");
 
+  if (loading) return <ThreadSkeleton />;
   return (
-    <div className="grow" style={{ display: "flex", flexDirection: "column", gap: 4, padding: 16 }}>
-      {loading ? <ListSkeleton rows={4} /> : null}
+    <div className="chat__thread">
+      {intro}
       {messages.map((m, i) => {
-        if (m.system) return <SystemLine key={m.key} event={m.system} selfId={selfId} nameOf={nameOf} />;
+        const prev = messages[i - 1];
+        const day = !prev || dayDiff(prev.createdAt) !== dayDiff(m.createdAt) ? <div className="chat__system">{dayLabel(t, m.createdAt)}</div> : null;
+        if (m.system) return <Fragment key={m.key}>{day}<SystemLine event={m.system} selfId={selfId} nameOf={nameOf} /></Fragment>;
         const mine = m.senderId === selfId;
         const status: MessageStatus | undefined = mine ? m.status ?? (m.seq && m.seq <= peerRead ? "read" : "sent") : undefined;
-        const showSender = group && !mine && messages[i - 1]?.senderId !== m.senderId;
+        const next = messages[i + 1];
+        const showSender = group && !mine && (prev?.senderId !== m.senderId || !!prev?.system);
+        const lastOfRun = !next || next.senderId !== m.senderId || !!next.system;
         const sender = members?.get(m.senderId);
-        const bubble = (
-          <MessageBubble key={m.key} mine={mine}>
+        const meta = <MessageMeta time={clockTime(m.createdAt)} status={status} />;
+        const body = bare(m) ? (
+          <span className="chat__media">
+            {m.media!.map((x) => <ChatMediaItem key={x.url} media={x} />)}
+            {m.media!.length === 1 && m.media![0]!.kind === "video" && m.media![0]!.durationMs ? (
+              <span className="chat__pill chat__pill--start"><Icon name="shorts" size={16} />{formatDuration(m.media![0]!.durationMs)}</span>
+            ) : null}
+            <span className="chat__pill chat__pill--end">{meta}</span>
+          </span>
+        ) : (
+          <MessageBubble mine={mine}>
             {m.unsent ? (
-              <span className="muted"><i>{mine ? t("chat.unsentMine") : t("chat.unsent")}</i></span>
+              <i className="chat__muted">{mine ? t("chat.unsentMine") : t("chat.unsent")}</i>
             ) : (
               <>
                 {m.forwarded ? <span className="chat__forwarded"><Icon name="share" size={14} />{t("chat.forwarded")}</span> : null}
                 {m.story ? <StoryQuote story={m.story} mine={mine} /> : null}
                 {m.post ? <SharedPost post={m.post} /> : null}
                 {m.media?.map((x) => <ChatMediaItem key={x.url} media={x} />)}
-                {m.processing ? <span className="muted">{t("chat.videoProcessing")} </span> : null}
-                {m.mediaRemoved ? <span className="muted">{t("chat.mediaRemoved")} </span> : null}
+                {m.processing ? <span className="chat__muted">{t("chat.videoProcessing")} </span> : null}
+                {m.mediaRemoved ? <span className="chat__muted">{t("chat.mediaRemoved")} </span> : null}
                 {m.text}
               </>
-            )}{" "}
-            <MessageMeta time={clockTime(m.createdAt)} status={status} />
+            )}
           </MessageBubble>
         );
         const menuable = !!m.id && !m.unsent && (actions || (!mine && reportable));
         return (
-          <div key={m.key} id={m.id ? `msg-${m.id}` : undefined} className="chat__line" data-mine={mine || undefined}>
+          <Fragment key={m.key}>
+            {day}
             {m === firstPaid ? <div className="chat__system">{t("chat.paidStart", { n: m.charged ?? 0 })}</div> : null}
-            {showSender ? (
-              <div className="chat__sender">
-                <Avatar src={sender?.avatar} size={20} alt={sender?.displayName} />
-                <NameLine name={nameOf(m.senderId)} verified={sender?.verified} ai={sender?.kind === "character"} />
+            <div id={m.id ? `msg-${m.id}` : undefined} className="chat__line" data-mine={mine || undefined} data-group={(group && !mine) || undefined}>
+              {group && !mine ? (
+                <span className="chat__avatar">{lastOfRun ? <Avatar src={sender?.avatar} size={28} alt={sender?.displayName} /> : null}</span>
+              ) : null}
+              <div className="chat__stack">
+              {showSender ? (
+                <div className="chat__sender">
+                  <NameLine name={nameOf(m.senderId)} verified={sender?.verified} ai={sender?.kind === "character"} />
+                </div>
+              ) : null}
+              <div className="chat__row">
+                {menuable ? <WithMenu onOpen={() => setMenu(m)}>{body}</WithMenu> : body}
+                {bare(m) ? null : meta}
               </div>
-            ) : null}
-            {menuable ? <WithMenu onOpen={() => setMenu(m)}>{bubble}</WithMenu> : bubble}
-            {m.unsent ? null : (
-              <MessageReactions items={reactionChips(m.reactions ?? [], selfId)} onToggle={actions && m.id ? (emoji, own) => actions.onReact(m, own ? "" : emoji) : undefined} />
-            )}
-          </div>
+              {m.unsent ? null : (
+                <MessageReactions items={reactionChips(m.reactions ?? [], selfId)} onToggle={actions && m.id ? (emoji, own) => actions.onReact(m, own ? "" : emoji) : undefined} />
+              )}
+              {m.status === "failed" ? (
+                <span className="chat__failed" role="alert">
+                  {t("chat.notSent")}
+                  {actions?.onRetry ? <> · <button type="button" onClick={() => actions.onRetry!(m)}>{t("common.retry")}</button></> : null}
+                </span>
+              ) : null}
+              </div>
+            </div>
+          </Fragment>
         );
       })}
+      {typing ? <div className="chat__typing" aria-live="polite">{typing}</div> : null}
       <div ref={bottom} />
       {menu ? (
         <Sheet label={t("chat.menu")} onClose={() => setMenu(null)}>
@@ -270,15 +388,28 @@ export function MessageList({
           {menu.text ? (
             <MenuRow onClick={() => { void navigator.clipboard?.writeText(menu.text); setMenu(null); }}>{t("chat.copy")}</MenuRow>
           ) : null}
+          {actions && forwardable(menu) ? <MenuRow onClick={() => { actions.onForward(menu); setMenu(null); }}>{t("chat.forward")}</MenuRow> : null}
           {actions && menu.senderId === selfId && Date.now() - menu.createdAt < actions.unsendWindowMs ? (
             <MenuRow onClick={() => { actions.onUnsend(menu); setMenu(null); }}>{t("chat.unsendAction")}</MenuRow>
           ) : null}
-          {actions && forwardable(menu) ? <MenuRow onClick={() => { actions.onForward(menu); setMenu(null); }}>{t("chat.forward")}</MenuRow> : null}
-          {actions ? <MenuRow onClick={() => { actions.onHide(menu); setMenu(null); }}>{t("chat.deleteForMe")}</MenuRow> : null}
+          {actions ? <MenuRow description={t("chat.deleteForMeHint")} onClick={() => { actions.onHide(menu); setMenu(null); }}>{t("chat.delete")}</MenuRow> : null}
           {reportable && menu.senderId !== selfId ? <MenuRow onClick={() => { setReporting(menu.id!); setMenu(null); }}>{t("chat.report")}</MenuRow> : null}
         </Sheet>
       ) : null}
       {reporting ? <ReportSheet subject="message" id={messageReportId(conversationId, reporting)} onClose={() => setReporting(null)} /> : null}
+    </div>
+  );
+}
+
+/** Loading thread (board SkChat): bubbles on both sides */
+const SKELETON_BUBBLES: Array<[mine: boolean, width: number, height: number]> = [[true, 220, 30], [false, 280, 46], [false, 160, 132], [true, 180, 30], [false, 240, 30], [true, 140, 30]];
+export function ThreadSkeleton() {
+  const t = useT();
+  return (
+    <div className="chat__thread" role="status" aria-label={t("common.loading")}>
+      {SKELETON_BUBBLES.map(([mine, w, h], i) => (
+        <span key={i} className="chat__skel" data-mine={mine || undefined} style={{ width: w, height: h }} />
+      ))}
     </div>
   );
 }
@@ -303,13 +434,43 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
+/** Bar heights of the voice message waveform (board Chat); the recording itself is not analysed. */
+const WAVE = [6, 12, 18, 10, 22, 14, 8, 16, 24, 12, 18, 8, 14, 20, 10, 6, 12, 16, 8, 6];
+
+/** A voice message: play or pause, the waveform fills as it plays, then the length */
 function VoiceClip({ url, durationMs }: { url: string; durationMs: number }) {
   const t = useT();
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const toggle = () => {
+    const a = audio.current;
+    if (!a) return;
+    if (a.paused) void a.play().catch(() => setPlaying(false));
+    else a.pause();
+  };
   return (
     <span className="chat__voice">
-      <Icon name="mic" size={16} />
-      <audio controls preload="none" src={url} aria-label={t("chat.voice")} />
-      {durationMs ? <span>{formatDuration(durationMs)}</span> : null}
+      <button type="button" className="chat__voice-play" aria-label={t("chat.voicePlay")} aria-pressed={playing} onClick={toggle}>
+        <Icon name="mic" size={18} />
+      </button>
+      <span className="chat__wave" aria-hidden>
+        {WAVE.map((h, i) => <span key={i} style={{ height: h, opacity: i / WAVE.length < progress ? 1 : 0.4 }} />)}
+      </span>
+      <span className="chat__voice-time">{formatDuration(durationMs)}</span>
+      <audio
+        ref={audio}
+        preload="none"
+        src={url}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onEnded={() => { setPlaying(false); setProgress(0); }}
+        onTimeUpdate={(e) => {
+          const a = e.currentTarget;
+          const total = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : durationMs / 1000;
+          setProgress(total ? a.currentTime / total : 0);
+        }}
+      />
     </span>
   );
 }
@@ -321,7 +482,7 @@ function ChatVideo({ url, poster, width, height }: { url: string; poster?: strin
   // A local preview (blob:) plays directly; a sent video plays from its HLS playlist.
   const hls = url.startsWith("blob:") ? null : url;
   useHls(ref, hls, () => setFailed(true));
-  if (failed) return <span className="muted">{t("chat.videoUnavailable")} </span>;
+  if (failed) return <span className="chat__muted">{t("chat.videoUnavailable")} </span>;
   return <video ref={ref} className="chat__image" src={hls ? undefined : url} poster={poster} width={width || undefined} height={height || undefined} controls playsInline preload="none" aria-label={t("chat.video")} />;
 }
 
@@ -329,7 +490,7 @@ function ChatVideo({ url, poster, width, height }: { url: string; poster?: strin
 function SharedPost({ post }: { post: { id: string; view: PostView | null } }) {
   const t = useT();
   const p = post.view;
-  if (!p) return <div className="chat__post muted">{t("chat.postUnavailable")}</div>;
+  if (!p) return <div className="chat__post chat__muted">{t("chat.postUnavailable")}</div>;
   const thumb = p.media[0];
   return (
     <Link to={`/p/${p.id}`} className="chat__post">
@@ -345,30 +506,14 @@ function SharedPost({ post }: { post: { id: string; view: PostView | null } }) {
 
 /** Opens the message menu on right click, a long press, or Enter / the context-menu key when focused. */
 function WithMenu({ onOpen, children }: { onOpen: () => void; children: React.ReactNode }) {
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const cancel = () => {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-  };
+  const press = useMenuPress(onOpen);
   return (
     <div
       className="chat__msg"
       role="button"
       tabIndex={0}
       aria-haspopup="menu"
-      onContextMenu={(e) => {
-        e.preventDefault();
-        cancel();
-        onOpen();
-      }}
-      onPointerDown={(e) => {
-        if (e.pointerType !== "touch") return;
-        cancel();
-        timer.current = setTimeout(onOpen, LONG_PRESS_MS);
-      }}
-      onPointerUp={cancel}
-      onPointerLeave={cancel}
-      onPointerCancel={cancel}
+      {...press}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === "ContextMenu") {
           e.preventDefault();

@@ -1,11 +1,12 @@
 import { ANALYTICS_RANGES, type AccountStanding, type CreatorAnalytics, type InviteView, type PenaltyView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Icon, MenuRow, Points, Tabs, Tag, TextField } from "@app/ui";
+import { Avatar, Button, Chip, Icon, MenuRow, NameLine, Points, Tag, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { canAppeal, reasonKey, useDecisionLine, useDecisionTitle } from "../components/Decision.tsx";
 import { DailyBars, fillDays, Stat } from "../components/Growth.tsx";
+import { SetCaption, SetGroup } from "../components/SettingsRows.tsx";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
 import { api, ApiError, setAccessToken } from "../lib/api.ts";
 import { compactNumber, relativeTime, shortDate } from "../lib/format.ts";
@@ -27,7 +28,9 @@ export function Analytics() {
   return (
     <>
       <PageHeader back title={t("analytics.title")} />
-      <Tabs items={ANALYTICS_RANGES.map((n) => t("analytics.days", { n }))} active={range} onChange={setRange} />
+      <div className="chip-row">
+        {ANALYTICS_RANGES.map((n, i) => <Chip key={n} selected={range === i} onClick={() => setRange(i)}>{t("analytics.days", { n })}</Chip>)}
+      </div>
       <QueryView
         query={q}
         skeleton={<ListSkeleton rows={4} lines={2} avatar={0} />}
@@ -38,22 +41,22 @@ export function Analytics() {
             <div className="stat-grid">
               <Stat label={t("analytics.followers")} value={compactNumber(a.followers.total)} hint={`+${a.followers.gained.toLocaleString()}`} />
               <Stat label={t("analytics.interactions")} value={compactNumber(a.interactions.likes + a.interactions.replies + a.interactions.reposts)} hint={t("analytics.interactionsHint")} />
+              {a.chats !== null ? <Stat label={t("analytics.chats")} value={compactNumber(a.chats)} hint={a.paidChats !== null ? t("analytics.paidChats", { n: a.paidChats.toLocaleString() }) : undefined} /> : null}
               {a.revenue ? (
                 <Stat
                   label={t("analytics.revenue")}
-                  value={(a.revenue.tips + a.revenue.messages + a.revenue.drama).toLocaleString()}
+                  value={<Points value={a.revenue.tips + a.revenue.messages + a.revenue.drama} size={20} />}
                   hint={t("analytics.revenueHint", { tips: a.revenue.tips.toLocaleString(), messages: a.revenue.messages.toLocaleString(), drama: a.revenue.drama.toLocaleString() })}
                 />
               ) : null}
-              <Stat label={t("analytics.spent")} value={a.spent.toLocaleString()} hint={t("analytics.spentHint")} />
-              {a.chats !== null ? <Stat label={t("analytics.chats")} value={compactNumber(a.chats)} hint={a.paidChats !== null ? t("analytics.paidChats", { n: a.paidChats.toLocaleString() }) : undefined} /> : null}
+              <Stat label={t("analytics.spent")} value={<Points value={a.spent} size={20} />} hint={t("analytics.spentHint")} />
             </div>
             <DailyBars label={t("analytics.daily")} items={fillDays(a.daily, now - (days - 1) * DAY, now, (d) => d.followers)} />
             <DailyBars label={t("analytics.interactionsDaily")} items={fillDays(a.daily, now - (days - 1) * DAY, now, (d) => d.interactions)} />
             {a.generation ? <GenerationCost cost={a.generation} days={days} /> : null}
             {a.topPosts.length ? (
               <>
-                <div className="page-section muted" style={{ fontSize: 12 }}>{t("analytics.topPosts")}</div>
+                <SetCaption>{t("analytics.topPosts")}</SetCaption>
                 {a.topPosts.map((p) => (
                   <PostRow key={p.id} id={p.id} text={p.text} views={p.views} />
                 ))}
@@ -87,15 +90,15 @@ function GenerationCost({ cost, days }: { cost: NonNullable<CreatorAnalytics["ge
 
 function PostRow({ id, text, views }: { id: string; text: string; views: number }) {
   const t = useT();
-  const navigate = useNavigate();
   return (
-    <MenuRow onClick={() => navigate(`/p/${id}`)} description={t("analytics.views", { n: compactNumber(views) })}>
-      <span style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{text}</span>
-    </MenuRow>
+    <Link to={`/p/${id}`} className="top-post">
+      <span className="top-post__text">{text}</span>
+      <span className="top-post__views">{t("analytics.views", { n: compactNumber(views) })}</span>
+    </Link>
   );
 }
 
-/** Board Invite */
+/** Board Invite: the code with copy and share, the two rewards, then the people who signed up with it. */
 export function Invite() {
   const t = useT();
   const q = useApi<InviteView>(["invites"], "/me/invites");
@@ -106,29 +109,36 @@ export function Invite() {
       <QueryView query={q} skeleton={<ListSkeleton rows={4} lines={1} avatar={0} />}>
         {(v) => {
           const url = `${location.origin}/login?invite=${v.code}`;
+          const canShare = "share" in navigator;
           return (
             <>
-              <section className="page-section stack">
-                <div className="card stack" style={{ gap: 8, alignItems: "center" }}>
-                  <span className="muted">{t("invite.code")}</span>
-                  <b style={{ fontSize: 28, letterSpacing: 2, fontVariantNumeric: "tabular-nums" }}>{v.code}</b>
-                  <div className="row">
-                    <Button variant="secondary" onClick={() => void navigator.clipboard?.writeText(url).then(() => setCopied(true))}>{t(copied ? "invite.copied" : "invite.copyLink")}</Button>
-                    {"share" in navigator ? <Button onClick={() => void navigator.share({ title: t("invite.title"), text: t("invite.text"), url }).catch(() => {})}>{t("invite.share")}</Button> : null}
-                  </div>
+              <div className="invite-card">
+                <div className="invite-card__label">{t("invite.code")}</div>
+                <div className="invite-card__code">{v.code}</div>
+                <div className="invite-card__actions">
+                  <Button aria-live="polite" onClick={() => void navigator.clipboard?.writeText(url).then(() => setCopied(true))}>{t(copied ? "invite.copied" : "invite.copyLink")}</Button>
+                  {canShare ? <Button variant="secondary" onClick={() => void navigator.share({ title: t("invite.title"), text: t("invite.text"), url }).catch(() => {})}>{t("invite.share")}</Button> : null}
                 </div>
-                <div className="stat-grid" style={{ padding: 0 }}>
-                  <div className="stat"><div className="stat__label">{t("invite.signup")}</div><div className="stat__value"><Points value={v.signupPoints} /></div><div className="stat__hint">{t("invite.signupReward")}</div></div>
-                  <div className="stat"><div className="stat__label">{t("invite.subscribe")}</div><div className="stat__value"><Points value={v.subscribePoints} /></div><div className="stat__hint">{t("invite.subscribeReward")}</div></div>
-                </div>
-                <div className="row muted">{t("invite.summary", { n: v.invited })} <Points value={v.earned} /></div>
-              </section>
+              </div>
+              <div className="stat-grid">
+                <div className="stat"><div className="stat__label">{t("invite.signup")}</div><div className="stat__value"><Points value={v.signupPoints} size={22} /></div><div className="stat__hint">{t("invite.signupReward")}</div></div>
+                <div className="stat"><div className="stat__label">{t("invite.subscribe")}</div><div className="stat__value"><Points value={v.subscribePoints} size={22} /></div><div className="stat__hint">{t("invite.subscribeReward")}</div></div>
+              </div>
+              <SetCaption>{t("invite.summary", { n: v.invited })} <Points value={v.earned} size={12} /></SetCaption>
               {v.items.length ? (
-                v.items.map((r) => (
-                  <MenuRow key={`${r.account?.id}:${r.createdAt}`} description={`${t(`invite.status.${r.status}`)} · ${relativeTime(r.createdAt)}`} trailing={r.points ? <Points value={r.points} sign="+" /> : null}>
-                    {r.account ? `${r.account.displayName} @${r.account.username}` : "—"}
-                  </MenuRow>
-                ))
+                <SetGroup>
+                  {v.items.map((r) => (
+                    <div key={`${r.account?.id}:${r.createdAt}`} className="invite-row">
+                      <Avatar src={r.account?.avatar ?? null} size={52} alt="" />
+                      <div className="grow">
+                        {r.account ? <NameLine name={r.account.displayName} verified={r.account.verified} ai={r.account.kind === "character"} /> : <span>—</span>}
+                        <div className="muted" style={{ fontSize: 13, lineHeight: "18px" }}>
+                          {t(`invite.status.${r.status}`)}{r.points ? ` · +${r.points.toLocaleString()}` : ""} · {relativeTime(r.createdAt)}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </SetGroup>
               ) : (
                 <Empty icon="invite" title="invite.empty" text="invite.text" />
               )}

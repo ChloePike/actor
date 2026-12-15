@@ -2,6 +2,7 @@ import { useT } from "@app/i18n/react";
 import { Avatar, BottomNav, Button, Icon, IconButton, UnreadBadge, type BottomNavKey } from "@app/ui";
 import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { Toaster } from "../components/Toast.tsx";
 import { AccountSwitcher } from "../components/AccountSwitcher.tsx";
 import { AnnouncementBar } from "../components/AnnouncementBar.tsx";
 import { useUnread } from "../components/Unread.ts";
@@ -76,11 +77,19 @@ function activeBottom(path: string): BottomNavKey | null {
   return null;
 }
 
+/** The inbox and an open chat use the full width beside the side nav (list and chat side by side, no rail). */
+const SPLIT = /^\/messages(\/(?!new$|requests$)[^/]+)?$/;
+/**
+ * An open chat, a new chat, group settings, the Character wizard, the AI tool, the composer, edit profile and boost
+ * setup fill the phone screen, without the bottom nav (they carry their own actions)
+ */
+const FULL = /^\/messages\/(?!requests$).+|^\/studio\/new$|^\/ai\/images|^\/compose$|^\/settings\/profile$|^\/p\/[^/]+\/boost$/;
+
 export function AppShell() {
   const { pathname } = useLocation();
   const unread = useUnread();
   return (
-    <div className="shell">
+    <div className="shell" data-split={SPLIT.test(pathname) || undefined} data-full={FULL.test(pathname) || undefined}>
       <div className="shell__row">
         <Sidebar />
         <main className="shell__main">
@@ -91,6 +100,7 @@ export function AppShell() {
           <RightRail />
         </aside>
       </div>
+      <Toaster />
       <div className="shell__bottom">
         <BottomNav
           active={activeBottom(pathname)}
@@ -106,16 +116,31 @@ export function AppShell() {
   );
 }
 
-/** Sticky page header used by every screen (title + optional back button + tabs). */
-export function PageHeader({ title, back, children, trailing }: { title?: React.ReactNode; back?: boolean; children?: React.ReactNode; trailing?: React.ReactNode }) {
+/** Back within the app; a page opened directly (first history entry) goes home instead of leaving the site. */
+export function goBack(navigate: ReturnType<typeof useNavigate>, fallback = "/") {
+  void ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(fallback, { replace: true }));
+}
+
+/**
+ * Sticky page header used by every screen (title + optional back button + tabs). As on the boards: a sub-page with
+ * a back button or a subtitle has a 16px title (and the 12px subtitle), a top-level page a 20px one.
+ */
+export function PageHeader({ title, subtitle, back, children, trailing }: { title?: React.ReactNode; subtitle?: React.ReactNode; back?: boolean; children?: React.ReactNode; trailing?: React.ReactNode }) {
   const t = useT();
   const navigate = useNavigate();
   return (
     <header className="page-header">
       {title ? (
-        <div className="page-header__title">
-          {back ? <IconButton variant="plain" icon="back" label={t("common.back")} onClick={() => navigate(-1)} /> : null}
-          <span className="grow">{title}</span>
+        <div className={`page-header__title${back ? " page-header__title--back" : ""}`}>
+          {back ? <IconButton variant="plain" icon="back" label={t("common.back")} onClick={() => goBack(navigate)} /> : null}
+          {back || subtitle ? (
+            <div className="grow">
+              <div className="page-header__text">{title}</div>
+              {subtitle ? <div className="page-header__sub">{subtitle}</div> : null}
+            </div>
+          ) : (
+            <h1 className="grow page-header__h1">{title}</h1>
+          )}
           {trailing}
         </div>
       ) : null}

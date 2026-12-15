@@ -1,4 +1,4 @@
-import { AddGroupMembers, AssetRequest, ChatToggle, CONVERSATION_FILTERS, CreateGroup, ForwardMessage, SetGroupRole, UpdateGroup, type AssetRequestResult, type ConversationFilter, type ConversationList, type ForwardResult } from "@app/contracts";
+import { AddGroupMembers, AssetRequest, ChatToggle, CONVERSATION_FILTERS, CreateGroup, ForwardMessage, SetGroupRole, UpdateGroup, type AssetRequestResult, type ConversationFilter, type ConversationList, type ForwardResult, type MessagePricing } from "@app/contracts";
 import { MediaKind } from "@app/contracts/realtime";
 import { AppError, newId } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -211,6 +211,6 @@ export const chatRoutes = router()
     return c.body(null, 204);
   })
   .get("/pricing/:accountId", async (c) => {
-    const r = await c.get("ctx").db.get("core").prepare("SELECT start_price, per_message, exempt_followed FROM message_pricing WHERE account_id = ?").bind(c.req.param("accountId")).first();
-    return c.json(r ?? { start_price: 0, per_message: 0, exempt_followed: 1 });
+    const r = await c.get("ctx").db.get("core").prepare("SELECT start_price, per_message, exempt_followed FROM message_pricing WHERE account_id = ?").bind(c.req.param("accountId")).first<{ start_price: number; per_message: number; exempt_followed: number }>();
+    return c.json((r ? { startPrice: r.start_price, perMessage: r.per_message, exemptFollowed: !!r.exempt_followed } : { startPrice: 0, perMessage: 0, exemptFollowed: true }) satisfies MessagePricing);
   });

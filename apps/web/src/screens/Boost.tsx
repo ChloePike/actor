@@ -67,43 +67,50 @@ function BoostForm({ post, settings }: { post: PostDetailView; settings: PublicC
   const have = balance.data?.balance ?? 0;
   const short = !!balance.data && have < points;
   return (
-    <>
+    <div className="boost-form">
       <PostLine post={post} />
+      <div className="boost-label">{t("boost.goal")}</div>
       <div role="radiogroup" aria-label={t("boost.goal")}>
-        <div className="page-section muted" style={{ fontSize: 12, paddingBottom: 0 }}>{t("boost.goal")}</div>
         {BOOST_GOALS.map((g) => (
-          <MenuRow key={g} onClick={() => setGoal(g)} trailing={<span role="radio" aria-checked={goal === g}>{goal === g ? <Icon name="read" size={18} /> : null}</span>}>
-            <span className="row"><Icon name={GOAL_ICON[g]} size={18} />{t(`boost.goal.${g}`)}</span>
-          </MenuRow>
+          <button key={g} type="button" role="radio" aria-checked={goal === g} className="choice-row boost-goal" onClick={() => setGoal(g)}>
+            <span className="toggle-row__icon"><Icon name={GOAL_ICON[g]} size={18} /></span>
+            <span className="grow">{t(`boost.goal.${g}`)}</span>
+            <span className={goal === g ? "radio radio--on" : "radio"} aria-hidden />
+          </button>
         ))}
       </div>
-      <section className="page-section stack">
-        <label className="stack" style={{ gap: 4 }}>
-          <span className="row"><b className="grow">{t("boost.budget")}</b><Points value={points} /></span>
-          <input type="range" min={settings.minPoints} max={settings.maxPoints} step={Math.max(1, Math.round(settings.minPoints / 2))} value={points} onChange={(e) => setPoints(Number(e.target.value))} />
-          <span className="row muted" style={{ fontSize: 12 }}><span className="grow">{settings.minPoints.toLocaleString()}</span><span>{settings.maxPoints.toLocaleString()}</span></span>
-        </label>
-        <label className="stack" style={{ gap: 4 }}>
-          <span className="row"><b className="grow">{t("boost.days")}</b><span>{t("boost.daysValue", { n: days })}</span></span>
-          <input type="range" min={1} max={settings.maxDays} step={1} value={days} onChange={(e) => setDays(Number(e.target.value))} />
-          <span className="row muted" style={{ fontSize: 12 }}><span className="grow">{t("boost.daysValue", { n: 1 })}</span><span>{t("boost.daysValue", { n: settings.maxDays })}</span></span>
-        </label>
-        <div className="card stack" style={{ gap: 8 }}>
-          <b>{t("boost.estimate")}</b>
-          <div className="row"><span className="grow muted">{t("boost.impressions")}</span><span>{t("boost.impressionsValue", { n: compactNumber(impressionsFor(points, settings.pointsPer1000)) })}</span></div>
-          <div className="row"><span className="grow muted">{t("boost.mark")}</span><span>{t("boost.markYes")}</span></div>
-        </div>
-        <div className="row">
-          <Points value={points} />
-          <span className="grow muted">{t("boost.balance", { n: have.toLocaleString() })}</span>
-          {short ? <Button variant="secondary" onClick={() => navigate("/points")}>{t("points.topup")}</Button> : null}
-        </div>
-        {short ? <span className="muted">{t("boost.notEnough")}</span> : null}
-        <LegalLink doc="paid-services" />
-        <Button block disabled={short || start.isPending || !balance.data} onClick={() => start.mutate()}>{t("boost.start")}</Button>
-        {start.error ? <ErrorView error={start.error} /> : null}
-      </section>
-    </>
+      <Slider label={t("boost.budget")} value={points} min={settings.minPoints} max={settings.maxPoints} step={Math.max(1, Math.round(settings.minPoints / 2))} onChange={setPoints} display={<Points value={points} />} format={(n) => n.toLocaleString()} />
+      <Slider label={t("boost.days")} value={days} min={1} max={settings.maxDays} step={1} onChange={setDays} display={t("boost.daysValue", { n: days })} format={(n) => t("boost.daysValue", { n })} />
+      <div className="boost-label">{t("boost.estimate")}</div>
+      <div className="boost-fact"><span className="muted">{t("boost.impressions")}</span><span>{t("boost.impressionsValue", { n: compactNumber(impressionsFor(points, settings.pointsPer1000)) })}</span></div>
+      <div className="boost-fact"><span className="muted">{t("boost.mark")}</span><span>{t("boost.markYes")}</span></div>
+      <div className="page-section"><LegalLink doc="paid-services" /></div>
+      {start.error ? <ErrorView error={start.error} /> : null}
+      <div className="grow" />
+      <div className="boost-bar">
+        <span className="grow boost-bar__note">
+          <Points value={points} /> · {t("boost.balance", { n: have.toLocaleString() })}
+          {short ? <span className="boost-bar__short">{t("boost.notEnough")}</span> : null}
+        </span>
+        {short ? (
+          <Button onClick={() => void navigate("/points")}>{t("points.topup")}</Button>
+        ) : (
+          <Button disabled={start.isPending || !balance.data} onClick={() => start.mutate()}>{t("boost.start")}</Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Board Boost slider: label and value on one line, the track, then the two ends */
+function Slider({ label, value, min, max, step, onChange, display, format }: { label: string; value: number; min: number; max: number; step: number; onChange: (n: number) => void; display: React.ReactNode; format: (n: number) => string }) {
+  const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
+  return (
+    <label className="boost-slider">
+      <span className="boost-slider__head"><span className="boost-slider__label">{label}</span><span className="boost-slider__value">{display}</span></span>
+      <input type="range" className="range" min={min} max={max} step={step} value={value} style={{ "--fill": `${fill}%` } as React.CSSProperties} aria-valuetext={format(value)} onChange={(e) => onChange(Number(e.target.value))} />
+      <span className="boost-slider__ends"><span>{format(min)}</span><span>{format(max)}</span></span>
+    </label>
   );
 }
 

@@ -1,4 +1,4 @@
-import { ANALYTICS_RANGES, ApplyCreator, CreateBoost, FileAppeal, PushSubscribe, PushUnsubscribe, QuietHours, type AccountStanding, type BoostSummary, type BoostView, type CreatorAnalytics, type CreatorView, type InviteView, type Page, type PenaltyView, type QuietHoursView } from "@app/contracts";
+import { ANALYTICS_RANGES, ApplyCreator, CreateBoost, FileAppeal, PushSubscribe, PushUnsubscribe, QuietHours, type AccountStanding, type BoostSummary, type BoostView, type CreatorAnalytics, type CreatorRates, type CreatorView, type InviteView, type Page, type PenaltyView, type QuietHoursView } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as boost from "@app/domain/boost";
@@ -24,6 +24,7 @@ export const growthRoutes = router()
   .get("/boosts/:id", async (c) => c.json((await boost.view(c.get("ctx"), viewerOf(c).id, c.req.param("id"))) satisfies BoostView))
   .post("/boosts/:id/cancel", async (c) => c.json((await boost.cancel(c.get("ctx"), viewerOf(c).id, c.req.param("id"))) satisfies BoostView))
   .get("/me/creator", async (c) => c.json((await creator.view(c.get("ctx"), viewerOf(c).id)) satisfies CreatorView))
+  .get("/me/creator/rates", async (c) => c.json((await creator.rates(c.get("ctx"), viewerOf(c).id)) satisfies CreatorRates))
   .post("/me/creator/apply", async (c) => {
     const { agreement } = await body(c, ApplyCreator);
     await creator.apply(c.get("ctx"), viewerOf(c).id, agreement);

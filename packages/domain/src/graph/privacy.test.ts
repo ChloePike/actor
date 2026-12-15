@@ -58,6 +58,7 @@ function ctx(viewer: string | null): Ctx {
     jobs: { dispatch: async (j: Job) => void jobs.push(j), dispatchMany: async (js: Job[]) => void jobs.push(...js) } as unknown as JobBus,
     realtime: { bumpCounter: async () => {} } as unknown as RealtimePort,
     payments: {} as PaymentProvider,
+    stablecoins: { mode: "manual", send: async () => null },
     log: {} as Logger,
     now: ++clock,
     viewer: viewer ? { id: viewer, tier: 0 } : null,

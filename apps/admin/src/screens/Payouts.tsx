@@ -11,10 +11,13 @@ import { adminApi } from "../lib/api.ts";
 import { dateTime, money } from "../lib/format.ts";
 import { idPage, usePaged } from "../lib/paged.ts";
 
-const STATUSES: PayoutStatus[] = ["requested", "approved", "processing", "paid", "rejected", "failed"];
-type Action = "approve" | "reject" | "paid" | "failed";
-/** approve / reject review a request; paid / failed settle a transfer the provider never reported back on */
-const ACTIONS: Partial<Record<PayoutStatus, Action[]>> = { requested: ["approve", "reject"], approved: ["paid", "failed"], processing: ["paid", "failed"] };
+const STATUSES: PayoutStatus[] = ["requested", "approved", "processing", "sent", "rejected", "failed"];
+type Action = "approve" | "reject" | "sent" | "failed";
+/**
+ * approve / reject review a request. Approved payouts are sent from the treasury outside the app; sent records the
+ * transaction hash, failed returns the points.
+ */
+const ACTIONS: Partial<Record<PayoutStatus, Action[]>> = { requested: ["approve", "reject"], approved: ["sent", "failed"], processing: ["sent", "failed"] };
 const LIMIT = 50;
 
 export default function Payouts() {
@@ -26,7 +29,7 @@ export default function Payouts() {
   const list = usePaged(["payouts", status], (after) => idPage(adminApi<{ items: AdminPayoutView[] }>("/payouts", { query: { status, after, limit: LIMIT } }), LIMIT));
   const [pending, setPending] = useState<{ payout: AdminPayoutView; action: Action } | null>(null);
   const act = useMutation({
-    mutationFn: (v: { id: string; action: Action; note: string }) => adminApi(`/payouts/${v.id}`, { method: "POST", body: { action: v.action, note: v.note || undefined } }),
+    mutationFn: (v: { id: string; action: Action; note: string; txHash: string }) => adminApi(`/payouts/${v.id}`, { method: "POST", body: { action: v.action, note: v.note || undefined, txHash: v.txHash || undefined } }),
     onSuccess: () => {
       setPending(null);
       void qc.invalidateQueries({ queryKey: ["payouts"] });
@@ -50,8 +53,23 @@ export default function Payouts() {
                 { key: "points", header: t("common.points"), render: (p) => <Points value={p.points.toLocaleString(locale)} size={15} label={t("common.points")} /> },
                 { key: "amount", header: t("admin.col.amount"), render: (p) => money(p.amountMinor, p.currency, locale) },
                 { key: "fee", header: t("admin.payout.fee"), render: (p) => money(p.feeMinor, p.currency, locale) },
+                {
+                  key: "destination",
+                  header: t("admin.payout.destination"),
+                  render: (p) => p.network && p.address ? (
+                    <span className="stack" style={{ gap: 2 }}>
+                      <span>{`${p.token} \u00b7 ${p.network}`}</span>
+                      <span className="adm-mono" style={{ fontSize: 12, wordBreak: "break-all" }}>{p.address}</span>
+                    </span>
+                  ) : "",
+                },
                 { key: "created", header: t("admin.col.created"), render: (p) => dateTime(p.createdAt, locale) },
                 { key: "status", header: t("admin.col.status"), render: (p) => <Tag strong={p.status === "failed"}>{t(`admin.payout.status.${p.status}`)}</Tag> },
+                {
+                  key: "tx",
+                  header: t("admin.payout.tx"),
+                  render: (p) => (p.txHash ? (p.explorerUrl ? <a className="adm-mono" style={{ fontSize: 12 }} href={p.explorerUrl} target="_blank" rel="noreferrer">{`${p.txHash.slice(0, 10)}\u2026`}</a> : <span className="adm-mono" style={{ fontSize: 12 }}>{`${p.txHash.slice(0, 10)}\u2026`}</span>) : ""),
+                },
                 { key: "note", header: t("admin.note"), render: (p) => p.note ?? "" },
                 {
                   key: "actions",
@@ -59,7 +77,7 @@ export default function Payouts() {
                   render: (p) => (
                     <span className="row" style={{ gap: 6 }}>
                       {(ACTIONS[p.status] ?? []).map((a) => (
-                        <Button key={a} size="sm" className="adm-btn" variant={a === "approve" || a === "paid" ? "primary" : "secondary"} onClick={() => { act.reset(); setPending({ payout: p, action: a }); }}>
+                        <Button key={a} size="sm" className="adm-btn" variant={a === "approve" || a === "sent" ? "primary" : "secondary"} onClick={() => { act.reset(); setPending({ payout: p, action: a }); }}>
                           {t(`admin.payout.action.${a}`)}
                         </Button>
                       ))}
@@ -74,12 +92,13 @@ export default function Payouts() {
       {pending ? (
         <Confirm
           title={t(`admin.payout.action.${pending.action}`)}
-          text={t(`admin.payout.confirm.${pending.action}`, { amount: money(pending.payout.amountMinor, pending.payout.currency, locale) })}
+          text={t(`admin.payout.confirm.${pending.action}`, { amount: money(pending.payout.amountMinor - pending.payout.feeMinor, pending.payout.currency, locale), token: pending.payout.token ?? "", network: pending.payout.network ?? "", address: pending.payout.address ?? "" })}
           confirmLabel={t(`admin.payout.action.${pending.action}`)}
           withNote={pending.action !== "approve"}
+          field={pending.action === "sent" ? { label: t("admin.payout.txHash") } : undefined}
           pending={act.isPending}
           error={act.error}
-          onConfirm={(note) => act.mutate({ id: pending.payout.id, action: pending.action, note })}
+          onConfirm={(note, txHash) => act.mutate({ id: pending.payout.id, action: pending.action, note, txHash })}
           onClose={() => setPending(null)}
         />
       ) : null}
