@@ -64,7 +64,7 @@ export function VisibilitySheet({ value, onChange, onClose }: { value: PostVisib
  * The post's place: a typed label, or with place search on (config `placeSearch`) a place picked from the suggestions,
  * which keeps its id and coordinates. Editing the text after a pick makes it a plain label again.
  */
-export function LocationSheet({ value, onChange, onClose }: { value: string; onChange: (label: string, place: PlaceRef | null) => void; onClose: () => void }) {
+export function LocationSheet({ value, submitLabel, onChange, onClose }: { value: string; submitLabel?: string; onChange: (label: string, place: PlaceRef | null) => void; onClose: () => void }) {
   const t = useT();
   const [text, setText] = useState(value);
   const cfg = useApi<PublicConfig>(["config"], "/config");
@@ -85,7 +85,7 @@ export function LocationSheet({ value, onChange, onClose }: { value: string; onC
           </div>
         ) : null}
         {places.error ? <span className="muted" role="status">{t(places.error instanceof ApiError ? places.error.messageKey : "compose.locationSearchFailed")}</span> : null}
-        <Button type="submit" block>{t("common.save")}</Button>
+        <Button type="submit" block>{submitLabel ?? t("common.save")}</Button>
         {value ? <Button variant="secondary" block onClick={() => (onChange("", null), onClose())}>{t("compose.locationClear")}</Button> : null}
       </form>
     </Sheet>,

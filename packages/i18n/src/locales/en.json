@@ -2553,5 +2553,20 @@
   "admin.blocks.overturnText": "It comes back as if it was never blocked, the takedown no longer counts against the account, and the owner is told.",
   "notifications.kind.content_restored": "We reviewed something the automatic check removed. It's back up and doesn't count against you",
   "notifications.kind.ai_images_restored": "We reviewed an AI picture the automatic check held back. It's now in your results, at no charge",
-  "notifications.kind.unlock_refunded": "A series you unlocked was taken down and your points were refunded. If it comes back, unlock it again to watch"
+  "notifications.kind.unlock_refunded": "A series you unlocked was taken down and your points were refunded. If it comes back, unlock it again to watch",
+  "chat.preview.contact": "[Contact]",
+  "chat.preview.location": "[Location]",
+  "chat.preview.music": "[Music]",
+  "chat.attach.contact": "Contact",
+  "chat.attach.location": "Location",
+  "chat.reply": "Reply",
+  "chat.replying": "Replying to {name}",
+  "chat.replyCancel": "Cancel reply",
+  "chat.saveImage": "Save image",
+  "chat.contact.title": "Send a contact",
+  "chat.contact.unavailable": "This account is unavailable",
+  "chat.sound.unavailable": "This sound is unavailable",
+  "chat.intro.starter": "Let's talk about {topic}",
+  "chat.intro.starters": "Conversation starters",
+  "sounds.share": "Send in a chat"
 }

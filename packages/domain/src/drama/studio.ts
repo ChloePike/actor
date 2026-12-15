@@ -10,7 +10,7 @@ import * as commerce from "../commerce/index.ts";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 import * as creator from "../creator/index.ts";
-import { gramStatements, priceOf, type Pricing } from "./index.ts";
+import { gramStatements, posterShown, priceOf, type Pricing } from "./index.ts";
 
 /** Admin price bounds, each part merged over its default so a partial config value still works. */
 export async function priceBounds(ctx: Ctx): Promise<DramaPriceBounds> {
@@ -160,7 +160,7 @@ export async function studioSeries(ctx: Ctx, actorId: string, seriesId: string):
   };
 }
 
-interface EpRow { id: string; idx: number; title: string; status: EpisodeStatus; publish_at: number | null; duration_ms: number; poster_key: string | null; views: number; likes: number; comments: number; created_at: number }
+interface EpRow { id: string; idx: number; title: string; status: EpisodeStatus; publish_at: number | null; duration_ms: number; poster_key: string | null; poster_moderation: string | null; views: number; likes: number; comments: number; created_at: number }
 
 /** Every delivered episode of an owned series, newest number first, with its buyers. */
 export async function studioEpisodes(ctx: Ctx, actorId: string, seriesId: string): Promise<StudioEpisodes> {
@@ -169,21 +169,21 @@ export async function studioEpisodes(ctx: Ctx, actorId: string, seriesId: string
   const [rows, unlocks] = await Promise.all([
     many<EpRow>(
       ctx.db.get("content"),
-      "SELECT id, idx, title, status, publish_at, duration_ms, poster_key, views, likes, comments, created_at FROM episodes WHERE series_id = ? ORDER BY idx DESC",
+      "SELECT id, idx, title, status, publish_at, duration_ms, poster_key, poster_moderation, views, likes, comments, created_at FROM episodes WHERE series_id = ? ORDER BY idx DESC",
       seriesId,
     ),
     commerce.unlockCounts(ctx, seriesId),
   ]);
   return {
-    items: rows.map(
-      (e): StudioEpisode => ({
+    items: await Promise.all(rows.map(
+      async (e): Promise<StudioEpisode> => ({
         id: e.id,
         idx: e.idx,
         title: e.title,
         status: e.status,
         publishAt: e.publish_at,
         durationMs: e.duration_ms,
-        poster: e.poster_key ? ctx.media.episodePosterUrl(e.id) : null,
+        poster: posterShown(e) ? await ctx.media.episodePosterUrl(e.id) : null,
         views: e.views,
         likes: e.likes,
         comments: e.comments,
@@ -191,7 +191,7 @@ export async function studioEpisodes(ctx: Ctx, actorId: string, seriesId: string
         paid: priceOf(pricing, e.idx).locked,
         createdAt: e.created_at,
       }),
-    ),
+    )),
     seriesUnlocks: unlocks.get(0) ?? 0,
   };
 }

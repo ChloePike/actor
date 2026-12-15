@@ -9,6 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 
+// MEDIA_CACHE_CONTROL in @app/core (this image does not load workspace packages): bounds how long a deleted or
+// quarantined object stays cached at the edge if its purge fails. Episode output is served by the web Worker, which
+// sets its own headers.
+const CACHE_CONTROL = "public, max-age=3600";
 const s3 = new S3Client({ region: "auto", endpoint: process.env.R2_ENDPOINT });
 const bucket = process.env.R2_BUCKET;
 
@@ -59,7 +63,7 @@ async function transcode(source, sourceBucket, prefix, outBucket) {
       const full = join(f.parentPath, f.name);
       const rel = full.slice(out.length + 1);
       const type = rel.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : rel.endsWith(".ts") ? "video/mp2t" : "image/jpeg";
-      await s3.send(new PutObjectCommand({ Bucket: outBucket, Key: `${prefix}/${rel}`, Body: createReadStream(full), ContentType: type, CacheControl: "public, max-age=31536000, immutable" }));
+      await s3.send(new PutObjectCommand({ Bucket: outBucket, Key: `${prefix}/${rel}`, Body: createReadStream(full), ContentType: type, CacheControl: CACHE_CONTROL }));
     }
     return { ok: true, playlistKey: `${prefix}/master.m3u8`, posterKey: `${prefix}/poster.jpg`, durationMs, width, height };
   } finally {

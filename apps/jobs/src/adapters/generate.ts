@@ -1,4 +1,4 @@
-import { AppError, newId } from "@app/core";
+import { AppError, MEDIA_CACHE_CONTROL, newId } from "@app/core";
 import { run } from "@app/db";
 import * as characters from "@app/domain/characters";
 import * as commerce from "@app/domain/commerce";
@@ -71,7 +71,7 @@ export function generatedKey(ownerId: string, kind: "image" | "video", contentTy
 /** Stores a scanned file as the Character's own upload (so takedowns and its library cover it). */
 export async function storeMedia(env: Env, ctx: Ctx, characterId: string, bytes: Uint8Array, kind: "image" | "video", contentType: string, size: { width: number; height: number; durationMs?: number }): Promise<string> {
   const key = generatedKey(characterId, kind, contentType, ctx.now);
-  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType } });
+  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType, cacheControl: MEDIA_CACHE_CONTROL } });
   await run(
     ctx.db.get("content"),
     "INSERT OR IGNORE INTO media (key, owner_id, kind, bytes, width, height, duration_ms, status, moderation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', 'ok', ?)",

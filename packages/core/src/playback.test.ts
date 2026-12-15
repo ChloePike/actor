@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { EXPORT_RETENTION_DAYS, exportExpired, exportKey, exportPath, parseExportPath, parsePlaybackPath, parseQuarantinePath, playbackPath, posterPath, quarantineKey, quarantinePath, signExport, signPlayback, signQuarantine, verifyExport, verifyPlayback, verifyQuarantine } from "./playback.ts";
+import { playbackRenewDue, tokenExpiry, withPlaybackToken } from "./playback-client.ts";
+import { EXPORT_RETENTION_DAYS, POSTER_WINDOW_SEC, exportExpired, exportKey, exportPath, parseExportPath, parsePlaybackPath, parseQuarantinePath, playbackPath, posterExpiry, posterPath, quarantineKey, quarantinePath, signExport, signPlayback, signPoster, signQuarantine, verifyExport, verifyPlayback, verifyPoster, verifyQuarantine } from "./playback.ts";
 
 const EP = "0000abcdef0123456789";
 const OTHER = "0000abcdef0123456780";
@@ -30,14 +31,45 @@ describe("playback paths", () => {
     const base = new URL(playbackPath(EP, "tok.sig"), "https://app.test");
     const variant = new URL("720/index.m3u8", base);
     const segment = new URL("seg_0001.ts", variant);
-    expect(parsePlaybackPath(base.pathname)).toEqual({ episodeId: EP, token: "tok.sig", key: `e/${EP}/master.m3u8` });
+    expect(parsePlaybackPath(base.pathname)).toEqual({ episodeId: EP, token: "tok.sig", key: `e/${EP}/master.m3u8`, poster: false });
     expect(parsePlaybackPath(variant.pathname)?.key).toBe(`e/${EP}/720/index.m3u8`);
-    expect(parsePlaybackPath(segment.pathname)).toEqual({ episodeId: EP, token: "tok.sig", key: `e/${EP}/720/seg_0001.ts` });
+    expect(parsePlaybackPath(segment.pathname)).toEqual({ episodeId: EP, token: "tok.sig", key: `e/${EP}/720/seg_0001.ts`, poster: false });
   });
 
-  it("serves only the poster without a token", () => {
-    expect(parsePlaybackPath(posterPath(EP))).toEqual({ episodeId: EP, token: null, key: `e/${EP}/poster.jpg` });
+  it("serves nothing without a token, the poster included", () => {
+    expect(parsePlaybackPath(posterPath(EP, "tok.sig"))).toEqual({ episodeId: EP, token: "tok.sig", key: `e/${EP}/poster.jpg`, poster: true });
+    expect(parsePlaybackPath(`/play/${EP}/poster.jpg`)).toBeNull();
     expect(parsePlaybackPath(`/play/${EP}/master.m3u8`)).toBeNull();
+  });
+
+  it("keeps poster and playback tokens apart", async () => {
+    const poster = await signPoster("secret", EP, NOW + 60);
+    const play = await signPlayback("secret", EP, NOW + 60);
+    expect(await verifyPoster("secret", EP, poster, NOW)).toBe(true);
+    expect(await verifyPoster("secret", OTHER, poster, NOW)).toBe(false);
+    expect(await verifyPoster("secret", EP, play, NOW)).toBe(false);
+    expect(await verifyPlayback("secret", EP, poster, NOW)).toBe(false);
+    expect(tokenExpiry(play)).toBe(NOW + 60);
+    expect(tokenExpiry("garbage")).toBeNull();
+  });
+
+  it("lets the player swap a renewed token into requests resolved from an older playlist", async () => {
+    const old = `https://app.test${playbackPath(EP, await signPlayback("secret", EP, NOW + 30))}`;
+    const renewed = `https://app.test${playbackPath(EP, await signPlayback("secret", EP, NOW + 300))}`;
+    const segment = new URL("720/seg_0003.ts", old).href;
+    const swapped = withPlaybackToken(segment, renewed);
+    expect(parsePlaybackPath(new URL(swapped).pathname)).toMatchObject({ token: parsePlaybackPath(new URL(renewed).pathname)!.token, key: `e/${EP}/720/seg_0003.ts` });
+    expect(withPlaybackToken("https://media.test/u/a/b.jpg", renewed)).toBe("https://media.test/u/a/b.jpg");
+    expect(playbackRenewDue(old, NOW)).toBe(true);
+    expect(playbackRenewDue(renewed, NOW)).toBe(false);
+    expect(playbackRenewDue(renewed, NOW + 240)).toBe(true);
+  });
+
+  it("gives one poster URL per window, valid for one to two windows", () => {
+    const start = 100 * POSTER_WINDOW_SEC;
+    expect(posterExpiry(start)).toBe(start + 2 * POSTER_WINDOW_SEC);
+    expect(posterExpiry(start + POSTER_WINDOW_SEC - 1)).toBe(start + 2 * POSTER_WINDOW_SEC);
+    expect(posterExpiry(start + POSTER_WINDOW_SEC)).toBe(start + 3 * POSTER_WINDOW_SEC);
   });
 
   it("rejects malformed ids and paths that could escape the episode prefix", () => {
@@ -88,6 +120,8 @@ describe("quarantine links", () => {
     expect(await verifyQuarantine("secret", key, tok, NOW + 61)).toBe(false);
     expect(await verifyQuarantine("secret", "u/x/other.jpg", tok, NOW)).toBe(false);
     expect(await verifyExport("secret", key, tok, NOW)).toBe(false);
+    expect(parseQuarantinePath(quarantinePath(`e/${EP}/poster.jpg`, tok))).toEqual({ token: tok, key: `e/${EP}/poster.jpg` });
+    expect(parseQuarantinePath(quarantinePath(`e/${EP}/master.m3u8`, tok))).toBeNull();
     expect(parseQuarantinePath(`/q/${tok}/u/x/../exports/a.json`)).toBeNull();
     expect(parseQuarantinePath(`/q/${tok}/exports/a/b.json`)).toBeNull();
     expect(parseQuarantinePath(`/q/${tok}/u/x/v/hls/poster.jpg`)).toEqual({ token: tok, key: "u/x/v/hls/poster.jpg" });

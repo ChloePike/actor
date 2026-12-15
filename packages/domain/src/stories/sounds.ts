@@ -7,7 +7,7 @@
  */
 import type { Page, SoundStoryView, SoundView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
-import { batch, many, one, stmt } from "@app/db";
+import { batch, many, one, placeholders, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import * as graph from "../graph/index.ts";
@@ -72,6 +72,22 @@ interface SoundRow {
   duration_ms: number;
   uses: number;
   created_at: number;
+}
+
+/** Sounds shared into a chat, as the viewer may see them: without taken-down ones and those of hidden owners. */
+export async function soundCards(ctx: Ctx, soundIds: string[]): Promise<Map<string, SoundView>> {
+  const ids = [...new Set(soundIds)].slice(0, 100);
+  if (!ids.length) return new Map();
+  const rows = await many<SoundRow>(ctx.db.get("content"), `SELECT id, owner_id, title, media_key, duration_ms, uses, created_at FROM sounds WHERE id IN (${placeholders(ids.length)}) AND removed_at IS NULL`, ...ids);
+  const owners = [...new Set(rows.map((r) => r.owner_id))];
+  const [vis, people] = await Promise.all([graph.visibility(ctx, owners), accounts.summaries(ctx, owners)]);
+  const out = new Map<string, SoundView>();
+  for (const s of rows) {
+    const owner = people.get(s.owner_id);
+    if (!owner || vis.hidden.has(s.owner_id)) continue;
+    out.set(s.id, { id: s.id, title: s.title, owner, url: ctx.media.publicUrl(s.media_key), durationMs: s.duration_ms, uses: s.uses, createdAt: new Date(s.created_at).toISOString() });
+  }
+  return out;
 }
 
 /** The sound page; not_found when it was taken down or its owner is hidden from the viewer */

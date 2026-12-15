@@ -2,7 +2,7 @@ import * as v from "valibot";
 import { TimeZone, Username, type AccountSummary, type Verified } from "./common.ts";
 import type { TierEntitlements } from "./commerce.ts";
 import type { ChatSystemEvent, ConversationKind } from "./chat.ts";
-import type { PostView } from "./content.ts";
+import type { PostView, SoundView } from "./content.ts";
 import type { CharacterStyle } from "./studio.ts";
 import type { BoostSettings, DecisionSummary } from "./growth.ts";
 import type { DramaPriceBounds } from "./drama.ts";
@@ -200,7 +200,7 @@ export interface ConversationSummary {
   kind: ConversationKind;
   lastSeq: number;
   lastReadSeq: number;
-  /** The newest text, or a token for other content: [image] [video] [voice] [post] [media] [unsent] [system] */
+  /** The newest text, or a token for other content: [image] [video] [voice] [post] [contact] [location] [music] [media] [unsent] [system] */
   preview: string;
   updatedAt: number;
   /** The other member of a DM */
@@ -215,7 +215,18 @@ export interface ConversationSummary {
   pinned: boolean;
   /** A message request: someone the account does not follow wrote first and it was not accepted yet */
   request: boolean;
+  /**
+   * DMs whose newest message is the viewer's: "read" once the other member read it, else "sent". null otherwise, and
+   * when either side turned read receipts off (then it stays "sent").
+   */
+  receipt: "sent" | "read" | null;
 }
+
+/** text: the answered message's text, or a content token as in ConversationSummary.preview */
+export interface ChatReplyRef { id: string; senderId: string; text: string }
+
+/** A typed place, or one picked from GET /places with its id and coordinates */
+export interface ChatPlace { label: string; placeId: string | null; lat: number | null; lng: number | null }
 
 /** A Story a chat message replies to, frozen on the message */
 export interface ChatStoryRef { storyId: string; authorId: string; previewUrl: string; nsfw: boolean }
@@ -226,9 +237,16 @@ export interface ChatMessageView {
   senderId: string;
   text: string;
   /** kind: MediaKind of the realtime protocol; a video's url is its HLS playlist, posterUrl its first frame */
-  media: Array<{ key: string; kind: number; width: number; height: number; durationMs: number; url: string; posterUrl: string | null }>;
+  media: Array<{ key: string; kind: number; width: number; height: number; durationMs: number; nsfw: boolean; url: string; posterUrl: string | null }>;
   mediaRemoved: boolean;
   story: ChatStoryRef | null;
+  /** The message this one answers, as it was when sent; text is "[unsent]" once that message was unsent */
+  replyTo: ChatReplyRef | null;
+  /** An account shared as a card; account is null when the reader cannot see it */
+  contact: { id: string; account: AccountSummary | null } | null;
+  place: ChatPlace | null;
+  /** A Story sound shared into the chat; view is null once it was taken down or its owner is hidden from the reader */
+  sound: { id: string; view: SoundView | null } | null;
   /** A shared post; view is null when the reader cannot see it (removed, private, blocked) */
   post: { id: string; view: PostView | null } | null;
   mentionIds: string[];

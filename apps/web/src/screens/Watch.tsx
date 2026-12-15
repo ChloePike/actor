@@ -33,7 +33,7 @@ export default function Watch() {
             <div className="watch media-dark">
               {ep.locked ? <div className="episode__poster episode__poster--blur" style={{ backgroundImage: ep.poster ? `url("${ep.poster}")` : undefined }} /> : null}
               {ep.hls && failedSrc !== ep.hls ? (
-                <EpisodePlayer key={`player-${ep.id}`} src={ep.hls} poster={ep.poster} controls autoPlay onEnded={() => {
+                <EpisodePlayer key={`player-${ep.id}`} episodeId={ep.id} src={ep.hls} poster={ep.poster} controls autoPlay onEnded={() => {
                     setEndedIdx(ep.idx);
                     reportWatched(s.id, ep.idx);
                   }} onError={() => setFailedSrc(ep.hls)} />
