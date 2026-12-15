@@ -18,15 +18,16 @@ import { QuoteCard } from "./QuoteCard.tsx";
 import { TipSheet } from "./TipSheet.tsx";
 import type { MessageKey } from "@app/i18n";
 
-/** Board Motion: repost turns half a turn and thickens, bookmark fills and pops; only after the viewer's own tap */
-function Action({ icon, label, count, pressed, onClick, motion }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void; motion?: "repost" | "bookmark" }) {
+/** Board Motion: repost turns half a turn and thickens, bookmark fills and pops, the count rolls; only after the viewer's own tap */
+function Action({ icon, label, count, pressed, onClick, motion, float }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void; motion?: "repost" | "bookmark"; float?: React.ReactNode }) {
   const t = useT();
   const [played, setPlayed] = useState(false);
-  const cls = motion ? `post__action post__action--${motion}${played ? " is-played" : ""}` : "post__action";
+  const cls = `post__action${motion ? ` post__action--${motion}` : ""}${played ? " is-played" : ""}`;
   return (
     <button type="button" className={cls} aria-label={t(label)} aria-pressed={pressed} onClick={onClick ? () => (setPlayed(true), onClick()) : undefined}>
       <Icon name={icon} size={20} filled={motion === "bookmark" && pressed} strong={motion === "repost" && pressed} />
-      {count !== undefined ? <span>{compactNumber(count)}</span> : null}
+      {count !== undefined ? <span key={played ? count : undefined} className="post__count">{compactNumber(count)}</span> : null}
+      {float}
     </button>
   );
 }
@@ -205,6 +206,8 @@ export function PostCard({
   const { me } = useSession();
   const [visibility, setVisibility] = useState<PostVisibility>(post.visibility);
   const [tipping, setTipping] = useState(false);
+  // Board Motion "tip": the amount floats up above the gift and fades out (600ms); the key replays it per tip
+  const [tipped, setTipped] = useState<{ key: number; points: number } | null>(null);
   const [saved, setSaved] = useState(post.viewer.bookmarked);
   const [text, setText] = useState(post.text);
   const [editedAt, setEditedAt] = useState(post.editedAt);
@@ -292,7 +295,7 @@ export function PostCard({
   const sheets = (
     <>
       {sharing ? <SharePost postId={post.id} onClose={() => setSharing(false)} /> : null}
-      {tipping ? <TipSheet to={post.author} path={`/posts/${post.id}/tip`} onClose={() => setTipping(false)} /> : null}
+      {tipping ? <TipSheet to={post.author} path={`/posts/${post.id}/tip`} onSent={(points) => setTipped({ key: Date.now(), points })} onClose={() => setTipping(false)} /> : null}
     </>
   );
 
@@ -387,7 +390,7 @@ export function PostCard({
         {comment}
         {me ? <RepostButton post={{ ...post, visibility }} /> : <Action icon="repost" label="post.repost" count={post.counts.reposts} />}
         <Action icon="bookmark" motion="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
-        {tippable ? <Action icon="gift" label="post.tip" onClick={() => setTipping(true)} /> : null}
+        {tippable ? <Action icon="gift" label="post.tip" onClick={() => setTipping(true)} float={tipped ? <span key={tipped.key} className="post__float" aria-hidden>+{tipped.points}</span> : null} /> : null}
         <Action icon="share" label="post.share" onClick={share} />
       </div>
       {detail && menu && menuSlot ? createPortal(menu, menuSlot) : null}
@@ -397,31 +400,42 @@ export function PostCard({
 }
 
 export function PostSkeleton({ variant = "feed" }: { variant?: PostVariant }) {
-  if (variant === "reply") {
+  // Board SkPost: reply rows (avatar 36, name and two lines); the detail adds the post above them
+  const reply = (indent = false, key?: number) => (
+    <div key={key} className="post-skel__reply" style={indent ? { paddingLeft: 62 } : undefined} aria-hidden>
+      <Skeleton circle height={36} />
+      <span className="grow stack" style={{ gap: 10 }}><Skeleton width="35%" height={12} /><Skeleton width="85%" height={10} /><Skeleton width="50%" height={10} /></span>
+    </div>
+  );
+  if (variant === "reply") return reply();
+  if (variant === "detail") {
     return (
-      <div className="post post--reply" aria-hidden>
-        <Skeleton circle height={36} />
-        <div className="grow stack" style={{ gap: 8, paddingBottom: 12 }}>
-          <Skeleton width="40%" height={14} />
-          <Skeleton width="85%" height={14} />
+      <div aria-hidden>
+        <div className="row" style={{ padding: "12px 16px" }}>
+          <Skeleton circle height={40} />
+          <span className="grow stack" style={{ gap: 10 }}><Skeleton width="35%" height={12} /><Skeleton width="25%" height={10} /></span>
         </div>
+        <div className="stack" style={{ gap: 12, padding: "4px 16px 12px" }}>
+          <Skeleton width="95%" height={16} />
+          <Skeleton width="70%" height={16} />
+          <span className="post-skel__media" />
+        </div>
+        <div style={{ height: 1, background: "var(--line)" }} />
+        {[false, true, false].map((indent, i) => reply(indent, i))}
       </div>
     );
   }
+  // Board SkHome: avatar and a 120px name bar, two text bars, a 4:3 media block
   return (
-    <div className="post" aria-hidden>
-      <div className="post__head" style={{ paddingBlock: 12 }}>
+    <div className="post-skel" aria-hidden>
+      <div className="row" style={{ gap: 10 }}>
         <Skeleton circle height={36} />
-        <div className="grow stack" style={{ gap: 6 }}>
-          <Skeleton width="40%" height={14} />
-        </div>
+        <Skeleton width={120} height={12} />
       </div>
-      <div className="stack" style={{ gap: 8, padding: "0 16px 10px" }}>
-        <Skeleton width="90%" height={14} />
-        <Skeleton width="60%" height={14} />
-      </div>
-      <div style={{ margin: "0 16px", borderRadius: 16, aspectRatio: "4 / 3", background: "var(--placeholder)" }} />
-      <div style={{ height: 44 }} />
+      <Skeleton width="90%" height={12} />
+      <Skeleton width="60%" height={12} />
+      <span className="post-skel__media" />
     </div>
   );
 }
+

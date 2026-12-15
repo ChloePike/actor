@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { FollowButton } from "../components/AccountRow.tsx";
 import { reasonKey } from "../components/Decision.tsx";
-import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
+import { Empty, NotificationSkeleton, QueryView } from "../components/States.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { shortAge } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
@@ -103,7 +103,7 @@ export default function Notifications() {
       </PageHeader>
       {download.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(download.error instanceof ApiError && download.error.code === "export_expired" ? download.error.messageKey : "notifications.exportFailed")}</div> : null}
       {openError ? <div role="alert" className="page-section muted">{t(openError instanceof ApiError ? openError.messageKey : "common.error.title")}</div> : null}
-      <QueryView query={q} skeleton={<ListSkeleton />} empty={(d) => (d.items.some((i) => !kinds || kinds.includes(i.kind)) ? null : <Empty icon="bell" title="notifications.empty.title" />)}>
+      <QueryView query={q} skeleton={<NotificationSkeleton />} empty={(d) => (d.items.some((i) => !kinds || kinds.includes(i.kind)) ? null : <Empty icon="bell" title="notifications.empty.title" />)}>
         {(d) =>
           d.items
             .filter((i) => !kinds || kinds.includes(i.kind))

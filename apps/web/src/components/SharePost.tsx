@@ -1,6 +1,6 @@
 import type { ConversationList, ConversationSummary } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, MenuRow, Sheet } from "@app/ui";
+import { Avatar, Icon, MenuRow, Sheet } from "@app/ui";
 import { useState } from "react";
 import { useApi } from "../lib/hooks.ts";
 import { realtime } from "../lib/realtime.ts";
@@ -34,7 +34,10 @@ export function SharePost({ postId, onClose }: { postId: string; onClose: () => 
             const done = sent.has(c.conversationId);
             return (
               <button key={c.conversationId} type="button" className="share-chat" disabled={done} aria-label={done ? `${name} · ${t("share.sent")}` : name} onClick={() => void send(c)}>
-                <Avatar src={c.kind === "group" ? c.avatar : c.peer?.avatar} size={52} alt="" />
+                <span className="share-chat__avatar">
+                  <Avatar src={c.kind === "group" ? c.avatar : c.peer?.avatar} size={52} alt="" />
+                  {done ? <span className="share-chat__check" aria-hidden><Icon name="sent" size={12} strong /></span> : null}
+                </span>
                 <span className={done ? "share-chat__name muted" : "share-chat__name"}>{done ? t("share.sent") : name}</span>
               </button>
             );

@@ -1,7 +1,7 @@
 import type { AccountSummary, ChatHistory, ChatPlace, ChatSearchMessage, ConversationInfo, PlaceRef, PointsBalance, Presence, PreviouslyView, ProfileView, SoundView } from "@app/contracts";
 import { ErrorCode, MediaKind } from "@app/contracts/realtime";
 import { useT } from "@app/i18n/react";
-import { AiTag, Avatar, Button, Chip, CreatorLine, Icon, IconButton, MenuRow, NameLine, SearchField, Sheet } from "@app/ui";
+import { AiTag, Avatar, Button, Chip, CreatorLine, Icon, IconButton, MenuRow, NameLine, SearchField, Sheet, Skeleton } from "@app/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -344,7 +344,9 @@ export default function Chat() {
         <Link to={group ? `/messages/${id}/settings` : peer ? `/u/${peer.username}` : "#"} className="chat__head-who">
           {group && !c?.avatar ? <GroupAvatar members={c?.members.map((m) => m.account) ?? []} /> : <Avatar src={group ? c?.avatar : peer?.avatar} size={36} alt={group ? c?.name : peer?.displayName} />}
           <span className="chat__head-text">
-            {group ? <b className="chat__group-name">{c?.name}</b> : peer ? <NameLine name={peer.displayName} verified={peer.verified} ai={peer.kind === "character"} /> : null}
+            {group ? <b className="chat__group-name">{c?.name}</b> : peer ? <NameLine name={peer.displayName} verified={peer.verified} ai={peer.kind === "character"} /> : info.isPending ? (
+              <span className="stack" style={{ gap: 8 }} aria-hidden><Skeleton width={120} height={12} /><Skeleton width={60} height={10} /></span>
+            ) : null}
             {status ? <span className="chat__status">{status}</span> : null}
           </span>
         </Link>

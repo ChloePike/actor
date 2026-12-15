@@ -1,7 +1,7 @@
 import { useT } from "@app/i18n/react";
 import { Avatar, BottomNav, Button, Icon, IconButton, UnreadBadge, type BottomNavKey } from "@app/ui";
-import { useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router";
 import { Toaster } from "../components/Toast.tsx";
 import { AccountSwitcher } from "../components/AccountSwitcher.tsx";
 import { AnnouncementBar } from "../components/AnnouncementBar.tsx";
@@ -83,16 +83,41 @@ const SPLIT = /^\/messages(\/(?!new$|requests$)[^/]+)?$/;
  * An open chat, a new chat, group settings, the Character wizard, the AI tool, the composer, edit profile and boost
  * setup fill the phone screen, without the bottom nav (they carry their own actions)
  */
-const FULL = /^\/messages\/(?!requests$).+|^\/studio\/new$|^\/ai\/images|^\/compose$|^\/settings\/profile$|^\/p\/[^/]+\/boost$/;
+const FULL = /^\/messages\/(?!requests$).+|^\/studio\/new$|^\/ai\/images|^\/compose(\/story)?$|^\/settings\/profile$|^\/p\/[^/]+\/boost$|^\/boosts\/[^/]+$/;
+
+/** Stories play beside the side nav on wider screens (board Story): the stage takes the main column and the rail */
+const STAGE = /^\/stories\//;
+
+/**
+ * Board Motion "page": a pushed page slides in from the end edge in 320ms on phones and fades in 120ms on wider
+ * screens; back and replace navigations do not move. Reduced motion keeps only the short fade.
+ */
+function usePageMotion(pathname: string) {
+  const main = useRef<HTMLElement>(null);
+  const type = useNavigationType();
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) return void (first.current = false);
+    const el = main.current;
+    if (!el || type !== "PUSH" || !el.animate) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const phone = (el.parentElement?.clientWidth ?? 0) < 700;
+    const rtl = getComputedStyle(el).direction === "rtl";
+    if (phone && !still) el.animate([{ transform: `translateX(${rtl ? -100 : 100}%)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" });
+    else el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "linear" });
+  }, [pathname, type]);
+  return main;
+}
 
 export function AppShell() {
   const { pathname } = useLocation();
   const unread = useUnread();
+  const main = usePageMotion(pathname);
   return (
-    <div className="shell" data-split={SPLIT.test(pathname) || undefined} data-full={FULL.test(pathname) || undefined}>
+    <div className="shell" data-split={SPLIT.test(pathname) || undefined} data-full={FULL.test(pathname) || undefined} data-stage={STAGE.test(pathname) || undefined}>
       <div className="shell__row">
         <Sidebar />
-        <main className="shell__main">
+        <main ref={main} className="shell__main">
           <AnnouncementBar />
           <Outlet />
         </main>

@@ -54,7 +54,7 @@ export default function Topic() {
           <Button variant={following ? "secondary" : "primary"} disabled={follow.isPending} onClick={() => follow.mutate(!following)}>
             {t(following ? "topic.following" : "topic.follow")}
           </Button>
-        ) : null}
+        ) : signedIn && info.isPending ? <span className="rail-skel__btn" style={{ width: 96, height: 40 }} aria-hidden /> : null}
       </div>
       {follow.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(follow.error instanceof ApiError ? follow.error.messageKey : "common.error.title")}</div> : null}
       {unavailable ? (

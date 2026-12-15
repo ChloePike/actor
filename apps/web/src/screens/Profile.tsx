@@ -20,19 +20,24 @@ import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
+/** Board SkProfile: banner, avatar and button, the name block, three tabs and the post grid */
 function ProfileSkeleton() {
   return (
     <div aria-hidden>
       <div className="profile__banner" />
       <div className="profile__actions">
         <span className="profile__avatar"><Skeleton circle height={92} /></span>
+        <span className="rail-skel__btn" style={{ width: 88, height: 40 }} />
       </div>
-      <div className="profile__head stack" style={{ gap: 10 }}>
-        <Skeleton width="40%" height={20} />
-        <Skeleton width="25%" height={14} />
-        <Skeleton width="90%" height={14} />
-        <Skeleton width="50%" height={14} />
+      <div className="stack" style={{ padding: "12px 16px 16px" }}>
+        <Skeleton width={150} height={16} />
+        <Skeleton width={90} height={10} />
+        <Skeleton width="92%" height={12} />
+        <Skeleton width="60%" height={12} />
+        <Skeleton width={160} height={10} />
       </div>
+      <div className="profile-skel__tabs">{[0, 1, 2].map((i) => <span key={i}><Skeleton width={48} height={12} /></span>)}</div>
+      <div className="post-grid" style={{ paddingTop: 0 }}>{Array.from({ length: 9 }, (_, i) => <span key={i} className="post-tile" />)}</div>
     </div>
   );
 }

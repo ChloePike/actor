@@ -1,10 +1,21 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
-/** Closes on Escape and moves focus into the panel when it opens (back to the opener when it closes). */
-function useModal(onClose: (() => void) | undefined) {
+/**
+ * Closes on Escape and moves focus into the panel when it opens (back to the opener when it closes).
+ * Escape and a scrim tap play the exit motion (board Motion: sheet 200ms, dialog 120ms) before `onClose`;
+ * a caller that unmounts the panel itself closes it at once.
+ */
+function useModal(onClose: (() => void) | undefined, exitMs: number) {
   const panel = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
+  const [closing, setClosing] = useState(false);
+  const close = useRef<(() => void) | undefined>(undefined);
+  close.current = onClose
+    ? () => {
+        if (closing) return;
+        setClosing(true);
+        setTimeout(onClose, exitMs);
+      }
+    : undefined;
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
     const el = panel.current;
@@ -16,13 +27,13 @@ function useModal(onClose: (() => void) | undefined) {
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     };
   }, []);
-  return panel;
+  return { panel, closing, requestClose: () => close.current?.() };
 }
 
 export function Sheet({ title, label, onClose, children }: { title?: string; label?: string; onClose?: () => void; children: ReactNode }) {
-  const panel = useModal(onClose);
+  const { panel, closing, requestClose } = useModal(onClose, 200);
   return (
-    <div className="sui-overlay" onClick={onClose}>
+    <div className={closing ? "sui-overlay sui-overlay--closing" : "sui-overlay"} onClick={requestClose}>
       <div ref={panel} tabIndex={-1} className="sui-sheet" role="dialog" aria-modal="true" aria-label={label ?? title} onClick={(e) => e.stopPropagation()}>
         <div className="sui-sheet__grab" aria-hidden />
         {title ? <div className="sui-sheet__title">{title}</div> : null}
@@ -57,9 +68,9 @@ export function MenuRow({ children, description, trailing, onClick }: { children
 }
 
 export function Dialog({ title, text, children, onClose }: { title: string; text?: ReactNode; children: ReactNode; onClose?: () => void }) {
-  const panel = useModal(onClose);
+  const { panel, closing, requestClose } = useModal(onClose, 120);
   return (
-    <div className="sui-overlay sui-overlay--center" onClick={onClose}>
+    <div className={closing ? "sui-overlay sui-overlay--center sui-overlay--closing" : "sui-overlay sui-overlay--center"} onClick={requestClose}>
       <div ref={panel} tabIndex={-1} className="sui-dialog" role="alertdialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sui-dialog__title">{title}</div>
         {text ? <div className="sui-dialog__text">{text}</div> : null}

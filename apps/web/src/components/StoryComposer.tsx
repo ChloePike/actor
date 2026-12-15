@@ -82,7 +82,8 @@ export function StoryComposer({ answer, sound: reused, ai, onDone, onClose }: { 
   const [sound, setSound] = useState<PickedSound | null>(reused ? { source: "existing", sound: reused, startMs: 0 } : null);
   const [soundOpen, setSoundOpen] = useState(false);
   const [problem, setProblem] = useState<MessageKey | null>(null);
-  const [limitOpen, setLimitOpen] = useState(false);
+  // "start": the day's Stories were already used on opening (board StoryLimit), so "Got it" leaves the composer
+  const [limitOpen, setLimitOpen] = useState<false | "start" | "share">(false);
   const input = useRef<HTMLInputElement>(null);
   const author = asId ? chars.data?.items.find((c) => c.account.id === asId)?.account : null;
   const name = author?.displayName ?? me?.displayName ?? "";
@@ -90,6 +91,13 @@ export function StoryComposer({ answer, sound: reused, ai, onDone, onClose }: { 
   const capped = !!quota.data && quota.data.used >= quota.data.limit;
 
   useEffect(() => () => void (picked?.source === "file" && URL.revokeObjectURL(picked.url)), [picked]);
+  const warned = useRef(false);
+  useEffect(() => {
+    if (capped && !warned.current && !answer) {
+      warned.current = true;
+      setLimitOpen("start");
+    }
+  }, [capped, answer]);
 
   const choose = async (file: File | undefined) => {
     setProblem(null);
@@ -120,14 +128,14 @@ export function StoryComposer({ answer, sound: reused, ai, onDone, onClose }: { 
     onError: (e) => {
       if (e instanceof ApiError && e.code === "story_limit") {
         void quota.refetch();
-        setLimitOpen(true);
+        setLimitOpen("share");
       } else setProblem(e instanceof ApiError ? e.messageKey : "common.error.title");
     },
   });
 
   const share = () => {
     if (!picked) return;
-    if (capped) return setLimitOpen(true);
+    if (capped) return setLimitOpen("share");
     setProblem(null);
     publish.mutate(picked);
   };
@@ -141,7 +149,7 @@ export function StoryComposer({ answer, sound: reused, ai, onDone, onClose }: { 
   const limitDialog = limitOpen ? (
     <Dialog title={t("error.story_limit")} text={t("stories.limitText", { n: quota.data?.limit ?? 1 })} onClose={() => setLimitOpen(false)}>
       <Button onClick={() => navigate("/membership")}>{t("stories.seeMembership")}</Button>
-      <Button variant="secondary" onClick={() => setLimitOpen(false)}>{t("stories.gotIt")}</Button>
+      <Button variant="secondary" onClick={() => (limitOpen === "start" ? onClose() : setLimitOpen(false))}>{t("stories.gotIt")}</Button>
     </Dialog>
   ) : null;
 
@@ -210,7 +218,7 @@ export function StoryComposer({ answer, sound: reused, ai, onDone, onClose }: { 
           ) : null}
           {TOOLS.filter((x) => (x.kind !== "poll" && x.kind !== "question") || !overlays.some((o) => o.type === x.kind)).map((x) => (
             <button key={x.kind} type="button" className="story-compose__btn" aria-label={t(x.label)} disabled={overlays.length >= MAX_OVERLAYS || publish.isPending} onClick={() => setTool(x.kind)}>
-              <Icon name={x.icon} size={20} />
+              {x.kind === "text" ? <span className="story-compose__aa">Aa</span> : <Icon name={x.icon} size={20} />}
             </button>
           ))}
           <button type="button" className="story-compose__btn" aria-label={t("stories.sound.add")} aria-pressed={!!sound} disabled={publish.isPending} onClick={() => setSoundOpen(true)}>

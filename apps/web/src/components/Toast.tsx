@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 /** One short confirmation at a time (board TipDone), shown above the bottom nav for a few seconds. */
 let current: { id: number; content: React.ReactNode } | null = null;
@@ -12,12 +12,15 @@ export function showToast(content: React.ReactNode) {
 
 export function Toaster() {
   const toast = useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => current);
+  const [leaving, setLeaving] = useState<number | null>(null);
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => {
+    // Board Motion "toast": stays 3s, then drops away in 200ms before it is removed
+    const leave = setTimeout(() => setLeaving(toast.id), 3000);
+    const remove = setTimeout(() => {
       if (current?.id === toast.id) (current = null), emit();
-    }, 3000);
-    return () => clearTimeout(timer);
+    }, 3200);
+    return () => (clearTimeout(leave), clearTimeout(remove));
   }, [toast]);
-  return toast ? <div role="status" className="toast">{toast.content}</div> : null;
+  return toast ? <div role="status" className={leaving === toast.id ? "toast toast--out" : "toast"}>{toast.content}</div> : null;
 }

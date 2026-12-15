@@ -1,7 +1,7 @@
 import { EXPORT_PARTS, HIDDEN_KINDS, MAX_MUTED_WORDS, NSFW_DISPLAYS, TEXT_FIRST_RATES, type ContentPrefs, type CreatorStatus, type DataExportView, type ExportPart, type InviteView, type PointsBalance, type StudioCharacter, type IdentityView, type MeView, type ProfileView, type PublicConfig, type TextFirstRate } from "@app/contracts";
 import { LOCALES, type Locale, type MessageKey } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, EmptyState, Icon, IconButton, MenuRow, NameLine, Points, Switch, TextField, type IconName } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, EmptyState, Icon, IconButton, MenuRow, NameLine, Points, Skeleton, Switch, TextField, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useBlocker, useLocation, useNavigate } from "react-router";
@@ -239,9 +239,31 @@ export function ProfileSettings() {
   const { me } = useSession();
   const q = useApi<ProfileView>(["profile", me?.username], `/accounts/u/${me?.username}`, !!me?.username);
   return (
-    <QueryView query={q} skeleton={<><PageHeader back title={t("profile.edit")} /><ListSkeleton rows={4} lines={2} avatar={0} /></>}>
+    <QueryView query={q} skeleton={<EditProfileSkeleton />}>
       {(p) => (me ? <ProfileForm p={p} me={me} /> : null)}
     </QueryView>
+  );
+}
+
+/** Board SkEdit: the form's header with save disabled, banner, avatar and five field placeholders */
+function EditProfileSkeleton() {
+  const t = useT();
+  const navigate = useNavigate();
+  return (
+    <div role="status" aria-label={t("common.loading")}>
+      <div className="edit-head">
+        <button type="button" className="edit-head__cancel" onClick={() => goBack(navigate, "/settings")}>{t("common.cancel")}</button>
+        <h1 className="edit-head__title">{t("profile.edit")}</h1>
+        <Button size="sm" disabled>{t("common.save")}</Button>
+      </div>
+      <div aria-hidden>
+        <div className="edit-profile__banner" />
+        <div className="edit-skel__avatar"><span><Skeleton circle height={92} /></span></div>
+        {["30%", "25%", "80%", "20%", "35%"].map((w) => (
+          <div key={w} className="edit-skel__field"><Skeleton width={56} height={10} /><Skeleton width={w} height={12} /></div>
+        ))}
+      </div>
+    </div>
   );
 }
 

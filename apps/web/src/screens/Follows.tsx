@@ -61,7 +61,7 @@ function Follows({ dir }: { dir: Dir }) {
           <SearchField placeholder={t(`follows.search.${dir}`)} value={query} onChange={setQuery} />
         </div>
       )}
-      {list.isPending ? <ListSkeleton /> : list.error ? <ErrorView error={list.error} onRetry={() => void list.refetch()} /> : !list.items.length ? (
+      {list.isPending ? <ListSkeleton rows={7} avatar={44} button /> : list.error ? <ErrorView error={list.error} onRetry={() => void list.refetch()} /> : !list.items.length ? (
         q ? <EmptyState title={t("explore.noResultsFor", { q })} text={t("follows.noResult.text")} />
         : dir === "known" ? <EmptyState title={t("follows.knownEmpty.title")} text={t("follows.knownEmpty.text", { name })} />
         : <Empty icon="people" title="follows.empty" />

@@ -111,7 +111,8 @@ first), merged and faded notes with the folded notes' vectors deleted; moments a
 else `ai.default_timezone`), notifications and preferences (`new_post` notices from the profile bell have their own
 category `newPosts`, on by default),
 Stories (report from the viewer, viewer, composer with album/library/camera (the album grid is the account's own
-recent media from `/stories/library` after a device-picker tile: a web app cannot list the phone's album), overlays, polls, Q&A sticker (answers pass the AI text check
+recent media from `/stories/library` after a device-picker tile: a web app cannot list the phone's album; it opens on
+the daily-limit dialog when the quota is used up), overlays, polls, Q&A sticker (answers pass the AI text check
 after the fact and a blocked one leaves the author's list; the author can share an answer to a new Story as an
 `answer` overlay holding the question and the text, never the answerer), likes, quick reactions (kept on the
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap, sounds: user-uploaded

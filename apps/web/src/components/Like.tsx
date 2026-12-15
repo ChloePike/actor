@@ -30,7 +30,7 @@ export function LikeButton({ path, liked: initialLiked, count: initialCount, siz
   return (
     <button type="button" className={played ? "post__action post__action--like is-played" : "post__action post__action--like"} aria-label={t(liked ? "post.unlike" : "post.like")} aria-pressed={liked} onClick={() => (setPlayed(true), like.mutate(!liked))}>
       <Icon name="heart" size={size} filled={liked} />
-      {count || showZero ? <span>{compactNumber(Math.max(0, count))}</span> : null}
+      {count || showZero ? <span key={played ? count : undefined} className="post__count">{compactNumber(Math.max(0, count))}</span> : null}
     </button>
   );
 }
