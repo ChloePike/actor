@@ -1,7 +1,7 @@
 import { ACCOUNT_SEARCH_FILTERS, GROWTH_PERIODS, type AccountCard, type AccountSearchFilter, type EpisodeSearchHit, type GrowthPeriod, type Page, type PostView, type RisingCharacterCard, type SeriesCard, type SeriesView, type TopicView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, EmptyState, NameLine, SearchField, Tabs } from "@app/ui";
+import { Avatar, Button, Chip, EmptyState, NameLine, SearchField, Skeleton, Tabs } from "@app/ui";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { FollowButton } from "../components/AccountRow.tsx";
@@ -112,6 +112,7 @@ function ForYou({ onMore }: { onMore: () => void }) {
   const t = useT();
   const topics = useApi<Page<TopicView>>(["explore", "topics", "top3"], "/explore/topics?limit=3");
   const chars = useApi<Page<RisingCharacterCard>>(["explore", "characters", "cards"], "/explore/characters/rising?limit=8&rings=1");
+  if (topics.isPending || chars.isPending) return <ForYouSkeleton />;
   return (
     <>
       <FeaturedExplore />
@@ -149,6 +150,32 @@ function ForYou({ onMore }: { onMore: () => void }) {
   );
 }
 
+/** Board SkExplore: topic rows, Character cards, then the post grid */
+function ForYouSkeleton() {
+  const head = <div className="explore-skel__head"><Skeleton width={90} height={16} /></div>;
+  return (
+    <div aria-hidden>
+      {head}
+      {["60%", "80%", "50%"].map((w) => (
+        <div key={w} className="explore-skel__topic"><Skeleton width={w} height={12} /><Skeleton width="30%" height={10} /></div>
+      ))}
+      {head}
+      <div className="char-cards" style={{ overflow: "hidden" }}>
+        {Array.from({ length: 5 }, (_, i) => (
+          <span key={i} className="char-card" style={{ height: 196, gap: 12 }}>
+            <Skeleton circle height={62} />
+            <Skeleton width={80} height={12} />
+            <Skeleton width={100} height={10} />
+            <span className="rail-skel__btn" style={{ width: "100%" }} />
+          </span>
+        ))}
+      </div>
+      {head}
+      <div className="post-grid">{Array.from({ length: 6 }, (_, i) => <span key={i} className="post-tile" />)}</div>
+    </div>
+  );
+}
+
 /** One ranking list: 0 posts, 1 Characters, 2 topics, 3 drama. */
 function Ranking({ which }: { which: number }) {
   if (which === 1) return <CharacterRankings />;
@@ -179,7 +206,7 @@ function RisingByPeriod() {
       <div className="explore-chips explore-chips--period">
         {GROWTH_PERIODS.map((p) => <Chip key={p} selected={period === p} onClick={() => setPeriod(p)}>{t(`explore.period.${p}`)}</Chip>)}
       </div>
-      <PagedList<RisingCharacterCard> key={path} queryKey={["explore", path]} path={path} skeleton={<ListSkeleton lines={3} />} empty={<Empty icon="people" title="explore.empty.characters" />}>
+      <PagedList<RisingCharacterCard> key={path} queryKey={["explore", path]} path={path} skeleton={<ListSkeleton rows={8} avatar={0} button rank />} empty={<Empty icon="people" title="explore.empty.characters" />}>
         {(a, i) => <AccountCardRow key={a.id} account={a} rank={i + 1} growth={a.growth} period={period} />}
       </PagedList>
     </>
@@ -269,7 +296,21 @@ function SearchResults({ q, tab, onTab }: { q: string; tab: number; onTab: (i: n
         {ACCOUNT_SEARCH_FILTERS.map((f) => <Chip key={f} selected={filter === f} onClick={() => setFilter(f)}>{t(`explore.filter.${f}`)}</Chip>)}
       </div>
     ) : null;
-  if (queries.some((x) => x.isPending)) return <>{chips}{tab === POSTS ? <PostSkeleton /> : <ListSkeleton avatar={tab === DRAMA ? 72 : tab === TOPICS ? 0 : undefined} />}</>;
+  if (queries.some((x) => x.isPending)) {
+    if (tab === POSTS) return <>{chips}<PostSkeleton /></>;
+    if (tab !== TOP) return <>{chips}<ListSkeleton avatar={tab === DRAMA ? 72 : tab === TOPICS ? 0 : 40} button={tab === PEOPLE || tab === CHARACTERS} /></>;
+    // Board SkSearch: two accounts, then posts
+    const head = <div className="explore-skel__head"><Skeleton width={90} height={16} /></div>;
+    return (
+      <div aria-hidden>
+        {head}
+        <ListSkeleton rows={2} avatar={40} button />
+        <div className="explore-sep" />
+        {head}
+        <PostSkeleton />
+      </div>
+    );
+  }
   const failed = queries.find((x) => x.error);
   if (failed) return <>{chips}<ErrorView error={failed.error} onRetry={() => void failed.refetch()} /></>;
   const accounts = wantPeople ? people.data?.items ?? [] : [];

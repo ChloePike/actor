@@ -12,7 +12,7 @@ import { useDebounced } from "../lib/debounce.ts";
 import { dateTime, useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 
-const KINDS: AdminContentKind[] = ["post", "story", "series"];
+const KINDS: AdminContentKind[] = ["post", "short", "story", "series"];
 const FILTERS = ["all", "nsfw", "removed"] as const;
 const DAY = 86_400_000;
 
@@ -41,7 +41,7 @@ function Search() {
   const set = (next: Record<string, string>) => setParams(Object.fromEntries(Object.entries({ kind, filter, q, ...next }).filter(([, v]) => v)), { replace: true });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["content"] });
   const nsfw = useMutation({ mutationFn: (r: AdminContentRow) => adminApi(`/content/${r.kind}/${r.id}/nsfw`, { method: "PUT", body: { nsfw: !r.nsfw } }), onSuccess: refresh });
-  const removal = useMutation({ mutationFn: (r: AdminContentRow) => adminApi(`/content/${r.kind}/${r.id}`, { method: "POST", body: { action: r.removed ? "restore" : "remove" } }), onSuccess: refresh });
+  const removal = useMutation({ mutationFn: (r: AdminContentRow) => adminApi(`/content/${r.kind === "short" ? "post" : r.kind}/${r.id}`, { method: "POST", body: { action: r.removed ? "restore" : "remove" } }), onSuccess: refresh });
   return (
     <>
       <div className="adm-toolbar">

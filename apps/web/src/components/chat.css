@@ -61,6 +61,20 @@
 .chat__notice { align-self: center; display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 4px 0 8px; font-size: 12px; line-height: 16px; color: var(--text-muted); text-align: center; }
 .chat__system { align-self: center; max-width: 80%; padding: 8px 0; font-size: 12px; line-height: 16px; color: var(--text-muted); text-align: center; }
 .chat__typing { font-size: 13px; line-height: 18px; color: var(--text-muted); }
+/* Board Motion "typing": three dots, 1.2s cycle, staggered .15s; kept under reduced motion */
+.chat__dots { display: inline-flex; gap: 3px; margin-inline-start: 6px; vertical-align: middle; }
+.chat__dots i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .3; animation: chat-dot 1.2s ease-in-out infinite; }
+.chat__dots i:nth-child(2) { animation-delay: .15s; }
+.chat__dots i:nth-child(3) { animation-delay: .3s; }
+@keyframes chat-dot { 0%, 60%, 100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
+/* Board Motion "send": the own new message rises in 200ms */
+.chat__line[data-sending] { animation: chat-rise var(--motion-base) var(--ease-out); }
+@keyframes chat-rise { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) {
+  .chat__dots i { animation-name: chat-dot-fade; }
+  .chat__line[data-sending] { animation: sui-fade var(--motion-fast) linear; }
+}
+@keyframes chat-dot-fade { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
 .chat__muted { color: var(--text-muted); }
 .chat__mine .chat__muted, .sui-bubble--mine .chat__muted { color: inherit; opacity: 0.7; }
 
@@ -112,7 +126,7 @@
 .chat__reply span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat__reply:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .chat__nsfw { display: block; overflow: hidden; border-radius: var(--radius-bubble); }
-.chat__skel { display: block; max-width: 70%; border-radius: var(--radius-bubble); background: var(--placeholder); }
+.chat__skel { display: block; flex: none; border-radius: var(--radius-bubble); background: var(--placeholder); }
 .chat__skel[data-mine] { align-self: flex-end; }
 .chat__announcement { flex: none; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 13px; line-height: 18px; white-space: pre-wrap; }
 .chat__request { flex: none; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); }

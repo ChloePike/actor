@@ -1,6 +1,6 @@
 import type { PostView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { NameLine } from "@app/ui";
+import { NameLine, Skeleton } from "@app/ui";
 
 export function Stat({ label, value, hint }: { label: string; value: React.ReactNode; hint?: React.ReactNode }) {
   return (
@@ -60,6 +60,34 @@ export function PostLine({ post }: { post: PostView }) {
       <div className="grow">
         <NameLine name={post.author.displayName} verified={post.author.verified} ai={post.author.kind === "character"} />
         <div className="muted" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{post.text}</div>
+      </div>
+    </div>
+  );
+}
+
+/** Boards SkBoost, SkDashboard: the post line (optional), four stat tiles, the bar chart, then label/value rows */
+export function StatsSkeleton({ post, rows = 0 }: { post?: boolean; rows?: number }) {
+  const t = useT();
+  const head = <div className="explore-skel__head"><Skeleton width={90} height={16} /></div>;
+  const pairs: [number, number][] = [[90, 70], [110, 60], [80, 80]];
+  return (
+    <div role="status" aria-label={t("common.loading")}>
+      <div aria-hidden>
+        {post ? (
+          <div className="row page-section" style={{ borderBottom: "1px solid var(--line)" }}>
+            <span className="stats-skel__thumb" />
+            <span className="grow stack" style={{ gap: 10 }}><Skeleton width="40%" height={12} /><Skeleton width="70%" height={10} /></span>
+          </div>
+        ) : null}
+        <div className="stat-grid">
+          {[0, 1, 2, 3].map((i) => <span key={i} className="stat stats-skel__tile"><Skeleton width="40%" height={10} /><Skeleton width="60%" height={16} /></span>)}
+        </div>
+        {head}
+        <div className="bars bars--week">{[55, 70, 62, 85, 74, 80, 90].map((h, i) => <span key={i} className="stats-skel__bar" style={{ height: `${h}%` }} />)}</div>
+        {rows ? head : null}
+        {pairs.slice(0, rows).map(([a, b], i) => (
+          <div key={i} className="stats-skel__pair"><Skeleton width={a} height={12} /><Skeleton width={b} height={12} /></div>
+        ))}
       </div>
     </div>
   );

@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { canAppeal, reasonKey, useDecisionLine, useDecisionTitle } from "../components/Decision.tsx";
-import { DailyBars, fillDays, Stat } from "../components/Growth.tsx";
+import { DailyBars, fillDays, Stat, StatsSkeleton } from "../components/Growth.tsx";
 import { SetCaption, SetGroup } from "../components/SettingsRows.tsx";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
 import { api, ApiError, setAccessToken } from "../lib/api.ts";
@@ -33,7 +33,7 @@ export function Analytics() {
       </div>
       <QueryView
         query={q}
-        skeleton={<ListSkeleton rows={4} lines={2} avatar={0} />}
+        skeleton={<StatsSkeleton rows={3} />}
         empty={(a) => (a.followers.total || a.topPosts.length || a.daily.length ? null : <Empty icon="trend" title="analytics.empty.title" text="analytics.empty.text" />)}
       >
         {(a) => (

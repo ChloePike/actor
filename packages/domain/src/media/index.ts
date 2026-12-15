@@ -130,9 +130,10 @@ export const postRef = (postId: string) => `post:${postId}`;
  * Post media, the same rules as chat media: each key must be the actor's own upload of the stated kind (a video
  * transcoded), not claimed by anything else and not blocked. Keys the post already holds are kept; keys it no longer
  * lists are released. A refusal undoes this call's claims. Unscanned images are queued for the image scan; a block
- * then takes the post down.
+ * then takes the post down. `untranscoded`: a video from the AI tool (`/gen-` key, an mp4 the provider made) may be
+ * claimed before its transcode is done (Shorts play the original file until then).
  */
-export async function claimForPost(ctx: Ctx, actorId: string, postId: string, items: Array<{ key: string; kind: "image" | "video" }>): Promise<void> {
+export async function claimForPost(ctx: Ctx, actorId: string, postId: string, items: Array<{ key: string; kind: "image" | "video" }>, opts: { untranscoded?: boolean } = {}): Promise<void> {
   const db = ctx.db.get("content");
   const ref = postRef(postId);
   const held = new Set((await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ?", ref)).map((m) => m.key));
@@ -145,7 +146,8 @@ export async function claimForPost(ctx: Ctx, actorId: string, postId: string, it
       added.map((key) =>
         stmt(
           db,
-          "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = ? AND ref IS NULL AND (moderation IS NULL OR moderation = 'ok') AND (kind <> 'video' OR hls_key IS NOT NULL)",
+          `UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = ? AND ref IS NULL AND (moderation IS NULL OR moderation = 'ok')
+            AND (kind <> 'video' OR hls_key IS NOT NULL ${opts.untranscoded ? "OR instr(key, '/gen-') > 0" : ""})`,
           ref,
           key,
           actorId,
@@ -163,6 +165,17 @@ export async function claimForPost(ctx: Ctx, actorId: string, postId: string, it
   if (!added.length) return;
   const unscanned = await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ? AND moderation IS NULL AND key IN (SELECT value FROM json_each(?))", ref, JSON.stringify(added));
   if (unscanned.length) await ctx.jobs.dispatchMany(unscanned.map((m) => ({ type: "moderation.scan" as const, subject: "media" as const, id: m.key })));
+}
+
+/** A video's size and length, and its playlist and poster once transcoded */
+export async function videoMeta(ctx: Ctx, key: string): Promise<{ hls: string | null; poster: string | null; width: number; height: number; durationMs: number | null } | null> {
+  const m = await one<{ hls_key: string | null; width: number | null; height: number | null; duration_ms: number | null }>(
+    ctx.db.get("content"),
+    "SELECT hls_key, width, height, duration_ms FROM media WHERE key = ? AND kind = 'video'",
+    key,
+  );
+  if (!m) return null;
+  return { hls: m.hls_key, poster: m.hls_key ? `${hlsPrefix(key)}/poster.jpg` : null, width: m.width ?? 0, height: m.height ?? 0, durationMs: m.duration_ms };
 }
 
 /** A transcoded video's playlist and size, for the post that carries it */

@@ -96,7 +96,18 @@ export function Membership() {
         <Chip selected={period === "year"} onClick={() => setPeriod("year")}>{saving > 0 ? t("membership.yearlySave", { n: saving }) : t("membership.yearly")}</Chip>
       </div>
       {cfg.isPending || catalog.isPending ? (
-        <ListSkeleton rows={2} lines={4} avatar={0} />
+        // Board SkSubscribe: two plan cards
+        <div aria-hidden>
+          {[0, 1].map((i) => (
+            <div key={i} className="plan-skel">
+              <Skeleton width={90} height={16} />
+              <Skeleton width={110} height={16} />
+              <Skeleton width="60%" height={10} />
+              <Skeleton width="70%" height={10} />
+              <Skeleton width="50%" height={10} />
+            </div>
+          ))}
+        </div>
       ) : cfg.error || catalog.error ? (
         <ErrorView error={cfg.error ?? catalog.error} onRetry={() => void (cfg.error ? cfg.refetch() : catalog.refetch())} />
       ) : (
@@ -258,7 +269,7 @@ export function PointsScreen() {
           {t("points.balance")}
           {prices && tab === 0 ? <> · <Points value={1} size={12} /> {t("points.worth", { price: money(prices.centsPerPoint, "USD") })}</> : null}
         </div>
-        {balance.isPending ? <Skeleton width={120} height={40} /> : <div className="points-head__value"><Points value={b?.balance ?? 0} size={34} /></div>}
+        {balance.isPending ? <span className="wallet-skel__amount" aria-hidden /> : <div className="points-head__value"><Points value={b?.balance ?? 0} size={34} /></div>}
         {b?.granted ? (
           <div className="points-head__grant">
             {t("points.grantSplit", { granted: b.granted.toLocaleString(), bought: (b.balance - b.granted).toLocaleString() })}
@@ -271,7 +282,7 @@ export function PointsScreen() {
       <Tabs items={[t("points.topup"), t("points.ledger")]} active={tab} onChange={(i) => setParams(i ? { tab: "ledger" } : {}, { replace: true })} />
       {tab === 0 ? (
         <>
-          <QueryView query={catalog} skeleton={<ListSkeleton rows={3} lines={1} avatar={0} />}>
+          <QueryView query={catalog} skeleton={<div aria-hidden>{[0, 1, 2].map((i) => <span key={i} className="pack-skel" />)}</div>}>
             {(c) => (
               <div role="radiogroup" aria-label={t("points.topup")}>
                 {c.packs.map((p) => {
@@ -340,6 +351,25 @@ export function PointsScreen() {
  * Wallet: withdrawable and held earnings of the viewer or, with ?account=, of a Character the viewer owns, payouts in
  * USDC/USDT to the viewer's payout address, and the payout history.
  */
+/** Board SkWallet: the balance, the withdraw button and the first record rows */
+function WalletSkeleton() {
+  const t = useT();
+  return (
+    <div role="status" aria-label={t("common.loading")}>
+      <div aria-hidden>
+        <div className="stack" style={{ padding: "22px 16px 12px" }}>
+          <Skeleton width={110} height={10} />
+          <span className="wallet-skel__amount" />
+        </div>
+        <div style={{ padding: "0 16px 12px" }}><span className="rail-skel__btn" style={{ display: "block", width: "auto", height: 40 }} /></div>
+        {([[90, 70], [110, 60], [80, 80], [100, 70], [70, 60]] as const).map(([a, b], i) => (
+          <div key={i} className="stats-skel__pair"><Skeleton width={a} height={12} /><Skeleton width={b} height={12} /></div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function Wallet() {
   const t = useT();
   const navigate = useNavigate();
@@ -368,7 +398,7 @@ export function Wallet() {
               {chars.map((c) => <Chip key={c.accountId} selected={account === c.accountId} onClick={() => setParams({ account: c.accountId }, { replace: true })}>{c.displayName}</Chip>)}
             </div>
           ) : null}
-          <QueryView query={payouts} skeleton={<ListSkeleton rows={3} lines={1} avatar={0} />}>
+          <QueryView query={payouts} skeleton={<WalletSkeleton />}>
             {(d) => (
               <>
                 <div className="page-section card stack" style={{ margin: 16 }}>

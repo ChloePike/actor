@@ -289,7 +289,7 @@ export async function follow(ctx: Ctx, accountId: string, seriesId: string, on: 
   }
 }
 
-/** Net new followers of the UTC day, for the studio stats periods (content/0035) */
+/** Net new followers of the UTC day, for the studio stats periods (content/0036) */
 function dailyFollows(ctx: Ctx, seriesId: string, n: number) {
   const db = ctx.db.get("content");
   return stmt(db, "INSERT INTO series_views_daily (series_id, day, views, follows) VALUES (?, ?, 0, ?) ON CONFLICT(series_id, day) DO UPDATE SET follows = follows + excluded.follows", seriesId, Math.floor(ctx.now / 86_400_000), n);

@@ -31,10 +31,10 @@
 .sui-search input{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--text);font:400 15px/22px var(--font-sans)}
 .sui-search input::placeholder{color:var(--text-muted);opacity:1}
 .sui-search:focus-within{outline:2px solid var(--text);outline-offset:2px}
-.sui-tabs{display:flex;border-bottom:1px solid var(--line)}
+.sui-tabs{display:flex;position:relative;border-bottom:1px solid var(--line)}
+.sui-tabs__bar{position:absolute;bottom:0;left:calc((var(--i) + .5) * 100% / var(--n) - 22px);width:44px;height:3px;border-radius:3px;background:var(--text);pointer-events:none;transition:left var(--motion-base,200ms) var(--ease-out,cubic-bezier(.2,.8,.2,1))}
 .sui-tab{flex:1;height:48px;padding:0 var(--space-2);position:relative;background:none;border:0;font-weight:500;font-size:15px;line-height:1;color:var(--text-muted);white-space:nowrap}
 .sui-tab--on{font-weight:700;color:var(--text)}
-.sui-tab--on::after{content:"";position:absolute;left:50%;bottom:0;width:44px;height:3px;margin-left:-22px;border-radius:3px;background:var(--text)}
 .sui-nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:6px 8px;border-top:1px solid var(--line);background:var(--bg)}
 .sui-nav :is(a,button){position:relative;height:46px;padding:0;background:none;border:0;color:var(--text-muted);display:flex;align-items:center;justify-content:center}
 .sui-nav :is(a,button)[aria-current],.sui-nav .sui-nav__compose{color:var(--text)}
@@ -99,12 +99,16 @@
 .sui-switch--on{justify-content:flex-start}
 .sui-switch__knob{transition:transform var(--motion-fast,120ms) var(--ease-out,cubic-bezier(.2,.8,.2,1)),background-color var(--motion-fast,120ms) linear}
 .sui-switch--on .sui-switch__knob{transform:translateX(18px)}
-@keyframes sui-tab-in{from{transform:scaleX(.3);opacity:0}to{transform:scaleX(1);opacity:1}}
-.sui-tab--on::after{animation:sui-tab-in var(--motion-base,200ms) var(--ease-out,cubic-bezier(.2,.8,.2,1))}
 @keyframes sui-sheet-in{from{transform:translateY(100%)}to{transform:translateY(0)}}
 .sui-sheet{animation:sui-sheet-in var(--motion-slow,320ms) var(--ease-out,cubic-bezier(.2,.8,.2,1))}
 @keyframes sui-dialog-in{from{opacity:0;transform:scale(.96)}to{opacity:1;transform:scale(1)}}
 .sui-dialog{animation:sui-dialog-in var(--motion-base,200ms) var(--ease-out,cubic-bezier(.2,.8,.2,1))}
+@keyframes sui-fade-out{to{opacity:0}}
+@keyframes sui-sheet-out{to{transform:translateY(100%)}}
+.sui-overlay--closing{pointer-events:none;animation:sui-fade-out 200ms linear forwards}
+.sui-overlay--closing>.sui-sheet{animation:sui-sheet-out 200ms var(--ease-in,cubic-bezier(.4,0,1,1)) forwards}
+.sui-overlay--center.sui-overlay--closing{animation-duration:var(--motion-fast,120ms)}
+.sui-overlay--closing>.sui-dialog{animation:sui-fade-out var(--motion-fast,120ms) linear forwards}
 .sui-nsfw__content{transition:filter var(--motion-slow,320ms) var(--ease-out,cubic-bezier(.2,.8,.2,1))}
 .sui-nsfw__cover{transition:opacity var(--motion-base,200ms) linear}
 @keyframes sui-rise{from{opacity:0;transform:translateY(16px) scale(.96)}to{opacity:1;transform:none}}
@@ -112,8 +116,12 @@
 @keyframes sui-fade{from{opacity:0}to{opacity:1}}
 .sui-enter-fade{animation:sui-fade var(--motion-base,200ms) linear}
 @keyframes sui-pop{0%{transform:scale(1)}40%{transform:scale(1.25)}100%{transform:scale(1)}}
+@keyframes sui-badge-in{0%{transform:scale(0)}60%{transform:scale(1.2)}100%{transform:scale(1)}}
+@keyframes sui-swap{from{opacity:0;transform:scale(.6)}}
+.sui-composer__send,.sui-composer__mic{animation:sui-swap var(--motion-fast,120ms) var(--ease-out,cubic-bezier(.2,.8,.2,1))}
+.sui-unread{animation:sui-badge-in var(--motion-base,200ms) var(--ease-pop,cubic-bezier(.34,1.56,.64,1))}
 .sui-pop{animation:sui-pop var(--motion-slow,320ms) var(--ease-pop,cubic-bezier(.34,1.56,.64,1))}
-@media (prefers-reduced-motion:reduce){.sui-btn,.sui-iconbtn,.sui-chip,.sui-switch__knob,.sui-composer__send,.sui-composer__add{transition-property:background-color,color,border-color}.sui-btn:active,.sui-iconbtn:active,.sui-chip:active{transform:none}.sui-sheet,.sui-dialog,.sui-enter-rise,.sui-pop,.sui-tab--on::after{animation-name:sui-fade;animation-duration:120ms}}
+@media (prefers-reduced-motion:reduce){.sui-btn,.sui-iconbtn,.sui-chip,.sui-switch__knob,.sui-composer__send,.sui-composer__add{transition-property:background-color,color,border-color}.sui-btn:active,.sui-iconbtn:active,.sui-chip:active{transform:none}.sui-sheet,.sui-dialog,.sui-enter-rise,.sui-pop,.sui-tabs__bar{transition:none}.sui-unread,.sui-composer__send,.sui-composer__mic{animation:sui-fade 120ms linear}.sui-overlay--closing,.sui-overlay--closing>.sui-sheet{animation:sui-fade-out 120ms linear forwards}}
 .sui-points{display:inline-flex;align-items:center;gap:.25em;white-space:nowrap;font-variant-numeric:tabular-nums;vertical-align:bottom}
 .sui-storybar{display:flex;gap:4px}
 .sui-storybar__seg{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.35);overflow:hidden}

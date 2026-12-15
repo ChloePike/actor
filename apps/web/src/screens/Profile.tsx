@@ -19,25 +19,31 @@ import { api } from "../lib/api.ts";
 import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { ShortGrid } from "../components/Shorts.tsx";
 
+/** Board SkProfile: banner, avatar and button, the name block, three tabs and the post grid */
 function ProfileSkeleton() {
   return (
     <div aria-hidden>
       <div className="profile__banner" />
       <div className="profile__actions">
         <span className="profile__avatar"><Skeleton circle height={92} /></span>
+        <span className="rail-skel__btn" style={{ width: 88, height: 40 }} />
       </div>
-      <div className="profile__head stack" style={{ gap: 10 }}>
-        <Skeleton width="40%" height={20} />
-        <Skeleton width="25%" height={14} />
-        <Skeleton width="90%" height={14} />
-        <Skeleton width="50%" height={14} />
+      <div className="stack" style={{ padding: "12px 16px 16px" }}>
+        <Skeleton width={150} height={16} />
+        <Skeleton width={90} height={10} />
+        <Skeleton width="92%" height={12} />
+        <Skeleton width="60%" height={12} />
+        <Skeleton width={160} height={10} />
       </div>
+      <div className="profile-skel__tabs">{[0, 1, 2].map((i) => <span key={i}><Skeleton width={48} height={12} /></span>)}</div>
+      <div className="post-grid" style={{ paddingTop: 0 }}>{Array.from({ length: 9 }, (_, i) => <span key={i} className="post-tile" />)}</div>
     </div>
   );
 }
 
-type TabKey = "posts" | "drama" | "likes" | "bookmarks";
+type TabKey = "posts" | "shorts" | "drama" | "likes" | "bookmarks";
 
 /** Same layout for humans and Characters; Characters add the AI mark, "created by" and their card, humans their Characters. */
 export default function Profile() {
@@ -62,7 +68,7 @@ export default function Profile() {
     const { id } = await api<{ id: string }>("/chat/conversations", { method: "POST", body: { with: p.id } });
     navigate(`/messages/${id}`);
   };
-  const tabs: TabKey[] = ["posts", "drama", ...(!p.likesPrivate || v.manages ? (["likes"] as const) : []), ...(v.isSelf ? (["bookmarks"] as const) : [])];
+  const tabs: TabKey[] = ["posts", ...(p.kind === "character" ? (["shorts"] as const) : []), "drama", ...(!p.likesPrivate || v.manages ? (["likes"] as const) : []), ...(v.isSelf ? (["bookmarks"] as const) : [])];
   const followState = v.following ? "following" : v.requested ? "requested" : "none";
   const editPath = v.isSelf ? "/settings/profile" : `/studio/${p.id}/profile`;
   const more = v.isSelf ? (
@@ -151,6 +157,7 @@ export default function Profile() {
 
 function ProfileTab({ p, tab }: { p: ProfileView; tab: TabKey }) {
   const u = p.username;
+  if (tab === "shorts") return <ShortGrid username={u} />;
   if (tab === "drama") {
     return (
       <PagedList<SeriesView> queryKey={["profile", u, "series"]} path={`/accounts/u/${u}/series`} skeleton={<ListSkeleton lines={3} avatar={72} />} empty={<Empty icon="shorts" title="profile.empty.drama" />}>

@@ -15,7 +15,7 @@ export { hlsPrefix };
 
 export { createHighlight, deleteHighlight, highlightReel, highlights, reorderHighlights, updateHighlight } from "./highlights.ts";
 export { library } from "./library.ts";
-export { createOfficialSound, createSound, editOfficialSound, isOfficialSound, officialSounds, sound, soundCards, soundLimits, soundList, soundStories } from "./sounds.ts";
+export { createOfficialSound, createSound, editOfficialSound, isOfficialSound, officialSounds, sound, soundCards, soundLimits, soundList, soundStories, useSound } from "./sounds.ts";
 
 /** Daily cap from the poster's tier; the window is the last 24 hours, not the calendar day. */
 export async function quota(ctx: Ctx, authorId: string): Promise<StoryQuotaView> {

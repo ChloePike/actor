@@ -42,6 +42,10 @@ const routes: RouteObject[] = [
         children: [
           { index: true, lazy: screen(() => import("../screens/Home.tsx")) },
           { path: "/drama", lazy: screen(() => import("../screens/Drama.tsx")) },
+          { path: "/shorts", lazy: screen(() => import("../screens/Shorts.tsx")) },
+          { path: "/shorts/make", lazy: named(() => import("../screens/Shorts.tsx"), "ShortsMake") },
+          { path: "/shorts/make/:id", lazy: named(() => import("../screens/Shorts.tsx"), "ShortsMakeJob") },
+          { path: "/shorts/:id", lazy: screen(() => import("../screens/Shorts.tsx")) },
           { path: "/drama/chart", lazy: named(() => import("../screens/Drama.tsx"), "DramaChart") },
           { path: "/s/:id/e/:idx", lazy: screen(() => import("../screens/Watch.tsx")) },
           {

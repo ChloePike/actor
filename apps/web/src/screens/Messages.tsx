@@ -50,7 +50,7 @@ function InboxList({ filter, emptyTitle, emptyText, active }: { filter: Conversa
     io.observe(el);
     return () => io.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-  if (q.isPending) return <ListSkeleton avatar={48} />;
+  if (q.isPending) return <ListSkeleton rows={7} avatar={48} />;
   if (q.error) return <ErrorView error={q.error} onRetry={() => void q.refetch()} />;
   const items = q.data.pages.flatMap((p) => p.items);
   if (!items.length) {

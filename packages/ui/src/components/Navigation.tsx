@@ -17,7 +17,7 @@ export function Tabs({ items, active = 0, onChange }: { items: string[]; active?
     (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
   };
   return (
-    <div className="sui-tabs" role="tablist" onKeyDown={onKey}>
+    <div className="sui-tabs" role="tablist" onKeyDown={onKey} style={{ "--i": active, "--n": items.length } as React.CSSProperties}>
       {items.map((it, i) => {
         const on = i === active;
         return (
@@ -26,6 +26,8 @@ export function Tabs({ items, active = 0, onChange }: { items: string[]; active?
           </button>
         );
       })}
+      {/* Board Motion "tabs": one underline that slides to the chosen tab; last child so arrow-key focus by index still works */}
+      {active >= 0 && active < items.length ? <span className="sui-tabs__bar" aria-hidden /> : null}
     </div>
   );
 }

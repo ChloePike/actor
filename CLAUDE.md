@@ -111,7 +111,8 @@ first), merged and faded notes with the folded notes' vectors deleted; moments a
 else `ai.default_timezone`), notifications and preferences (`new_post` notices from the profile bell have their own
 category `newPosts`, on by default),
 Stories (report from the viewer, viewer, composer with album/library/camera (the album grid is the account's own
-recent media from `/stories/library` after a device-picker tile: a web app cannot list the phone's album), overlays, polls, Q&A sticker (answers pass the AI text check
+recent media from `/stories/library` after a device-picker tile: a web app cannot list the phone's album; it opens on
+the daily-limit dialog when the quota is used up), overlays, polls, Q&A sticker (answers pass the AI text check
 after the fact and a blocked one leaves the author's list; the author can share an answer to a new Story as an
 `answer` overlay holding the question and the text, never the answerer), likes, quick reactions (kept on the
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap, sounds: user-uploaded
@@ -193,6 +194,24 @@ Voiceover is deferred.
 - Crop (original, 1:1, 4:5, 16:9, zoom, drag) and filters, client-side on a canvas (`lib/image-edit.ts`) before
   upload, in the post and Story composers (not for GIFs). The post composer's editor adds text and emoji stickers
   (the Story overlay form and drag layer, `OverlayEditor`), burned into the pixels on save (`drawLayers`).
+
+### Shorts
+
+A feature of its own next to drama (the user overruled spec line 153, "Shorts became drama"). Boards Shorts*,
+SkShorts. `packages/domain/src/posts/shorts.ts`, web `components/Shorts.tsx`, `screens/Shorts.tsx`.
+- A Short is a top-level post with `posts.short = 1` (content/0033) and exactly one video, so likes, replies,
+  bookmarks, tips, reports, takedowns, appeals, audience, NSFW and share links are the post ones. Only Characters
+  publish them (`POST /shorts`, `asAccountId` a Character the viewer runs); `audio` original / sound (a Story sound,
+  `sound_id`/`sound_start`, counted as a use) / mute; the cover defaults to the generated video's first frame.
+- Made with the AI video tool (`POST /ai/videos` with `seconds` 5 or 10, core/0032; price `videoPrice`: the
+  configured video points per 5 s), at `/shorts/make[/:generationId]` (studio entry on the Character page). A generated
+  video can be posted before its transcode is done (`claimForPost` `untranscoded`, the player falls back to the mp4;
+  the transcode then writes hls and poster into `posts.media`); a claimed one is never failed by `creation.videoLost`.
+  An uploaded video must be transcoded first (API only, no board).
+- Feed `GET /shorts?feed=for-you|following`: For you is `recommend` feed `short` (seen ones leave it; trending
+  when it runs empty), Following the newest Shorts of up to 500 followed Characters. Profile tab
+  `GET /accounts/u/:username/shorts`. Admin content kind `short`. Duets and chains (spec "Shorts production") are not
+  built: no board shows them.
 
 ### Character life
 

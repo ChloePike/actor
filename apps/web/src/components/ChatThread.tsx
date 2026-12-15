@@ -381,7 +381,7 @@ export function MessageList({
           <Fragment key={m.key}>
             {day}
             {m === firstPaid ? <div className="chat__system">{t("chat.paidStart", { n: m.charged ?? 0 })}</div> : null}
-            <div id={m.id ? `msg-${m.id}` : undefined} className="chat__line" data-mine={mine || undefined} data-group={(group && !mine) || undefined}>
+            <div id={m.id ? `msg-${m.id}` : undefined} className="chat__line" data-mine={mine || undefined} data-sending={m.status === "sending" || undefined} data-group={(group && !mine) || undefined}>
               {group && !mine ? (
                 <span className="chat__avatar">{lastOfRun ? <Avatar src={sender?.avatar} size={28} alt={sender?.displayName} /> : null}</span>
               ) : null}
@@ -409,7 +409,7 @@ export function MessageList({
           </Fragment>
         );
       })}
-      {typing ? <div className="chat__typing" aria-live="polite">{typing}</div> : null}
+      {typing ? <div className="chat__typing" aria-live="polite">{typing}<span className="chat__dots" aria-hidden><i /><i /><i /></span></div> : null}
       <div ref={bottom} />
       {menu ? (
         <Sheet label={t("chat.menu")} onClose={() => setMenu(null)}>
@@ -444,7 +444,7 @@ export function MessageList({
 }
 
 /** Loading thread (board SkChat): bubbles on both sides */
-const SKELETON_BUBBLES: Array<[mine: boolean, width: number, height: number]> = [[true, 220, 30], [false, 280, 46], [false, 160, 132], [true, 180, 30], [false, 240, 30], [true, 140, 30]];
+const SKELETON_BUBBLES: Array<[mine: boolean, width: string, height: number]> = [[true, "45%", 40], [false, "60%", 62], [false, "220px", 180], [true, "38%", 40], [false, "50%", 40], [true, "30%", 40]];
 export function ThreadSkeleton() {
   const t = useT();
   return (

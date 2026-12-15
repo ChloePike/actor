@@ -122,7 +122,8 @@ export const CreateOfficialCharacter = v.object({
 
 // ---------- Content ----------
 
-export const ADMIN_CONTENT_KINDS = ["post", "story", "series"] as const;
+/** "short": posts that are Shorts (staff remove and restore them as posts); "post" leaves them out */
+export const ADMIN_CONTENT_KINDS = ["post", "short", "story", "series"] as const;
 export type AdminContentKind = (typeof ADMIN_CONTENT_KINDS)[number];
 
 export const AdminContentQuery = v.object({

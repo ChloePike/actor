@@ -116,6 +116,16 @@ export async function forYou(ctx: Ctx, cursor: string | undefined, limit: number
   return { items: await posts.hydrate(ctx, items.map((i) => i.id)), next };
 }
 
+/** Shorts "For you". Anonymous viewers get the Shorts by trending score. */
+export async function shortsForYou(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+  const store = ctx.recommend?.store;
+  if (!ctx.viewer || !store) return posts.trendingShorts(ctx, cursor, limit);
+  const { items, next } = await serve(ctx, ctx.viewer.id, "short", cursor, limit);
+  // Seen Shorts leave the ranked list; with nothing new the feed shows the trending ones again instead of an empty box
+  if (!cursor && !items.length) return posts.trendingShorts(ctx, undefined, limit);
+  return { items: await posts.hydrate(ctx, items.map((i) => i.id)), next };
+}
+
 /** Drama "For you": one card per series. Anonymous viewers get the shelf order. */
 export async function dramaForYou(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<DramaFeedItem>> {
   if (!ctx.viewer || !ctx.recommend?.store) return drama.feed(ctx, cursor, limit);
@@ -199,10 +209,16 @@ async function chunked(ids: string[], f: (part: string[]) => Promise<Row[]>): Pr
 }
 
 /** Public, published and past the AI check (posts.PUBLIC_POSTS: no private authors, no blocked or muted ones) */
-const LIVE_POSTS = `${posts.PUBLIC_POSTS} AND p.ai_status IS NULL AND p.kind IN ('post', 'quote')`;
+const LIVE_POST_ROWS = `${posts.PUBLIC_POSTS} AND p.ai_status IS NULL AND p.kind IN ('post', 'quote')`;
 
-async function postSources(ctx: Ctx, viewerId: string, authors: string[], s: Settings): Promise<Sources> {
+/** Index hints of the post sources; the Shorts feed reads its own partial indexes */
+const POST_INDEX = { author: "posts_author", trending: "posts_trending" };
+const SHORT_INDEX = { author: "posts_author_shorts", trending: "posts_shorts_trending", recent: "posts_shorts_recent" };
+
+async function postSources(ctx: Ctx, viewerId: string, authors: string[], s: Settings, short: boolean): Promise<Sources> {
   const db = ctx.db.get("content");
+  const LIVE_POSTS = short ? `${LIVE_POST_ROWS} AND p.short = 1` : LIVE_POST_ROWS;
+  const idx = short ? SHORT_INDEX : POST_INDEX;
   const minId = idFloor(ctx.now - s.maxAgeMs);
   const [ex, pool, tags] = await Promise.all([graph.excludedAuthors(ctx), creator.poolAuthors(ctx, s.creatorAuthors), accounts.interests(ctx, viewerId)]);
   const creators = pool.slice(0, CHUNK);
@@ -210,7 +226,7 @@ async function postSources(ctx: Ctx, viewerId: string, authors: string[], s: Set
     authors.length
       ? many<Row>(
           db,
-          `SELECT ${POST_COLS} FROM posts p INDEXED BY posts_author
+          `SELECT ${POST_COLS} FROM posts p INDEXED BY ${idx.author}
             WHERE p.author_id IN (${placeholders(authors.length)}) AND p.kind <> 'reply' AND ${LIVE_POSTS} AND p.id > ?
             ORDER BY p.id DESC LIMIT 100`,
           ...authors,
@@ -218,15 +234,15 @@ async function postSources(ctx: Ctx, viewerId: string, authors: string[], s: Set
           minId,
         )
       : [],
-    many<Row>(db, `SELECT ${POST_COLS} FROM posts p INDEXED BY posts_trending WHERE ${LIVE_POSTS} ORDER BY p.score DESC, p.id DESC LIMIT ?`, ex, s.trendingK),
-    s.exploreCount > 0 ? many<Row>(db, `SELECT ${POST_COLS} FROM posts p WHERE p.id > ? AND ${LIVE_POSTS} ORDER BY p.id DESC LIMIT ?`, minId, ex, FRESH_POOL) : [],
+    many<Row>(db, `SELECT ${POST_COLS} FROM posts p INDEXED BY ${idx.trending} WHERE ${LIVE_POSTS} ORDER BY p.score DESC, p.id DESC LIMIT ?`, ex, s.trendingK),
+    s.exploreCount > 0 ? many<Row>(db, `SELECT ${POST_COLS} FROM posts p ${short ? `INDEXED BY ${SHORT_INDEX.recent}` : ""} WHERE p.id > ? AND ${LIVE_POSTS} ORDER BY p.id DESC LIMIT ?`, minId, ex, FRESH_POOL) : [],
     s.promotedEvery > 0
       ? many<Row>(db, `SELECT ${POST_COLS} FROM posts p INDEXED BY posts_boosted WHERE p.boost_until > ? AND ${LIVE_POSTS} ORDER BY p.boost_until DESC LIMIT ?`, ctx.now, ex, PROMOTED_POOL)
       : [],
     creators.length
       ? many<Row>(
           db,
-          `SELECT ${POST_COLS} FROM posts p INDEXED BY posts_author
+          `SELECT ${POST_COLS} FROM posts p INDEXED BY ${idx.author}
             WHERE p.author_id IN (${placeholders(creators.length)}) AND p.kind <> 'reply' AND ${LIVE_POSTS} AND p.id > ?
             ORDER BY p.id DESC LIMIT ?`,
           ...creators,
@@ -281,7 +297,11 @@ async function seriesSources(ctx: Ctx, authors: string[], s: Settings): Promise<
   };
 }
 
-const PREFIX: Record<Feed, string> = { post: "p:", series: "s:" };
+// Shorts are posts: the same vector ids, told apart by the metadata kind
+const PREFIX: Record<Feed, string> = { post: "p:", series: "s:", short: "p:" };
+
+/** What is embedded: posts (Shorts among them, kind "short" in the metadata) and series */
+type IndexedFeed = Exclude<Feed, "short">;
 
 /** Vector id of a post or series in the recommendation index */
 export function vectorId(feed: Feed, id: string): string {
@@ -326,7 +346,7 @@ export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile:
   const prefs = await viewerPrefs(ctx, viewerId);
   const vectors = ctx.recommend?.vectors;
   const authors = profile.affinity.filter((a) => a.score > 0).slice(0, s.affinityAuthors).map((a) => a.id);
-  const filter: VectorFilter = { kind: feed, ...(prefs.nsfw ? {} : { nsfw: false }), ...(feed === "post" ? { created_at: { $gte: Math.floor((ctx.now - s.maxAgeMs) / 1000) } } : {}) };
+  const filter: VectorFilter = { kind: feed, ...(prefs.nsfw ? {} : { nsfw: false }), ...(feed !== "series" ? { created_at: { $gte: Math.floor((ctx.now - s.maxAgeMs) / 1000) } } : {}) };
   // A failing index costs the vector sources only; the rest of the feed still ranks.
   const near = (v: number[] | null) =>
     vectors && v
@@ -335,7 +355,7 @@ export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile:
           return [];
         })
       : Promise.resolve([]);
-  const [src, hits, avoidHits] = await Promise.all([feed === "post" ? postSources(ctx, viewerId, authors, s) : seriesSources(ctx, authors, s), near(profile.interest), near(profile.avoid)]);
+  const [src, hits, avoidHits] = await Promise.all([feed === "series" ? seriesSources(ctx, authors, s) : postSources(ctx, viewerId, authors, s, feed === "short"), near(profile.interest), near(profile.avoid)]);
 
   const rows = new Map<string, Row>();
   const sources = new Map<string, Set<Source>>();
@@ -422,15 +442,19 @@ function shuffle<T>(xs: T[]): T[] {
  * recommend.index: embed a published post or live series and upsert its vector, or drop the vector when it is no
  * longer eligible (removed, taken down, unpublished, edited to empty). Being idempotent, it doubles as the deletion job.
  */
-export async function indexItem(ctx: Ctx, subject: Feed, id: string): Promise<void> {
+export async function indexItem(ctx: Ctx, subject: IndexedFeed, id: string): Promise<void> {
   const vectors = ctx.recommend?.vectors;
   if (!vectors) return;
   const vid = vectorId(subject, id);
   const db = ctx.db.get("content");
   const row =
     subject === "post"
-      ? await one<{ author_id: string; text: string; nsfw: number; created_at: number }>(db, "SELECT author_id, text, nsfw, created_at FROM posts WHERE id = ? AND status = 'published' AND visibility = 'public' AND ai_status IS NULL AND kind IN ('post', 'quote')", id)
-      : await one<{ author_id: string; text: string; nsfw: number; created_at: number }>(
+      ? await one<{ author_id: string; text: string; nsfw: number; created_at: number; short: number }>(
+          db,
+          "SELECT author_id, text, nsfw, created_at, short FROM posts WHERE id = ? AND status = 'published' AND visibility = 'public' AND ai_status IS NULL AND kind IN ('post', 'quote')",
+          id,
+        )
+      : await one<{ author_id: string; text: string; nsfw: number; created_at: number; short?: number }>(
           db,
           "SELECT lead_id AS author_id, title || char(10) || synopsis AS text, nsfw, created_at FROM series WHERE id = ? AND status IN ('ongoing', 'completed')",
           id,
@@ -444,14 +468,14 @@ export async function indexItem(ctx: Ctx, subject: Feed, id: string): Promise<vo
   if (!model?.embed) return;
   const [values] = await model.embed([text], "recommend");
   if (!values) return;
-  await vectors.upsert([{ id: vid, values, metadata: { kind: subject, nsfw: !!row.nsfw, author: row.author_id, created_at: Math.floor(row.created_at / 1000), lang: languageOf(text) } }]);
+  await vectors.upsert([{ id: vid, values, metadata: { kind: row.short ? "short" : subject, nsfw: !!row.nsfw, author: row.author_id, created_at: Math.floor(row.created_at / 1000), lang: languageOf(text) } }]);
 }
 
 /**
  * Backfill: queue recommend.index for one page of published posts (or live series) after the cursor, oldest first.
  * The admin console calls it until `next` is null, once after the index is created.
  */
-export async function reindexPage(ctx: Ctx, subject: Feed, cursor: string | undefined, limit: number): Promise<{ queued: number; next: string | null }> {
+export async function reindexPage(ctx: Ctx, subject: IndexedFeed, cursor: string | undefined, limit: number): Promise<{ queued: number; next: string | null }> {
   const after = decodeCursor(cursor)?.[0] ?? "";
   const rows = await many<{ id: string }>(
     ctx.db.get("content"),

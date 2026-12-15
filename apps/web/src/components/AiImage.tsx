@@ -215,7 +215,7 @@ function SourceField({ value, label, onChange }: { value: AiSourceView | null; l
                 <PagedList<AiSourceView>
                   queryKey={["ai", "sources"]}
                   path="/ai/sources"
-                  skeleton={[0, 1, 2, 3, 4, 5].map((i) => <span key={`s${i}`} className="ai-library__item"><Skeleton height={120} /></span>)}
+                  skeleton={Array.from({ length: 9 }, (_, i) => <span key={`s${i}`} className="ai-library__item" aria-hidden />)}
                   empty={<div style={{ gridColumn: "1 / -1" }}><Empty icon="images" title="ai.source.empty" text="ai.source.emptyText" /></div>}
                 >
                   {(s) => (
@@ -378,7 +378,9 @@ function AiLibrary({ targets, maxPost, onUse }: { targets: AiTarget[]; maxPost: 
       <div className="page-section" style={{ paddingBottom: 8 }}>
         <SearchField placeholder={t("ai.librarySearch")} value={q} onChange={setQ} />
       </div>
-      {chars.data?.items.length ? (
+      {chars.isPending ? (
+        <div className="row ai-scroll" aria-hidden>{[0, 1, 2, 3, 4].map((i) => <span key={i} className="chip-skel" />)}</div>
+      ) : chars.data?.items.length ? (
         <div className="row ai-scroll">
           <Chip selected={!character} onClick={() => setCharacter(null)}>{t("ai.libraryAll")}</Chip>
           {chars.data.items.map(({ account: c }) => <Chip key={c.id} selected={character === c.id} onClick={() => setCharacter(c.id)}>{c.displayName}</Chip>)}
@@ -389,7 +391,7 @@ function AiLibrary({ targets, maxPost, onUse }: { targets: AiTarget[]; maxPost: 
         <PagedList<AiGenerationView>
           queryKey={["ai", "library", character, q.trim()]}
           path={`/ai/library${params.toString() ? `?${params}` : ""}`}
-          skeleton={[0, 1, 2, 3, 4, 5].map((i) => <span key={`s${i}`} className="ai-library__item"><Skeleton height={120} /></span>)}
+          skeleton={Array.from({ length: 9 }, (_, i) => <span key={`s${i}`} className="ai-library__item" aria-hidden />)}
           empty={<div style={{ gridColumn: "1 / -1" }}><Empty icon="sparkle" title="ai.libraryEmpty" text="ai.libraryEmptyText" /></div>}
         >
           {(g) => (

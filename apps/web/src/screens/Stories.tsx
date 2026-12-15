@@ -36,9 +36,18 @@ export function StoriesViewer() {
   const close = useCallback(() => (location.key === "default" ? navigate("/") : navigate(-1)), [location.key, navigate]);
   const step = (d: 1 | -1) => {
     const next = order[order.indexOf(username) + d];
-    if (next && order.includes(username)) navigate(`/stories/${next}`, { replace: true });
+    if (next && order.includes(username)) navigate(`/stories/${next}`, { replace: true, state: { dir: d } });
     else if (d === 1) close();
   };
+  // Board Motion "story": the next person's reel slides in from the side it came from in 200ms (a fade under reduced motion)
+  const dir = (location.state as { dir?: 1 | -1 } | null)?.dir;
+  useEffect(() => {
+    const box = document.querySelector<HTMLElement>(".story__box");
+    if (!dir || !box?.animate) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const rtl = getComputedStyle(box).direction === "rtl" ? -1 : 1;
+    box.animate(still ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: `translateX(${dir * rtl * 100}%)` }, { transform: "none" }], { duration: still ? 120 : 200, easing: "cubic-bezier(.2,.8,.2,1)" });
+  }, [username]);
 
   return (
     <StoryStage onClose={close}>

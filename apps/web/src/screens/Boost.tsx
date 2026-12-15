@@ -5,7 +5,7 @@ import { Button, Dialog, Icon, MenuRow, Points, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { DailyBars, fillDays, PostLine, Stat } from "../components/Growth.tsx";
+import { DailyBars, fillDays, PostLine, Stat, StatsSkeleton } from "../components/Growth.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { Empty, ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
 import { api } from "../lib/api.ts";
@@ -58,12 +58,14 @@ function BoostForm({ post, settings }: { post: PostDetailView; settings: PublicC
   });
   if (post.nsfw || post.visibility !== "public" || post.replyTo) {
     return (
-      <>
+      <div className="boost-form">
         <PostLine post={post} />
-        <Empty icon="failed" title="boost.rejected.title" text={post.nsfw ? "boost.rejected.nsfw" : "boost.rejected.text"}>
-          <Button variant="secondary" onClick={() => navigate(`/u/${post.author.username}`)}>{t("boost.rejected.pick")}</Button>
-        </Empty>
-      </>
+        <div className="boost-state">
+          <Empty icon="failed" title="boost.rejected.title" text={post.nsfw ? "boost.rejected.nsfw" : "boost.rejected.text"}>
+            <Button variant="secondary" onClick={() => navigate(`/u/${post.author.username}`)}>{t("boost.rejected.pick")}</Button>
+          </Empty>
+        </div>
+      </div>
     );
   }
   const have = balance.data?.balance ?? 0;
@@ -126,7 +128,7 @@ export function BoostDetail() {
   return (
     <>
       <PageHeader back title={t("boost.title")} />
-      <QueryView query={q} skeleton={<ListSkeleton rows={4} lines={2} avatar={0} />}>
+      <QueryView query={q} skeleton={<StatsSkeleton post />}>
         {(b) => <BoostResults boost={b} />}
       </QueryView>
     </>
@@ -156,14 +158,18 @@ function BoostResults({ boost: b }: { boost: BoostView }) {
   const head = b.post ? <PostLine post={b.post} /> : <div className="page-section muted">{t("boost.postGone")}</div>;
   return (
     <>
-      {!active ? head : null}
-      {/* Board BoostDone: the summary replaces the live numbers */}
+      {/* Board BoostDone: the summary replaces the live numbers, centred below the post */}
       {!active ? (
-        <Empty title="boost.done.title">
-          <span className="muted">{t(`boost.done.text.${b.goal}`, { points: b.spent.toLocaleString(), impressions: compactNumber(b.served), n: b.results[b.goal].toLocaleString() })}</span>
-          {b.post ? <Button onClick={() => navigate(`/p/${b.postId}/boost`)}>{t("boost.again")}</Button> : null}
-          {b.post ? <Button variant="secondary" onClick={() => navigate(`/analytics?account=${b.post!.author.id}`)}>{t("boost.dashboard")}</Button> : null}
-        </Empty>
+        <div className="boost-form">
+          {head}
+          <div className="boost-state">
+            <Empty title="boost.done.title">
+              <span className="muted">{t(`boost.done.text.${b.goal}`, { points: b.spent.toLocaleString(), impressions: compactNumber(b.served), n: b.results[b.goal].toLocaleString() })}</span>
+              {b.post ? <Button onClick={() => navigate(`/p/${b.postId}/boost`)}>{t("boost.again")}</Button> : null}
+              {b.post ? <Button variant="secondary" onClick={() => navigate(`/analytics?account=${b.post!.author.id}`)}>{t("boost.dashboard")}</Button> : null}
+            </Empty>
+          </div>
+        </div>
       ) : (
         <div className="boost-form">
           {head}

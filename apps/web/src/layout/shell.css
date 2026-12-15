@@ -57,4 +57,6 @@
 .shell[data-split] .shell__main { flex: 1 1 auto; max-width: none; border-inline: 0; }
 .shell[data-split] .shell__rail { display: none; }
 .shell[data-full] .shell__main { padding-bottom: 0; }
+.shell[data-stage] .shell__main { flex: 1 1 auto; max-width: none; border-inline: 0; padding-bottom: 0; }
+.shell[data-stage] .shell__rail, .shell[data-stage] .shell__bottom { display: none; }
 .shell[data-full] .shell__bottom { display: none; }

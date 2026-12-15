@@ -57,7 +57,7 @@ function target(key: string): { sql: string; id: string } {
 function flush(db: D1Database, r: { post_id: string } & Record<Field, number>): D1PreparedStatement[] {
   if (r.post_id.startsWith(EPISODE)) {
     const id = r.post_id.slice(EPISODE.length);
-    // The reposts field of an episode key counts starts (content/0035); views count plays to the end.
+    // The reposts field of an episode key counts starts (content/0036); views count plays to the end.
     const out = [db.prepare("UPDATE episodes SET likes = MAX(likes + ?, 0), comments = MAX(comments + ?, 0), views = MAX(views + ?, 0), starts = starts + MAX(?, 0) WHERE id = ?").bind(r.likes, r.replies, r.views, r.reposts, id)];
     // Plays also count for the series: its total and the day's row (weekly chart, content/0030; studio stats)
     if (r.views > 0) out.push(db.prepare("UPDATE series SET views = views + ? WHERE id = (SELECT series_id FROM episodes WHERE id = ?)").bind(r.views, id));

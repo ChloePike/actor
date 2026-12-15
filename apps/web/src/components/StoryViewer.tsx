@@ -50,15 +50,14 @@ export function StoryStage({ onClose, children }: { onClose: () => void; childre
   );
 }
 
+/** Board SkStory: four empty segments, avatar and name, the reply bar; white tints because the box stays dark */
 export function StorySkeleton() {
   const t = useT();
   return (
     <div className="story__chrome" role="status" aria-label={t("common.loading")}>
-      <div className="story__progress"><Skeleton height={3} /></div>
-      <div className="story__head">
-        <Skeleton circle height={32} />
-        <Skeleton width={120} height={12} />
-      </div>
+      <div className="story__progress story-skel__bars" aria-hidden>{[0, 1, 2, 3].map((i) => <span key={i} />)}</div>
+      <div className="story-skel__head" aria-hidden><span /><span /></div>
+      <div className="story-skel__reply" aria-hidden />
     </div>
   );
 }
@@ -282,7 +281,7 @@ export function StoryViewer({
         {/* Board StoryOwn: one's own Story has the manage menu up here as well */}
         <span style={{ marginInlineStart: story.sound ? undefined : "auto" }}>
           {reel.canManage ? (
-            <IconButton variant="plain" icon="more" label={t("stories.manage")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
+            <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
           ) : (
             <IconButton variant="plain" icon="more" label={t("report.action")} aria-haspopup="dialog" onClick={() => setReporting(true)} />
           )}
@@ -312,7 +311,7 @@ export function StoryViewer({
           ) : null}
           <IconButton variant="plain" icon="share" label={t("post.share")} onClick={() => shareLink(`/stories/${account.username}`)} />
           {/* Same menu as the header's button; a different name keeps the two apart for assistive tech */}
-          <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
+          <IconButton variant="plain" icon="more" label={t("stories.manage")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
         </div>
       ) : (
         <ReplyBar

@@ -487,7 +487,7 @@ export class UserHub extends DurableObject<RealtimeEnv> {
   /** A page of the cached "For you" list, or the profile to rank a new one (with the follow timeline for the home feed). */
   recommendRead(feed: Feed, req: ReadRequest): ReadResult {
     const r = this.rec.read(feed, req);
-    if ("miss" in r && feed === "post") {
+    if ("miss" in r && feed !== "series") {
       const rows = this.sql.exec("SELECT post_id, author_id FROM timeline WHERE created_at >= ? ORDER BY created_at DESC LIMIT 200", req.since).toArray();
       r.miss.followed = rows.map((t) => ({ id: t.post_id as string, authorId: t.author_id as string }));
     }

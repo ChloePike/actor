@@ -237,6 +237,8 @@ export interface PostView {
   quote: QuotedPostView | null;
   /** Post page replies (`?thread=1`): the first replies to this reply; counts.replies says whether there are more */
   thread?: PostView[];
+  /** Set on a Short (media holds its one video) */
+  short?: ShortInfo;
 }
 
 export type QuotedPostView =
@@ -410,3 +412,49 @@ export interface StoryQuotaView {
   used: number;
   ttlHours: number;
 }
+
+// ---------- Shorts ----------
+
+/** What plays with a Short: the video's own track, a sound instead (the video muted), or nothing */
+export const SHORT_AUDIO = ["original", "sound", "mute"] as const;
+export type ShortAudio = (typeof SHORT_AUDIO)[number];
+export const SHORT_CAPTION_MAX = 150;
+
+/**
+ * POST /shorts: publish a Short as a Character the viewer runs (only Characters have Shorts). `videoKey` is the
+ * viewer's own video: one from the AI video tool (usable before it is transcoded) or an upload transcoded through
+ * /me/uploads/complete. `coverKey`: one of the viewer's scanned pictures; without it the picture a generated video
+ * started from, else the transcoded poster.
+ */
+export const CreateShort = v.object({
+  asAccountId: v.string(),
+  videoKey: v.string(),
+  coverKey: v.optional(v.string()),
+  text: v.pipe(v.string(), v.maxLength(SHORT_CAPTION_MAX)),
+  nsfw: v.optional(v.boolean(), false),
+  visibility: v.optional(v.picklist(POST_VISIBILITIES), "public"),
+  audio: v.picklist(SHORT_AUDIO),
+  /** Required with audio "sound" */
+  sound: v.optional(v.object({ id: v.string(), startMs: v.pipe(v.number(), v.integer(), v.minValue(0)) })),
+  scheduledAt: v.optional(v.pipe(v.string(), v.isoTimestamp())),
+});
+
+export interface ShortInfo {
+  audio: ShortAudio;
+  /** With audio "sound"; null once staff took the sound down (then nothing plays) */
+  sound: StorySoundView | null;
+  cover: string | null;
+  /** The viewer follows the author */
+  following: boolean;
+}
+
+/** An item of GET /shorts and of the profile Shorts tab */
+export interface ShortView extends PostView {
+  short: ShortInfo;
+  /** The author is in the creator program and the viewer does not run it */
+  tippable: boolean;
+}
+
+export const SHORT_FEEDS = ["for-you", "following"] as const;
+/** GET /shorts?feed=: "for-you" ranked per viewer (trending when signed out), "following" the followed Characters' newest */
+export const ShortsQuery = v.object({ feed: v.optional(v.picklist(SHORT_FEEDS), "for-you"), cursor: v.optional(v.string()) });

@@ -35,22 +35,22 @@ function useSave(id: string, onDone?: () => void) {
   });
 }
 
+/** Board SkCharSettings: the Character head, then two groups of label/value rows */
 function SettingsSkeleton() {
+  const row = (w: number, i: number) => (
+    <div key={i} className="charset-skel__row"><Skeleton width={w} height={12} /><span className="grow" /><Skeleton width={48} height={10} /></div>
+  );
   return (
     <div aria-hidden>
-      <div className="set-head">
+      <div className="row" style={{ padding: "12px 16px" }}>
         <Skeleton circle height={52} />
-        <div className="grow stack" style={{ gap: 6 }}><Skeleton width="45%" height={12} /><Skeleton width="60%" height={10} /></div>
-        <Skeleton width={72} height={32} />
+        <div className="grow stack" style={{ gap: 10 }}><Skeleton width="35%" height={12} /><Skeleton width="45%" height={10} /></div>
+        <span className="rail-skel__btn" style={{ width: 88 }} />
       </div>
       <div className="set-sep" />
-      {[50, 40, 30, 45, 35, 40, 30].map((w, i) => (
-        <div key={i} className="set-row" style={{ cursor: "default" }}>
-          <Skeleton circle height={36} />
-          <span className="grow"><Skeleton width={`${w}%`} height={12} /></span>
-          <Skeleton width={40} height={10} />
-        </div>
-      ))}
+      {[90, 110, 60, 80, 70].map(row)}
+      <div className="set-sep" />
+      {[100, 80, 120, 80, 140, 80].map(row)}
     </div>
   );
 }
@@ -111,6 +111,7 @@ export function CharacterSettingsIndex() {
                   <MenuLink icon="profile" label={t("character.settings.profile")} onClick={() => navigate(`/studio/${id}/profile`)} />
                   <MenuLink icon="images" label={t("character.appearanceLock")} value={s.refImages.length || s.styleLock ? t("character.appearanceLock.on") : undefined} onClick={() => navigate(`/studio/${id}/appearance`)} />
                   <MenuLink icon="bookmark" label={t("assets.title")} onClick={() => navigate(`/studio/${id}/assets`)} />
+                  <MenuLink icon="video" label={t("shorts.make.title")} onClick={() => navigate(`/shorts/make?as=${id}`)} />
                   {queue}
                   <MenuLink icon="trend" label={t("character.analytics")} onClick={() => navigate(`/studio/${id}/analytics`)} />
                   {s.isOwner ? <CharacterEarnings id={id} /> : null}

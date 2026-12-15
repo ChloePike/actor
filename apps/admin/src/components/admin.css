@@ -49,9 +49,13 @@
 .adm-card { border-bottom: 1px solid var(--line); padding: 16px 24px; display: flex; gap: 16px; }
 .adm-card__media { width: 96px; height: 96px; flex: none; border-radius: 10px; background: var(--placeholder) center / cover; }
 .adm-card__text { white-space: pre-wrap; overflow-wrap: anywhere; }
-.adm-skel-table { padding: 0 24px; }
-.adm-skel-head { height: 40px; display: flex; align-items: center; border-bottom: 1px solid var(--line); }
-.adm-skel-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); align-items: center; gap: 12px; min-height: 56px; border-bottom: 1px solid var(--line); }
+.adm-skel-head { height: 40px; border-bottom: 1px solid var(--line); }
+.adm-skel-row { display: grid; align-items: center; gap: 12px; padding: 0 24px; min-height: 56px; border-bottom: 1px solid var(--line); }
+.adm-skel-stat { display: flex; flex-direction: column; gap: 12px; height: 90px; padding: 14px; }
+.adm-skel-split { display: grid; grid-template-columns: 1fr 1fr; }
+.adm-skel-split > div + div { border-inline-start: 1px solid var(--line); }
+.adm-skel-title { padding: 24px 24px 4px; }
+.adm-skel-pair { display: flex; justify-content: space-between; padding: 10px 24px; }
 .adm-form { display: flex; flex-direction: column; gap: 14px; padding: 0 20px; }
 .adm-check { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .adm-switches { display: flex; flex-direction: column; }
