@@ -2,7 +2,7 @@
  * Drama: a series belongs to one lead Character (plus supporting cast). Episodes are not generated here:
  * the external studio, authorized via OIDC (scope drama:write), delivers them through ingestEpisode.
  */
-import type { AccountSummary, DramaCadence, DramaFeedItem, EpisodeCommentTarget, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesView } from "@app/contracts";
+import type { AccountSummary, AdminSeriesView, DramaCadence, DramaFeedItem, DramaPricing, EpisodeCommentTarget, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesStatus, SeriesView, StudioSeries } from "@app/contracts";
 import { AppError, commentCounterKey, decodeCursor, encodeCursor, episodeCounterKey, episodeSourcePrefix, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -12,7 +12,7 @@ import type { Ctx } from "../context.ts";
 import * as graph from "../graph/index.ts";
 import * as moderation from "../moderation/index.ts";
 
-export type Pricing = { mode: "free" } | { mode: "per_episode"; freeEpisodes: number; pricePerEpisode: number } | { mode: "series_only"; seriesPrice: number };
+export type Pricing = DramaPricing;
 
 export async function upsertSeries(
   ctx: Ctx,
@@ -86,13 +86,27 @@ export function priceOf(pricing: Pricing, episodeIdx: number): { locked: boolean
   return { locked: true, price: pricing.seriesPrice, wholeSeries: true };
 }
 
+/**
+ * "Free for tippers": a viewer who has ever tipped the series owner or its lead Character watches without unlocking.
+ * There is no time window, since a tip is never refunded.
+ */
+async function tippersFree(ctx: Ctx, viewerId: string | undefined, rows: Array<{ pricing: Pricing; owner_id: string; lead_id: string }>): Promise<boolean[]> {
+  const wants = rows.map((r) => !!viewerId && r.pricing.mode !== "free" && !!r.pricing.freeForTippers);
+  if (!viewerId || !wants.some(Boolean)) return wants.map(() => false);
+  const tipped = await commerce.tippedAmong(ctx, viewerId, rows.filter((_, i) => wants[i]).flatMap((r) => [r.owner_id, r.lead_id]));
+  return rows.map((r, i) => wants[i]! && (tipped.has(r.owner_id) || tipped.has(r.lead_id)));
+}
+
 /** Unlocks are permanent until a takedown refunds them; only published episodes of a visible series can be bought. */
 export async function unlock(ctx: Ctx, accountId: string, seriesId: string, episodeIdx: number): Promise<void> {
   const db = ctx.db.get("content");
-  const s = await one<{ pricing: string; owner_id: string }>(db, "SELECT pricing, owner_id FROM series WHERE id = ? AND status IN ('ongoing', 'completed')", seriesId);
+  const s = await one<{ pricing: string; owner_id: string; lead_id: string }>(db, "SELECT pricing, owner_id, lead_id FROM series WHERE id = ? AND status IN ('ongoing', 'completed')", seriesId);
   if (!s) throw new AppError("not_found");
-  const p = priceOf(JSON.parse(s.pricing) as Pricing, episodeIdx);
+  const pricing = JSON.parse(s.pricing) as Pricing;
+  const p = priceOf(pricing, episodeIdx);
   if (!p.locked) return;
+  const [free] = await tippersFree(ctx, accountId, [{ pricing, owner_id: s.owner_id, lead_id: s.lead_id }]);
+  if (free) return;
   if (!p.wholeSeries && !(await one(db, "SELECT 1 FROM episodes WHERE series_id = ? AND idx = ? AND status = 'published'", seriesId, episodeIdx))) throw new AppError("not_found");
   const idx = p.wholeSeries ? 0 : episodeIdx;
   if (await commerce.hasUnlocked(ctx, accountId, seriesId, idx)) return;
@@ -107,6 +121,87 @@ export async function takeDown(ctx: Ctx, actorId: string, seriesId: string): Pro
   if (s.owner_id !== actorId) throw new AppError("forbidden");
   await run(db, "UPDATE series SET status = 'removed', updated_at = ? WHERE id = ?", ctx.now, seriesId);
   await ctx.jobs.dispatch({ type: "drama.refund", seriesId, episodeIdx: null });
+}
+
+/** Studio pricing and cadence of an existing series. Only its owner may change them; paid pricing needs the creator program. */
+export async function updateSettings(ctx: Ctx, actorId: string, seriesId: string, patch: { pricing?: Pricing; cadence?: DramaCadence | null }): Promise<void> {
+  const db = ctx.db.get("content");
+  const s = await one<{ owner_id: string }>(db, "SELECT owner_id FROM series WHERE id = ? AND status <> 'removed'", seriesId);
+  if (!s) throw new AppError("not_found");
+  if (s.owner_id !== actorId) throw new AppError("forbidden");
+  if (patch.pricing && patch.pricing.mode !== "free") await creator.requireCreator(ctx, actorId);
+  // COALESCE keeps a field that is not in the patch; the cadence flag tells "clear it" (null) from "leave it".
+  await run(
+    db,
+    "UPDATE series SET pricing = COALESCE(?, pricing), cadence = CASE WHEN ? THEN ? ELSE cadence END, updated_at = ? WHERE id = ?",
+    patch.pricing ? JSON.stringify(patch.pricing) : null,
+    patch.cadence !== undefined ? 1 : 0,
+    patch.cadence ?? null,
+    ctx.now,
+    seriesId,
+  );
+}
+
+interface ListRow { id: string; title: string; cover_key: string | null; lead_id: string; owner_id: string; status: SeriesStatus; episodes: number; pricing: string; cadence: DramaCadence | null; created_at: number }
+const LIST_COLS = "id, title, cover_key, lead_id, owner_id, status, episodes, pricing, cadence, created_at";
+
+/** Studio "My dramas": every series the account owns, newest first, taken-down ones included. Cursor = id. */
+export async function mine(ctx: Ctx, ownerId: string, cursor: string | undefined, limit: number): Promise<Page<StudioSeries>> {
+  const c = decodeCursor(cursor);
+  const rows = await many<ListRow>(
+    ctx.db.get("content"),
+    `SELECT ${LIST_COLS} FROM series INDEXED BY series_owner WHERE owner_id = ? ${c ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
+    ...(c ? [ownerId, c[0], limit + 1] : [ownerId, limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const leads = await accounts.summaries(ctx, page.map((r) => r.lead_id));
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => {
+      const lead = leads.get(r.lead_id);
+      return {
+        id: r.id,
+        title: r.title,
+        cover: r.cover_key ? ctx.media.publicUrl(r.cover_key) : null,
+        lead: { id: r.lead_id, username: lead?.username ?? "", displayName: lead?.displayName ?? "" },
+        status: r.status,
+        episodes: r.episodes,
+        pricing: JSON.parse(r.pricing) as Pricing,
+        cadence: r.cadence,
+      };
+    }),
+    next: rows.length > limit && last ? encodeCursor([last.id]) : null,
+  };
+}
+
+/** Admin drama list, newest first, optionally one status. Cursor = id. */
+export async function adminList(ctx: Ctx, status: SeriesStatus | "all", cursor: string | undefined, limit: number): Promise<Page<AdminSeriesView>> {
+  const c = decodeCursor(cursor);
+  const rows = await many<ListRow>(
+    ctx.db.get("content"),
+    status === "all"
+      ? `SELECT ${LIST_COLS} FROM series ${c ? "WHERE id < ?" : ""} ORDER BY id DESC LIMIT ?`
+      : `SELECT ${LIST_COLS} FROM series INDEXED BY series_status WHERE status = ? ${c ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
+    ...(status === "all" ? [] : [status]),
+    ...(c ? [c[0]] : []),
+    limit + 1,
+  );
+  const page = rows.slice(0, limit);
+  const names = await accounts.usernames(ctx, page.flatMap((r) => [r.lead_id, r.owner_id]));
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({
+      id: r.id,
+      title: r.title,
+      lead: { id: r.lead_id, username: names.get(r.lead_id) ?? null },
+      owner: { id: r.owner_id, username: names.get(r.owner_id) ?? null },
+      status: r.status,
+      episodes: r.episodes,
+      pricing: JSON.parse(r.pricing) as Pricing,
+      createdAt: r.created_at,
+    })),
+    next: rows.length > limit && last ? encodeCursor([last.id]) : null,
+  };
 }
 
 const REFUND_PAGE = 100;
@@ -249,9 +344,9 @@ async function likedByViewer(ctx: Ctx, episodeIds: string[]): Promise<Set<string
   return new Set(rows.map((r) => r.episode_id));
 }
 
-/** hasUnlocked also matches a whole-series unlock (stored as episode 0). */
-async function viewerUnlocked(ctx: Ctx, seriesId: string, pricing: Pricing, idx: number): Promise<boolean> {
-  if (!priceOf(pricing, idx).locked) return true;
+/** hasUnlocked also matches a whole-series unlock (stored as episode 0). `tipperFree` comes from tippersFree. */
+async function viewerUnlocked(ctx: Ctx, seriesId: string, pricing: Pricing, idx: number, tipperFree: boolean): Promise<boolean> {
+  if (tipperFree || !priceOf(pricing, idx).locked) return true;
   const viewer = ctx.viewer?.id;
   return viewer ? commerce.hasUnlocked(ctx, viewer, seriesId, idx) : false;
 }
@@ -267,14 +362,15 @@ export async function series(ctx: Ctx, id: string): Promise<SeriesDetail | null>
     creator.approvedAmong(ctx, [row.owner_id]),
   ]);
   const pricing = JSON.parse(row.pricing) as Pricing;
-  const liked = await likedByViewer(ctx, eps.map((e) => e.id));
-  const episodeList = await Promise.all(eps.map(async (e) => episodeView(ctx, e, priceOf(pricing, e.idx).price, await viewerUnlocked(ctx, id, pricing, e.idx), liked.has(e.id))));
+  const [liked, [tipperFree]] = await Promise.all([likedByViewer(ctx, eps.map((e) => e.id)), tippersFree(ctx, ctx.viewer?.id, [{ pricing, owner_id: row.owner_id, lead_id: row.lead_id }])]);
+  const episodeList = await Promise.all(eps.map(async (e) => episodeView(ctx, e, priceOf(pricing, e.idx).price, await viewerUnlocked(ctx, id, pricing, e.idx, tipperFree!), liked.has(e.id))));
   return {
     ...view!,
     episodeList,
     cadence: row.cadence,
     nextEpisode: next ? { idx: next.idx, at: next.publish_at } : null,
     tippable: tippable.has(row.owner_id),
+    tipperFree: tipperFree!,
   };
 }
 
@@ -312,10 +408,12 @@ async function feedItems(ctx: Ctx, page: SeriesRow[]): Promise<DramaFeedItem[]> 
     ...page.map((r) => r.id),
   );
   const firstBySeries = new Map(firsts.map((e) => [e.series_id, e]));
-  const [leads, liked, creators] = await Promise.all([
+  const pricings = page.map((r) => JSON.parse(r.pricing) as Pricing);
+  const [leads, liked, creators, tipperFree] = await Promise.all([
     accounts.summaries(ctx, page.map((r) => r.lead_id)),
     likedByViewer(ctx, firsts.map((e) => e.id)),
     creator.approvedAmong(ctx, page.map((r) => r.owner_id)),
+    tippersFree(ctx, ctx.viewer?.id, page.map((r, i) => ({ pricing: pricings[i]!, owner_id: r.owner_id, lead_id: r.lead_id }))),
   ]);
   const views = await toViews(ctx, page, leads);
   const items: DramaFeedItem[] = [];
@@ -323,8 +421,8 @@ async function feedItems(ctx: Ctx, page: SeriesRow[]): Promise<DramaFeedItem[]> 
     const e = firstBySeries.get(row.id);
     const lead = leads.get(row.lead_id);
     if (!e || !lead) continue;
-    const pricing = JSON.parse(row.pricing) as Pricing;
-    const episode = await episodeView(ctx, e, priceOf(pricing, e.idx).price, await viewerUnlocked(ctx, row.id, pricing, e.idx), liked.has(e.id));
+    const pricing = pricings[i]!;
+    const episode = await episodeView(ctx, e, priceOf(pricing, e.idx).price, await viewerUnlocked(ctx, row.id, pricing, e.idx, tipperFree[i]!), liked.has(e.id));
     items.push({ series: views[i]!, lead, episode, tippable: creators.has(row.owner_id) });
   }
   return items;

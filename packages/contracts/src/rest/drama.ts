@@ -1,12 +1,21 @@
 import * as v from "valibot";
 import type { AccountSummary } from "./common.ts";
 
-/** Pricing is chosen by the creator */
+/**
+ * Pricing is chosen by the creator. `freeForTippers`: anyone who has ever tipped the series owner or its lead
+ * Character watches every episode without unlocking.
+ */
 export const DramaPricing = v.variant("mode", [
   v.object({ mode: v.literal("free") }),
-  v.object({ mode: v.literal("per_episode"), freeEpisodes: v.pipe(v.number(), v.integer(), v.minValue(0)), pricePerEpisode: v.pipe(v.number(), v.integer(), v.minValue(1)) }),
-  v.object({ mode: v.literal("series_only"), seriesPrice: v.pipe(v.number(), v.integer(), v.minValue(1)) }),
+  v.object({
+    mode: v.literal("per_episode"),
+    freeEpisodes: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    pricePerEpisode: v.pipe(v.number(), v.integer(), v.minValue(1)),
+    freeForTippers: v.optional(v.boolean()),
+  }),
+  v.object({ mode: v.literal("series_only"), seriesPrice: v.pipe(v.number(), v.integer(), v.minValue(1)), freeForTippers: v.optional(v.boolean()) }),
 ]);
+export type DramaPricing = v.InferOutput<typeof DramaPricing>;
 
 /** Update cadence shown when a viewer has caught up and no episode is scheduled */
 export const DramaCadence = v.picklist(["daily", "twice_weekly", "weekly", "irregular"]);
@@ -22,6 +31,26 @@ export const UpsertSeries = v.object({
   pricing: DramaPricing,
   cadence: v.optional(DramaCadence),
 });
+
+/** Studio settings of an existing series; omitted fields stay as they are, a null cadence clears it */
+export const SeriesSettings = v.object({
+  pricing: v.optional(DramaPricing),
+  cadence: v.optional(v.nullable(DramaCadence)),
+});
+
+export type SeriesStatus = "draft" | "ongoing" | "completed" | "removed";
+
+/** A series in the owner's studio list ("My dramas") */
+export interface StudioSeries {
+  id: string;
+  title: string;
+  cover: string | null;
+  lead: { id: string; username: string; displayName: string };
+  status: SeriesStatus;
+  episodes: number;
+  pricing: DramaPricing;
+  cadence: DramaCadence | null;
+}
 
 /** Called by the external studio (authorized via OIDC) to deliver a finished episode */
 export const IngestEpisode = v.object({
@@ -42,7 +71,7 @@ export interface SeriesCard {
   cover: string | null;
   lead: { id: string; username: string; displayName: string };
   episodes: number;
-  pricing: v.InferOutput<typeof DramaPricing>;
+  pricing: DramaPricing;
   nsfw: boolean;
 }
 
@@ -80,6 +109,8 @@ export interface SeriesDetail extends SeriesView {
   /** Earliest episode transcoded and scheduled but not yet published */
   nextEpisode: { idx: number; at: number } | null;
   tippable: boolean;
+  /** The pricing is free for tippers and the viewer has tipped, so every episode is open to them */
+  tipperFree: boolean;
 }
 
 export const EpisodeComment = v.object({ text: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(280)) });

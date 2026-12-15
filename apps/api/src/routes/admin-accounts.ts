@@ -71,4 +71,12 @@ export const adminAccountRoutes = router()
     await ctx.jobs.dispatch({ type: "posts.privacy_backfill" });
     await audit(ctx.db.primary("core"), me.id, "maintenance.post_privacy", "posts", null);
     return c.body(null, 202);
+  })
+  // One-off backfill of the account search index after migration content/0017 (idempotent; safe to run again)
+  .post("/maintenance/account-search", async (c) => {
+    const me = adminOf(c);
+    const ctx = c.get("ctx");
+    await ctx.jobs.dispatch({ type: "search.accounts_backfill" });
+    await audit(ctx.db.primary("core"), me.id, "maintenance.account_search", "accounts", null);
+    return c.body(null, 202);
   });

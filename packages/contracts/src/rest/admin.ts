@@ -2,6 +2,7 @@ import * as v from "valibot";
 import type { MeView } from "./account.ts";
 import type { CreatorStatus, OrderView, PayoutView, Plan, PointsBalance } from "./commerce.ts";
 import type { Verified } from "./common.ts";
+import type { DramaPricing, SeriesStatus } from "./drama.ts";
 
 /** Staff roles. Moderators see accounts and moderation; everything else is admin-only. */
 export type StaffRole = "admin" | "moderator";
@@ -109,6 +110,24 @@ export interface ReportView {
 
 export const ResolveReport = v.object({ action: v.picklist(["actioned", "dismissed"]) });
 export const ContentAction = v.object({ action: v.picklist(["remove", "restore"]) });
+
+// ---------- Drama ----------
+
+export const AdminSeriesQuery = v.object({
+  status: v.optional(v.picklist(["all", "ongoing", "completed", "draft", "removed"]), "all"),
+  cursor: v.optional(v.string()),
+});
+
+export interface AdminSeriesView {
+  id: string;
+  title: string;
+  lead: { id: string; username: string | null };
+  owner: { id: string; username: string | null };
+  status: SeriesStatus;
+  episodes: number;
+  pricing: DramaPricing;
+  createdAt: number;
+}
 
 // ---------- Topics ----------
 

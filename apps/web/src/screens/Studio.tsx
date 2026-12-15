@@ -62,6 +62,7 @@ export default function Studio() {
           </>
         )}
       </QueryView>
+      <SettingRow icon="shorts" label={t("studio.drama.title")} onClick={() => navigate("/studio/drama")} />
       <SettingRow icon="people" label={t("studio.members.title")} onClick={() => navigate("/studio/members")} />
     </>
   );

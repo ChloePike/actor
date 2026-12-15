@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exportKey, exportPath, parseExportPath, parsePlaybackPath, playbackPath, posterPath, signExport, signPlayback, verifyExport, verifyPlayback } from "./playback.ts";
+import { EXPORT_RETENTION_DAYS, exportExpired, exportKey, exportPath, parseExportPath, parsePlaybackPath, playbackPath, posterPath, signExport, signPlayback, verifyExport, verifyPlayback } from "./playback.ts";
 
 const EP = "0000abcdef0123456789";
 const OTHER = "0000abcdef0123456780";
@@ -61,6 +61,12 @@ describe("export download URLs", () => {
     expect(await verifyExport("secret", parsed!.key, tok, NOW)).toBe(true);
     expect(await verifyExport("secret", parsed!.key, tok, NOW + 61)).toBe(false);
     expect(await verifyExport("secret", exportKey(ACCOUNT, "1800000000001"), tok, NOW)).toBe(false);
+  });
+
+  it("stops issuing links once the export is past retention (the R2 lifecycle rule deletes it then)", () => {
+    const written = Number(EXPORT);
+    expect(exportExpired(EXPORT, written + EXPORT_RETENTION_DAYS * 86_400_000 - 1)).toBe(false);
+    expect(exportExpired(EXPORT, written + EXPORT_RETENTION_DAYS * 86_400_000)).toBe(true);
   });
 
   it("does not accept playback tokens or other paths", async () => {

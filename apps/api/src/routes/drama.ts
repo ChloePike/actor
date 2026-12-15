@@ -1,4 +1,4 @@
-import { EpisodeComment, EpisodeTip, UpsertSeries, type EpisodeCommentTarget, type EpisodeCommentView, type Page, type SeriesDetail } from "@app/contracts";
+import { EpisodeComment, EpisodeTip, SeriesSettings, UpsertSeries, type EpisodeCommentTarget, type EpisodeCommentView, type Page, type SeriesDetail, type StudioSeries } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as drama from "@app/domain/drama";
 import * as recommend from "@app/domain/recommend";
@@ -11,6 +11,7 @@ export const dramaRoutes = router()
   .get("/shelf", async (c) => c.json(await drama.shelf(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
   .get("/feed", async (c) => c.json(await recommend.dramaForYou(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
   .get("/following", async (c) => c.json({ items: await drama.following(c.get("ctx"), viewerOf(c).id) }))
+  .get("/mine", async (c) => c.json((await drama.mine(c.get("ctx"), viewerOf(c).id, c.req.query("cursor"), limitOf(c))) satisfies Page<StudioSeries>))
   .get("/series/:id", async (c) => {
     const s = await drama.series(c.get("ctx"), c.req.param("id"));
     if (!s) throw new AppError("not_found");
@@ -25,6 +26,11 @@ export const dramaRoutes = router()
     const me = viewerOf(c);
     const input = await body(c, UpsertSeries);
     return c.json({ id: await drama.upsertSeries(c.get("ctx"), me.id, { ...input, id: c.req.param("id") }) });
+  })
+  .patch("/series/:id/settings", async (c) => {
+    const input = await body(c, SeriesSettings);
+    await drama.updateSettings(c.get("ctx"), viewerOf(c).id, c.req.param("id"), input);
+    return c.body(null, 204);
   })
   .put("/series/:id/follow", async (c) => {
     await drama.follow(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);

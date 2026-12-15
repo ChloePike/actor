@@ -12,6 +12,14 @@ done
 cf r2 buckets create --name sp-media --location-hint "$LOCATION"
 # Private: never attach a custom domain or enable r2.dev on it (episodes are served by the web Worker).
 cf r2 buckets create --name sp-episodes --location-hint "$LOCATION"
+# Account data exports expire after EXPORT_RETENTION_DAYS (packages/core/src/playback.ts: 7 days = 604800 s), after
+# which the API stops issuing download links. `replace` overwrites every rule, so R2's default multipart abort is kept.
+cf r2 buckets lifecycle replace sp-episodes --force --rules '[
+  {"id": "expire-exports", "enabled": true, "conditions": {"prefix": "exports/"},
+   "deleteObjectsTransition": {"condition": {"type": "Age", "maxAge": 604800}}},
+  {"id": "abort-multipart", "enabled": true, "conditions": {"prefix": ""},
+   "abortMultipartUploadsTransition": {"condition": {"type": "Age", "maxAge": 604800}}}
+]'
 cf queues create --queue-name sp-jobs
 cf queues create --queue-name sp-jobs-dlq
 # Character memory vectors (bge-m3: 1024 dimensions); recall filters on the person and the scope

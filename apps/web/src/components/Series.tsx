@@ -1,4 +1,5 @@
-import type { SeriesCard as SeriesCardData } from "@app/contracts";
+import type { DramaPricing, SeriesCard as SeriesCardData, SeriesDetail } from "@app/contracts";
+import type { Translate } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Skeleton } from "@app/ui";
 import { Link } from "react-router";
@@ -35,6 +36,26 @@ export function SeriesGridSkeleton() {
           <Skeleton width="80%" />
         </div>
       ))}
+    </div>
+  );
+}
+
+/** One line describing a series' pricing (series page, studio list) */
+export function pricingLine(t: Translate, p: DramaPricing): string {
+  if (p.mode === "free") return t("drama.pricing.free");
+  return p.mode === "per_episode" ? t("drama.pricing.perEpisode", { n: p.freeEpisodes, price: p.pricePerEpisode }) : t("drama.pricing.seriesOnly", { price: p.seriesPrice });
+}
+
+/** Series page: update schedule, pricing, and whether the viewer watches free for having tipped the creator. */
+export function SeriesTerms({ series }: { series: SeriesDetail }) {
+  const t = useT();
+  const p = series.pricing;
+  return (
+    <div className="muted stack" style={{ gap: 2, fontSize: 14 }}>
+      {series.cadence ? <span>{t(`drama.cadence.${series.cadence}`)}</span> : null}
+      <span>{pricingLine(t, p)}</span>
+      {p.mode !== "free" && p.freeForTippers ? <span>{t("drama.pricing.tippers")}</span> : null}
+      {series.tipperFree ? <span>{t("drama.pricing.tipperFree")}</span> : null}
     </div>
   );
 }

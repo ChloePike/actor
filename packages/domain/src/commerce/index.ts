@@ -4,7 +4,7 @@
  */
 import type { PointsBalance } from "@app/contracts";
 import { AppError, newId } from "@app/core";
-import { batch, one, run, stmt, type Db } from "@app/db";
+import { batch, many, one, placeholders, run, stmt, type Db } from "@app/db";
 import type { Ctx } from "../context.ts";
 
 export type Reason =
@@ -127,6 +127,19 @@ export async function tip(ctx: Ctx, fromId: string, toId: string, points: number
   await run(ctx.db.get("commerce"), "INSERT INTO tips (id, from_id, to_id, points, subject, subject_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", id, fromId, toId, points, subject?.type ?? null, subject?.id ?? null, note, ctx.now);
   await ctx.jobs.dispatch({ type: "notify", accountId: toId, kind: "tip", actorId: fromId, subjectId: id });
   return id;
+}
+
+/** Which of `toIds` the account has ever tipped (tips are never refunded, so one tip counts for good) */
+export async function tippedAmong(ctx: Ctx, fromId: string, toIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(toIds)].filter((id) => id !== fromId);
+  if (!ids.length) return new Set();
+  const rows = await many<{ to_id: string }>(
+    ctx.db.get("commerce"),
+    `SELECT DISTINCT to_id FROM tips INDEXED BY tips_pair WHERE from_id = ? AND to_id IN (${placeholders(ids.length)})`,
+    fromId,
+    ...ids,
+  );
+  return new Set(rows.map((r) => r.to_id));
 }
 
 export * from "./orders.ts";

@@ -1,6 +1,6 @@
 import type { AccountCard, AccountSearchKind, AccountSummary, MeView, Page, RisingCharacterCard } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
-import { ftsQuery, many, one, placeholders, run } from "@app/db";
+import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
 import * as graph from "../graph/index.ts";
 
@@ -127,12 +127,52 @@ export async function risingCharacters(ctx: Ctx, cursor: string | undefined, lim
 
 const HANDLE = /^@?([a-z0-9_]{1,32})$/i;
 
+/** Search folding, the same as lower() in accounts_display_prefix: NFKC, then ASCII case only. */
+const fold = (s: string) => s.normalize("NFKC").replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+
+/** Letters and digits outside ASCII; ASCII names are short-searched by prefix only, where a bigram would be noise. */
+const GRAM_CHAR = /^[\p{L}\p{N}]$/u;
+const isGram = (cps: string[]) => cps.length === 2 && cps.every((ch) => ch.codePointAt(0)! > 0x7f && GRAM_CHAR.test(ch));
+
+/** Distinct bigrams of a display name for accounts_bigrams */
+export function displayBigrams(name: string): string[] {
+  const cps = [...fold(name)];
+  const grams = new Set<string>();
+  for (let i = 0; i + 1 < cps.length; i++) if (isGram([cps[i]!, cps[i + 1]!])) grams.add(cps[i]! + cps[i + 1]!);
+  return [...grams];
+}
+
+/**
+ * search.index job for an account: rewrites its accounts_fts row and display-name bigrams (content DB, keyed by the
+ * accounts rowid). Inactive accounts and accounts without a username are dropped from both.
+ */
+export async function indexForSearch(ctx: Ctx, accountId: string): Promise<void> {
+  const a = await one<{ rowid: number; username: string | null; display_name: string; status: string }>(ctx.db.primary("core"), "SELECT rowid, username, display_name, status FROM accounts WHERE id = ?", accountId);
+  if (!a) return;
+  const db = ctx.db.get("content");
+  const stmts = [stmt(db, "DELETE FROM accounts_fts WHERE rowid = ?", a.rowid), stmt(db, "DELETE FROM accounts_bigrams WHERE account_rowid = ?", a.rowid)];
+  if (a.status === "active" && a.username) {
+    stmts.push(stmt(db, "INSERT INTO accounts_fts (rowid, username, display_name) VALUES (?, ?, ?)", a.rowid, a.username, a.display_name));
+    stmts.push(stmt(db, "INSERT INTO accounts_bigrams (gram, account_rowid) SELECT value, ? FROM json_each(?)", a.rowid, JSON.stringify(displayBigrams(a.display_name))));
+  }
+  await batch(db, stmts);
+}
+
+/** Active account ids after a rowid, for the account search backfill (one ordered pass over the rowid) */
+export async function activeIdsPage(ctx: Ctx, afterRowid: number, limit: number): Promise<Array<{ id: string; rowid: number }>> {
+  return many<{ id: string; rowid: number }>(ctx.db.get("core"), "SELECT id, rowid FROM accounts WHERE rowid > ? AND status = 'active' ORDER BY rowid LIMIT ?", afterRowid, limit);
+}
+
+/** Display-name bigram hits get re-checked in core; capped so a common gram stays one bounded read. */
+const BIGRAM_HITS = 200;
+
 /**
  * Account search, best matches first (no pagination: it is a top-N list).
  * "@handle" uses a username prefix range on the unique index. Inputs with a term of 3+ characters go through
  * accounts_fts (trigram, content DB, keyed by the accounts rowid) and are re-checked here so suspended, deleted and
  * unapproved accounts never show up even if the index is stale. Shorter inputs, which trigram cannot match (a
- * 2-character CJK name, say), use prefix ranges: usernames, then display names on accounts_display_prefix.
+ * 2-character CJK name, say), use prefix ranges: usernames, then display names on accounts_display_prefix; an input
+ * of exactly two non-ASCII letters also matches inside names through accounts_bigrams (most followed first).
  */
 export async function search(ctx: Ctx, q: string, kind: AccountSearchKind | undefined, limit: number): Promise<AccountCard[]> {
   const core = ctx.db.get("core");
@@ -148,9 +188,20 @@ export async function search(ctx: Ctx, q: string, kind: AccountSearchKind | unde
   const match = ftsQuery(input);
   if (!match) {
     if (!input) return [];
-    // Same folding as lower() in the index; U+10FFFF sorts after every character that can follow the prefix.
-    const prefix = input.normalize("NFKC").replace(/[A-Z]/g, (ch) => ch.toLowerCase());
-    const [users, names] = await Promise.all([
+    // U+10FFFF sorts after every character that can follow the prefix.
+    const prefix = fold(input);
+    const inside = async (): Promise<CardRow[]> => {
+      const hits = await many<{ account_rowid: number }>(ctx.db.get("content"), "SELECT account_rowid FROM accounts_bigrams WHERE gram = ? LIMIT ?", prefix, BIGRAM_HITS);
+      if (!hits.length) return [];
+      return many<CardRow>(
+        core,
+        `SELECT ${CARD_COLS} FROM accounts a WHERE a.rowid IN (SELECT value FROM json_each(?)) AND ${LISTABLE} ${filterSql} ORDER BY a.followers DESC, a.id LIMIT ?`,
+        JSON.stringify(hits.map((h) => h.account_rowid)),
+        ...filterArgs,
+        limit,
+      );
+    };
+    const [users, names, infix] = await Promise.all([
       handle ? usernamePrefix(handle) : Promise.resolve([]),
       many<CardRow>(
         core,
@@ -162,9 +213,10 @@ export async function search(ctx: Ctx, q: string, kind: AccountSearchKind | unde
         ...filterArgs,
         limit,
       ),
+      isGram([...prefix]) ? inside() : Promise.resolve([]),
     ]);
     const seen = new Set<string>();
-    return toCards(ctx, [...users, ...names].filter((r) => !seen.has(r.id) && !!seen.add(r.id)).slice(0, limit));
+    return toCards(ctx, [...users, ...names, ...infix].filter((r) => !seen.has(r.id) && !!seen.add(r.id)).slice(0, limit));
   }
   // Over-fetch so the filters still leave a full page; the IN list plus filterArgs must stay within D1's 100 bound parameters.
   const hits = await many<{ rowid: number }>(ctx.db.get("content"), "SELECT rowid FROM accounts_fts WHERE accounts_fts MATCH ? ORDER BY rank LIMIT ?", match, 100 - filterArgs.length);

@@ -24,6 +24,8 @@ export type Job =
   | { type: "memory.night"; userId: string; characterId: string }
   | { type: "email.otp"; email: string; code: string; locale: string }
   | { type: "search.index"; postId: string }
+  /** One-off backfill: search.index for every active account, a page per run (after = accounts rowid) */
+  | { type: "search.accounts_backfill"; after?: number }
   /** Copy the author's current privacy onto their posts (posts.author_private); re-enqueued while rows remain */
   | { type: "posts.privacy"; authorId: string }
   /** One-off backfill: posts.privacy for every private account, a page per run */

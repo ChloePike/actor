@@ -8,7 +8,7 @@ import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
 import * as recommend from "./handlers/recommend.ts";
 import { extract, night, nightScan, queueNight, syncVectors } from "./handlers/memory.ts";
-import { indexForSearch } from "./handlers/search.ts";
+import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
 import { refundTakedown } from "@app/domain/drama";
 import { jobCtx } from "./ctx.ts";
@@ -25,6 +25,7 @@ const handlers: Handlers = {
   notify,
   "email.otp": sendOtp,
   "search.index": indexForSearch,
+  "search.accounts_backfill": accountsBackfill,
   "moderation.scan": scan,
   "media.transcode": transcode,
   "media.image": image,

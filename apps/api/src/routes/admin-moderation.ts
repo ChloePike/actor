@@ -1,14 +1,15 @@
-import { ContentAction, ModeratedKind, PageQuery, ResolveReport, parseMessageReportId, type ReportView } from "@app/contracts";
+import { AdminSeriesQuery, ContentAction, ModeratedKind, PageQuery, ResolveReport, parseMessageReportId, type AdminSeriesView, type Page, type ReportView } from "@app/contracts";
 import { MediaKind } from "@app/contracts/realtime";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
+import * as drama from "@app/domain/drama";
 import * as moderation from "@app/domain/moderation";
 import type { Context } from "hono";
 import * as v from "valibot";
 import { router, type AppEnv } from "../lib/app.ts";
 import { audit } from "../lib/audit.ts";
 import { adminOf } from "../lib/guards.ts";
-import { body, query } from "../lib/validate.ts";
+import { body, limitOf, query } from "../lib/validate.ts";
 
 /**
  * Reported chat messages are stored only in their Conversation Durable Object, so the domain queue leaves their
@@ -50,6 +51,12 @@ export const adminModerationRoutes = router()
     await moderation.resolve(ctx, c.req.param("id"), action);
     await audit(ctx.db.primary("core"), me.id, `report.${action}`, c.req.param("id"), null);
     return c.body(null, 204);
+  })
+  // Drama list for takedowns; removal and restore go through /content/series/:id like any moderated item.
+  .get("/series", async (c) => {
+    adminOf(c, "moderator");
+    const { status, cursor } = query(c, AdminSeriesQuery);
+    return c.json((await drama.adminList(c.get("ctx"), status, cursor, limitOf(c, 50, 100))) satisfies Page<AdminSeriesView>);
   })
   .post("/content/:kind/:id", async (c) => {
     const me = adminOf(c, "moderator");

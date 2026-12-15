@@ -4,7 +4,7 @@ import * as drama from "../drama/index.ts";
 import * as graph from "../graph/index.ts";
 import * as stories from "../stories/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { popularCharacters, risingCharacters, search } from "./index.ts";
+import { displayBigrams, indexForSearch, popularCharacters, risingCharacters, search } from "./index.ts";
 
 const DAY = 86_400_000;
 const NOW = 20_000 * DAY + 3_600_000;
@@ -104,6 +104,42 @@ describe("short display-name search", () => {
     account("zz", "human", { name: "Moon" });
     expect(ids(await search(ctx(null), "MO", undefined, 10))).toEqual(["mo", "zz"]);
     expect(ids(await search(ctx(null), "@mo", undefined, 10))).toEqual(["mo"]);
+  });
+});
+
+describe("2-character search inside display names", () => {
+  // A 3-character CJK full name; searching its 2-character given name is not a prefix match.
+  const full = cjk(0x738b, 0x5c0f, 0x660e);
+  const given = cjk(0x5c0f, 0x660e);
+
+  it("indexes non-ASCII bigrams only", () => {
+    expect(displayBigrams(full)).toEqual([cjk(0x738b, 0x5c0f), given]);
+    expect(displayBigrams(`Kim ${given}!`)).toEqual([given]);
+    expect(displayBigrams("Kim")).toEqual([]);
+  });
+
+  it("finds a given name inside the full name, re-checks status and filters, and keeps prefix hits first", async () => {
+    account("wang", "human", { name: full, followers: 5 });
+    account("xiao", "human", { name: `${given}${cjk(0x5929)}` });
+    account("kim", "human", { name: "Kim" });
+    for (const id of ["wang", "xiao", "kim"]) await indexForSearch(ctx(null), id);
+    expect(ids(await search(ctx(null), given, undefined, 10))).toEqual(["xiao", "wang"]);
+    expect(ids(await search(ctx(null), given, "character", 10))).toEqual([]);
+    // ASCII stays prefix-only.
+    expect(ids(await search(ctx(null), "im", undefined, 10))).toEqual([]);
+
+    await graph.block(ctx("wang"), "wang", "viewer", "block");
+    expect(ids(await search(ctx("viewer"), given, undefined, 10))).toEqual(["xiao"]);
+
+    // A rename drops the old grams; a suspended account is dropped even before it is reindexed.
+    env.core.prepare("UPDATE accounts SET status = 'suspended' WHERE id = 'xiao'").run();
+    expect(ids(await search(ctx(null), given, undefined, 10))).toEqual(["wang"]);
+    env.core.prepare("UPDATE accounts SET display_name = 'Wang' WHERE id = 'wang'").run();
+    await indexForSearch(ctx(null), "wang");
+    await indexForSearch(ctx(null), "xiao");
+    expect(env.content.prepare("SELECT COUNT(*) AS n FROM accounts_bigrams").get()).toEqual({ n: 0 });
+    const plan = env.content.prepare("EXPLAIN QUERY PLAN SELECT account_rowid FROM accounts_bigrams WHERE gram = ? LIMIT 200").all(given);
+    expect(JSON.stringify(plan)).toContain("PRIMARY KEY");
   });
 });
 

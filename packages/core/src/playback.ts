@@ -90,6 +90,8 @@ export function parsePlaybackPath(pathname: string): { episodeId: string; token:
  * account itself, so an export is never reachable through a public URL.
  */
 export const EXPORT_URL_TTL_SEC = 900;
+/** Links are handed out for this long after the export was written; the R2 lifecycle rule on exports/ (scripts/provision.sh) deletes it then. */
+export const EXPORT_RETENTION_DAYS = 7;
 const EXPORT_ID = /^[0-9]{13}$/;
 
 export function exportKey(accountId: string, exportId: string): string {
@@ -98,6 +100,11 @@ export function exportKey(accountId: string, exportId: string): string {
 
 export function isExportId(exportId: string): boolean {
   return EXPORT_ID.test(exportId);
+}
+
+/** The export id is the time it was written (ms) */
+export function exportExpired(exportId: string, nowMs: number): boolean {
+  return Number(exportId) + EXPORT_RETENTION_DAYS * 86_400_000 <= nowMs;
 }
 
 export function signExport(secret: string, accountId: string, exportId: string, exp: number): Promise<string> {

@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { compactNumber, relativeTime } from "../lib/format.ts";
-import { useApi, usePaged } from "../lib/hooks.ts";
+import { usePaged } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { LikeButton } from "./Like.tsx";
 import { ReportMenu } from "./Report.tsx";

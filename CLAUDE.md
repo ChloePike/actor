@@ -103,7 +103,10 @@ such messages carry no AI mark, which keeps the harness quiet for `takeoverQuiet
 reports with reason codes `REPORT_REASONS` (posts, replies, episode comments, chat messages),
 payments (Stripe, see below), creator program, OIDC provider, admin console (staff sign-in, accounts, moderation
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log), account
-export to the private bucket, i18n zh-CN/en (plural forms "one|other").
+export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matching the R2 lifecycle rule in
+`scripts/provision.sh`), drama "free for tippers" pricing (any tip ever from the viewer to the series owner or lead
+Character), admin drama list with takedown/restore, short display-name search (prefix, plus 2-letter non-ASCII infix
+through `accounts_bigrams`), i18n zh-CN/en (plural forms "one|other").
 
 ### Recommendations
 
@@ -143,11 +146,11 @@ Open items (roughly in priority order):
 1. Deploy setup (needs the Cloudflare account; do not do without being asked): `scripts/provision.sh` for the
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
    admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, optional `LLM_API_KEY`;
-   after deploy run `POST /api/v1/admin/maintenance/post-privacy` and the recommend reindex once.
-2. Sharing a Story answer to a new Story (not on the boards); Story music.
-3. Drama: "tipped the creator watches free" pricing; admin series takedown button; studio cadence UI.
-4. Explore: display-name search needs 3+ characters (trigram), so 2-character CJK names only match by username.
-5. R2 lifecycle rule for `exports/` in `sp-episodes`.
+   after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
+   (fills `accounts_bigrams`) and the recommend reindex once.
+2. Drama studio: no UI yet to create a series or manage episodes (only pricing and cadence of an existing series,
+   `/studio/drama`); the admin price bounds in the spec are not enforced; per-episode pricing has no whole-series option.
+3. Sharing a Story answer to a new Story (not on the boards); Story music.
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see
