@@ -5,12 +5,13 @@ import { Button, SideNav, type IconName } from "@app/ui";
 import { Link, Outlet, useLocation } from "react-router";
 import { signOut, useSession } from "../lib/session.tsx";
 
-type Section = "accounts" | "moderation" | "orders" | "plans" | "payouts" | "creators" | "oidc" | "config";
+type Section = "accounts" | "moderation" | "topics" | "orders" | "plans" | "payouts" | "creators" | "oidc" | "config";
 
 /** Moderators get accounts and moderation; every other section is admin-only (the API enforces the same split). */
 const SECTIONS: Array<{ key: Section; icon: IconName; label: MessageKey; roles: StaffRole[] }> = [
   { key: "accounts", icon: "people", label: "admin.nav.accounts", roles: ["admin", "moderator"] },
   { key: "moderation", icon: "shield", label: "admin.nav.moderation", roles: ["admin", "moderator"] },
+  { key: "topics", icon: "trend", label: "admin.nav.topics", roles: ["admin"] },
   { key: "orders", icon: "cash", label: "admin.nav.orders", roles: ["admin"] },
   { key: "plans", icon: "member", label: "admin.nav.plans", roles: ["admin"] },
   { key: "payouts", icon: "wallet", label: "admin.nav.payouts", roles: ["admin"] },

@@ -8,6 +8,7 @@ import { adminRoutes } from "./routes/admin.ts";
 import { adminAccountRoutes } from "./routes/admin-accounts.ts";
 import { adminModerationRoutes } from "./routes/admin-moderation.ts";
 import { adminOidcRoutes } from "./routes/admin-oidc.ts";
+import { adminTopicRoutes } from "./routes/admin-topics.ts";
 import { adminAuthRoutes, authRoutes } from "./routes/auth.ts";
 import { characterRoutes } from "./routes/characters.ts";
 import { chatRoutes } from "./routes/chat.ts";
@@ -54,7 +55,8 @@ const v1 = new Hono<AppEnv>()
   .route("/admin", adminRoutes)
   .route("/admin", adminAccountRoutes)
   .route("/admin", adminModerationRoutes)
-  .route("/admin", adminOidcRoutes);
+  .route("/admin", adminOidcRoutes)
+  .route("/admin", adminTopicRoutes);
 
 app.route("/api/v1", v1);
 app.route("/oauth", oauthRoutes);

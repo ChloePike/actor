@@ -1,3 +1,4 @@
+import { TopicTag } from "@app/contracts";
 import { AppError } from "@app/core";
 import type { Context } from "hono";
 import * as accounts from "@app/domain/accounts";
@@ -13,10 +14,8 @@ function cacheFor(c: Context<AppEnv>, seconds: number, viewerSpecific: boolean):
   c.header("cache-control", `${viewerSpecific && c.get("ctx").viewer ? "private" : "public"}, max-age=${seconds}`);
 }
 
-const Tag = v.pipe(v.string(), v.trim(), v.transform((s) => s.replace(/^#/, "").normalize("NFKC")), v.minLength(1), v.maxLength(50));
-
-function tagOf(c: Context<AppEnv>): string {
-  const r = v.safeParse(Tag, c.req.param("tag"));
+export function tagOf(c: Context<AppEnv>): string {
+  const r = v.safeParse(TopicTag, c.req.param("tag"));
   if (!r.success) throw new AppError("bad_request", "invalid tag");
   return r.output;
 }
@@ -37,9 +36,15 @@ export const exploreRoutes = router()
     cacheFor(c, 60, false);
     return c.json(page);
   })
+  .get("/explore/characters/rising", async (c) => {
+    const page = await accounts.risingCharacters(c.get("ctx"), c.req.query("cursor"), limitOf(c));
+    cacheFor(c, 60, true);
+    return c.json(page);
+  })
   .get("/explore/drama", async (c) => {
     const page = await drama.ranking(c.get("ctx"), c.req.query("cursor"), limitOf(c));
-    cacheFor(c, 60, false);
+    // Series whose lead blocked the viewer are left out, so a signed-in viewer's list is their own.
+    cacheFor(c, 60, true);
     return c.json(page);
   })
   .get("/topics/:tag", async (c) => {
@@ -48,6 +53,7 @@ export const exploreRoutes = router()
     return c.json(t);
   })
   .get("/topics/:tag/posts", async (c) => c.json(await topics.latestPosts(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))
+  .get("/topics/:tag/top", async (c) => c.json(await topics.topPosts(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))
   .get("/search/accounts", async (c) => {
     const { q, kind } = query(c, AccountSearch);
     const items = await accounts.search(c.get("ctx"), q, kind, limitOf(c));

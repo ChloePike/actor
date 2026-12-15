@@ -9,8 +9,8 @@ function Rank({ n }: { n: number }) {
   return <span className="rank">{n}</span>;
 }
 
-/** Account in rankings and search results; the follow button only shows for signed-in viewers. */
-export function AccountCardRow({ account, rank }: { account: AccountCard; rank?: number }) {
+/** Account in rankings and search results; the follow button only shows for signed-in viewers. growth: rising ranking. */
+export function AccountCardRow({ account, rank, growth }: { account: AccountCard; rank?: number; growth?: number }) {
   const t = useT();
   const href = `/u/${account.username}`;
   return (
@@ -23,6 +23,7 @@ export function AccountCardRow({ account, rank }: { account: AccountCard; rank?:
         <NameLine name={account.displayName} verified={account.verified} ai={account.kind === "character"} />
         <span className="muted ellipsis" style={{ fontSize: 14 }}>
           @{account.username} · {t("explore.followers", { n: compactNumber(account.followers) })}
+          {growth !== undefined ? ` · ${t("explore.growth", { n: compactNumber(growth) })}` : null}
         </span>
         {account.bio ? <span className="ellipsis" style={{ fontSize: 14 }} dir="auto">{account.bio}</span> : null}
       </Link>

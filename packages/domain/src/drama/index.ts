@@ -9,6 +9,7 @@ import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
 import * as creator from "../creator/index.ts";
 import type { Ctx } from "../context.ts";
+import * as graph from "../graph/index.ts";
 
 export type Pricing = { mode: "free" } | { mode: "per_episode"; freeEpisodes: number; pricePerEpisode: number } | { mode: "series_only"; seriesPrice: number };
 
@@ -144,7 +145,17 @@ async function toViews(ctx: Ctx, rows: SeriesRow[], leads?: Map<string, AccountS
   return cards.map((c) => ({ ...c, following: followed.has(c.id) }));
 }
 
-/** Visible series by score. Cursor = (score, id) */
+/**
+ * Drops series whose lead the viewer may not see (a private Character they do not follow, or one that blocked them);
+ * in browsing lists (`browsing`) also those whose lead the viewer blocked or muted.
+ */
+async function forViewer(ctx: Ctx, rows: SeriesRow[], browsing: boolean): Promise<SeriesRow[]> {
+  if (!rows.length) return rows;
+  const vis = await graph.visibility(ctx, rows.map((r) => r.lead_id));
+  return rows.filter((r) => !vis.hidden.has(r.lead_id) && !(browsing && vis.filtered.has(r.lead_id)));
+}
+
+/** Visible series by score, filtered for the viewer. Cursor = (score, id) of the last row read, so pages can come back short. */
 async function byScore(ctx: Ctx, cursor: string | undefined, limit: number): Promise<{ rows: SeriesRow[]; next: string | null }> {
   const c = decodeCursor(cursor);
   const rows = await many<SeriesRow>(
@@ -155,7 +166,7 @@ async function byScore(ctx: Ctx, cursor: string | undefined, limit: number): Pro
   );
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
-  return { rows: page, next: rows.length > limit && last ? encodeCursor([last.score, last.id]) : null };
+  return { rows: await forViewer(ctx, page, true), next: rows.length > limit && last ? encodeCursor([last.score, last.id]) : null };
 }
 
 /** Shelf (theater tab), by score, with the viewer's follow state */
@@ -164,7 +175,7 @@ export async function shelf(ctx: Ctx, cursor: string | undefined, limit: number)
   return { items: await toViews(ctx, rows), next };
 }
 
-/** Explore "Drama" ranking: same order as the shelf, without viewer state so it can be cached publicly */
+/** Explore "Drama" ranking: same order as the shelf, without the viewer's follow state */
 export async function ranking(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<SeriesCard>> {
   const { rows, next } = await byScore(ctx, cursor, limit);
   return { items: await toCards(ctx, rows), next };
@@ -179,7 +190,7 @@ export async function following(ctx: Ctx, accountId: string): Promise<SeriesView
       WHERE f.account_id = ? ORDER BY s.last_episode_at DESC LIMIT 100`,
     accountId,
   );
-  return toViews(ctx, rows);
+  return toViews(ctx, await forViewer(ctx, rows, false));
 }
 
 /** Paid episodes get a stream URL only once unlocked; the URL is signed and expires (see @app/core playback). */
@@ -205,7 +216,7 @@ async function viewerUnlocked(ctx: Ctx, seriesId: string, pricing: Pricing, idx:
 export async function series(ctx: Ctx, id: string): Promise<SeriesDetail | null> {
   const db = ctx.db.get("content");
   const row = await one<SeriesRow>(db, `SELECT ${SERIES_COLS} FROM series WHERE id = ? AND status <> 'removed'`, id);
-  if (!row) return null;
+  if (!row || !(await forViewer(ctx, [row], false)).length) return null;
   const [view] = await toViews(ctx, [row]);
   const eps = await many<EpisodeRow>(db, "SELECT id, idx, title, hls_key, poster_key FROM episodes WHERE series_id = ? AND status = 'published' ORDER BY idx", id);
   const pricing = JSON.parse(row.pricing) as Pricing;
@@ -224,9 +235,10 @@ export async function feed(ctx: Ctx, cursor: string | undefined, limit: number):
     ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
   );
   const more = rows.length > limit;
-  const page = rows.slice(0, limit);
-  const last = page[page.length - 1];
+  const read = rows.slice(0, limit);
+  const last = read[read.length - 1];
   const next = more && last ? encodeCursor([last.score, last.id]) : null;
+  const page = await forViewer(ctx, read, true);
   if (!page.length) return { items: [], next };
   const firsts = await many<EpisodeRow & { series_id: string }>(
     db,

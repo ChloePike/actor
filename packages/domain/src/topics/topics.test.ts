@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { extractHashtags } from "./index.ts";
+import { newId } from "@app/core";
+import { beforeEach, describe, expect, it } from "vitest";
+import type { Ctx } from "../context.ts";
+import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
+import { adminList, extractHashtags, indexPost, latestPosts, refreshScores, setBlocked, topic, topPosts, trending } from "./index.ts";
 
 describe("extractHashtags", () => {
   it("finds tags after whitespace or punctuation and keeps the first spelling", () => {
@@ -10,5 +13,64 @@ describe("extractHashtags", () => {
   });
   it("accepts non-Latin letters", () => {
     expect(extractHashtags("été #café #фильм")).toEqual(["café", "фильм"]);
+  });
+});
+
+describe("topic Top tab and blocking", () => {
+  const HOUR = 3_600_000;
+  const NOW = 1_800_000_000_000;
+  // Post IDs are time-ordered: these sort above the score cron's window floor.
+  const id = (n: string) => `${newId(NOW - HOUR).slice(0, 10)}${n}`;
+  let env: TestEnv;
+  const ctx = (now = NOW): Ctx => testCtx(env, null, now);
+
+  function post(id: string, score: number) {
+    env.content.prepare("INSERT INTO posts (id, author_id, text, score, created_at, updated_at) VALUES (?, 'a', '#film', ?, ?, ?)").run(id, score, NOW, NOW);
+  }
+
+  beforeEach(async () => {
+    env = testEnv();
+    env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, created_at, updated_at) VALUES ('a', 'human', 'a', 'A', 0, 0)").run();
+    for (const [n, score] of [["a", 10], ["b", 30], ["c", 20]] as const) {
+      post(id(n), score);
+      await indexPost(ctx(), id(n), "#film");
+    }
+  });
+
+  it("orders a topic's posts by score once the cron synced them, with a cursor", async () => {
+    await refreshScores(ctx());
+    const first = await topPosts(ctx(), "FILM", undefined, 2);
+    expect(first.items.map((p) => p.id)).toEqual([id("b"), id("c")]);
+    const second = await topPosts(ctx(), "film", first.next!, 2);
+    expect(second.items.map((p) => p.id)).toEqual([id("a")]);
+    expect(second.next).toBeNull();
+  });
+
+  it("blocks a topic out of trending and its page, and unblocks it", async () => {
+    await refreshScores(ctx());
+    expect((await trending(ctx(), undefined, 10)).items.map((t) => t.tag)).toEqual(["film"]);
+    const blocked = await setBlocked(ctx(), "Film", true);
+    expect(blocked).toMatchObject({ tag: "film", posts: 3, score: 0, blockedAt: NOW });
+    expect((await trending(ctx(), undefined, 10)).items).toEqual([]);
+    await refreshScores(ctx());
+    expect((await trending(ctx(), undefined, 10)).items).toEqual([]);
+    await expect(topic(ctx(), "film")).rejects.toMatchObject({ code: "not_found" });
+    await expect(latestPosts(ctx(), "film", undefined, 10)).rejects.toMatchObject({ code: "not_found" });
+    await expect(topPosts(ctx(), "film", undefined, 10)).rejects.toMatchObject({ code: "not_found" });
+    expect((await adminList(ctx(), "blocked", "", undefined, 10)).items.map((t) => t.tag)).toEqual(["film"]);
+    expect((await adminList(ctx(), "trending", "#fi", undefined, 10)).items.map((t) => t.tag)).toEqual(["film"]);
+
+    await setBlocked(ctx(), "film", false);
+    await refreshScores(ctx());
+    expect((await trending(ctx(), undefined, 10)).items.map((t) => t.tag)).toEqual(["film"]);
+    expect((await adminList(ctx(), "blocked", "", undefined, 10)).items).toEqual([]);
+  });
+
+  it("can block a tag nobody used yet", async () => {
+    await setBlocked(ctx(), "spam", true);
+    await indexPost(ctx(), id("d"), "#spam");
+    await refreshScores(ctx());
+    expect((await trending(ctx(), undefined, 10)).items.map((t) => t.tag)).toEqual(["film"]);
+    expect((await adminList(ctx(), "blocked", "", undefined, 10)).items).toMatchObject([{ tag: "spam", posts: 1 }]);
   });
 });

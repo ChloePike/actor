@@ -63,20 +63,23 @@ export async function create(ctx: Ctx, actorId: string, input: { authorId: strin
   return id;
 }
 
-/** Story bar: followed accounts with live stories, unseen first */
+/** Story bar: followed accounts with live stories, unseen first. Accounts the viewer may not see, blocked or muted are left out. */
 export async function rings(ctx: Ctx, followeeIds: string[]): Promise<StoryRingView[]> {
   if (!followeeIds.length) return [];
-  const ids = followeeIds.slice(0, 100);
+  const candidates = followeeIds.slice(0, 100);
+  const vis = await graph.visibility(ctx, candidates);
+  const ids = candidates.filter((id) => !vis.hidden.has(id) && !vis.filtered.has(id));
+  if (!ids.length) return [];
   const db = ctx.db.get("content");
   const viewer = ctx.viewer?.id ?? "";
   const rows = await many<{ author_id: string; total: number; seen: number }>(
     db,
     `SELECT s.author_id, COUNT(*) AS total, COUNT(v.viewer_id) AS seen
        FROM stories s LEFT JOIN story_views v ON v.story_id = s.id AND v.viewer_id = ?
-      WHERE s.author_id IN (${placeholders(ids.length)}) AND s.expires_at > ? AND s.removed_at IS NULL
+      WHERE s.author_id IN (SELECT value FROM json_each(?)) AND s.expires_at > ? AND s.removed_at IS NULL
       GROUP BY s.author_id`,
     viewer,
-    ...ids,
+    JSON.stringify(ids),
     ctx.now,
   );
   const summaries = await accounts.summaries(ctx, rows.map((r) => r.author_id));
