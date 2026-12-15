@@ -143,7 +143,7 @@ test.describe("post actions", () => {
     const author = await user("pictured");
     await ensurePoints(author, 10);
     const text = `picture ${uniq("p")}`;
-    const { id } = await author.api<{ id: string }>("POST", "/posts", { text, media: [await libraryImage(author)] });
+    const { id } = await author.api<{ id: string }>("POST", "/posts", { text, media: [{ key: await libraryImage(author), kind: "image", width: 1, height: 1 }] });
     const page = await as(me);
     await page.goto(`/p/${id}`);
     const post = page.locator("article.post").filter({ hasText: text }).first();
