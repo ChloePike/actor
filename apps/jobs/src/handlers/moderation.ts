@@ -1,7 +1,8 @@
 import type { Job } from "@app/core";
+import { applyScan } from "@app/domain/posts";
 import { one } from "@app/db";
-import { blockingLabels, logBlock, markMediaClean, scanSource, takeDownMedia } from "@app/domain/moderation";
-import { workersAiImageModerator, workersAiModerator } from "../adapters/ai.ts";
+import { blockingLabels, episodeScanSource, logBlock, markEpisodeClean, markMediaClean, scanSource, takeDownEpisode, takeDownMedia } from "@app/domain/moderation";
+import { imageModerator, modelFor, moderator } from "../adapters/ai.ts";
 import { jobCtx } from "../ctx.ts";
 
 /** Longest side of the copy sent to the image classifier; keeps the base64 payload small */
@@ -13,23 +14,29 @@ const SCAN_SIZE = 768;
  */
 export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan" }>): Promise<void> {
   const ctx = jobCtx(env);
-  if (job.subject === "media") {
-    const src = await scanSource(ctx, job.id);
+  const model = await modelFor(env, ctx.config);
+  if (job.subject === "media" || job.subject === "episode") {
+    // Episode posters sit in the private episodes bucket next to the HLS output.
+    const episode = job.subject === "episode";
+    const src = episode ? await episodeScanSource(ctx, job.id) : await scanSource(ctx, job.id);
     if (!src) return;
-    const obj = await env.MEDIA.get(src.imageKey);
+    const obj = await (episode ? env.EPISODES : env.MEDIA).get(src.imageKey);
     if (!obj) return;
     // The Images binding decodes and resizes outside this Worker and returns base64, so no pixels are handled here.
     const small = await env.IMAGES.input(obj.body)
       .transform({ width: SCAN_SIZE, height: SCAN_SIZE, fit: "scale-down" })
       .output({ format: "image/jpeg", quality: 80, anim: false });
     const dataUrl = `data:image/jpeg;base64,${await new Response(small.image({ encoding: "base64" })).text()}`;
-    const mod = workersAiImageModerator(env, await ctx.config.get("ai.image_moderation_model", "@cf/meta/llama-4-scout-17b-16e-instruct"));
+    const mod = imageModerator(model);
     const blocked = await blockingLabels(ctx, await mod.check({ kind: "image", content: dataUrl }));
-    if (blocked.length) await takeDownMedia(ctx, job.id, blocked);
-    else await markMediaClean(ctx, job.id);
+    if (episode) await (blocked.length ? takeDownEpisode(ctx, job.id, blocked) : markEpisodeClean(ctx, job.id));
+    else if (blocked.length) {
+      const { message } = await takeDownMedia(ctx, job.id, blocked);
+      if (message) await env.CONVERSATION.getByName(message.conversationId).removeMedia(message.messageId, job.id);
+    } else await markMediaClean(ctx, job.id);
     return;
   }
-  const mod = workersAiModerator(env, await ctx.config.get("ai.moderation_model", "@cf/meta/llama-guard-3-8b"));
+  const mod = moderator(model);
   if (job.subject === "character") {
     const c = await one<{ persona: string; greeting: string; owner_id: string | null }>(
       env.DB_CORE,
@@ -45,13 +52,11 @@ export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan"
     return;
   }
   if (job.subject === "post") {
-    const p = await one<{ text: string; author_id: string }>(env.DB_CONTENT, "SELECT text, author_id FROM posts WHERE id = ?", job.id);
-    if (!p?.text) return;
-    const blocked = await blockingLabels(ctx, await mod.check({ kind: "text", content: p.text }));
-    if (!blocked.length) return;
-    await env.DB_CONTENT.prepare("UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ?").bind(Date.now(), job.id).run();
-    await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: job.id });
-    await logBlock(ctx, "post", job.id, p.author_id, blocked);
+    // Published posts are checked after the fact; generated drafts in the AI gate wait for this verdict to go live.
+    const p = await one<{ text: string }>(env.DB_CONTENT, "SELECT text FROM posts WHERE id = ? AND (status = 'published' OR ai_status = 'pending')", job.id);
+    if (!p) return;
+    const blocked = p.text ? await blockingLabels(ctx, await mod.check({ kind: "text", content: p.text })) : [];
+    await applyScan(ctx, job.id, blocked);
   }
   // Message scanning plugs in here.
 }

@@ -97,6 +97,18 @@ message MessageContent {
   // Paid messages: the maximum points the sender agreed to pay, so a price change mid-send cannot overcharge
   uint32 max_price_points = 3;
   string reply_to_id = 4;
+  // Set by the server on replies to a Story (POST /stories/:id/reply); ignored when a client sends it
+  StoryRef story = 5;
+  // Set when moderation removed the message's media
+  bool media_removed = 6;
+}
+
+// The Story a message replies to. preview is a still image URL; it stops loading once the Story is gone.
+message StoryRef {
+  string story_id = 1;
+  string author_id = 2;
+  string preview_url = 3;
+  bool nsfw = 4;
 }
 
 message MediaRef {

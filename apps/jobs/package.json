@@ -15,8 +15,9 @@
     "@app/db": "workspace:*",
     "@app/domain": "workspace:*",
     "@app/realtime": "workspace:*",
-    "@app/i18n": "workspace:*",
-    "@app/model": "workspace:*"
+    "@app/harness": "workspace:*",
+    "@app/model": "workspace:*",
+    "@app/i18n": "workspace:*"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",

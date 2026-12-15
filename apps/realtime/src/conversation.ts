@@ -7,14 +7,16 @@ import type { RealtimeEnv } from "./env.ts";
 import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
 import { create, toBinary } from "@bufbuild/protobuf";
-import { MessageContentSchema, ErrorCode } from "@app/contracts/realtime";
+import { MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
 import { AppError, newId } from "@app/core";
 import { one } from "@app/db";
 import * as commerce from "@app/domain/commerce";
+import * as media from "@app/domain/media";
 import { entitlementsOf } from "@app/domain/config";
 import type { RealtimePort } from "@app/domain/context";
 import { domainCtx } from "./ctx.ts";
 import { frame } from "./frames.ts";
+import { REPLY_QUEUE_SCHEMA, ReplyQueue, type ReplyStep } from "./reply-queue.ts";
 import { shardOf } from "./user-hub.ts";
 
 export interface OutgoingMessage {
@@ -23,6 +25,8 @@ export interface OutgoingMessage {
   media: Array<{ key: string; kind: number; width: number; height: number; durationMs: number; nsfw: boolean; placeholder: string }>;
   maxPricePoints: number;
   replyToId: string;
+  /** Only set by the API for Story replies; WebSocket frames never carry it through */
+  story?: { storyId: string; authorId: string; previewUrl: string; nsfw: boolean };
 }
 
 type SendResult = { messageId: string; seq: number; createdAt: number; charged: number } | { error: ErrorCode; message: string };
@@ -35,10 +39,12 @@ interface Member {
 
 export class Conversation extends DurableObject<RealtimeEnv> {
   private sql: SqlStorage;
+  private readonly replies: ReplyQueue;
 
   constructor(ctx: DurableObjectState, env: RealtimeEnv) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.replies = new ReplyQueue(this.sql, (seq) => this.newerHumanThan(seq));
     ctx.blockConcurrencyWhile(async () => {
       this.sql.exec(`
         CREATE TABLE IF NOT EXISTS members (account_id TEXT PRIMARY KEY, kind TEXT NOT NULL, last_read_seq INTEGER NOT NULL DEFAULT 0, paid_start INTEGER NOT NULL DEFAULT 0);
@@ -53,6 +59,10 @@ export class Conversation extends DurableObject<RealtimeEnv> {
           UNIQUE (sender_id, client_id)
         );
         CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
+        -- What the Character reply harness keeps with a message: written by a model (ai), read as heavy, a language asked for
+        CREATE TABLE IF NOT EXISTS message_marks (id TEXT PRIMARY KEY, ai INTEGER NOT NULL DEFAULT 0, heavy INTEGER NOT NULL DEFAULT 0, asks_language TEXT);
+        -- A Character reply waiting for its time (scheduleReply): typing shown, then each text, at human pace
+        ${REPLY_QUEUE_SCHEMA}
       `);
     });
   }
@@ -82,6 +92,8 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     const members = this.members();
     if (!members.some((m) => m.account_id === senderId)) return { error: ErrorCode.FORBIDDEN, message: "not a member" };
     if (!msg.text.trim() && !msg.media.length) return { error: ErrorCode.BAD_FRAME, message: "empty" };
+    // Only images can be scanned without transcoding, so chat media is images only.
+    if (msg.media.some((m) => m.kind !== MediaKind.IMAGE)) return { error: ErrorCode.BAD_FRAME, message: "images only" };
 
     // Idempotent: a resend with the same clientId returns the original result
     const dup = this.sql.exec("SELECT id, seq, created_at, charged FROM messages WHERE sender_id = ? AND client_id = ?", senderId, msg.clientId).toArray()[0];
@@ -103,11 +115,27 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       }
     }
 
+    const now = Date.now();
+    const id = newId(now);
+    const ref = media.messageRef(this.conversationId(), id);
+    if (msg.media.length) {
+      try {
+        await media.claimForMessage(ctx, senderId, ref, msg.media.map((m) => m.key));
+      } catch (e) {
+        if (e instanceof AppError && e.code === "media_in_use") return { error: ErrorCode.FORBIDDEN, message: "media" };
+        throw e;
+      }
+    }
+    const refuse = async (error: ErrorCode, message: string): Promise<SendResult> => {
+      if (msg.media.length) await media.releaseMessage(ctx, ref);
+      return { error, message };
+    };
+
     // Charge each recipient's price (in group chats usually only one charges)
     let charged = 0;
     for (const { recipientId, price } of prices) {
       if (price <= 0) continue;
-      if (price > msg.maxPricePoints) return { error: ErrorCode.PAYMENT_REQUIRED, message: `price:${price}` };
+      if (price > msg.maxPricePoints) return refuse(ErrorCode.PAYMENT_REQUIRED, `price:${price}`);
       try {
         await commerce.transfer(ctx, {
           payerId: senderId,
@@ -119,24 +147,26 @@ export class Conversation extends DurableObject<RealtimeEnv> {
           idemKey: `msg:${this.conversationId()}:${senderId}:${msg.clientId}:${recipientId}`,
         });
       } catch (e) {
-        if (e instanceof AppError && e.code === "payment_required") return { error: ErrorCode.PAYMENT_REQUIRED, message: "insufficient points" };
+        if (e instanceof AppError && e.code === "payment_required") return refuse(ErrorCode.PAYMENT_REQUIRED, "insufficient points");
+        if (msg.media.length) await media.releaseMessage(ctx, ref);
         throw e;
       }
       charged += price;
       this.sql.exec("UPDATE members SET paid_start = 1 WHERE account_id = ?", senderId);
     }
 
-    const now = Date.now();
-    const id = newId(now);
-    const content = toBinary(MessageContentSchema, create(MessageContentSchema, { text: msg.text, media: msg.media, replyToId: msg.replyToId }));
+    const body = { text: msg.text, media: msg.media, replyToId: msg.replyToId, story: msg.story };
+    const content = toBinary(MessageContentSchema, create(MessageContentSchema, body));
     this.sql.exec("INSERT INTO messages (id, sender_id, client_id, content, charged, created_at) VALUES (?, ?, ?, ?, ?, ?)", id, senderId, msg.clientId, content, charged, now);
     const seq = this.sql.exec("SELECT last_insert_rowid() AS s").one().s as number;
     this.sql.exec("UPDATE members SET last_read_seq = ? WHERE account_id = ?", seq, senderId);
+    // A newer message from a person replaces any reply still waiting: its own reply job answers both.
+    if (members.find((m) => m.account_id === senderId)?.kind === "human") this.replies.clear();
 
     const conversationId = this.conversationId();
     const bytes = frame({
       case: "chatMessage",
-      value: { conversationId, messageId: id, seq: BigInt(seq), senderId, content: { text: msg.text, media: msg.media, replyToId: msg.replyToId }, createdAtMs: BigInt(now), clientId: msg.clientId },
+      value: { conversationId, messageId: id, seq: BigInt(seq), senderId, content: body, createdAtMs: BigInt(now), clientId: msg.clientId },
     });
     const preview = msg.text || (msg.media.length ? "[media]" : "");
     // Deliver to every member's UserHub, including the sender's other devices
@@ -205,7 +235,17 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     return {
       messages: rows.map((r) => {
         const c = fromBytes(r.content as ArrayBuffer);
-        return { seq: r.seq as number, id: r.id as string, senderId: r.sender_id as string, text: c.text, media: c.media.map((m) => ({ key: m.key, kind: m.kind, width: m.width, height: m.height })), charged: r.charged as number, createdAt: r.created_at as number };
+        return {
+          seq: r.seq as number,
+          id: r.id as string,
+          senderId: r.sender_id as string,
+          text: c.text,
+          media: c.media.map((m) => ({ key: m.key, kind: m.kind, width: m.width, height: m.height })),
+          mediaRemoved: c.mediaRemoved,
+          story: c.story ? { storyId: c.story.storyId, authorId: c.story.authorId, previewUrl: c.story.previewUrl, nsfw: c.story.nsfw } : null,
+          charged: r.charged as number,
+          createdAt: r.created_at as number,
+        };
       }),
       readUpTo,
     };
@@ -227,7 +267,18 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     );
   }
 
-  /** Typing indicator: forwarded, never stored */
+  /** Moderation blocked an image of this message: drop it from the stored content (the object itself is deleted by a job) */
+  removeMedia(messageId: string, key: string): void {
+    const row = this.sql.exec("SELECT content FROM messages WHERE id = ?", messageId).toArray()[0];
+    if (!row) return;
+    const c = fromBytes(row.content as ArrayBuffer);
+    const kept = c.media.filter((m) => m.key !== key);
+    if (kept.length === c.media.length) return;
+    const next = toBinary(MessageContentSchema, create(MessageContentSchema, { ...c, media: kept, mediaRemoved: true }));
+    this.sql.exec("UPDATE messages SET content = ? WHERE id = ?", next, messageId);
+  }
+
+    /** Typing indicator: forwarded, never stored */
   async typing(accountId: string): Promise<void> {
     const conversationId = this.conversationId();
     const bytes = frame({ case: "typing", value: { conversationId, accountId } });
@@ -238,13 +289,72 @@ export class Conversation extends DurableObject<RealtimeEnv> {
 
   /** Write back a Character reply generated by the jobs Worker */
   async postAsCharacter(characterId: string, text: string, media: OutgoingMessage["media"] = []): Promise<SendResult> {
-    return this.send(characterId, { clientId: newId(), text, media, maxPricePoints: 0, replyToId: "" });
+    const r = await this.send(characterId, { clientId: newId(), text, media, maxPricePoints: 0, replyToId: "" });
+    if ("messageId" in r) this.sql.exec("INSERT INTO message_marks (id, ai) VALUES (?, 1) ON CONFLICT(id) DO UPDATE SET ai = 1", r.messageId);
+    return r;
   }
 
   /** Recent context for generating a Character reply */
   recent(limit: number): Array<{ senderId: string; text: string }> {
     const rows = this.sql.exec("SELECT sender_id, content FROM messages ORDER BY seq DESC LIMIT ?", limit).toArray();
     return rows.reverse().map((r) => ({ senderId: r.sender_id as string, text: fromBytes(r.content as ArrayBuffer).text }));
+  }
+
+  /** The newest messages, oldest first, with what the reply harness kept with each (message_marks). */
+  chatLines(limit: number): Array<{ seq: number; id: string; senderId: string; text: string; createdAt: number; ai: boolean; heavy: boolean; asksLanguage: string | null }> {
+    const rows = this.sql
+      .exec("SELECT m.seq, m.id, m.sender_id, m.content, m.created_at, k.ai, k.heavy, k.asks_language FROM messages m LEFT JOIN message_marks k ON k.id = m.id ORDER BY m.seq DESC LIMIT ?", limit)
+      .toArray();
+    return rows.reverse().map((r) => ({
+      seq: r.seq as number,
+      id: r.id as string,
+      senderId: r.sender_id as string,
+      text: fromBytes(r.content as ArrayBuffer).text,
+      createdAt: r.created_at as number,
+      ai: !!r.ai,
+      heavy: !!r.heavy,
+      asksLanguage: (r.asks_language as string | null) ?? null,
+    }));
+  }
+
+  /** Keeps the classifier's read with a person's messages, for the turns after. */
+  mark(ids: string[], marks: { heavy?: boolean; asksLanguage?: string | null }): void {
+    for (const id of ids) {
+      this.sql.exec(
+        "INSERT INTO message_marks (id, heavy, asks_language) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET heavy = MAX(heavy, excluded.heavy), asks_language = COALESCE(excluded.asks_language, asks_language)",
+        id,
+        marks.heavy ? 1 : 0,
+        marks.asksLanguage ?? null,
+      );
+    }
+  }
+
+  /**
+   * Queues a Character reply to go out at human pace: typing at its time, then each text. A Durable Object alarm wakes
+   * this object once per step, which is cheaper than a delayed queue message per text (each of those is a queue
+   * operation, a Worker invocation and an RPC back here). Refused (false) when a person wrote after `answersSeq`: the
+   * reply job of that newer message answers instead.
+   */
+  async scheduleReply(characterId: string, answersSeq: number, steps: ReplyStep[]): Promise<boolean> {
+    if (!this.replies.schedule(characterId, answersSeq, steps)) return false;
+    await this.armAlarm();
+    return true;
+  }
+
+  override async alarm(): Promise<void> {
+    await this.replies.runDue(Date.now(), (characterId, step) => (step.kind === "typing" ? this.typing(characterId) : this.postAsCharacter(characterId, step.text ?? "").then(() => {})));
+    await this.armAlarm();
+  }
+
+  private newerHumanThan(seq: number): boolean {
+    const humans = this.members().filter((m) => m.kind === "human").map((m) => m.account_id);
+    if (!humans.length) return false;
+    return this.sql.exec(`SELECT 1 FROM messages WHERE seq > ? AND sender_id IN (${humans.map(() => "?").join(",")}) LIMIT 1`, seq, ...humans).toArray().length > 0;
+  }
+
+  private async armAlarm(): Promise<void> {
+    const next = this.replies.nextAt();
+    if (next != null) await this.ctx.storage.setAlarm(Math.max(next, Date.now()));
   }
 }
 

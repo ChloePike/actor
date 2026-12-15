@@ -1,4 +1,4 @@
-import type { AccountCard, AccountSearchKind, AccountSummary, MeView, Page } from "@app/contracts";
+import type { AccountCard, AccountSearchKind, AccountSummary, MeView, Page, RisingCharacterCard } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import { ftsQuery, many, one, placeholders, run } from "@app/db";
 import type { Ctx } from "../context.ts";
@@ -77,7 +77,20 @@ async function toCards(ctx: Ctx, rows: CardRow[]): Promise<AccountCard[]> {
 // Characters only become visible in Explore and search once approved.
 const LISTABLE = "a.status = 'active' AND (a.kind = 'human' OR EXISTS (SELECT 1 FROM characters c WHERE c.account_id = a.id AND c.review_status = 'approved'))";
 
-/** Explore "Characters" tab: approved public Characters by followers. Cursor = (followers, id) */
+/**
+ * Drops ranking rows the viewer must not see: accounts that blocked them, and accounts they blocked or muted.
+ * Private accounts are already excluded in SQL, so anonymous viewers need no check.
+ */
+async function forViewer<T extends { id: string }>(ctx: Ctx, rows: T[]): Promise<T[]> {
+  if (!ctx.viewer || !rows.length) return rows;
+  const vis = await graph.visibility(ctx, rows.map((r) => r.id));
+  return rows.filter((r) => !vis.hidden.has(r.id) && !vis.filtered.has(r.id));
+}
+
+/**
+ * Explore "Characters", most followed: approved public Characters by followers. Cursor = (followers, id).
+ * The cursor follows the last row read, so a page can come back short after the viewer filter.
+ */
 export async function popularCharacters(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<AccountCard>> {
   const c = decodeCursor(cursor);
   const rows = await many<CardRow>(
@@ -89,16 +102,37 @@ export async function popularCharacters(ctx: Ctx, cursor: string | undefined, li
   );
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
-  return { items: await toCards(ctx, page), next: rows.length > limit && last ? encodeCursor([last.followers, last.id]) : null };
+  return { items: await toCards(ctx, await forViewer(ctx, page)), next: rows.length > limit && last ? encodeCursor([last.followers, last.id]) : null };
+}
+
+/** Explore "Characters", rising: net follower growth over graph.GROWTH_DAYS (rebuilt hourly). Cursor = (growth, id) */
+export async function risingCharacters(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<RisingCharacterCard>> {
+  const c = decodeCursor(cursor);
+  const rows = await many<CardRow & { growth: number }>(
+    ctx.db.get("core"),
+    `SELECT ${CARD_COLS}, g.growth FROM character_growth g INDEXED BY character_growth_rank JOIN accounts a ON a.id = g.account_id
+      WHERE a.kind = 'character' AND a.is_private = 0 AND ${LISTABLE}
+      ${c ? "AND (g.growth, g.account_id) < (?, ?)" : ""} ORDER BY g.growth DESC, g.account_id DESC LIMIT ?`,
+    ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  const visible = await forViewer(ctx, page);
+  const cards = await toCards(ctx, visible);
+  return {
+    items: cards.map((card, i) => ({ ...card, growth: visible[i]!.growth })),
+    next: rows.length > limit && last ? encodeCursor([last.growth, last.id]) : null,
+  };
 }
 
 const HANDLE = /^@?([a-z0-9_]{1,32})$/i;
 
 /**
  * Account search, best matches first (no pagination: it is a top-N list).
- * "@handle" and inputs too short for the trigram index use a username prefix range on the unique index;
- * everything else goes through accounts_fts (content DB, keyed by the accounts rowid) and is re-checked here
- * so suspended, deleted and unapproved accounts never show up even if the index is stale.
+ * "@handle" uses a username prefix range on the unique index. Inputs with a term of 3+ characters go through
+ * accounts_fts (trigram, content DB, keyed by the accounts rowid) and are re-checked here so suspended, deleted and
+ * unapproved accounts never show up even if the index is stale. Shorter inputs, which trigram cannot match (a
+ * 2-character CJK name, say), use prefix ranges: usernames, then display names on accounts_display_prefix.
  */
 export async function search(ctx: Ctx, q: string, kind: AccountSearchKind | undefined, limit: number): Promise<AccountCard[]> {
   const core = ctx.db.get("core");
@@ -107,13 +141,31 @@ export async function search(ctx: Ctx, q: string, kind: AccountSearchKind | unde
   // Accounts that blocked the viewer do not show up for them.
   const filterSql = `${kind ? "AND a.kind = ?" : ""} ${ctx.viewer ? "AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.account_id = a.id AND b.target_id = ? AND b.kind = 'block')" : ""}`;
   const filterArgs = [...(kind ? [kind] : []), ...(ctx.viewer ? [ctx.viewer.id] : [])];
-  if (handle && (input.startsWith("@") || handle.length < 3)) {
-    // Usernames are [a-z0-9_], all of which sort below "~".
-    const rows = await many<CardRow>(core, `SELECT ${CARD_COLS} FROM accounts a WHERE a.username >= ? AND a.username < ? AND ${LISTABLE} ${filterSql} ORDER BY a.username LIMIT ?`, handle, `${handle}~`, ...filterArgs, limit);
-    return toCards(ctx, rows);
-  }
+  // Usernames are [a-z0-9_], all of which sort below "~".
+  const usernamePrefix = (prefix: string) =>
+    many<CardRow>(core, `SELECT ${CARD_COLS} FROM accounts a WHERE a.username >= ? AND a.username < ? AND ${LISTABLE} ${filterSql} ORDER BY a.username LIMIT ?`, prefix, `${prefix}~`, ...filterArgs, limit);
+  if (handle && input.startsWith("@")) return toCards(ctx, await usernamePrefix(handle));
   const match = ftsQuery(input);
-  if (!match) return [];
+  if (!match) {
+    if (!input) return [];
+    // Same folding as lower() in the index; U+10FFFF sorts after every character that can follow the prefix.
+    const prefix = input.normalize("NFKC").replace(/[A-Z]/g, (ch) => ch.toLowerCase());
+    const [users, names] = await Promise.all([
+      handle ? usernamePrefix(handle) : Promise.resolve([]),
+      many<CardRow>(
+        core,
+        `SELECT ${CARD_COLS} FROM accounts a INDEXED BY accounts_display_prefix
+          WHERE lower(a.display_name) >= ? AND lower(a.display_name) < ? AND ${LISTABLE} ${filterSql}
+          ORDER BY lower(a.display_name) LIMIT ?`,
+        prefix,
+        `${prefix}\u{10FFFF}`,
+        ...filterArgs,
+        limit,
+      ),
+    ]);
+    const seen = new Set<string>();
+    return toCards(ctx, [...users, ...names].filter((r) => !seen.has(r.id) && !!seen.add(r.id)).slice(0, limit));
+  }
   // Over-fetch so the filters still leave a full page; the IN list plus filterArgs must stay within D1's 100 bound parameters.
   const hits = await many<{ rowid: number }>(ctx.db.get("content"), "SELECT rowid FROM accounts_fts WHERE accounts_fts MATCH ? ORDER BY rank LIMIT ?", match, 100 - filterArgs.length);
   if (!hits.length) return [];
@@ -125,6 +177,16 @@ export async function search(ctx: Ctx, q: string, kind: AccountSearchKind | unde
 
 export async function byUsername(ctx: Ctx, username: string): Promise<AccountRow | null> {
   return one<AccountRow>(ctx.db.get("core"), "SELECT * FROM accounts WHERE username = ? AND status = 'active'", username);
+}
+
+/** Private accounts after the given id, for the posts.privacy backfill (one ordered pass over the primary key) */
+export async function privateIdsPage(ctx: Ctx, after: string | null, limit: number): Promise<string[]> {
+  const rows = await many<{ id: string }>(
+    ctx.db.get("core"),
+    `SELECT id FROM accounts WHERE is_private = 1 ${after ? "AND id > ?" : ""} ORDER BY id LIMIT ?`,
+    ...(after ? [after, limit] : [limit]),
+  );
+  return rows.map((r) => r.id);
 }
 
 export async function byId(ctx: Ctx, id: string): Promise<AccountRow | null> {
@@ -209,5 +271,9 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
   vals.push(ctx.now, targetId);
   await run(ctx.db.get("core"), `UPDATE accounts SET ${sets.join(", ")} WHERE id = ?`, ...vals);
   if (patch.isPrivate === false) await graph.acceptAllFollowRequests(ctx, targetId);
-  await ctx.jobs.dispatch({ type: "search.index", postId: `account:${targetId}` });
+  await ctx.jobs.dispatchMany([
+    { type: "search.index", postId: `account:${targetId}` },
+    ...(patch.isPrivate !== undefined ? [{ type: "posts.privacy" as const, authorId: targetId }] : []),
+  ]);
 }
+export * from "./admin.ts";

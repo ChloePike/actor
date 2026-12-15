@@ -9,16 +9,27 @@ export type Job =
   | { type: "media.image"; key: string; ownerId: string }
   /** R2 objects of removed content: exact keys, and prefixes (HLS output) to list and delete */
   | { type: "media.delete"; keys: string[]; prefixes: string[] }
-  | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message"; id: string }
+  /** "episode" scans the episode's poster frame */
+  | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode"; id: string }
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }
   | { type: "character.comment"; characterId: string; postId: string }
   | { type: "character.autopost"; characterId: string; kind: "post" | "story" }
+  /** Check on someone who talked about harming themselves (packages/harness safety/checkin.ts) */
+  | { type: "character.checkin"; characterId: string; userId: string; conversationId: string }
+  /** Learn from one exchange: the person's messages and the Character's reply to them */
+  | { type: "memory.extract"; characterId: string; userId: string; conversationId: string; messageIds: string[]; replies: string[] }
   | { type: "email.otp"; email: string; code: string; locale: string }
   | { type: "search.index"; postId: string }
+  /** Copy the author's current privacy onto their posts (posts.author_private); re-enqueued while rows remain */
+  | { type: "posts.privacy"; authorId: string }
+  /** One-off backfill: posts.privacy for every private account, a page per run */
+  | { type: "posts.privacy_backfill"; after?: string }
   | { type: "export.account"; accountId: string }
   | { type: "delete.account"; accountId: string }
   | { type: "payout.process"; payoutId: string }
   | { type: "order.refund"; orderId: string }
+  /** Refund unlocks after a takedown: of one episode, or of the whole series when episodeIdx is null */
+  | { type: "drama.refund"; seriesId: string; episodeIdx: number | null }
   /** Embed a post or series into the recommendation index, or drop its vector when it is no longer published */
   | { type: "recommend.index"; subject: "post" | "series"; id: string }
   /** An interaction that feeds the account's interest vector and author affinity (kept in its UserHub) */

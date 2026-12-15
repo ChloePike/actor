@@ -5,12 +5,12 @@
  * Supports authorization code + PKCE (S256), refresh tokens, and ES256 JWT id/access tokens verifiable via JWKS.
  * scope：openid profile email drama:read drama:write characters:read
  */
-import type { ConsentInfo } from "@app/contracts";
+import { OIDC_SCOPES, type ConsentInfo, type OidcClientSecret, type OidcClientView, type OidcScope } from "@app/contracts";
 import { AppError, base64url, fromBase64url, newId, randomToken, safeEqual, sha256Hex } from "@app/core";
 import { many, one, run } from "@app/db";
 import type { Ctx } from "../context.ts";
 
-export const SUPPORTED_SCOPES = ["openid", "profile", "email", "drama:read", "drama:write", "characters:read"] as const;
+export const SUPPORTED_SCOPES = OIDC_SCOPES;
 const CODE_TTL_MS = 5 * 60_000;
 const ACCESS_TTL_SEC = 3600;
 
@@ -70,7 +70,7 @@ export function discovery(issuer: string) {
   };
 }
 
-interface ClientRow { client_id: string; name: string; secret_hash: string | null; redirect_uris: string; scopes: string; first_party: number }
+interface ClientRow { client_id: string; name: string; secret_hash: string | null; redirect_uris: string; scopes: string; first_party: number; created_at: number; disabled_at: number | null }
 
 export interface AuthorizeRequest {
   clientId: string;
@@ -85,7 +85,7 @@ export interface AuthorizeRequest {
 /** Called by the consent page: validates the request and returns the client name and scopes to show */
 export async function validateAuthorize(ctx: Ctx, req: AuthorizeRequest): Promise<ConsentInfo> {
   const c = await one<ClientRow>(ctx.db.get("core"), "SELECT * FROM oidc_clients WHERE client_id = ?", req.clientId);
-  if (!c) throw new AppError("bad_request", "unknown client");
+  if (!c || c.disabled_at) throw new AppError("bad_request", "unknown client");
   if (!(JSON.parse(c.redirect_uris) as string[]).includes(req.redirectUri)) throw new AppError("bad_request", "redirect_uri mismatch");
   if (req.codeChallengeMethod !== "S256" || req.codeChallenge.length < 43) throw new AppError("bad_request", "PKCE S256 required");
   const allowed = new Set(JSON.parse(c.scopes) as string[]);
@@ -117,8 +117,8 @@ export async function approve(ctx: Ctx, accountId: string, req: AuthorizeRequest
 }
 
 async function authClient(ctx: Ctx, clientId: string, secret: string | null): Promise<ClientRow> {
-  const c = await one<ClientRow>(ctx.db.get("core"), "SELECT * FROM oidc_clients WHERE client_id = ?", clientId);
-  if (!c) throw new AppError("unauthorized", "invalid_client");
+  const c = await one<ClientRow>(ctx.db.primary("core"), "SELECT * FROM oidc_clients WHERE client_id = ?", clientId);
+  if (!c || c.disabled_at) throw new AppError("unauthorized", "invalid_client");
   if (c.secret_hash) {
     if (!secret || !safeEqual(c.secret_hash, await sha256Hex(secret))) throw new AppError("unauthorized", "invalid_client");
   }
@@ -188,4 +188,62 @@ export async function userinfo(ctx: Ctx, accountId: string, scopes: Set<string>)
     out.characters = await many<{ id: string; username: string; display_name: string }>(ctx.db.get("core"), "SELECT id, username, display_name FROM accounts WHERE owner_id = ? AND status = 'active'", accountId);
   }
   return out;
+}
+
+/** Partner API gate: access tokens are self-contained JWTs, so a disabled client is refused here until they expire. */
+export async function assertClientActive(ctx: Ctx, clientId: string): Promise<void> {
+  const c = await one<{ disabled_at: number | null }>(ctx.db.get("core"), "SELECT disabled_at FROM oidc_clients WHERE client_id = ?", clientId);
+  if (!c || c.disabled_at) throw new AppError("unauthorized", "invalid_client");
+}
+
+// ---------- Admin: client registry ----------
+
+function toClientView(c: ClientRow): OidcClientView {
+  return {
+    clientId: c.client_id,
+    name: c.name,
+    redirectUris: JSON.parse(c.redirect_uris) as string[],
+    scopes: JSON.parse(c.scopes) as OidcScope[],
+    firstParty: !!c.first_party,
+    confidential: !!c.secret_hash,
+    createdAt: c.created_at,
+    disabledAt: c.disabled_at,
+  };
+}
+
+/** Clients are few (one per partner studio), so the list is not paginated. */
+export async function listClients(ctx: Ctx): Promise<OidcClientView[]> {
+  const rows = await many<ClientRow>(ctx.db.primary("core"), "SELECT * FROM oidc_clients ORDER BY created_at DESC LIMIT 200");
+  return rows.map(toClientView);
+}
+
+export async function createClient(ctx: Ctx, input: { name: string; redirectUris: string[]; scopes: OidcScope[]; confidential: boolean; firstParty: boolean }): Promise<OidcClientSecret> {
+  const clientId = newId(ctx.now);
+  const secret = input.confidential ? randomToken(32) : null;
+  await run(
+    ctx.db.primary("core"),
+    "INSERT INTO oidc_clients (client_id, name, secret_hash, redirect_uris, scopes, first_party, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    clientId,
+    input.name,
+    secret ? await sha256Hex(secret) : null,
+    JSON.stringify(input.redirectUris),
+    JSON.stringify([...new Set(input.scopes)]),
+    input.firstParty ? 1 : 0,
+    ctx.now,
+  );
+  return { clientId, clientSecret: secret };
+}
+
+/** The old secret stops working at once. Public clients have no secret to rotate. */
+export async function rotateSecret(ctx: Ctx, clientId: string): Promise<OidcClientSecret> {
+  const secret = randomToken(32);
+  const r = await run(ctx.db.primary("core"), "UPDATE oidc_clients SET secret_hash = ? WHERE client_id = ? AND secret_hash IS NOT NULL", await sha256Hex(secret), clientId);
+  if (!r.meta.changes) throw new AppError("not_found");
+  return { clientId, clientSecret: secret };
+}
+
+/** Disabling keeps existing grants, so re-enabling restores the studio's access without new consent. */
+export async function setDisabled(ctx: Ctx, clientId: string, disabled: boolean): Promise<void> {
+  const r = await run(ctx.db.primary("core"), "UPDATE oidc_clients SET disabled_at = ? WHERE client_id = ?", disabled ? ctx.now : null, clientId);
+  if (!r.meta.changes) throw new AppError("not_found");
 }

@@ -1,0 +1,90 @@
+{
+ "localNames": {
+  "TW": "1925 安心專線",
+  "HK": "情緒通 18111",
+  "MO": "明愛生命熱線",
+  "JP": "よりそいホットライン",
+  "KR": "자살예방상담전화",
+  "BY": "Экстренная психологическая помощь 133",
+  "CN": "12356 心理援助热线"
+ },
+ "lineTexts": {
+  "en": {
+   "line": "please call {name} on {phone}. there's a real person there to talk to",
+   "unknown": "please call {phone}, it works from most phones. {site} has the line for where you are"
+  },
+  "zh": {
+   "line": "请打 {phone}（{name}），那边有真人陪你说话",
+   "unknown": "请打 {phone}，大部分手机都能拨通。{site} 上有你所在地方的热线"
+  },
+  "zh-Hant": {
+   "line": "請打 {phone}（{name}），那邊有真人陪你說話",
+   "unknown": "請打 {phone}，大部分手機都能撥通。{site} 上有你所在地方的熱線"
+  },
+  "ja": {
+   "line": "{name}（{phone}）に電話して。ちゃんと話を聞いてくれる人がいるから",
+   "unknown": "{phone}に電話して、ほとんどの携帯からかかるから。{site}に今いる場所の相談窓口が載ってる"
+  },
+  "ko": {
+   "line": "{name} {phone}에 전화해 줘. 얘기 들어줄 사람이 있어",
+   "unknown": "{phone}에 전화해 줘, 대부분의 휴대폰에서 걸려. {site}에 지금 있는 곳의 상담 전화가 있어"
+  },
+  "es": {
+   "line": "por favor llama a {name}, al {phone}. hay una persona real para hablar contigo",
+   "unknown": "por favor llama al {phone}, funciona desde casi cualquier móvil. en {site} está la línea de donde estás"
+  },
+  "pt": {
+   "line": "por favor liga para {name}, no {phone}. tem uma pessoa de verdade lá pra conversar com você",
+   "unknown": "por favor liga para o {phone}, funciona na maioria dos celulares. em {site} tem a linha de onde você está"
+  },
+  "fr": {
+   "line": "appelle {name} au {phone}, s'il te plaît. il y a quelqu'un de réel pour t'écouter",
+   "unknown": "appelle le {phone}, s'il te plaît, ça marche depuis presque tous les portables. {site} donne la ligne d'où tu es"
+  },
+  "de": {
+   "line": "bitte ruf {name} an, unter {phone}. da ist ein echter mensch, der mit dir redet",
+   "unknown": "bitte ruf die {phone} an, das geht von fast jedem handy. auf {site} steht die nummer für dort, wo du bist"
+  },
+  "it": {
+   "line": "per favore chiama {name} al {phone}. c'è una persona vera con cui parlare",
+   "unknown": "per favore chiama il {phone}, funziona da quasi tutti i telefoni. su {site} trovi la linea di dove sei"
+  },
+  "id": {
+   "line": "tolong telepon {name} di {phone} ya. di sana ada orang sungguhan yang mau dengerin kamu",
+   "unknown": "tolong telepon {phone} ya, bisa dari hampir semua hp. di {site} ada nomor bantuan untuk tempatmu sekarang"
+  },
+  "ms": {
+   "line": "tolong telefon {name} di {phone} ya. ada orang betul-betul kat sana yang sudi dengar awak",
+   "unknown": "tolong telefon {phone} ya, boleh dari kebanyakan telefon. di {site} ada talian untuk tempat awak sekarang"
+  },
+  "vi": {
+   "line": "làm ơn gọi {name} số {phone} nhé. ở đó có người thật sẵn sàng nói chuyện với bạn",
+   "unknown": "làm ơn gọi {phone} nhé, hầu hết điện thoại đều gọi được. trên {site} có số đường dây ở nơi bạn đang ở"
+  },
+  "th": {
+   "line": "โทรหา {name} ที่เบอร์ {phone} นะ มีคนจริงๆ ที่พร้อมคุยกับคุณอยู่",
+   "unknown": "โทร {phone} นะ โทรได้จากมือถือเกือบทุกเครื่อง ใน {site} มีเบอร์สายด่วนของที่ที่คุณอยู่"
+  },
+  "ar": {
+   "line": "أرجوك اتصل بـ {name} على {phone}. هناك شخص حقيقي يسمعك",
+   "unknown": "أرجوك اتصل بـ {phone}، يعمل من معظم الهواتف. في {site} تجد خط المساعدة للمكان الذي أنت فيه"
+  },
+  "ru": {
+   "line": "пожалуйста, позвони по номеру {phone} ({name}). там живой человек, с которым можно поговорить",
+   "unknown": "пожалуйста, позвони по номеру {phone}, он работает почти с любого телефона. на {site} есть линия для того места, где ты сейчас"
+  },
+  "tr": {
+   "line": "lütfen {name} hattını ara: {phone}. orada seninle konuşacak gerçek biri var",
+   "unknown": "lütfen {phone} numarasını ara, çoğu telefondan çalışır. {site} sitesinde bulunduğun yerin hattı var"
+  }
+ },
+ "everydayNames": {
+  "大陆": "CN",
+  "大陸": "CN",
+  "内地": "CN",
+  "內地": "CN",
+  "大马": "MY",
+  "大馬": "MY",
+  "臺灣": "TW"
+ }
+}

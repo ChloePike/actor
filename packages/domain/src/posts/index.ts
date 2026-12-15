@@ -5,6 +5,7 @@ import * as accounts from "../accounts/index.ts";
 import { entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 import * as graph from "../graph/index.ts";
+import * as moderation from "../moderation/index.ts";
 
 export interface PostRow {
   id: string;
@@ -62,8 +63,8 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
   const status = input.draft ? "draft" : planned ? "scheduled" : "published";
   await run(
     db,
-    `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, author_private, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     input.authorId,
     actorId === input.authorId ? null : actorId,
@@ -76,6 +77,7 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
     input.quoteOf ?? null,
     status,
     planned,
+    await authorPrivate(ctx, input.authorId),
     ctx.now,
     ctx.now,
   );
@@ -84,35 +86,99 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
 }
 
 /**
- * A post a Character wrote by itself (no acting human, so posted_by stays empty). With review on it waits in the
- * content queue as a draft planned for now; otherwise it is published at once.
+ * The author's privacy, copied onto the post. A replica may be a moment stale; the posts.privacy job rewrites the
+ * column on every toggle and hydrate still filters by graph.visibility, so a stale value never exposes a post.
  */
-export async function createGenerated(ctx: Ctx, authorId: string, input: { text: string; nsfw: boolean; review: boolean }): Promise<string> {
+async function authorPrivate(ctx: Ctx, authorId: string): Promise<number> {
+  const a = await one<{ is_private: number }>(ctx.db.get("core"), "SELECT is_private FROM accounts WHERE id = ?", authorId);
+  return a?.is_private ? 1 : 0;
+}
+
+/**
+ * A post a Character wrote by itself (no acting human, so posted_by stays empty). It is never visible before the AI
+ * check: with review off it is a draft waiting for the moderation.scan verdict (applyScan publishes it); with review
+ * on it waits in the content queue as a draft planned for now, and approval hands it to the same check.
+ */
+export async function createGenerated(ctx: Ctx, authorId: string, input: { text: string; nsfw: boolean; review: boolean; replyTo?: string }): Promise<string> {
   const id = newId(ctx.now);
+  // A comment: the same gate, under a post the Character can see.
+  const rootId = input.replyTo ? await visiblePost(ctx, input.replyTo, authorId).then((parent) => parent.root_id ?? parent.id) : null;
   await run(
     ctx.db.get("content"),
-    "INSERT INTO posts (id, author_id, kind, text, nsfw, status, review, publish_at, created_at, updated_at) VALUES (?, ?, 'post', ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO posts (id, author_id, kind, text, nsfw, reply_to, root_id, status, review, ai_status, publish_at, author_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
     id,
     authorId,
+    input.replyTo ? "reply" : "post",
     input.text,
     input.nsfw ? 1 : 0,
-    input.review ? "draft" : "published",
+    input.replyTo ?? null,
+    rootId,
     input.review ? 1 : 0,
+    input.review ? null : "pending",
     input.review ? ctx.now : null,
+    await authorPrivate(ctx, authorId),
     ctx.now,
     ctx.now,
   );
-  if (!input.review) await afterPublish(ctx, id, authorId, null);
+  if (!input.review) await ctx.jobs.dispatch({ type: "moderation.scan", subject: "post", id });
   return id;
 }
 
-/** Post-publish side effects, all asynchronous: fan-out, search, moderation, notifications, counters */
-export async function afterPublish(ctx: Ctx, postId: string, authorId: string, replyTo: string | null): Promise<void> {
+/**
+ * Apply a moderation.scan verdict (the labels that crossed their thresholds; empty = pass) to a post.
+ * - A gated draft (ai_status 'pending') is published on pass, or scheduled when planned for later; when blocked it
+ *   stays a draft flagged with the labels and the Character's owner is notified.
+ * - A published post that is blocked is taken down and filed as a report, so staff can restore false positives.
+ * Every write is conditional on the state that was read, so a redelivered job changes nothing.
+ */
+export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Promise<"published" | "scheduled" | "flagged" | "removed" | null> {
+  const db = ctx.db.get("content");
+  const p = await one<{ author_id: string; status: string; ai_status: string | null; publish_at: number | null; reply_to: string | null }>(
+    db,
+    "SELECT author_id, status, ai_status, publish_at, reply_to FROM posts WHERE id = ?",
+    postId,
+  );
+  if (!p) return null;
+  if (p.ai_status === "pending" && p.status === "draft") {
+    if (labels.length) {
+      const r = await run(db, "UPDATE posts SET ai_status = 'flagged', ai_labels = ?, updated_at = ? WHERE id = ? AND ai_status = 'pending'", JSON.stringify(labels), ctx.now, postId);
+      if (!r.meta.changes) return null;
+      const owner = (await accounts.byId(ctx, p.author_id))?.owner_id ?? p.author_id;
+      await moderation.logBlock(ctx, "post", postId, owner, labels);
+      await ctx.jobs.dispatch({ type: "notify", accountId: owner, kind: "post_flagged", actorId: p.author_id, subjectId: postId });
+      return "flagged";
+    }
+    if (p.publish_at !== null && p.publish_at > ctx.now) {
+      const r = await run(db, "UPDATE posts SET status = 'scheduled', ai_status = NULL, updated_at = ? WHERE id = ? AND status = 'draft' AND ai_status = 'pending'", ctx.now, postId);
+      return r.meta.changes ? "scheduled" : null;
+    }
+    const r = await run(db, "UPDATE posts SET status = 'published', ai_status = NULL, created_at = ?, updated_at = ? WHERE id = ? AND status = 'draft' AND ai_status = 'pending'", ctx.now, ctx.now, postId);
+    if (!r.meta.changes) return null;
+    await afterPublish(ctx, postId, p.author_id, p.reply_to, { scanned: true });
+    return "published";
+  }
+  if (p.status !== "published") return null;
+  if (!labels.length) {
+    if (!p.reply_to) await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
+    return null;
+  }
+  await batch(db, [
+    stmt(db, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ? AND status = 'published'", ctx.now, postId),
+    stmt(db, "INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, 'post', ?, ?, ?)", newId(ctx.now), moderation.SYSTEM_REPORTER, postId, `ai: ${labels.join(", ")}`.slice(0, 500), ctx.now),
+  ]);
+  await moderation.logBlock(ctx, "post", postId, p.author_id, labels);
+  await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
+  return "removed";
+}
+
+/**
+ * Post-publish side effects, all asynchronous: fan-out, search, moderation, notifications, counters.
+ * `scanned`: the text has just passed the AI check, so it is not scanned again.
+ */
+export async function afterPublish(ctx: Ctx, postId: string, authorId: string, replyTo: string | null, opts: { scanned?: boolean } = {}): Promise<void> {
   await run(ctx.db.get("core"), "UPDATE accounts SET posts = posts + 1 WHERE id = ?", authorId);
-  const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [
-    { type: "search.index", postId },
-    { type: "moderation.scan", subject: "post", id: postId },
-  ];
+  const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "search.index", postId }];
+  if (!opts.scanned) jobs.push({ type: "moderation.scan", subject: "post", id: postId });
   if (replyTo) {
     await ctx.realtime.bumpCounter(replyTo, "replies", 1);
     const parent = await one<{ author_id: string }>(ctx.db.get("content"), "SELECT author_id FROM posts WHERE id = ?", replyTo);
@@ -121,7 +187,9 @@ export async function afterPublish(ctx: Ctx, postId: string, authorId: string, r
       jobs.push({ type: "recommend.signal", accountId: authorId, signal: "reply", subject: "post", id: replyTo });
     }
   } else {
-    jobs.push({ type: "fanout.post", postId, authorId }, { type: "recommend.index", subject: "post", id: postId });
+    jobs.push({ type: "fanout.post", postId, authorId });
+    // Recommended only once the text has passed the AI check (applyScan indexes the ones scanned after publishing).
+    if (opts.scanned) jobs.push({ type: "recommend.index", subject: "post", id: postId });
   }
   await ctx.jobs.dispatchMany(jobs);
 }
@@ -151,7 +219,6 @@ export async function edit(ctx: Ctx, actorId: string, postId: string, text: stri
     await ctx.jobs.dispatchMany([
       { type: "search.index", postId },
       { type: "moderation.scan", subject: "post", id: postId },
-      { type: "recommend.index", subject: "post", id: postId },
     ]);
   }
 }
@@ -193,9 +260,10 @@ export async function bookmark(ctx: Ctx, accountId: string, postId: string, on: 
 
 /**
  * Turn post IDs into views with at most 5 queries (posts, authors, visibility, my likes, my bookmarks), all replica-safe.
- * Input order is preserved; removed posts and posts the viewer may not see (graph.visibility) are skipped, so a page
- * can come back shorter than requested while its cursor still advances. Lists also drop authors the viewer blocked
- * or muted; `direct` (one post, or the author's own profile) keeps them.
+ * Input order is preserved; removed posts and posts the viewer may not see (graph.visibility) are skipped. Lists also
+ * drop authors the viewer blocked or muted; `direct` (one post, or the author's own profile) keeps them. Lists exclude
+ * most of these in SQL already (author_private, graph.excludedAuthors) and go through collect(), so this filter is a
+ * safety net for followers of private accounts, stale privacy flags and capped exclusion sets.
  */
 export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean } = {}): Promise<PostView[]> {
   if (!ids.length) return [];
@@ -243,72 +311,150 @@ function mediaViews(ctx: Ctx, json: string): MediaView[] {
   }));
 }
 
-async function pageOf(ctx: Ctx, sql: string, params: unknown[], limit: number, opts: { direct?: boolean } = {}): Promise<Page<PostView>> {
-  const rows = await many<{ id: string }>(ctx.db.get("content"), sql, ...params, limit + 1);
-  const more = rows.length > limit;
-  const ids = rows.slice(0, limit).map((r) => r.id);
-  return { items: await hydrate(ctx, ids, opts), next: more ? encodeCursor([ids[ids.length - 1]!]) : null };
+/** A candidate row of a list: the post and the cursor that resumes the list right after it */
+export interface Candidate {
+  id: string;
+  key: Array<string | number>;
 }
+
+/** Extra reads collect() may make when hydrate drops rows */
+const TOP_UPS = 2;
+
+/**
+ * Page a post list so it comes back full whenever more rows exist. `read(after, n)` returns up to n candidates after
+ * the decoded cursor (null = from the start); they are hydrated, and while the page is short and the source has more,
+ * it reads again after the last candidate, at most TOP_UPS times. The cursor is the last candidate read, not the last
+ * item returned, so rows dropped as invisible are never read twice. Sources should exclude what they can in SQL, so
+ * the extra reads stay rare.
+ */
+export async function collect(
+  ctx: Ctx,
+  read: (after: string[] | null, n: number) => Promise<Candidate[]>,
+  cursor: string | undefined,
+  limit: number,
+  opts: { direct?: boolean } = {},
+): Promise<Page<PostView>> {
+  const items: PostView[] = [];
+  let after = decodeCursor(cursor);
+  for (let round = 0; round <= TOP_UPS; round++) {
+    const need = limit - items.length;
+    const rows = await read(after, need + 1);
+    const take = rows.slice(0, need);
+    items.push(...(await hydrate(ctx, take.map((r) => r.id), opts)));
+    if (rows.length <= need) return { items, next: null };
+    after = take[take.length - 1]!.key.map(String);
+    if (items.length >= limit) break;
+  }
+  return { items, next: after ? encodeCursor(after) : null };
+}
+
+/**
+ * SQL filter of a public list on alias p: published, not by a private author, not by an author in the JSON array from
+ * graph.excludedAuthors (bound once, as the next parameter).
+ */
+export const PUBLIC_POSTS = "p.status = 'published' AND p.author_private = 0 AND p.author_id NOT IN (SELECT value FROM json_each(?))";
 
 /** Profile "Posts" tab; private_account / not_found when the viewer may not see the author */
 export async function byAuthor(ctx: Ctx, authorId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
   await graph.assertCanView(ctx, authorId);
-  const c = decodeCursor(cursor);
-  return pageOf(
+  const db = ctx.db.get("content");
+  return collect(
     ctx,
-    `SELECT id FROM posts WHERE author_id = ? AND status = 'published' AND kind <> 'reply' ${c ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
-    c ? [authorId, c[0]] : [authorId],
+    async (c, n) =>
+      (await many<{ id: string }>(db, `SELECT id FROM posts WHERE author_id = ? AND status = 'published' AND kind <> 'reply' ${c ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`, ...(c ? [authorId, c[0], n] : [authorId, n]))).map(
+        (r) => ({ id: r.id, key: [r.id] }),
+      ),
+    cursor,
     limit,
     { direct: true },
   );
 }
 
-/** Replies under a post the viewer may see; each reply is then filtered by its own author */
+/**
+ * Replies under a post the viewer may see. Blocked and muted authors are excluded in SQL; replies by private authors
+ * are left to hydrate, because the viewer may follow them.
+ */
 export async function replies(ctx: Ctx, postId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
   await visiblePost(ctx, postId, ctx.viewer?.id ?? null);
-  const c = decodeCursor(cursor);
-  return pageOf(ctx, `SELECT id FROM posts WHERE reply_to = ? AND status = 'published' ${c ? "AND id > ?" : ""} ORDER BY id LIMIT ?`, c ? [postId, c[0]] : [postId], limit);
-}
-
-/** Profile "Likes" tab: gated by the liker's privacy, then each post by its author's */
-export async function likedBy(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
-  await graph.assertCanView(ctx, accountId);
-  const c = decodeCursor(cursor);
-  return pageOf(
+  const db = ctx.db.get("content");
+  const ex = await graph.excludedAuthors(ctx);
+  return collect(
     ctx,
-    `SELECT post_id AS id FROM likes WHERE account_id = ? ${c ? "AND post_id < ?" : ""} ORDER BY created_at DESC LIMIT ?`,
-    c ? [accountId, c[0]] : [accountId],
+    async (c, n) =>
+      (
+        await many<{ id: string }>(
+          db,
+          `SELECT id FROM posts WHERE reply_to = ? AND status = 'published' AND author_id NOT IN (SELECT value FROM json_each(?)) ${c ? "AND id > ?" : ""} ORDER BY id LIMIT ?`,
+          ...(c ? [postId, ex, c[0], n] : [postId, ex, n]),
+        )
+      ).map((r) => ({ id: r.id, key: [r.id] })),
+    cursor,
     limit,
   );
 }
 
 /**
- * Trending by score (recomputed by a cron job), for anonymous viewers and as the recommender's fallback. Boosted
- * posts are left out (bought reach is only shown in labeled promoted slots) and so is NSFW, since an anonymous viewer
- * has no verified age. Cursor = (score, id)
+ * Profile "Likes" tab: gated by the liker's privacy, then each post by its author's. Removed posts and blocked or
+ * muted authors are dropped in SQL; private authors are left to hydrate. Cursor = (liked at, post id)
  */
-export async function trending(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
-  const c = decodeCursor(cursor);
-  const rows = await many<{ id: string; score: number }>(
-    ctx.db.get("content"),
-    `SELECT id, score FROM posts INDEXED BY posts_trending WHERE status = 'published' AND kind IN ('post', 'quote')
-      AND nsfw = 0 AND (boost_until IS NULL OR boost_until <= ?) ${c ? "AND (score, id) < (?, ?)" : ""} ORDER BY score DESC, id DESC LIMIT ?`,
-    ctx.now,
-    ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
+export async function likedBy(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+  await graph.assertCanView(ctx, accountId);
+  const db = ctx.db.get("content");
+  const ex = await graph.excludedAuthors(ctx);
+  return collect(
+    ctx,
+    async (c, n) =>
+      (
+        await many<{ id: string; created_at: number }>(
+          db,
+          `SELECT l.post_id AS id, l.created_at FROM likes l INDEXED BY likes_account_time JOIN posts p ON p.id = l.post_id
+            WHERE l.account_id = ? AND p.status = 'published' AND p.author_id NOT IN (SELECT value FROM json_each(?))
+              ${c ? "AND (l.created_at, l.post_id) < (?, ?)" : ""} ORDER BY l.created_at DESC, l.post_id DESC LIMIT ?`,
+          ...(c ? [accountId, ex, Number(c[0]), c[1], n] : [accountId, ex, n]),
+        )
+      ).map((r) => ({ id: r.id, key: [r.created_at, r.id] })),
+    cursor,
+    limit,
   );
-  const more = rows.length > limit;
-  const page = rows.slice(0, limit);
-  const last = page[page.length - 1];
-  return { items: await hydrate(ctx, page.map((r) => r.id)), next: more && last ? encodeCursor([last.score, last.id]) : null };
 }
 
+/**
+ * Trending by score (recomputed by a cron job), for anonymous viewers and as the recommender's fallback. Public: no
+ * private authors, not even followed ones. Boosted posts are left out (bought reach is only shown in labeled promoted
+ * slots) and so is NSFW, since an anonymous viewer has no verified age. Cursor = (score, id)
+ */
+export async function trending(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+  const db = ctx.db.get("content");
+  const ex = await graph.excludedAuthors(ctx);
+  return collect(
+    ctx,
+    async (c, n) =>
+      (
+        await many<{ id: string; score: number }>(
+          db,
+          `SELECT p.id, p.score FROM posts p INDEXED BY posts_trending WHERE ${PUBLIC_POSTS} AND p.kind IN ('post', 'quote')
+            AND p.nsfw = 0 AND (p.boost_until IS NULL OR p.boost_until <= ?) ${c ? "AND (p.score, p.id) < (?, ?)" : ""} ORDER BY p.score DESC, p.id DESC LIMIT ?`,
+          ...(c ? [ex, ctx.now, Number(c[0]), c[1], n] : [ex, ctx.now, n]),
+        )
+      ).map((r) => ({ id: r.id, key: [r.score, r.id] })),
+    cursor,
+    limit,
+  );
+}
+
+/** Public post search, best match first; exclusions are applied inside the ranked query so the result is full */
 export async function search(ctx: Ctx, q: string, limit: number): Promise<PostView[]> {
   const match = ftsQuery(q);
   if (!match) return [];
-  const rows = await many<{ rowid: number }>(ctx.db.get("content"), "SELECT rowid FROM posts_fts WHERE posts_fts MATCH ? ORDER BY rank LIMIT ?", match, limit);
-  if (!rows.length) return [];
-  const ids = await many<{ id: string }>(ctx.db.get("content"), `SELECT id FROM posts WHERE rowid IN (${placeholders(rows.length)})`, ...rows.map((r) => r.rowid));
-  return hydrate(ctx, ids.map((r) => r.id));
+  const ex = await graph.excludedAuthors(ctx);
+  const rows = await many<{ id: string }>(
+    ctx.db.get("content"),
+    `SELECT p.id FROM posts_fts JOIN posts p ON p.rowid = posts_fts.rowid WHERE posts_fts MATCH ? AND ${PUBLIC_POSTS} ORDER BY posts_fts.rank LIMIT ?`,
+    match,
+    ex,
+    limit,
+  );
+  return hydrate(ctx, rows.map((r) => r.id));
 }
 
 export async function boost(ctx: Ctx, accountId: string, postId: string, hours: number): Promise<void> {
@@ -320,7 +466,8 @@ export async function boost(ctx: Ctx, accountId: string, postId: string, hours: 
   void accountId;
 }
 
-// Content queue: scheduled posts, drafts and generated drafts waiting for review.
+// Content queue: scheduled posts, drafts, generated drafts waiting for review, and generated drafts in (or blocked by)
+// the AI check.
 
 interface QueueRow {
   id: string;
@@ -330,12 +477,14 @@ interface QueueRow {
   nsfw: number;
   status: "scheduled" | "draft" | "published";
   review: number;
+  ai_status: "pending" | "flagged" | null;
+  ai_labels: string | null;
   publish_at: number | null;
   reply_to: string | null;
   created_at: number;
 }
 
-const QUEUE_COLS = "id, author_id, text, media, nsfw, status, review, publish_at, reply_to, created_at";
+const QUEUE_COLS = "id, author_id, text, media, nsfw, status, review, ai_status, ai_labels, publish_at, reply_to, created_at";
 
 /**
  * One queue tab for the given authors (the caller has checked the viewer manages them).
@@ -364,7 +513,19 @@ export async function queue(ctx: Ctx, authorIds: string[], tab: QueueTab, cursor
     const author = people.get(r.author_id);
     if (!author) return [];
     const at = r.status === "published" ? r.created_at : r.publish_at;
-    return [{ id: r.id, author, text: r.text, media: mediaViews(ctx, r.media), nsfw: !!r.nsfw, status: r.status, review: !!r.review, publishAt: at === null ? null : new Date(at).toISOString() }];
+    return [
+      {
+        id: r.id,
+        author,
+        text: r.text,
+        media: mediaViews(ctx, r.media),
+        nsfw: !!r.nsfw,
+        status: r.status,
+        review: !!r.review,
+        ai: r.ai_status ? { status: r.ai_status, labels: r.ai_labels ? (JSON.parse(r.ai_labels) as string[]) : [] } : null,
+        publishAt: at === null ? null : new Date(at).toISOString(),
+      },
+    ];
   });
   const next = rows.length > limit && last ? encodeCursor(tab === "scheduled" ? [last.publish_at ?? 0, last.id] : [last.id]) : null;
   return { items, next };
@@ -381,11 +542,24 @@ export async function pendingCounts(ctx: Ctx, authorIds: string[]): Promise<Map<
   return new Map(rows.map((r) => [r.author_id, r.n]));
 }
 
+/** Generated drafts not yet live, per author: waiting for review, in the AI check, or flagged by it */
+export async function backlogCounts(ctx: Ctx, authorIds: string[]): Promise<Map<string, number>> {
+  if (!authorIds.length) return new Map();
+  const rows = await many<{ author_id: string; n: number }>(
+    ctx.db.get("content"),
+    `SELECT author_id, COUNT(*) AS n FROM posts WHERE author_id IN (${placeholders(authorIds.length)}) AND status = 'draft' AND (review = 1 OR ai_status IS NOT NULL) GROUP BY author_id`,
+    ...authorIds,
+  );
+  return new Map(rows.map((r) => [r.author_id, r.n]));
+}
+
 async function queued(ctx: Ctx, actorId: string, postId: string): Promise<QueueRow> {
   // A stale replica read is harmless: every write below is conditional on the queued status.
   const p = await one<QueueRow>(ctx.db.get("content"), `SELECT ${QUEUE_COLS} FROM posts WHERE id = ? AND status IN ('scheduled', 'draft')`, postId);
   if (!p) throw new AppError("not_found");
   if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
+  // The verdict applies to the text that was sent for checking.
+  if (p.ai_status === "pending") throw new AppError("conflict", "AI check in progress");
   return p;
 }
 
@@ -410,21 +584,44 @@ export async function updateQueued(ctx: Ctx, actorId: string, postId: string, pa
     if (p.status === "scheduled" && patch.publishAt === null) sets.push("status = 'draft'");
   }
   if (!sets.length) return;
-  const r = await run(ctx.db.get("content"), `UPDATE posts SET ${sets.join(", ")}, updated_at = ? WHERE id = ? AND status IN ('scheduled', 'draft')`, ...vals, ctx.now, postId);
+  const r = await run(
+    ctx.db.get("content"),
+    `UPDATE posts SET ${sets.join(", ")}, updated_at = ? WHERE id = ? AND status IN ('scheduled', 'draft') AND ai_status IS NOT 'pending'`,
+    ...vals,
+    ctx.now,
+    postId,
+  );
   if (!r.meta.changes) throw new AppError("conflict", "already published");
 }
 
+export type ReleaseStatus = "published" | "scheduled" | "checking";
+
 /**
  * Approve a draft or publish a queued post. A future planned time schedules it (unless immediately is set);
- * otherwise it is published now. Conditional on the queued status, so a concurrent cron run or a second
- * operator cannot publish it twice.
+ * otherwise it is published now. Generated drafts (waiting for review, or flagged by the AI) go to the AI check
+ * instead ("checking"), and applyScan publishes or schedules them on pass. Conditional on the queued status, so a
+ * concurrent cron run or a second operator cannot publish it twice.
  */
-export async function release(ctx: Ctx, actorId: string, postId: string, immediately: boolean): Promise<"published" | "scheduled"> {
+export async function release(ctx: Ctx, actorId: string, postId: string, immediately: boolean): Promise<ReleaseStatus> {
   return releaseRow(ctx, await queued(ctx, actorId, postId), immediately);
 }
 
-async function releaseRow(ctx: Ctx, p: Pick<QueueRow, "id" | "author_id" | "publish_at" | "reply_to">, immediately: boolean): Promise<"published" | "scheduled"> {
+type ReleaseRow = Pick<QueueRow, "id" | "author_id" | "publish_at" | "reply_to" | "review" | "ai_status">;
+
+async function releaseRow(ctx: Ctx, p: ReleaseRow, immediately: boolean): Promise<ReleaseStatus> {
   const db = ctx.db.get("content");
+  if (p.review || p.ai_status === "flagged") {
+    const r = await run(
+      db,
+      "UPDATE posts SET status = 'draft', review = 0, ai_status = 'pending', ai_labels = NULL, publish_at = ?, updated_at = ? WHERE id = ? AND status IN ('scheduled', 'draft') AND ai_status IS NOT 'pending'",
+      immediately ? null : p.publish_at,
+      ctx.now,
+      p.id,
+    );
+    if (!r.meta.changes) throw new AppError("conflict", "already published");
+    await ctx.jobs.dispatch({ type: "moderation.scan", subject: "post", id: p.id });
+    return "checking";
+  }
   if (!immediately && p.publish_at !== null && p.publish_at > ctx.now) {
     const r = await run(db, "UPDATE posts SET status = 'scheduled', review = 0, updated_at = ? WHERE id = ? AND status IN ('scheduled', 'draft')", ctx.now, p.id);
     if (!r.meta.changes) throw new AppError("conflict", "already published");
@@ -439,9 +636,9 @@ async function releaseRow(ctx: Ctx, p: Pick<QueueRow, "id" | "author_id" | "publ
 /** "Approve all" for the given authors (already checked by the caller); at most limit drafts per call */
 export async function approveAll(ctx: Ctx, authorIds: string[], limit = 50): Promise<number> {
   if (!authorIds.length) return 0;
-  const rows = await many<Pick<QueueRow, "id" | "author_id" | "publish_at" | "reply_to">>(
+  const rows = await many<ReleaseRow>(
     ctx.db.get("content"),
-    `SELECT id, author_id, publish_at, reply_to FROM posts WHERE author_id IN (${placeholders(authorIds.length)}) AND status = 'draft' AND review = 1 ORDER BY id LIMIT ?`,
+    `SELECT id, author_id, publish_at, reply_to, review, ai_status FROM posts WHERE author_id IN (${placeholders(authorIds.length)}) AND status = 'draft' AND review = 1 ORDER BY id LIMIT ?`,
     ...authorIds,
     limit,
   );
@@ -456,7 +653,10 @@ export async function approveAll(ctx: Ctx, authorIds: string[], limit = 50): Pro
   return n;
 }
 
-/** Cron: publish scheduled posts that are due. Returns how many were published. */
+/**
+ * Cron: publish scheduled posts that are due. Returns how many were published. Generated posts reach 'scheduled'
+ * only after passing the AI check (gated ones stay 'draft'), so nothing here bypasses it.
+ */
 export async function publishDue(ctx: Ctx, limit = 200): Promise<number> {
   const db = ctx.db.get("content");
   const due = await many<{ id: string; author_id: string; reply_to: string | null }>(
@@ -478,4 +678,25 @@ export async function publishDue(ctx: Ctx, limit = 200): Promise<number> {
     n++;
   }
   return n;
+}
+
+/** Rows the posts.privacy job rewrites per run */
+export const PRIVACY_CHUNK = 500;
+
+/**
+ * posts.privacy job: copy the author's current privacy onto their posts, one bounded UPDATE per run. Reads the account
+ * on the primary, so jobs from several quick toggles all converge on the latest value whatever order they run in.
+ * Returns true when more rows remain (the caller enqueues the job again).
+ */
+export async function syncAuthorPrivacy(ctx: Ctx, authorId: string, chunk = PRIVACY_CHUNK): Promise<boolean> {
+  const a = await one<{ is_private: number }>(ctx.db.primary("core"), "SELECT is_private FROM accounts WHERE id = ?", authorId);
+  if (!a) return false;
+  const r = await run(
+    ctx.db.get("content"),
+    "UPDATE posts SET author_private = ?1 WHERE rowid IN (SELECT rowid FROM posts INDEXED BY posts_author_privacy WHERE author_id = ?2 AND author_private <> ?1 LIMIT ?3)",
+    a.is_private ? 1 : 0,
+    authorId,
+    chunk,
+  );
+  return r.meta.changes >= chunk;
 }

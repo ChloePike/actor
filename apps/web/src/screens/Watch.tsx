@@ -1,9 +1,10 @@
-import type { EpisodeView, SeriesView } from "@app/contracts";
+import type { SeriesDetail } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Skeleton } from "@app/ui";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { EpisodePlayer, LoadFailed, NextUp, UnlockPanel, reportWatched } from "../components/Episode.tsx";
+import { CaughtUp, EpisodePlayer, LoadFailed, NextUp, UnlockPanel, reportWatched } from "../components/Episode.tsx";
+import { EpisodeComments, EpisodeLike, EpisodeTip } from "../components/EpisodeSocial.tsx";
 import { Empty, QueryView } from "../components/States.tsx";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
@@ -13,7 +14,7 @@ export default function Watch() {
   const t = useT();
   const navigate = useNavigate();
   const { id = "", idx = "1" } = useParams();
-  const q = useApi<SeriesView & { episodeList: EpisodeView[] }>(["series", id], `/drama/series/${id}`);
+  const q = useApi<SeriesDetail>(["series", id], `/drama/series/${id}`);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [endedIdx, setEndedIdx] = useState<number | null>(null);
   const n = Number(idx);
@@ -43,7 +44,14 @@ export default function Watch() {
                 <LoadFailed onRetry={() => void q.refetch()} />
               ) : endedIdx === ep.idx && next ? (
                 <NextUp idx={next.idx} onPlay={() => navigate(`/s/${id}/e/${next.idx}`, { replace: true })} onCancel={() => setEndedIdx(null)} />
+              ) : endedIdx === ep.idx ? (
+                <CaughtUp seriesId={s.id} />
               ) : null}
+              <div className="watch__rail" key={ep.id}>
+                <EpisodeLike episode={ep} />
+                <EpisodeComments episode={ep} />
+                {s.tippable ? <EpisodeTip episode={ep} /> : null}
+              </div>
             </div>
           ) : null
         }

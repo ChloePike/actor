@@ -40,6 +40,8 @@ export const worker = defineWorker({
     MEDIA: bindings.r2({ name: R2.media }),
     MEDIA_BUCKET: bindings.text(R2.media),
     EPISODES_BUCKET: bindings.text(R2.episodes),
+    // Private episodes bucket, read for poster moderation
+    EPISODES: bindings.r2({ name: R2.episodes }),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     JOBS: bindings.queue<import("@app/core").Job>({ name: QUEUES.jobs }),
     // Recommendations: content vectors and the impression/interaction log
@@ -48,6 +50,10 @@ export const worker = defineWorker({
     USER_HUB: bindings.durableObject({ worker: realtime, exportName: "UserHub" }),
     CONVERSATION: bindings.durableObject({ worker: realtime, exportName: "Conversation" }),
     AI: bindings.ai(),
+    // Character memory recall by meaning (packages/harness); without it recall goes by shared words
+    MEMORY_VECTORS: bindings.vectorize({ name: VECTORIZE.memory }),
+    // One row per model call (packages/model onCall)
+    MODEL_CALLS: bindings.analyticsEngineDataset({ name: ANALYTICS.modelCalls }),
     // Image metadata and the downscaled copy sent to the image classifier
     IMAGES: bindings.images(),
     EMAIL: bindings.sendEmail(),
@@ -59,6 +65,8 @@ export const worker = defineWorker({
     R2_ACCOUNT_ID: bindings.secret(),
     PAYMENT_API_KEY: bindings.secret(),
     PAYMENT_WEBHOOK_SECRET: bindings.secret(),
+    // Key of the OpenAI-compatible model endpoint (admin config ai.openai); unset leaves only Workers AI
+    LLM_API_KEY: bindings.secret(),
   },
 });
 

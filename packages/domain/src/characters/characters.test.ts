@@ -169,8 +169,11 @@ describe("agency members", () => {
 });
 
 describe("generated content and the queue", () => {
-  it("publishes directly, holds for review, or skips when the operator publishes by hand", async () => {
+  it("sends to the AI check, holds for review, or skips when the operator publishes by hand", async () => {
     const direct = await publishGenerated(ctx(null), "mira", "Out shooting today");
+    expect(statusOf(direct!)).toEqual({ status: "draft", review: 0 });
+    expect(jobs).toEqual([{ type: "moderation.scan", subject: "post", id: direct }]);
+    expect(await posts.applyScan(ctx(null, NOW + 1), direct!, [])).toBe("published");
     expect(statusOf(direct!)).toEqual({ status: "published", review: 0 });
     expect(jobs).toContainEqual({ type: "fanout.post", postId: direct, authorId: "mira" });
 
@@ -186,20 +189,46 @@ describe("generated content and the queue", () => {
     expect(await publishGenerated(ctx(null), "mira", "nope")).toBeNull();
   });
 
-  it("approving schedules a future plan and publishes a past one, exactly once", async () => {
+  it("a generated comment passes the same AI check before it shows under the post", async () => {
+    const parent = (await publishGenerated(ctx(null), "mira", "Out shooting today"))!;
+    await posts.applyScan(ctx(null, NOW + 1), parent, []);
+    jobs.length = 0;
+    const reply = (await publishGenerated(ctx(null, NOW + 2), "mira", "the light was perfect", { replyTo: parent }))!;
+    expect(content.prepare("SELECT kind, status, reply_to, root_id FROM posts WHERE id = ?").get(reply)).toEqual({ kind: "reply", status: "draft", reply_to: parent, root_id: parent });
+    expect(jobs).toEqual([{ type: "moderation.scan", subject: "post", id: reply }]);
+    expect(await posts.applyScan(ctx(null, NOW + 3), reply, ["hate"])).toBe("flagged");
+    expect(statusOf(reply)).toEqual({ status: "draft", review: 0 });
+  });
+
+  it("approval hands a draft to the AI check, which schedules a future plan and publishes a past one, exactly once", async () => {
     core.prepare("UPDATE characters SET review = 1 WHERE account_id = 'mira'").run();
     const a = (await publishGenerated(ctx(null, NOW), "mira", "first"))!;
     const b = (await publishGenerated(ctx(null, NOW + 1), "mira", "second"))!;
+    expect(jobs).toEqual([]);
     const c = ctx("alice", NOW + 10);
     await posts.updateQueued(c, "alice", a, { publishAt: NOW + 2 * HOUR, text: "first, edited" });
-    expect(await posts.release(c, "alice", a, false)).toBe("scheduled");
-    expect(await posts.release(c, "alice", b, false)).toBe("published");
-    await expect(posts.release(c, "alice", b, false)).rejects.toMatchObject({ code: "not_found" });
-    expect((await posts.queue(c, ["mira"], "scheduled", undefined, 20)).items).toMatchObject([{ id: a, text: "first, edited", status: "scheduled", review: false }]);
-    expect((await posts.queue(c, ["mira"], "published", undefined, 20)).items.map((i) => i.id)).toEqual([b]);
-
     await expect(posts.release(ctx("bob"), "bob", a, true)).rejects.toMatchObject({ code: "forbidden" });
-    expect(await posts.release(c, "alice", a, true)).toBe("published");
+    expect(await posts.release(c, "alice", a, false)).toBe("checking");
+    expect(await posts.release(c, "alice", b, false)).toBe("checking");
+    // While the check runs the draft is locked: the verdict applies to the text that was sent.
+    await expect(posts.release(c, "alice", b, false)).rejects.toMatchObject({ code: "conflict" });
+    await expect(posts.updateQueued(c, "alice", b, { text: "changed" })).rejects.toMatchObject({ code: "conflict" });
+    expect((await posts.queue(c, ["mira"], "drafts", undefined, 20)).items.map((i) => [i.id, i.ai])).toEqual([
+      [b, { status: "pending", labels: [] }],
+      [a, { status: "pending", labels: [] }],
+    ]);
+
+    expect(await posts.applyScan(ctx(null, NOW + 20), a, [])).toBe("scheduled");
+    expect(await posts.applyScan(ctx(null, NOW + 20), b, [])).toBe("published");
+    expect(await posts.applyScan(ctx(null, NOW + 21), b, [])).toBeNull();
+    expect((await posts.queue(c, ["mira"], "scheduled", undefined, 20)).items).toMatchObject([{ id: a, text: "first, edited", status: "scheduled", review: false, ai: null }]);
+    expect((await posts.queue(c, ["mira"], "published", undefined, 20)).items.map((i) => i.id)).toEqual([b]);
+    // The text passed already, so publishing does not queue a second scan.
+    expect(jobs.filter((j) => j.type === "moderation.scan")).toHaveLength(2);
+
+    // The cron publishes the scheduled one once it is due.
+    expect(await posts.publishDue(ctx(null, NOW + 3 * HOUR))).toBe(1);
+    expect(statusOf(a).status).toBe("published");
   });
 
   it("unscheduling moves a post back to drafts; past plans are rejected", async () => {

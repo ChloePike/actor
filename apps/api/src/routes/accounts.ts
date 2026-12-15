@@ -62,7 +62,7 @@ export const accountRoutes = router()
       banner: a.banner_key ? ctx.media.publicUrl(a.banner_key) : null,
       counts: { followers: a.followers, following: a.following, posts: a.posts },
       isPrivate: !!a.is_private,
-      viewer: { following: rel.following, requested: rel.requested, isSelf: ctx.viewer?.id === a.id, canView: rel.canView, blocking: rel.blocking, muting: rel.muting },
+      viewer: { following: rel.following, requested: rel.requested, isSelf: ctx.viewer?.id === a.id, manages: rel.manages, canView: rel.canView, blocking: rel.blocking, muting: rel.muting },
       createdAt: new Date(a.created_at).toISOString(),
       stories: ring,
     } satisfies ProfileView);

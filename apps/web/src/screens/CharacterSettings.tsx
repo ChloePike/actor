@@ -225,6 +225,7 @@ export function CharacterPublishing() {
             {s.publishMode === "self" ? (
               <>
                 <div className="section-head"><h2>{t("character.review")}</h2></div>
+                <p className="page-section muted" style={{ margin: 0, fontSize: 13 }}>{t("character.review.hint")}</p>
                 <ChoiceRow label={t("character.review.on")} selected={s.review} onSelect={() => save.mutate({ review: true })} />
                 <ChoiceRow label={t("character.review.off")} selected={!s.review} onSelect={() => save.mutate({ review: false })} />
               </>

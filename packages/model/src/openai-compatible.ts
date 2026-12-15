@@ -1,4 +1,4 @@
-import { ModelError, type CompletionRequest, type CompletionResult, type ModelBackend } from "./provider.ts";
+import { ModelError, withImages, type CompletionRequest, type CompletionResult, type ModelBackend } from "./provider.ts";
 
 export interface OpenAICompatibleOptions {
   /** e.g. https://api.example.com/v1, or a Cloudflare AI Gateway compat endpoint. Admin config `ai.openai.base_url`. */
@@ -26,17 +26,17 @@ export class OpenAICompatibleBackend implements ModelBackend {
   constructor(private readonly opts: OpenAICompatibleOptions) {}
 
   async complete(req: CompletionRequest, model: string, signal?: AbortSignal): Promise<CompletionResult> {
-    let json = !!req.json;
+    let json = !!req.json || !!req.schema;
     let retriesLeft = this.opts.retries ?? 1;
     for (;;) {
       const res = await this.post(
         "/chat/completions",
         {
           model,
-          messages: req.messages,
+          messages: withImages(req.messages, req.images),
           max_tokens: req.maxTokens,
           temperature: req.temperature,
-          ...(json ? { response_format: { type: "json_object" } } : {}),
+          ...(json ? { response_format: req.schema ? { type: "json_schema", json_schema: { name: "answer", schema: req.schema } } : { type: "json_object" } } : {}),
           ...this.opts.extraBody?.(req, model),
         },
         signal,

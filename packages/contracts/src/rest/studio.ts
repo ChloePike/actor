@@ -31,7 +31,8 @@ export const CreateCharacter = v.object({
   avatarKey: v.optional(v.string()),
   nsfw: v.optional(v.boolean(), false),
   publishMode: v.optional(Mode, "self"),
-  review: v.optional(v.boolean(), true),
+  /** Hold generated posts for the operator's approval; off by default, since every generated post is AI-checked */
+  review: v.optional(v.boolean(), false),
 });
 
 /** PATCH /characters/:id. Tier limits are checked only for values that change. */
@@ -110,6 +111,8 @@ export interface QueueItem {
   status: "scheduled" | "draft" | "published";
   /** Generated draft waiting for approval */
   review: boolean;
+  /** AI check of a generated draft: in progress, or blocked with the labels that crossed their thresholds */
+  ai: { status: "pending" | "flagged"; labels: string[] } | null;
   /** Planned time (pending, scheduled), publish time (published), or null for an unscheduled draft */
   publishAt: string | null;
 }

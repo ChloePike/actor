@@ -32,18 +32,6 @@ export interface PaymentProvider {
   refund(input: { orderId: string; providerRef: string; amountMinor: number; currency: string }): Promise<PaymentEvent | null>;
 }
 
-/** Memory system ported from another product; only the interface lives here */
-export interface MemoryProvider {
-  recall(input: { characterId: string; userId: string; query: string; limit?: number }): Promise<Array<{ text: string; score: number }>>;
-  remember(input: { characterId: string; userId: string; text: string; source: "chat" | "post" | "comment" }): Promise<void>;
-  forgetUser(input: { userId: string }): Promise<void>;
-}
-
-/** Text generation for Character replies */
-export interface LlmProvider {
-  complete(input: { system: string; messages: Array<{ role: "user" | "assistant"; content: string }>; maxTokens?: number; nsfw?: boolean }): Promise<{ text: string }>;
-}
-
 /**
  * Moderation for Character personas, posts and media. For images, content is a data: URL of a downscaled copy.
  * Labels use the MODERATION_LABELS vocabulary; scores (0-1) are optional and default to 1. Whether a label blocks is

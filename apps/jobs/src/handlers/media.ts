@@ -66,9 +66,13 @@ export async function transcode(env: Env, job: Extract<Job, { type: "media.trans
     stmts.push(env.DB_CONTENT.prepare("UPDATE stories SET media = json_set(media, '$.hls', ?, '$.poster', ?) WHERE id = ?").bind(r.playlistKey!, r.posterKey ?? null, job.refId));
   }
   await env.DB_CONTENT.batch(stmts);
-  if (job.target === "episode") return refreshSeries(env, job.refId);
-  // The real duration is known only now; an over-long Story is removed (with its objects) and its poster notified.
   const ctx = jobCtx(env);
+  if (job.target === "episode") {
+    await refreshSeries(env, job.refId);
+    if (r.posterKey) await ctx.jobs.dispatch({ type: "moderation.scan", subject: "episode", id: job.refId });
+    return;
+  }
+  // The real duration is known only now; an over-long Story is removed (with its objects) and its poster notified.
   if (job.target === "story" && r.durationMs && (await enforceVideoCap(ctx, job.refId, r.durationMs))) return;
   await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: job.key });
 }

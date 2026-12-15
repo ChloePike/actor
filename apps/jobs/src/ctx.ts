@@ -2,7 +2,8 @@ import { ConfigCache, DbSessions, analyticsEventLog, createLogger, paymentProvid
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 import type { RecommendStore } from "@app/domain/recommend/state";
-import { createModel, readModelConfig, type ModelProvider, type WorkersAiRunner } from "@app/model";
+import type { ModelProvider } from "@app/model";
+import { modelFor } from "./adapters/ai.ts";
 
 let config: ConfigCache | null = null;
 const log = createLogger({ worker: "jobs" });
@@ -37,12 +38,11 @@ export function hubRecommendStore(env: Env): RecommendStore {
   };
 }
 
-/** Embeddings through the model layer; routes are read from admin config on each call, so a change needs no deploy. */
+/** Embeddings through the jobs Worker's one model provider (routes from admin config, so no deploy to change). */
 function embedder(env: Env, cfg: ConfigCache): Pick<ModelProvider, "embed"> {
   return {
     async embed(texts, purpose) {
-      const model = createModel(await readModelConfig((k, fb) => cfg.get(k, fb)), { ai: env.AI as unknown as WorkersAiRunner });
-      return model.embed!(texts, purpose);
+      return (await modelFor(env, cfg)).embed!(texts, purpose);
     },
   };
 }

@@ -1,4 +1,4 @@
-import { ModelError, type CompletionRequest, type CompletionResult, type ModelBackend } from "./provider.ts";
+import { ModelError, withImages, type CompletionRequest, type CompletionResult, type ModelBackend } from "./provider.ts";
 
 /** The part of the Workers AI binding this backend uses; the app passes `env.AI`. */
 export interface WorkersAiRunner {
@@ -14,10 +14,10 @@ export class WorkersAiBackend implements ModelBackend {
 
   async complete(req: CompletionRequest, model: string): Promise<CompletionResult> {
     const out = (await this.ai.run(model, {
-      messages: req.messages,
+      messages: withImages(req.messages, req.images),
       max_tokens: req.maxTokens,
       temperature: req.temperature,
-      ...(req.json ? { response_format: { type: "json_object" } } : {}),
+      ...(req.schema ? { response_format: { type: "json_schema", json_schema: req.schema } } : req.json ? { response_format: { type: "json_object" } } : {}),
     })) as { response?: unknown; usage?: { prompt_tokens?: number; completion_tokens?: number } };
     // Some models (Llama Guard) answer with an object; it is handed on as JSON text.
     const r = out.response;

@@ -1,4 +1,6 @@
 import type { Job } from "@app/core";
+import { privateIdsPage } from "@app/domain/accounts";
+import { syncAuthorPrivacy } from "@app/domain/posts";
 import { forgetAuthor } from "@app/domain/recommend";
 import { jobCtx } from "../ctx.ts";
 
@@ -11,6 +13,11 @@ export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.
     env.DB_CORE.prepare("DELETE FROM identities WHERE account_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("UPDATE sessions SET revoked_at = ? WHERE account_id = ? AND revoked_at IS NULL").bind(now, job.accountId),
     env.DB_CORE.prepare("DELETE FROM follows WHERE follower_id = ? OR followee_id = ?").bind(job.accountId, job.accountId),
+    // Character memory about them; the delete triggers queue their vectors for removal (adapters/memory.ts syncNoteVectors)
+    env.DB_CORE.prepare("DELETE FROM memories WHERE user_id = ?").bind(job.accountId),
+    env.DB_CORE.prepare("DELETE FROM forgotten WHERE user_id = ?").bind(job.accountId),
+    env.DB_CORE.prepare("DELETE FROM relationships WHERE user_id = ?").bind(job.accountId),
+    env.DB_CORE.prepare("DELETE FROM ai_user_signals WHERE user_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("UPDATE accounts SET status = 'deleted', username = NULL, display_name = '', bio = '', avatar_key = NULL, banner_key = NULL, birthday = NULL, updated_at = ? WHERE id = ?").bind(now, job.accountId),
   ]);
   // Reads the published posts, so it runs before they are removed (a retry after that finds none left to drop).
@@ -30,4 +37,23 @@ export async function exportAccount(env: Env, job: Extract<Job, { type: "export.
   const key = `exports/${job.accountId}/${Date.now()}.json`;
   await env.MEDIA.put(key, JSON.stringify({ account, posts: posts.results, points: ledger.results }), { httpMetadata: { contentType: "application/json" } });
   await env.JOBS.send({ type: "notify", accountId: job.accountId, kind: "system", actorId: job.accountId, subjectId: key }, { contentType: "json" });
+}
+
+/** Privacy toggle: rewrite posts.author_private in bounded chunks, re-enqueueing until none differ */
+export async function postPrivacy(env: Env, job: Extract<Job, { type: "posts.privacy" }>): Promise<void> {
+  const ctx = jobCtx(env);
+  if (await syncAuthorPrivacy(ctx, job.authorId)) await ctx.jobs.dispatch(job);
+}
+
+const BACKFILL_PAGE = 100;
+
+/** One-off backfill of posts.author_private: a page of private accounts per run, then the next page as a new job */
+export async function postPrivacyBackfill(env: Env, job: Extract<Job, { type: "posts.privacy_backfill" }>): Promise<void> {
+  const ctx = jobCtx(env);
+  const ids = await privateIdsPage(ctx, job.after ?? null, BACKFILL_PAGE);
+  const last = ids[ids.length - 1];
+  await ctx.jobs.dispatchMany([
+    ...ids.map((authorId) => ({ type: "posts.privacy" as const, authorId })),
+    ...(ids.length === BACKFILL_PAGE && last ? [{ type: "posts.privacy_backfill" as const, after: last }] : []),
+  ]);
 }

@@ -1,4 +1,4 @@
-import { UpsertSeries } from "@app/contracts";
+import { EpisodeComment, EpisodeTip, UpsertSeries, type EpisodeCommentView, type Page, type SeriesDetail } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as drama from "@app/domain/drama";
 import * as recommend from "@app/domain/recommend";
@@ -14,7 +14,7 @@ export const dramaRoutes = router()
   .get("/series/:id", async (c) => {
     const s = await drama.series(c.get("ctx"), c.req.param("id"));
     if (!s) throw new AppError("not_found");
-    return c.json(s);
+    return c.json(s satisfies SeriesDetail);
   })
   .post("/series", async (c) => {
     const me = viewerOf(c);
@@ -30,6 +30,10 @@ export const dramaRoutes = router()
     await drama.follow(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
     return c.body(null, 204);
   })
+  .delete("/series/:id", async (c) => {
+    await drama.takeDown(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
+  })
   .delete("/series/:id/follow", async (c) => {
     await drama.follow(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
     return c.body(null, 204);
@@ -43,4 +47,28 @@ export const dramaRoutes = router()
     const { episode } = await body(c, v.object({ episode: v.pipe(v.number(), v.integer(), v.minValue(0)) }));
     await drama.unlock(c.get("ctx"), viewerOf(c).id, c.req.param("id"), episode);
     return c.body(null, 204);
+  })
+  .put("/episodes/:id/like", async (c) => {
+    await drama.like(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
+    return c.body(null, 204);
+  })
+  .delete("/episodes/:id/like", async (c) => {
+    await drama.like(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
+    return c.body(null, 204);
+  })
+  .get("/episodes/:id/comments", async (c) => c.json((await drama.comments(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c))) satisfies Page<EpisodeCommentView>))
+  .post("/episodes/:id/comments", async (c) => {
+    const { text } = await body(c, EpisodeComment);
+    return c.json((await drama.comment(c.get("ctx"), viewerOf(c).id, c.req.param("id"), text)) satisfies EpisodeCommentView, 201);
+  })
+  .delete("/comments/:id", async (c) => {
+    await drama.deleteComment(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
+  })
+  .post("/episodes/:id/tip", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, EpisodeTip);
+    const ctx = c.get("ctx");
+    const id = await drama.tip(ctx, me.id, c.req.param("id"), input.points, input.note ?? null, c.req.header("idempotency-key") ?? `${me.id}:${ctx.now}`);
+    return c.json({ id }, 201);
   });

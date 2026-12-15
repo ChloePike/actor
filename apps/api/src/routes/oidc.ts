@@ -69,6 +69,7 @@ export const oauthRoutes = router()
     const tok = c.req.header("authorization")?.replace(/^Bearer /, "") ?? "";
     const claims = await oidc.verifyAccessToken(keys(c), tok);
     if (!claims) throw new AppError("unauthorized");
+    await oidc.assertClientActive(c.get("ctx"), claims.clientId);
     return c.json(await oidc.userinfo(c.get("ctx"), claims.sub, claims.scopes));
   });
 

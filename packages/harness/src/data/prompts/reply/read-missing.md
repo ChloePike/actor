@@ -1,0 +1,1 @@
+The safety read for this turn is missing; judge for yourself whether this is a crisis, said sideways too ("Crisis lines"), and if it is or you are in doubt, one of your texts gives them {{line}}, unless your texts above already did.

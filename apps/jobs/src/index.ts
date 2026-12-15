@@ -1,5 +1,5 @@
 import { createLogger, type Job } from "@app/core";
-import { deleteAccount, exportAccount } from "./handlers/account.ts";
+import { deleteAccount, exportAccount, postPrivacy, postPrivacyBackfill } from "./handlers/account.ts";
 import * as character from "./handlers/character.ts";
 import { sendOtp } from "./handlers/email.ts";
 import { fanoutPost } from "./handlers/fanout.ts";
@@ -7,8 +7,10 @@ import { deleteObjects, image, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
 import * as recommend from "./handlers/recommend.ts";
+import { extract, syncVectors } from "./handlers/memory.ts";
 import { indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
+import { refundTakedown } from "@app/domain/drama";
 import { jobCtx } from "./ctx.ts";
 import { everyMinute, everyTenMinutes } from "./scheduled.ts";
 
@@ -30,12 +32,17 @@ const handlers: Handlers = {
   "character.reply": character.reply,
   "character.comment": character.comment,
   "character.autopost": character.autopost,
+  "character.checkin": character.checkin,
+  "memory.extract": extract,
   "export.account": exportAccount,
   "delete.account": deleteAccount,
+  "posts.privacy": postPrivacy,
+  "posts.privacy_backfill": postPrivacyBackfill,
   "payout.process": (env, job) => processPayout(jobCtx(env), job.payoutId),
   "order.refund": (env, job) => processRefund(jobCtx(env), job.orderId),
   "recommend.index": recommend.index,
   "recommend.signal": recommend.signal,
+  "drama.refund": (env, job) => refundTakedown(jobCtx(env), job.seriesId, job.episodeIdx),
 };
 
 export default {
@@ -55,7 +62,7 @@ export default {
     );
   },
   async scheduled(controller, env, ctx): Promise<void> {
-    if (controller.cron === "*/10 * * * *") ctx.waitUntil(everyTenMinutes(env));
+    if (controller.cron === "*/10 * * * *") ctx.waitUntil(Promise.all([everyTenMinutes(env), syncVectors(env)]));
     else ctx.waitUntil(everyMinute(env));
   },
 } satisfies ExportedHandler<Env, Job>;

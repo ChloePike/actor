@@ -185,24 +185,29 @@ async function chunked(ids: string[], f: (part: string[]) => Promise<Row[]>): Pr
   return (await Promise.all(parts)).flat();
 }
 
+/** Public, published and past the AI check (posts.PUBLIC_POSTS: no private authors, no blocked or muted ones) */
+const LIVE_POSTS = `${posts.PUBLIC_POSTS} AND p.ai_status IS NULL AND p.kind IN ('post', 'quote')`;
+
 async function postSources(ctx: Ctx, authors: string[], s: Settings): Promise<Sources> {
   const db = ctx.db.get("content");
   const minId = idFloor(ctx.now - s.maxAgeMs);
+  const ex = await graph.excludedAuthors(ctx);
   const [affinity, trending, fresh, promoted] = await Promise.all([
     authors.length
       ? many<Row>(
           db,
-          `SELECT ${POST_COLS} FROM posts INDEXED BY posts_author
-            WHERE author_id IN (${placeholders(authors.length)}) AND status = 'published' AND kind <> 'reply' AND kind IN ('post', 'quote') AND id > ?
-            ORDER BY id DESC LIMIT 100`,
+          `SELECT ${POST_COLS} FROM posts p INDEXED BY posts_author
+            WHERE p.author_id IN (${placeholders(authors.length)}) AND p.kind <> 'reply' AND ${LIVE_POSTS} AND p.id > ?
+            ORDER BY p.id DESC LIMIT 100`,
           ...authors,
+          ex,
           minId,
         )
       : [],
-    many<Row>(db, `SELECT ${POST_COLS} FROM posts INDEXED BY posts_trending WHERE status = 'published' AND kind IN ('post', 'quote') ORDER BY score DESC, id DESC LIMIT ?`, s.trendingK),
-    s.exploreCount > 0 ? many<Row>(db, `SELECT ${POST_COLS} FROM posts WHERE id > ? AND status = 'published' AND kind IN ('post', 'quote') ORDER BY id DESC LIMIT ?`, minId, FRESH_POOL) : [],
+    many<Row>(db, `SELECT ${POST_COLS} FROM posts p INDEXED BY posts_trending WHERE ${LIVE_POSTS} ORDER BY p.score DESC, p.id DESC LIMIT ?`, ex, s.trendingK),
+    s.exploreCount > 0 ? many<Row>(db, `SELECT ${POST_COLS} FROM posts p WHERE p.id > ? AND ${LIVE_POSTS} ORDER BY p.id DESC LIMIT ?`, minId, ex, FRESH_POOL) : [],
     s.promotedEvery > 0
-      ? many<Row>(db, `SELECT ${POST_COLS} FROM posts INDEXED BY posts_boosted WHERE boost_until > ? AND status = 'published' AND kind IN ('post', 'quote') ORDER BY boost_until DESC LIMIT ?`, ctx.now, PROMOTED_POOL)
+      ? many<Row>(db, `SELECT ${POST_COLS} FROM posts p INDEXED BY posts_boosted WHERE p.boost_until > ? AND ${LIVE_POSTS} ORDER BY p.boost_until DESC LIMIT ?`, ctx.now, ex, PROMOTED_POOL)
       : [],
   ]);
   return {
@@ -210,7 +215,7 @@ async function postSources(ctx: Ctx, authors: string[], s: Settings): Promise<So
     trending,
     fresh,
     promoted,
-    byIds: (ids) => chunked(ids, (part) => many<Row>(db, `SELECT ${POST_COLS} FROM posts WHERE id IN (${placeholders(part.length)}) AND status = 'published' AND kind IN ('post', 'quote')`, ...part)),
+    byIds: (ids) => chunked(ids, (part) => many<Row>(db, `SELECT ${POST_COLS} FROM posts p WHERE p.id IN (${placeholders(part.length)}) AND ${LIVE_POSTS}`, ...part, ex)),
   };
 }
 
@@ -361,7 +366,7 @@ export async function indexItem(ctx: Ctx, subject: Feed, id: string): Promise<vo
   const db = ctx.db.get("content");
   const row =
     subject === "post"
-      ? await one<{ author_id: string; text: string; nsfw: number; created_at: number }>(db, "SELECT author_id, text, nsfw, created_at FROM posts WHERE id = ? AND status = 'published' AND kind IN ('post', 'quote')", id)
+      ? await one<{ author_id: string; text: string; nsfw: number; created_at: number }>(db, "SELECT author_id, text, nsfw, created_at FROM posts WHERE id = ? AND status = 'published' AND ai_status IS NULL AND kind IN ('post', 'quote')", id)
       : await one<{ author_id: string; text: string; nsfw: number; created_at: number }>(
           db,
           "SELECT lead_id AS author_id, title || char(10) || synopsis AS text, nsfw, created_at FROM series WHERE id = ? AND status IN ('ongoing', 'completed')",

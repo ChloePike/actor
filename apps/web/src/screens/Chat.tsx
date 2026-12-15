@@ -4,19 +4,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 import { ErrorCode } from "@app/contracts/realtime";
 import { ListSkeleton } from "../components/States.tsx";
+import { StoryQuote, type StoryRef } from "../components/StoryQuote.tsx";
 import { clockTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { realtime } from "../lib/realtime.ts";
 import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-interface Msg { key: string; seq: number; senderId: string; text: string; createdAt: number; status?: MessageStatus }
+interface Msg { key: string; seq: number; senderId: string; text: string; createdAt: number; status?: MessageStatus; story?: StoryRef | null; mediaRemoved?: boolean }
 
 export default function Chat() {
   const t = useT();
   const { id = "" } = useParams();
   const { me } = useSession();
-  const history = useApi<{ messages: Array<{ seq: number; id: string; senderId: string; text: string; createdAt: number }>; readUpTo: Record<string, number> }>(["chat", id], `/chat/conversations/${id}/messages`);
+  const history = useApi<{ messages: Array<{ seq: number; id: string; senderId: string; text: string; createdAt: number; story: StoryRef | null; mediaRemoved: boolean }>; readUpTo: Record<string, number> }>(["chat", id], `/chat/conversations/${id}/messages`);
   const [live, setLive] = useState<Msg[]>([]);
   const [peerRead, setPeerRead] = useState(0);
   const [payment, setPayment] = useState<number | null>(null);
@@ -36,7 +37,7 @@ export default function Chat() {
           const m = f.body.value;
           setLive((list) => {
             const rest = list.filter((x) => x.key !== m.clientId);
-            return [...rest, { key: m.messageId, seq: Number(m.seq), senderId: m.senderId, text: m.content?.text ?? "", createdAt: Number(m.createdAtMs) }];
+            return [...rest, { key: m.messageId, seq: Number(m.seq), senderId: m.senderId, text: m.content?.text ?? "", createdAt: Number(m.createdAtMs), story: m.content?.story ?? null }];
           });
           realtime.send({ case: "markRead", value: { conversationId: id, upToSeq: m.seq } });
         }
@@ -46,7 +47,7 @@ export default function Chat() {
   );
 
   const messages = useMemo(() => {
-    const base: Msg[] = (history.data?.messages ?? []).map((m) => ({ key: m.id, seq: m.seq, senderId: m.senderId, text: m.text, createdAt: m.createdAt })).reverse();
+    const base: Msg[] = (history.data?.messages ?? []).map((m) => ({ key: m.id, seq: m.seq, senderId: m.senderId, text: m.text, createdAt: m.createdAt, story: m.story, mediaRemoved: m.mediaRemoved })).reverse();
     const seen = new Set(base.map((m) => m.key));
     return [...base, ...live.filter((m) => !seen.has(m.key))].sort((a, b) => (a.seq || Infinity) - (b.seq || Infinity));
   }, [history.data, live]);
@@ -83,6 +84,8 @@ export default function Chat() {
           const status: MessageStatus | undefined = mine ? m.status ?? (m.seq && m.seq <= peerRead ? "read" : "sent") : undefined;
           return (
             <MessageBubble key={m.key} mine={mine}>
+              {m.story ? <StoryQuote story={m.story} mine={mine} /> : null}
+              {m.mediaRemoved ? <span className="muted">{t("chat.mediaRemoved")} </span> : null}
               {m.text} <MessageMeta time={clockTime(m.createdAt)} status={status} />
             </MessageBubble>
           );

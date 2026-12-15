@@ -1,10 +1,14 @@
-import type { SeriesView } from "@app/contracts";
+import type { DramaCadence, PointsBalance, SeriesDetail, SeriesView } from "@app/contracts";
+import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Button, Icon, Points, type IconName } from "@app/ui";
-import { useMutation } from "@tanstack/react-query";
+import { Button, Icon, Points, Skeleton, type IconName } from "@app/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { api, ApiError, isSignedIn } from "../lib/api.ts";
+import { plannedTime } from "../lib/format.ts";
 import { useHls } from "../lib/hls.ts";
+import { useApi } from "../lib/hooks.ts";
 
 /** An episode played to the end feeds the viewer's recommendations; best effort, so failures are ignored. */
 export function reportWatched(seriesId: string): void {
@@ -79,11 +83,18 @@ export function LoadFailed({ onRetry }: { onRetry: () => void }) {
 /** Locked episode: per-episode or whole-series unlock, depending on the creator's pricing. */
 export function UnlockPanel({ seriesId, pricing, idx, price, onUnlocked }: { seriesId: string; pricing: SeriesView["pricing"]; idx: number; price: number; onUnlocked: () => void }) {
   const t = useT();
+  const qc = useQueryClient();
   const whole = pricing.mode === "series_only";
   const unlock = useMutation({
     mutationFn: () => api(`/drama/series/${seriesId}/unlock`, { method: "POST", body: { episode: whole ? 0 : idx } }),
-    onSuccess: onUnlocked,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["points"] });
+      onUnlocked();
+    },
   });
+  if (unlock.error instanceof ApiError && unlock.error.code === "payment_required") {
+    return <NoPoints idx={idx} whole={whole} price={price} onDismiss={() => unlock.reset()} />;
+  }
   const error = unlock.error ? (unlock.error instanceof ApiError ? t(unlock.error.messageKey) : t("common.error.title")) : null;
   return (
     <EpisodeOverlay
@@ -95,6 +106,63 @@ export function UnlockPanel({ seriesId, pricing, idx, price, onUnlocked }: { ser
         {whole ? t("drama.unlockSeries") : t("drama.unlockEpisode", { n: idx })} · <Points value={price} />
       </Button>
       {error ? <div role="alert" className="episode__overlay-text">{error}</div> : null}
+    </EpisodeOverlay>
+  );
+}
+
+/** Unlock refused for a short balance: how much is missing, with a way to top up. */
+function NoPoints({ idx, whole, price, onDismiss }: { idx: number; whole: boolean; price: number; onDismiss: () => void }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const balance = useApi<PointsBalance>(["points"], "/me/points");
+  const have = balance.data?.balance;
+  return (
+    <EpisodeOverlay
+      icon="points"
+      title={t("drama.noPoints.title")}
+      text={
+        have === undefined ? (
+          <Skeleton width={200} />
+        ) : (
+          t(whole ? "drama.noPoints.textSeries" : "drama.noPoints.text", { n: idx, price, balance: have, short: Math.max(price - have, 0) })
+        )
+      }
+    >
+      <Button onClick={() => navigate("/points")}>{t("drama.noPoints.topup")}</Button>
+      <Button variant="secondary" onClick={onDismiss}>{t("drama.noPoints.later")}</Button>
+    </EpisodeOverlay>
+  );
+}
+
+const CADENCE: Record<DramaCadence, MessageKey> = {
+  daily: "drama.caughtUp.cadence.daily",
+  twice_weekly: "drama.caughtUp.cadence.twice_weekly",
+  weekly: "drama.caughtUp.cadence.weekly",
+  irregular: "drama.caughtUp.cadence.irregular",
+};
+
+/** End of the published episodes: when the next one comes out, and a follow prompt for update notifications. */
+export function CaughtUp({ seriesId }: { seriesId: string }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const q = useApi<SeriesDetail>(["series", seriesId], `/drama/series/${seriesId}`);
+  const follow = useMutation({
+    mutationFn: () => api(`/drama/series/${seriesId}/follow`, { method: "PUT" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["series", seriesId] }),
+  });
+  const s = q.data;
+  const when = !s ? null : s.nextEpisode ? t("drama.caughtUp.next", { n: s.nextEpisode.idx, time: plannedTime(s.nextEpisode.at) }) : t(s.cadence ? CADENCE[s.cadence] : "drama.caughtUp.unscheduled");
+  return (
+    <EpisodeOverlay
+      icon="calendar"
+      title={t("drama.caughtUp.title")}
+      text={when === null ? <Skeleton width={200} /> : s?.following ? `${when} ${t("drama.caughtUp.notify")}` : when}
+    >
+      {s && !s.following ? (
+        <Button disabled={follow.isPending} onClick={() => follow.mutate()}>{t("drama.caughtUp.follow")}</Button>
+      ) : null}
+      <Button variant="secondary" onClick={() => navigate("/drama", { state: { tab: "shelf" } })}>{t("drama.caughtUp.browse")}</Button>
     </EpisodeOverlay>
   );
 }

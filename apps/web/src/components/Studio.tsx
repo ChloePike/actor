@@ -81,6 +81,12 @@ export function QueueCard({ item, showAuthor, children }: { item: QueueItem; sho
         {showAuthor ? <Avatar src={item.author.avatar} size={20} alt={item.author.displayName} /> : null}
         <span className="ellipsis">{showAuthor ? `${item.author.displayName} · ${label}` : label}</span>
       </div>
+      {item.ai ? (
+        <div className="row muted" style={{ fontSize: 13, gap: 6, color: item.ai.status === "flagged" ? "var(--unread)" : undefined }}>
+          <Icon name={item.ai.status === "flagged" ? "shield" : "sparkle"} size={16} />
+          {item.ai.status === "flagged" ? t("studio.queue.ai.flagged", { labels: item.ai.labels.join(", ") }) : t("studio.queue.ai.pending")}
+        </div>
+      ) : null}
       {item.text ? <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{item.text}</div> : null}
       {m?.kind === "image" ? (
         <div className="post__media" style={{ aspectRatio: `${m.width || 4} / ${m.height || 5}`, maxHeight: 320, borderRadius: 12, overflow: "hidden" }}>

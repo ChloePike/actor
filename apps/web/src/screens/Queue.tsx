@@ -63,9 +63,13 @@ export default function Queue() {
       >
         {(item) => (
           <QueueCard key={item.id} item={item} showAuthor={!character}>
-            {item.status === "draft" ? <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ id: item.id, action: "approve" })}>{t(item.review ? "studio.queue.approve" : "studio.queue.post")}</Button> : null}
+            {item.status === "draft" && item.ai?.status !== "pending" ? (
+              <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ id: item.id, action: "approve" })}>
+                {t(item.review ? "studio.queue.approve" : item.ai ? "studio.queue.recheck" : "studio.queue.post")}
+              </Button>
+            ) : null}
             {item.status === "scheduled" ? <Button size="sm" disabled={act.isPending} onClick={() => act.mutate({ id: item.id, action: "publish" })}>{t("studio.queue.publishNow")}</Button> : null}
-            {item.status !== "published" ? (
+            {item.status !== "published" && item.ai?.status !== "pending" ? (
               <>
                 <Button size="sm" variant="secondary" onClick={() => setEditing(item)}>{t("studio.queue.edit")}</Button>
                 <Button size="sm" variant="secondary" onClick={() => setDiscarding(item)}>{t("studio.queue.discard")}</Button>

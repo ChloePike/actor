@@ -37,15 +37,18 @@ export const R2 = {
 } as const;
 
 /**
- * Content embeddings for recommendations (posts and series, 1024-dim cosine for bge-m3). Created by hand with its
- * metadata indexes before the first deploy; see packages/domain/src/recommend/README.md.
+ * Vector indexes, 1024 dimensions (bge-m3), cosine; created by scripts/provision.sh with their metadata indexes.
+ * memory: Character memory, metadata indexes on `user` and `scope`.
+ * content: recommendation vectors of posts and series (see packages/domain/src/recommend/README.md).
  */
 export const VECTORIZE = {
+  memory: "sp-memory",
   content: "sp-content-vectors",
 } as const;
 
-/** Analytics Engine dataset of feed impressions and interactions (created on first write) */
+/** Analytics Engine datasets (created on first write): model calls, and feed impressions and interactions. */
 export const ANALYTICS = {
+  modelCalls: "sp_model_calls",
   recommend: "sp_recommend",
 } as const;
 

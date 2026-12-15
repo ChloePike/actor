@@ -12,6 +12,11 @@ export function newId(now = Date.now()): string {
   return t + r;
 }
 
+/** CounterShard key of an episode; bare keys are post ids */
+export function episodeCounterKey(episodeId: string): string {
+  return `e:${episodeId}`;
+}
+
 export function idTime(id: string): number {
   return parseInt(id.slice(0, 10), 36);
 }

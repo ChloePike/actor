@@ -5,7 +5,11 @@ import { contextMiddleware } from "./lib/context.ts";
 import type { AppEnv } from "./lib/app.ts";
 import { accountRoutes } from "./routes/accounts.ts";
 import { adminRoutes } from "./routes/admin.ts";
-import { authRoutes } from "./routes/auth.ts";
+import { adminAccountRoutes } from "./routes/admin-accounts.ts";
+import { adminModerationRoutes } from "./routes/admin-moderation.ts";
+import { adminOidcRoutes } from "./routes/admin-oidc.ts";
+import { adminTopicRoutes } from "./routes/admin-topics.ts";
+import { adminAuthRoutes, authRoutes } from "./routes/auth.ts";
 import { characterRoutes } from "./routes/characters.ts";
 import { chatRoutes } from "./routes/chat.ts";
 import { configRoutes } from "./routes/config.ts";
@@ -21,7 +25,10 @@ import { paymentRoutes } from "./routes/payments.ts";
 const app = new Hono<AppEnv>();
 
 // Only the admin console is cross-origin; every other client is same-origin and never preflights.
-app.use("/api/v1/admin/*", (c, next) => cors({ origin: c.env.ADMIN_ORIGIN, allowHeaders: ["authorization", "content-type"], maxAge: 86400 })(c, next));
+// Credentials carry the console's refresh cookie to /api/v1/admin/auth/*; the bookmark keeps reads after writes consistent.
+app.use("/api/v1/admin/*", (c, next) =>
+  cors({ origin: c.env.ADMIN_ORIGIN, credentials: true, allowHeaders: ["authorization", "content-type", "x-d1-bookmark"], exposeHeaders: ["x-d1-bookmark"], maxAge: 86400 })(c, next),
+);
 app.use("*", contextMiddleware);
 
 app.onError((err, c) => {
@@ -44,7 +51,12 @@ const v1 = new Hono<AppEnv>()
   .route("/config", configRoutes)
   .route("/graphql", graphqlRoutes)
   .route("/partner", partnerRoutes)
-  .route("/admin", adminRoutes);
+  .route("/admin/auth", adminAuthRoutes)
+  .route("/admin", adminRoutes)
+  .route("/admin", adminAccountRoutes)
+  .route("/admin", adminModerationRoutes)
+  .route("/admin", adminOidcRoutes)
+  .route("/admin", adminTopicRoutes);
 
 app.route("/api/v1", v1);
 app.route("/oauth", oauthRoutes);

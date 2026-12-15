@@ -1,0 +1,58 @@
+import type { ReportView } from "@app/contracts";
+import { useLocale, useT } from "@app/i18n/react";
+import { Button, Tag } from "@app/ui";
+import { useMutation } from "@tanstack/react-query";
+import { Link } from "react-router";
+import { adminApi } from "../lib/api.ts";
+import { dateTime } from "../lib/format.ts";
+import { ErrorLine } from "./States.tsx";
+
+const MODERATED = new Set(["post", "story", "episode"]);
+
+/** One open report: what was reported, by whom, and the actions on it. `onDone` refreshes the queue. */
+export function ReportCard({ report: r, onDone }: { report: ReportView; onDone: () => void }) {
+  const t = useT();
+  const locale = useLocale();
+  const content = useMutation({ mutationFn: (action: "remove" | "restore") => adminApi(`/content/${r.subject}/${r.subjectId}`, { method: "POST", body: { action } }), onSuccess: onDone });
+  const resolve = useMutation({ mutationFn: (action: "actioned" | "dismissed") => adminApi(`/reports/${r.id}`, { method: "POST", body: { action } }), onSuccess: onDone });
+  const target = r.target;
+  const busy = content.isPending || resolve.isPending;
+  return (
+    <article className="adm-card">
+      {target?.mediaUrl ? <div className="adm-card__media" style={{ backgroundImage: `url(${JSON.stringify(target.mediaUrl)})` }} /> : null}
+      <div className="stack grow" style={{ gap: 8 }}>
+        <div className="row" style={{ gap: 6 }}>
+          <Tag>{t(`admin.subject.${r.subject}`)}</Tag>
+          {target?.removed ? <Tag strong>{t(r.subject === "account" ? "admin.status.suspended" : "admin.report.removed")}</Tag> : null}
+          <span className="muted">{r.reporterId ? t("admin.report.byUser") : t("admin.report.byAi")} · {dateTime(r.createdAt, locale)}</span>
+        </div>
+        <div><span className="muted">{t("admin.report.reason")}: </span>{r.reason}</div>
+        {target ? (
+          <>
+            {target.author ? (
+              <Link to={`/accounts?id=${target.author.id}`} className="adm-strong">{target.author.username ? `@${target.author.username}` : target.author.id}</Link>
+            ) : null}
+            {target.text ? <div className="adm-card__text">{target.text}</div> : null}
+          </>
+        ) : r.subject === "message" ? (
+          // Messages live in conversation Durable Objects, so the queue shows the reference only
+          <div className="adm-mono">{r.subjectId}</div>
+        ) : (
+          <div className="muted">{t("admin.report.missing")}</div>
+        )}
+        <div className="row" style={{ gap: 8 }}>
+          {target && MODERATED.has(r.subject) ? (
+            target.removed ? (
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => content.mutate("restore")}>{t("admin.content.restore")}</Button>
+            ) : (
+              <Button size="sm" disabled={busy} onClick={() => content.mutate("remove")}>{t("admin.content.remove")}</Button>
+            )
+          ) : null}
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => resolve.mutate("actioned")}>{t("admin.report.resolve")}</Button>
+          <Button size="sm" variant="secondary" disabled={busy} onClick={() => resolve.mutate("dismissed")}>{t("admin.dismiss")}</Button>
+        </div>
+        <ErrorLine error={content.error ?? resolve.error} />
+      </div>
+    </article>
+  );
+}
