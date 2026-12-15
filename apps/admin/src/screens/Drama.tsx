@@ -11,6 +11,7 @@ import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { dateTime } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { useCan } from "../lib/session.tsx";
 
 const FILTERS = ["all", "ongoing", "completed", "draft", "reported", "removed"] as const;
 
@@ -35,6 +36,7 @@ export default function Drama() {
     },
   });
   const [rules, setRules] = useState(false);
+  const canConfig = useCan("config");
   const pricing = (s: AdminSeriesView) => {
     const p = s.pricing;
     if (p.mode === "free") return t("drama.pricing.free");
@@ -47,7 +49,7 @@ export default function Drama() {
   return (
     <>
       <PageHeader title="admin.nav.drama">
-        <Button size="sm" variant="secondary" onClick={() => setRules(true)}>{t("admin.drama.rules")}</Button>
+        {canConfig ? <Button size="sm" variant="secondary" onClick={() => setRules(true)}>{t("admin.drama.rules")}</Button> : null}
       </PageHeader>
       <div className="adm-toolbar">
         {FILTERS.map((f) => (

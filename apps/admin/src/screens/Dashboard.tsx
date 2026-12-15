@@ -1,15 +1,17 @@
 import type { CostAlertView, DashboardDay, DashboardView } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { DataTable, Tag } from "@app/ui";
+import { Button, DataTable, Tag } from "@app/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { Bars, RangeChips, Stat } from "../components/Charts.tsx";
+import { ExportSheet } from "../components/ExportSheet.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, PanelSkeleton, QueryView } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { utcDay } from "../lib/config.ts";
 import { money } from "../lib/format.ts";
+import { useCan } from "../lib/session.tsx";
 
 const DAY = 86_400_000;
 const sum = (days: DashboardDay[], f: (d: DashboardDay) => number) => days.reduce((n, d) => n + f(d), 0);
@@ -21,6 +23,7 @@ export default function Dashboard() {
   const t = useT();
   const locale = useLocale();
   const [range, setRange] = useState<1 | 7 | 30>(7);
+  const [exporting, setExporting] = useState(false);
   const to = utcDay(Date.now());
   const from = utcDay(Date.now() - (range - 1) * DAY);
   const q = useQuery({ queryKey: ["dashboard", from, to], queryFn: () => adminApi<DashboardView>("/dashboard", { query: { from, to } }) });
@@ -31,7 +34,9 @@ export default function Dashboard() {
     <>
       <PageHeader title="admin.nav.dashboard">
         <RangeChips days={range} onChange={setRange} />
+        <Button size="sm" variant="secondary" onClick={() => setExporting(true)}>{t("admin.export.open")}</Button>
       </PageHeader>
+      {exporting ? <ExportSheet from={from} to={to} onClose={() => setExporting(false)} /> : null}
       <p className="muted adm-section" style={{ paddingBottom: 0 }}>{t("admin.dash.utcNote")}</p>
       <QueryView query={q} skeleton={<PanelSkeleton />} isEmpty={(d) => !d.days.length} empty={<Empty icon="trend" title="admin.dash.empty" />}>
         {({ days, alerts }) => {
@@ -117,6 +122,7 @@ export default function Dashboard() {
 export function CostAlerts({ alerts, actions }: { alerts: CostAlertView[]; actions?: (a: CostAlertView) => React.ReactNode }) {
   const t = useT();
   const locale = useLocale();
+  const costs = useCan("costs");
   if (!alerts.length) return null;
   return (
     <>
@@ -128,7 +134,7 @@ export function CostAlerts({ alerts, actions }: { alerts: CostAlertView[]; actio
               ? t("admin.cost.alertTotal", { day: a.day, cost: money(a.cost, "USD", locale), limit: money(a.limit, "USD", locale) })
               : t("admin.cost.alertCharacter", { day: a.day, name: a.character?.username ? `@${a.character.username}` : (a.character?.id ?? ""), cost: money(a.cost, "USD", locale), limit: money(a.limit, "USD", locale) })}
           </span>
-          {actions ? actions(a) : <Link to="/costs">{t("admin.cost.open")}</Link>}
+          {actions ? actions(a) : costs ? <Link to="/costs">{t("admin.cost.open")}</Link> : null}
         </div>
       ))}
     </>

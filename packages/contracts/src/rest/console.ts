@@ -3,7 +3,7 @@ import { USERNAME_RE } from "./common.ts";
 import type { SeriesCard } from "./drama.ts";
 import type { AccountCard } from "./explore.ts";
 import type { PostView } from "./content.ts";
-import type { StaffRole } from "./admin.ts";
+import { STAFF_ROLES, type StaffArea, type StaffRole } from "./admin.ts";
 
 // Admin console modules beyond accounts, moderation and orders: dashboard, Characters, content, settlement, models
 // and costs, system. All days are UTC calendar days written "YYYY-MM-DD".
@@ -48,6 +48,15 @@ export interface DashboardView {
   days: DashboardDay[];
   alerts: CostAlertView[];
 }
+
+/** CSV exports: stats_daily rows, model usage per day/purpose/model, generation cost per day and Character */
+export const EXPORT_TABLES = ["stats", "model_usage", "character_cost"] as const;
+export type ExportTable = (typeof EXPORT_TABLES)[number];
+export const DashboardExportQuery = v.object({
+  table: v.picklist(EXPORT_TABLES),
+  from: Day,
+  to: Day,
+});
 
 // ---------- Accounts: tier, points, reserved usernames ----------
 
@@ -280,13 +289,24 @@ export interface CostReport {
   avgDau: number;
 }
 
+// ---------- Staff inbox ----------
+
+export type StaffNotice =
+  | { kind: "cost_total"; day: string; cost: number; limit: number }
+  | { kind: "cost_character"; day: string; cost: number; limit: number; character: { id: string; username: string | null } };
+
+/** An alert for staff; money in USD cents. `area` is the console area it belongs to (and links to). */
+export type StaffNoticeView = StaffNotice & { id: string; area: StaffArea; createdAt: number; unread: boolean };
+
+export interface StaffInboxCount { unread: number }
+
 // ---------- System ----------
 
 export interface StaffView { id: string; username: string | null; displayName: string; role: StaffRole; lastActiveAt: number | null }
 export const SetStaffRole = v.object({
   /** Account id or @username */
   account: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(64)),
-  role: v.nullable(v.picklist(["admin", "moderator"])),
+  role: v.nullable(v.picklist(STAFF_ROLES)),
 });
 
 export const ANNOUNCEMENT_AUDIENCES = ["all", "free", "members"] as const;

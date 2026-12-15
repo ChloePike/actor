@@ -4,13 +4,7 @@ import { cors } from "hono/cors";
 import { contextMiddleware } from "./lib/context.ts";
 import type { AppEnv } from "./lib/app.ts";
 import { accountRoutes } from "./routes/accounts.ts";
-import { adminRoutes } from "./routes/admin.ts";
-import { adminAccountRoutes } from "./routes/admin-accounts.ts";
-import { adminAuditRoutes } from "./routes/admin-audit.ts";
-import { adminModerationRoutes } from "./routes/admin-moderation.ts";
-import { adminOidcRoutes } from "./routes/admin-oidc.ts";
-import { adminTopicRoutes } from "./routes/admin-topics.ts";
-import { adminConsoleRoutes } from "./routes/admin-console.ts";
+import { adminApp } from "./routes/admin-app.ts";
 import { siteRoutes } from "./routes/site.ts";
 import { adminAuthRoutes, authRoutes } from "./routes/auth.ts";
 import { characterRoutes } from "./routes/characters.ts";
@@ -20,7 +14,6 @@ import { configRoutes } from "./routes/config.ts";
 import { contentRoutes } from "./routes/content.ts";
 import { dramaRoutes } from "./routes/drama.ts";
 import { exploreRoutes } from "./routes/explore.ts";
-import { adminGrowthRoutes } from "./routes/admin-growth.ts";
 import { growthRoutes } from "./routes/growth.ts";
 import { graphqlRoutes } from "./routes/graphql.ts";
 import { meRoutes } from "./routes/me.ts";
@@ -60,14 +53,7 @@ const v1 = new Hono<AppEnv>()
   .route("/graphql", graphqlRoutes)
   .route("/partner", partnerRoutes)
   .route("/admin/auth", adminAuthRoutes)
-  .route("/admin", adminRoutes)
-  .route("/admin", adminAccountRoutes)
-  .route("/admin", adminModerationRoutes)
-  .route("/admin", adminOidcRoutes)
-  .route("/admin", adminTopicRoutes)
-  .route("/admin", adminAuditRoutes)
-  .route("/admin", adminConsoleRoutes)
-  .route("/admin", adminGrowthRoutes)
+  .route("/admin", adminApp)
   .route("/", siteRoutes);
 
 app.route("/api/v1", v1);

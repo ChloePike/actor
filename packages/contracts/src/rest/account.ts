@@ -6,6 +6,7 @@ import type { PostView } from "./content.ts";
 import type { CharacterStyle } from "./studio.ts";
 import type { BoostSettings } from "./growth.ts";
 import type { DramaPriceBounds } from "./drama.ts";
+import type { StaffRole } from "./admin.ts";
 
 /** How NSFW content shows: left out of feeds and search, blurred until tapped, or shown as is */
 export const NSFW_DISPLAYS = ["hide", "blur", "show"] as const;
@@ -23,7 +24,7 @@ export interface MeView {
   tier: number;
   verified: Verified;
   status: "pending" | "active" | "suspended" | "deleting" | "deleted";
-  role: "admin" | "moderator" | null;
+  role: StaffRole | null;
   isPrivate: boolean;
   avatar: string | null;
   /** Old enough for NSFW (birthday and `age.min_nsfw`); when false, nsfwDisplay is always "hide" */

@@ -7,6 +7,7 @@ import { subscriptionTick } from "@app/domain/commerce";
 import { refreshGrowth } from "@app/domain/graph";
 import { publishDue } from "@app/domain/posts";
 import { sweepExpired } from "@app/domain/stories";
+import { notifyStaff } from "@app/domain/system";
 import { refreshScores as refreshTopicScores } from "@app/domain/topics";
 import { jobCtx } from "./ctx.ts";
 import { refreshSeries } from "./handlers/media.ts";
@@ -82,11 +83,22 @@ async function sweepStories(env: Env): Promise<void> {
   }
 }
 
-/** Budget overruns found this run are emailed to admins once each (cost_alerts dedupes per day and scope). */
+/**
+ * Budget overruns found this run go to the staff inbox and are emailed once each (cost_alerts dedupes per day and
+ * scope).
+ */
 async function costAlerts(env: Env): Promise<void> {
-  const fresh = await analytics.checkBudgets(jobCtx(env));
+  const ctx = jobCtx(env);
+  const fresh = await analytics.checkBudgets(ctx);
   if (!fresh.length) return;
-  await jobCtx(env).jobs.dispatchMany(
+  await notifyStaff(
+    ctx,
+    fresh.map((a) => ({
+      area: "costs" as const,
+      notice: a.character ? { kind: "cost_character" as const, day: a.day, cost: a.cost, limit: a.limit, character: a.character } : { kind: "cost_total" as const, day: a.day, cost: a.cost, limit: a.limit },
+    })),
+  );
+  await ctx.jobs.dispatchMany(
     fresh.map((a) => ({ type: "email.staff_alert" as const, kind: a.scope === "total" ? ("cost_total" as const) : ("cost_character" as const), day: a.day, cost: a.cost, limit: a.limit, character: a.character ? (a.character.username ? `@${a.character.username}` : a.character.id) : undefined })),
   );
 }

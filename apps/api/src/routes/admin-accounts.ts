@@ -8,17 +8,17 @@ import * as moderation from "@app/domain/moderation";
 import { run } from "@app/db";
 import { router } from "../lib/app.ts";
 import { audit } from "../lib/audit.ts";
-import { adminOf } from "../lib/guards.ts";
+import { staffOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
 
 export const adminAccountRoutes = router()
   .get("/accounts", async (c) => {
-    adminOf(c, "moderator");
+    staffOf(c);
     const f = query(c, AdminAccountQuery);
     return c.json(await accounts.adminSearch(c.get("ctx"), f, limitOf(c, 50, 100)));
   })
   .get("/accounts/:id", async (c) => {
-    adminOf(c, "moderator");
+    staffOf(c);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
     const [a, points, cs, openReports] = await Promise.all([
@@ -31,7 +31,7 @@ export const adminAccountRoutes = router()
     return c.json<AdminAccountDetail>({ ...a, points, creator: cs, openReports });
   })
   .put("/accounts/:id/verified", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const { verified } = await body(c, SetGoldCheck);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
@@ -45,7 +45,7 @@ export const adminAccountRoutes = router()
     return c.body(null, 204);
   })
   .put("/accounts/:id/status", async (c) => {
-    const me = adminOf(c, "moderator");
+    const me = staffOf(c);
     const { status } = await body(c, SetAccountStatus);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
@@ -67,7 +67,7 @@ export const adminAccountRoutes = router()
   })
   // One-off backfill of posts.author_private after migration content/0012 (idempotent; safe to run again)
   .post("/maintenance/post-privacy", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const ctx = c.get("ctx");
     await ctx.jobs.dispatch({ type: "posts.privacy_backfill" });
     await audit(ctx.db.primary("core"), me.id, "maintenance.post_privacy", "posts", null);
@@ -75,7 +75,7 @@ export const adminAccountRoutes = router()
   })
   // One-off backfill of the account search index after migration content/0017 (idempotent; safe to run again)
   .post("/maintenance/account-search", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const ctx = c.get("ctx");
     await ctx.jobs.dispatch({ type: "search.accounts_backfill" });
     await audit(ctx.db.primary("core"), me.id, "maintenance.account_search", "accounts", null);
@@ -84,7 +84,7 @@ export const adminAccountRoutes = router()
   // One-off backfill of relationships.conversation_id (and the next night of pairs active in the last day) for pairs
   // with no Character reply since migration core/0014 (idempotent; safe to run again)
   .post("/maintenance/relationship-chats", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const ctx = c.get("ctx");
     await ctx.jobs.dispatch({ type: "memory.conversation_backfill" });
     await audit(ctx.db.primary("core"), me.id, "maintenance.relationship_chats", "relationships", null);
@@ -92,7 +92,7 @@ export const adminAccountRoutes = router()
   })
   // One-off backfill of the short series-title search index after migration content/0018 (idempotent)
   .post("/maintenance/series-search", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const ctx = c.get("ctx");
     await ctx.jobs.dispatch({ type: "drama.search_backfill" });
     await audit(ctx.db.primary("core"), me.id, "maintenance.series_search", "series", null);

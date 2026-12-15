@@ -1,4 +1,4 @@
-import type { AccountCard, AccountSearchKind, AccountSummary, MeView, NsfwDisplay, Page, RisingCharacterCard, TextFirstRate } from "@app/contracts";
+import type { AccountCard, AccountSearchKind, AccountSummary, MeView, NsfwDisplay, Page, RisingCharacterCard, StaffRole, TextFirstRate } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import { isReserved } from "./staff.ts";
@@ -31,7 +31,7 @@ export interface AccountRow {
   following: number;
   posts: number;
   is_private: number;
-  role: "admin" | "moderator" | null;
+  role: StaffRole | null;
   time_zone: string | null;
   text_first: number;
   text_first_rate: TextFirstRate;

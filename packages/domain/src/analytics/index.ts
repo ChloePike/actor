@@ -10,6 +10,7 @@ import type { Ctx } from "../context.ts";
 import { alerts } from "./costs.ts";
 
 export * from "./costs.ts";
+export * from "./export.ts";
 
 const DAY_MS = 86_400_000;
 

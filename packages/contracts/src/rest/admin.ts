@@ -4,13 +4,59 @@ import type { CreatorStatus, OrderView, PayoutView, Plan, PointsBalance } from "
 import type { Verified } from "./common.ts";
 import type { DramaPricing, SeriesStatus } from "./drama.ts";
 
-/** Staff roles. Moderators see accounts and moderation; everything else is admin-only. */
-export type StaffRole = "admin" | "moderator";
+export const STAFF_ROLES = ["admin", "moderator", "finance", "config"] as const;
+/** Staff roles. Admins use every console area; the others only the areas STAFF_AREAS gives them. */
+export type StaffRole = (typeof STAFF_ROLES)[number];
+
+/**
+ * Admin console areas and the roles besides admin that may use each. The API checks every admin route against its
+ * area (apps/api/src/lib/staff.ts); the console shows only the sections and actions of the viewer's areas.
+ */
+export const STAFF_AREAS = {
+  dashboard: ["finance"],
+  /** Account search and detail */
+  accounts: ["moderator", "finance"],
+  /** Suspend, warn, restrict */
+  standing: ["moderator"],
+  /** Character list and production pause */
+  characters: ["moderator"],
+  /** Reports, AI blocks, content search, takedowns, NSFW marks, the drama list */
+  moderation: ["moderator"],
+  boosts: ["moderator", "finance"],
+  /** Orders and refunds */
+  orders: ["finance"],
+  subscriptions: ["finance"],
+  payouts: ["finance"],
+  tips: ["finance"],
+  /** Per-account cut overrides */
+  cuts: ["finance"],
+  plans: ["finance", "config"],
+  /** Config keys: the raw editor, pricing editors, feature switches, referral rewards, model budgets */
+  config: ["config"],
+  costs: ["config"],
+  announcements: ["config"],
+  copy: ["config"],
+  inbox: ["moderator", "finance", "config"],
+  /** Gold check, complimentary tier, points grants */
+  grants: [],
+  /** Official Characters, featured slots, hidden chart entries, drama categories, topics */
+  curation: [],
+  creators: [],
+  oidc: [],
+  /** Staff roles, reserved usernames, maintenance backfills, reindexing */
+  system: [],
+  audit: [],
+} as const satisfies Record<string, ReadonlyArray<Exclude<StaffRole, "admin">>>;
+export type StaffArea = keyof typeof STAFF_AREAS;
+
+export function staffCan(role: StaffRole | null | undefined, area: StaffArea): boolean {
+  return role === "admin" || (!!role && (STAFF_AREAS[area] as readonly StaffRole[]).includes(role));
+}
 
 /** GET /admin/auth/config: what the console needs to render its sign-in page */
 export interface AdminAuthConfig { googleClientId: string; turnstileSiteKey: string }
 
-/** Admin sign-in and refresh responses. Only admin and moderator accounts get a session. */
+/** Admin sign-in and refresh responses. Only staff accounts get a session. */
 export interface AdminTokenResponse {
   accessToken: string;
   expiresIn: number;

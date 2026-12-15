@@ -10,7 +10,7 @@ import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { date, money } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
-import { useRole } from "../lib/session.tsx";
+import { useCan } from "../lib/session.tsx";
 
 const FILTERS = ["all", "official", "user", "paused", "over_budget"] as const;
 type Filter = (typeof FILTERS)[number];
@@ -20,7 +20,7 @@ const name = (a: { id: string; username: string | null }) => (a.username ? `@${a
 export default function Characters() {
   const t = useT();
   const locale = useLocale();
-  const role = useRole();
+  const curation = useCan("curation");
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
@@ -36,7 +36,7 @@ export default function Characters() {
   return (
     <>
       <PageHeader title="admin.nav.characters">
-        {role === "admin" ? <Button size="sm" onClick={() => setCreating(true)}>{t("admin.char.newOfficial")}</Button> : null}
+        {curation ? <Button size="sm" onClick={() => setCreating(true)}>{t("admin.char.newOfficial")}</Button> : null}
       </PageHeader>
       <div className="adm-toolbar">
         <SearchField placeholder={t("admin.char.search")} value={q} onChange={(v) => set({ q: v })} />
@@ -89,7 +89,7 @@ export default function Characters() {
                   render: (r) => (
                     <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
                       <Button size="sm" variant="secondary" disabled={pause.isPending} onClick={() => pause.mutate(r)}>{t(r.pausedAt === null ? "admin.char.pause" : "admin.char.resume")}</Button>
-                      {role === "admin" ? <Switch label={t("admin.char.official")} checked={r.official} disabled={official.isPending} onChange={() => official.mutate(r)} /> : null}
+                      {curation ? <Switch label={t("admin.char.official")} checked={r.official} disabled={official.isPending} onChange={() => official.mutate(r)} /> : null}
                     </div>
                   ),
                 },

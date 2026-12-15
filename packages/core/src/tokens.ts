@@ -14,8 +14,8 @@ export interface AccessClaims {
   exp: number;
   /** Subscription tier, cached to avoid a lookup per request; tier changes force a refresh */
   tier?: number;
-  /** Admin role */
-  role?: "admin" | "moderator";
+  /** Staff role (StaffRole in contracts) */
+  role?: "admin" | "moderator" | "finance" | "config";
   /** Audience: access token or rt (realtime ticket) */
   aud: "access" | "rt";
 }

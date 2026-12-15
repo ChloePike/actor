@@ -1,4 +1,4 @@
-import { ANNOUNCEMENT_AUDIENCES, type AnnouncementView, type CopyOverrideView, type FeatureFlags, type Page, type ReservedUsernameView, type StaffView } from "@app/contracts";
+import { ANNOUNCEMENT_AUDIENCES, STAFF_ROLES, type AnnouncementView, type CopyOverrideView, type FeatureFlags, type Page, type ReservedUsernameView, type StaffArea, type StaffRole, type StaffView } from "@app/contracts";
 import { LOCALES, type Locale } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
 import { Button, Chip, DataTable, SearchField, Sheet, Switch, Tabs, Tag, TextField } from "@app/ui";
@@ -12,21 +12,29 @@ import { useConfigValues, useSaveConfig } from "../lib/config.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { dateTime } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
-import { useSession } from "../lib/session.tsx";
+import { useCan, useSession } from "../lib/session.tsx";
 
-const TABS = ["flags", "staff", "announcements", "copy", "reserved"] as const;
+const TABS = [
+  { key: "flags", area: "config" },
+  { key: "staff", area: "system" },
+  { key: "announcements", area: "announcements" },
+  { key: "copy", area: "copy" },
+  { key: "reserved", area: "system" },
+] as const satisfies ReadonlyArray<{ key: string; area: StaffArea }>;
 const FLAGS: Array<keyof FeatureFlags> = ["signupOpen", "paidMessages", "characterComments", "autopost"];
 const LOCALE_KEYS = Object.keys(LOCALES) as Locale[];
 
 export default function System() {
   const t = useT();
+  const can = { config: useCan("config"), system: useCan("system"), announcements: useCan("announcements"), copy: useCan("copy") };
+  const tabs = TABS.filter((x) => can[x.area]).map((x) => x.key);
   const [tab, setTab] = useState(0);
-  const key = TABS[tab]!;
+  const key = tabs[tab] ?? tabs[0];
   return (
     <>
       <PageHeader title="admin.nav.system" />
       <div className="adm-tabs">
-        <Tabs items={TABS.map((k) => t(`admin.sys.tab.${k}`))} active={tab} onChange={setTab} />
+        <Tabs items={tabs.map((k) => t(`admin.sys.tab.${k}`))} active={tab} onChange={setTab} />
       </div>
       {key === "flags" ? <Flags /> : key === "staff" ? <Staff /> : key === "announcements" ? <Announcements /> : key === "copy" ? <Copy /> : <Reserved />}
     </>
@@ -79,17 +87,21 @@ function Staff() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["staff"], queryFn: () => adminApi<{ items: StaffView[] }>("/staff") });
   const [account, setAccount] = useState("");
+  const [role, setRole] = useState<StaffRole>("moderator");
+  const [editing, setEditing] = useState<StaffView | null>(null);
   const set = useMutation({
-    mutationFn: (b: { account: string; role: "admin" | "moderator" | null }) => adminApi("/staff", { method: "PUT", body: b }),
-    onSuccess: () => { setAccount(""); void qc.invalidateQueries({ queryKey: ["staff"] }); },
+    mutationFn: (b: { account: string; role: StaffRole | null }) => adminApi("/staff", { method: "PUT", body: b }),
+    onSuccess: () => { setAccount(""); setEditing(null); void qc.invalidateQueries({ queryKey: ["staff"] }); },
   });
   return (
     <>
       <p className="muted adm-section" style={{ paddingBottom: 0 }}>{t("admin.staff.hint")}</p>
       <div className="adm-section adm-inline">
         <TextField label={t("admin.staff.account")} value={account} onChange={setAccount} />
-        <Button disabled={!account.trim() || set.isPending} onClick={() => set.mutate({ account: account.trim(), role: "moderator" })}>{t("admin.staff.addModerator")}</Button>
-        <Button variant="secondary" disabled={!account.trim() || set.isPending} onClick={() => set.mutate({ account: account.trim(), role: "admin" })}>{t("admin.staff.addAdmin")}</Button>
+        <Button disabled={!account.trim() || set.isPending} onClick={() => set.mutate({ account: account.trim(), role })}>{t("admin.staff.add")}</Button>
+      </div>
+      <div className="adm-section row" style={{ gap: 8, paddingTop: 0 }}>
+        {STAFF_ROLES.map((r) => <Chip key={r} selected={role === r} onClick={() => setRole(r)}>{t(`admin.role.${r}`)}</Chip>)}
       </div>
       <ErrorLine error={set.error} />
       <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="people" title="admin.staff.empty" />}>
@@ -110,7 +122,7 @@ function Staff() {
                   render: (s) =>
                     s.id === me?.id ? null : (
                       <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
-                        <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ account: s.id, role: s.role === "admin" ? "moderator" : "admin" })}>{t(s.role === "admin" ? "admin.staff.makeModerator" : "admin.staff.makeAdmin")}</Button>
+                        <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => setEditing(s)}>{t("admin.staff.changeRole")}</Button>
                         <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ account: s.id, role: null })}>{t("admin.staff.remove")}</Button>
                       </div>
                     ),
@@ -120,6 +132,16 @@ function Staff() {
           </div>
         )}
       </QueryView>
+      {editing ? (
+        <Sheet title={t("admin.staff.changeRole")} onClose={() => setEditing(null)}>
+          <div className="adm-form">
+            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+              {STAFF_ROLES.map((r) => <Chip key={r} selected={editing.role === r} disabled={set.isPending} onClick={() => set.mutate({ account: editing.id, role: r })}>{t(`admin.role.${r}`)}</Chip>)}
+            </div>
+            <ErrorLine error={set.error} />
+          </div>
+        </Sheet>
+      ) : null}
     </>
   );
 }

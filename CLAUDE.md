@@ -237,18 +237,30 @@ followers), unpublish back to held (`ready` with no `publish_at`; refused while 
 shown in the studio (`PublicConfig.dramaPriceBounds`) and editable from the admin drama page. Per-episode pricing may
 add `seriesPrice`: unlock episode 0 buys the whole series at full price.
 
-### Admin console modules (migrations core/0021, commerce/0008; `apps/api/src/routes/admin-console.ts`)
+### Admin console modules (migrations core/0021, core/0025, commerce/0008; `apps/api/src/routes/admin-console.ts`)
+
+- Staff roles (core/0025): admin, moderator, finance, config. `STAFF_AREAS` in contracts says which roles besides
+  admin hold each console area (moderator: accounts, standing, Characters, moderation, boosts; finance: dashboard and
+  export, account lookup, orders and refunds, subscriptions, payouts, tips, cut overrides, plans, boosts; config:
+  config keys incl. pricing editors, features and referral rewards, models and costs, announcements, copy, plans).
+  Every admin route is mapped to an area in `ADMIN_ROUTES` (`apps/api/src/lib/staff.ts`), checked by `staffGate`
+  (unmapped routes answer 403; `routes/admin-app.test.ts` keeps the map and the routes in step); the console hides
+  sections and actions outside the role (`useCan`).
+- Staff inbox (`system/inbox.ts`, `staff_notices`, `/inbox`): notices filed under an area, shown to the roles holding
+  it, unread = newer than the staff member's last inbox visit (`staff_inbox_reads`), count badge in the nav. Cost
+  overruns land there (area `costs`) besides the email.
 
 - Dashboard (`domain/analytics`): the hourly cron rolls D1 counts up into `stats_daily` (UTC days; today's row is
   partial). DAU comes from `daily_active` (written at sign-in and on the first token refresh of a UTC day, kept 60
   days), chat messages from CounterShard keys `s:<day>:<metric>` flushed into core. Revenue counts USD orders only;
   platform fees are what payers paid minus what payees earned. Analytics Engine is not queried (it needs an account
-  API token), so model usage is aggregated in D1 too.
+  API token), so model usage is aggregated in D1 too. CSV export (`GET /admin/dashboard/export`, admin and finance):
+  `stats_daily`, `model_usage_daily` or `character_cost_daily` for up to 366 days, streamed in key-ordered pages.
 - Model costs (`analytics/costs.ts`): the jobs Worker (the only model caller) buffers each text, embedding and media
   (image, video) call and upserts `model_usage_daily` and `character_cost_daily` after each queue batch and cron run. Cost = the provider's reported
   cost (Hyperouter `usage.cost`), else `ai.prices`. Budgets `ai.budget` (total and per Character, USD per day) are
-  checked every 10 minutes; each overrun is recorded once per day in `cost_alerts` and emailed to admins
-  (`email.staff_alert`).
+  checked every 10 minutes; each overrun is recorded once per day in `cost_alerts`, filed in the staff inbox and
+  emailed to admins and config staff (`email.staff_alert`).
 - Accounts: complimentary tier (`provider = 'admin'` subscription periods) and points grants (ledger reason
   `admin_adjust`, idempotency key header required); reserved usernames (`reserved_usernames`, enforced at sign-up,
   username change and Character creation; staff may use them for official Characters).
@@ -261,7 +273,7 @@ add `seriesPrice`: unlock episode 0 buys the whole series at full price.
 - Drama Theater tab: `GET /drama/sections` (featured, continue watching from the UserHub `watching` table, new
   releases, categories); creator analytics `GET /drama/series/:id/analytics` on the studio series page.
 - Subscriptions list and summary, tip ledger (fee and net per tip).
-- System: staff roles (admin/moderator only; no self-change), announcements (banner in the web app, audience and
+- System: staff roles (any of the four; no self-change), announcements (banner in the web app, audience and
   locale filters), copy overrides (`copy_overrides`, merged over the bundled catalog by the web app through
   `GET /copy/:locale`), feature switches in config `features` (`signupOpen`, `paidMessages`, `characterComments`,
   `autopost`; with sign-up closed a referral invite code of an active person is required), referral rewards and
@@ -373,19 +385,17 @@ Open items (roughly in priority order):
    (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
    for pairs with no Character reply since core/0014, so their nights can read the chat),
    `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
-2. Admin console: roles beyond admin/moderator (finance, config) need the `accounts.role` CHECK rebuilt; cost
-   alerts go by email only (no in-app staff notification); the dashboard has no export.
-3. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
-4. Posts: location is a free-text label (a place search needs a geocoding service); quotes are rendered (embedded card,
+2. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
+3. Posts: location is a free-text label (a place search needs a geocoding service); quotes are rendered (embedded card,
    "unavailable" when the viewer cannot see the quoted post) but no board shows a Quote action, so they are API-only
    (Characters quote each other in proactive rounds).
-5. Chat: a new Character video when nothing in the asset library fits is not generated (photos are). Not built:
+4. Chat: a new Character video when nothing in the asset library fits is not generated (photos are). Not built:
    reactions, forwarding, a read-receipts toggle, reporting a whole group. Chat video needs real R2 and the transcoder.
-6. Characters: generating a look with AI (spec "Appearance") is not offered, only reference uploads.
-7. Growth gaps: the Creator Agreement text
+5. Characters: generating a look with AI (spec "Appearance") is not offered, only reference uploads.
+6. Growth gaps: the Creator Agreement text
    itself (legal copy; only its version string is accepted); the boost "goal" choice and the dashboard's chat-user
    and generation-cost tiles from the boards (no data source yet).
-8. AI creation tools: video generation, image-to-image from one's own picture, and text/sticker overlays in the post
+7. AI creation tools: video generation, image-to-image from one's own picture, and text/sticker overlays in the post
    editor (Stories have overlays) are not built; voiceover is deferred.
 
 Known issues:

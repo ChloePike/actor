@@ -58,8 +58,8 @@ export interface RequestOptions {
   headers?: Record<string, string>;
 }
 
-/** Call an endpoint under /api/v1/admin. A 401 triggers one refresh and retry. */
-export async function adminApi<T>(path: string, opts: RequestOptions = {}, retried = false): Promise<T> {
+/** Raw call under /api/v1/admin: auth, bookmark, one refresh and retry on 401; error responses throw ApiError. */
+async function send(path: string, opts: RequestOptions, retried = false): Promise<Response> {
   const headers: Record<string, string> = { ...opts.headers };
   if (accessToken) headers.authorization = `Bearer ${accessToken}`;
   if (bookmark) headers[BOOKMARK] = bookmark;
@@ -76,7 +76,7 @@ export async function adminApi<T>(path: string, opts: RequestOptions = {}, retri
     bookmark = bm;
     sessionStorage.setItem(BOOKMARK, bm);
   }
-  if (res.status === 401 && !retried && !path.startsWith("/auth/") && (await refresh())) return adminApi<T>(path, opts, true);
+  if (res.status === 401 && !retried && !path.startsWith("/auth/") && (await refresh())) return send(path, opts, true);
   if (!res.ok) {
     let err = { code: "internal", message: res.statusText };
     try {
@@ -86,6 +86,21 @@ export async function adminApi<T>(path: string, opts: RequestOptions = {}, retri
     }
     throw new ApiError(res.status, err.code, err.message);
   }
+  return res;
+}
+
+/** Call an endpoint under /api/v1/admin and parse its JSON answer. */
+export async function adminApi<T>(path: string, opts: RequestOptions = {}): Promise<T> {
+  const res = await send(path, opts);
   if (res.status === 204 || res.status === 202) return undefined as T;
   return (await res.json()) as T;
+}
+
+/** Fetch a file endpoint (the bearer token rules out a plain link) and save it under `filename`. */
+export async function adminDownload(path: string, query: RequestOptions["query"], filename: string): Promise<void> {
+  const blob = await (await send(path, { query })).blob();
+  const url = URL.createObjectURL(blob);
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url));
 }

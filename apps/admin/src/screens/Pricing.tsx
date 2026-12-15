@@ -8,6 +8,7 @@ import { Link } from "react-router";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { usePaged } from "../lib/paged.ts";
+import { useCan } from "../lib/session.tsx";
 import { useConfigValues, useSaveConfig } from "../lib/config.ts";
 import { dateTime, money } from "../lib/format.ts";
 
@@ -15,16 +16,18 @@ interface Pack { sku: string; points: number; priceMinor: number; currency: stri
 type Tiers = Record<string, Record<string, number | boolean | null>>;
 const isInt = (s: string) => /^\d+$/.test(s.trim());
 
-/** Editors for the price and quota config keys; each save applies without a deploy and is audited. */
+/** Editors for the price and quota config keys (each save applies without a deploy and is audited), and cut overrides. */
 export default function Pricing() {
+  const config = useCan("config");
+  const cuts = useCan("cuts");
   return (
     <>
       <PageHeader title="admin.nav.pricing" />
-      <Rates />
-      <Cuts />
-      <CutOverrides />
-      <Packs />
-      <TierQuotas />
+      {config ? <Rates /> : null}
+      {config ? <Cuts /> : null}
+      {cuts ? <CutOverrides /> : null}
+      {config ? <Packs /> : null}
+      {config ? <TierQuotas /> : null}
     </>
   );
 }

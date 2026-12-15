@@ -8,19 +8,19 @@ import { many, one } from "@app/db";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
 import { audit } from "../lib/audit.ts";
-import { adminOf } from "../lib/guards.ts";
+import { staffOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
 
 /** Config, creator program and commerce. Accounts, moderation and OIDC clients live in admin-*.ts. */
 
 export const adminRoutes = router()
   .get("/config", async (c) => {
-    adminOf(c);
+    staffOf(c);
     const rows = await many<{ key: string; value: string; updated_at: number; updated_by: string | null }>(c.get("ctx").db.primary("core"), "SELECT key, value, updated_at, updated_by FROM config ORDER BY key");
     return c.json({ items: rows.map((r): ConfigEntry => ({ key: r.key, value: r.value, updatedAt: r.updated_at, updatedBy: r.updated_by })) });
   })
   .put("/config/:key", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const { value } = await body(c, SetConfig);
     const ctx = c.get("ctx");
     const db = ctx.db.primary("core");
@@ -32,7 +32,7 @@ export const adminRoutes = router()
     return c.json({ version });
   })
   .delete("/config/:key", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const db = c.get("ctx").db.primary("core");
     await deleteConfig(db, c.req.param("key"));
     c.get("ctx").config.invalidate();
@@ -41,24 +41,24 @@ export const adminRoutes = router()
   })
   // Recommendation index backfill, a page per call; repeat with `next` until it is null.
   .post("/recommend/reindex/:subject{post|series}", async (c) => {
-    adminOf(c);
+    staffOf(c);
     return c.json(await recommend.reindexPage(c.get("ctx"), c.req.param("subject") as "post" | "series", c.req.query("cursor"), 500));
   })
   .get("/creator-applications", async (c) => {
-    adminOf(c);
+    staffOf(c);
     const ctx = c.get("ctx");
     const rows = await many<{ account_id: string; applied_at: number }>(ctx.db.get("core"), "SELECT account_id, applied_at FROM creator_program WHERE status = 'applied' ORDER BY applied_at LIMIT ?", limitOf(c, 50, 100));
     const names = await accounts.usernames(ctx, rows.map((r) => r.account_id));
     return c.json({ items: rows.map((r): CreatorApplication => ({ accountId: r.account_id, username: names.get(r.account_id) ?? null, appliedAt: r.applied_at })) });
   })
   .post("/creator-applications/:id", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const { approve, note } = await body(c, DecideCreator);
     await creator.decide(c.get("ctx"), me.id, c.req.param("id"), approve, note);
     return c.body(null, 204);
   })
   .get("/payouts", async (c) => {
-    adminOf(c);
+    staffOf(c);
     const { status } = query(c, v.object({ status: v.optional(v.picklist(["requested", "approved", "processing", "paid", "rejected", "failed"]), "requested") }));
     const ctx = c.get("ctx");
     const rows = await commerce.payoutQueue(ctx, status, c.req.query("after") ?? null, limitOf(c, 50, 200));
@@ -66,7 +66,7 @@ export const adminRoutes = router()
     return c.json({ items: rows.map((p): AdminPayoutView => ({ ...p, username: names.get(p.accountId) ?? null })) });
   })
   .post("/payouts/:id", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const { action, note } = await body(c, PayoutAction);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
@@ -77,7 +77,7 @@ export const adminRoutes = router()
     return c.body(null, 204);
   })
   .get("/orders", async (c) => {
-    adminOf(c);
+    staffOf(c);
     const ctx = c.get("ctx");
     const rows = await commerce.adminOrders(ctx, { accountId: c.req.query("account"), before: c.req.query("before") }, limitOf(c, 50, 200));
     const names = await accounts.usernames(ctx, rows.map((o) => o.accountId));
@@ -85,7 +85,7 @@ export const adminRoutes = router()
   })
   // Full refund through the provider; the order is revoked when the provider confirms (webhook, or at once in the sandbox)
   .post("/orders/:id/refund", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
     await commerce.requestRefund(ctx, id);
@@ -93,11 +93,11 @@ export const adminRoutes = router()
     return c.body(null, 204);
   })
   .get("/plans", async (c) => {
-    adminOf(c);
+    staffOf(c);
     return c.json({ items: await commerce.adminPlans(c.get("ctx")) });
   })
   .put("/plans/:id", async (c) => {
-    const me = adminOf(c);
+    const me = staffOf(c);
     const plan = await body(c, PlanInput);
     const ctx = c.get("ctx");
     const id = c.req.param("id");

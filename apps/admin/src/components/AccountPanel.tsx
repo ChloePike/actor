@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { adminApi } from "../lib/api.ts";
 import { date } from "../lib/format.ts";
-import { useRole, useSession } from "../lib/session.tsx";
+import { useCan, useSession } from "../lib/session.tsx";
 import { PointsSheet, TierSheet } from "./AccountGrants.tsx";
 import { CutSheet, Penalties } from "./AccountStanding.tsx";
 import { Confirm } from "./Confirm.tsx";
@@ -15,11 +15,11 @@ import { ErrorLine, PanelSkeleton, QueryView } from "./States.tsx";
 
 export const tierKey = (tier: number) => `membership.tier${Math.min(tier, 2)}` as MessageKey;
 
-/** Account detail with the staff actions: suspend / restore (moderators too), gold check (admins). */
+/** Account detail with the staff actions of the viewer's areas: standing (suspend, penalties), grants, orders, cuts. */
 export function AccountPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const t = useT();
   const locale = useLocale();
-  const role = useRole();
+  const can = { standing: useCan("standing"), grants: useCan("grants"), orders: useCan("orders"), cuts: useCan("cuts"), admin: useSession().account?.role === "admin" };
   const me = useSession().account;
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["account", id], queryFn: () => adminApi<AdminAccountDetail>(`/accounts/${id}`) });
@@ -42,7 +42,7 @@ export function AccountPanel({ id, onClose }: { id: string; onClose: () => void 
       </div>
       <QueryView query={q} skeleton={<PanelSkeleton />}>
         {(a) => {
-          const canSuspend = a.id !== me?.id && (!a.role || role === "admin") && (a.status === "active" || a.status === "suspended");
+          const canSuspend = can.standing && a.id !== me?.id && (!a.role || can.admin) && (a.status === "active" || a.status === "suspended");
           return (
             <div className="stack adm-pad" style={{ gap: 20 }}>
               <div>
@@ -93,7 +93,7 @@ export function AccountPanel({ id, onClose }: { id: string; onClose: () => void 
                 <dt>{t("admin.account.reports")}</dt>
                 <dd>{a.openReports}</dd>
               </dl>
-              {role === "admin" ? (
+              {can.grants ? (
                 <div className="adm-check">
                   <span>{t("badge.gold")}</span>
                   <Switch label={t("badge.gold")} checked={a.verified === "gold"} disabled={gold.isPending} onChange={(on) => gold.mutate(on)} />
@@ -108,12 +108,12 @@ export function AccountPanel({ id, onClose }: { id: string; onClose: () => void 
                     <Button size="sm" disabled={status.isPending} onClick={() => status.mutate("active")}>{t("admin.account.restore")}</Button>
                   )
                 ) : null}
-                {role === "admin" ? <Link to={`/orders?account=${a.id}`} className="sui-btn sui-btn--secondary sui-btn--sm">{t("admin.account.orders")}</Link> : null}
-                {role === "admin" && a.kind === "human" ? <Button variant="secondary" size="sm" onClick={() => setSheet("tier")}>{t("admin.grant.tierTitle")}</Button> : null}
-                {role === "admin" ? <Button variant="secondary" size="sm" onClick={() => setSheet("points")}>{t("admin.grant.pointsTitle")}</Button> : null}
-                {role === "admin" ? <Button variant="secondary" size="sm" onClick={() => setSheet("cuts")}>{t("admin.cut.title")}</Button> : null}
+                {can.orders ? <Link to={`/orders?account=${a.id}`} className="sui-btn sui-btn--secondary sui-btn--sm">{t("admin.account.orders")}</Link> : null}
+                {can.grants && a.kind === "human" ? <Button variant="secondary" size="sm" onClick={() => setSheet("tier")}>{t("admin.grant.tierTitle")}</Button> : null}
+                {can.grants ? <Button variant="secondary" size="sm" onClick={() => setSheet("points")}>{t("admin.grant.pointsTitle")}</Button> : null}
+                {can.cuts ? <Button variant="secondary" size="sm" onClick={() => setSheet("cuts")}>{t("admin.cut.title")}</Button> : null}
               </div>
-              {a.id !== me?.id ? <Penalties id={a.id} /> : null}
+              {can.standing && a.id !== me?.id ? <Penalties id={a.id} /> : null}
               {sheet === "tier" ? <TierSheet id={a.id} tier={a.tier} onDone={done} onClose={() => setSheet(null)} /> : null}
               {sheet === "points" ? <PointsSheet id={a.id} onDone={done} onClose={() => setSheet(null)} /> : null}
               {sheet === "cuts" ? <CutSheet id={a.id} onDone={() => { done(); void qc.invalidateQueries({ queryKey: ["cuts"] }); }} onClose={() => setSheet(null)} /> : null}
