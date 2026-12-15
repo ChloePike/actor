@@ -28,7 +28,8 @@ export const IngestEpisode = v.object({
   publishAt: v.optional(v.pipe(v.string(), v.isoTimestamp())),
 });
 
-export interface SeriesView {
+/** Viewer-independent series data (rankings, cacheable) */
+export interface SeriesCard {
   id: string;
   title: string;
   synopsis: string;
@@ -36,5 +37,8 @@ export interface SeriesView {
   lead: { id: string; username: string; displayName: string };
   episodes: number;
   pricing: v.InferOutput<typeof DramaPricing>;
+}
+
+export interface SeriesView extends SeriesCard {
   following: boolean;
 }

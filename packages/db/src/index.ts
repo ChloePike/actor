@@ -34,6 +34,22 @@ export function placeholders(n: number): string {
   return Array.from({ length: n }, () => "?").join(", ");
 }
 
+/**
+ * Turns user input into an FTS5 MATCH expression for the trigram tokenizer, or null when nothing searchable is left.
+ * Every term becomes a double-quoted string, so FTS5 syntax in the input (AND/OR/NOT/NEAR, column filters,
+ * `*`, `^`, parentheses) is matched literally instead of being parsed. Terms shorter than 3 characters are dropped:
+ * trigram can never match them, and one such term would make the whole implicit-AND query return nothing.
+ */
+export function ftsQuery(input: string, maxTerms = 5): string | null {
+  const text = Array.from(input.normalize("NFKC")).slice(0, 100).join("");
+  const terms = new Set<string>();
+  for (const term of text.split(/[\s\p{Cc}]+/u)) {
+    if (Array.from(term).length >= 3) terms.add(term);
+    if (terms.size === maxTerms) break;
+  }
+  return terms.size ? [...terms].map((t) => `"${t.replaceAll('"', '""')}"`).join(" ") : null;
+}
+
 export const MIGRATION_DIRS = {
   core: "migrations/core",
   content: "migrations/content",

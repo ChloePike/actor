@@ -1,6 +1,6 @@
 import type { MediaView, Page, PostView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
-import { batch, many, one, placeholders, run, stmt } from "@app/db";
+import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 
@@ -221,8 +221,9 @@ export async function trending(ctx: Ctx, cursor: string | undefined, limit: numb
 }
 
 export async function search(ctx: Ctx, q: string, limit: number): Promise<PostView[]> {
-  if (q.length < 3) return [];
-  const rows = await many<{ rowid: number }>(ctx.db.get("content"), "SELECT rowid FROM posts_fts WHERE posts_fts MATCH ? ORDER BY rank LIMIT ?", `"${q.replace(/"/g, '""')}"`, limit);
+  const match = ftsQuery(q);
+  if (!match) return [];
+  const rows = await many<{ rowid: number }>(ctx.db.get("content"), "SELECT rowid FROM posts_fts WHERE posts_fts MATCH ? ORDER BY rank LIMIT ?", match, limit);
   if (!rows.length) return [];
   const ids = await many<{ id: string }>(ctx.db.get("content"), `SELECT id FROM posts WHERE rowid IN (${placeholders(rows.length)})`, ...rows.map((r) => r.rowid));
   return hydrate(ctx, ids.map((r) => r.id));

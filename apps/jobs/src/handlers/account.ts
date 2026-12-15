@@ -12,6 +12,7 @@ export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.
     env.DB_CORE.prepare("UPDATE accounts SET status = 'deleted', username = NULL, display_name = '', bio = '', avatar_key = NULL, banner_key = NULL, birthday = NULL, updated_at = ? WHERE id = ?").bind(now, job.accountId),
   ]);
   await env.DB_CONTENT.prepare("UPDATE posts SET status = 'removed', updated_at = ? WHERE author_id = ?").bind(now, job.accountId).run();
+  await env.JOBS.send({ type: "search.index", postId: `account:${job.accountId}` }, { contentType: "json" });
   await env.USER_HUB.getByName(job.accountId).destroy();
 }
 

@@ -1,0 +1,56 @@
+import { AppError } from "@app/core";
+import type { Context } from "hono";
+import * as accounts from "@app/domain/accounts";
+import * as drama from "@app/domain/drama";
+import * as topics from "@app/domain/topics";
+import * as v from "valibot";
+import type { AppEnv } from "../lib/app.ts";
+import { router } from "../lib/app.ts";
+import { limitOf, query } from "../lib/validate.ts";
+
+/** Rankings change every 10 minutes (score cron), so a short browser cache absorbs tab switching and refreshes. */
+function cacheFor(c: Context<AppEnv>, seconds: number, viewerSpecific: boolean): void {
+  c.header("cache-control", `${viewerSpecific && c.get("ctx").viewer ? "private" : "public"}, max-age=${seconds}`);
+}
+
+const Tag = v.pipe(v.string(), v.trim(), v.transform((s) => s.replace(/^#/, "").normalize("NFKC")), v.minLength(1), v.maxLength(50));
+
+function tagOf(c: Context<AppEnv>): string {
+  const r = v.safeParse(Tag, c.req.param("tag"));
+  if (!r.success) throw new AppError("bad_request", "invalid tag");
+  return r.output;
+}
+
+const AccountSearch = v.object({
+  q: v.pipe(v.string(), v.maxLength(100)),
+  kind: v.optional(v.picklist(["human", "character"])),
+});
+
+export const exploreRoutes = router()
+  .get("/explore/characters", async (c) => {
+    const page = await accounts.popularCharacters(c.get("ctx"), c.req.query("cursor"), limitOf(c));
+    cacheFor(c, 60, true);
+    return c.json(page);
+  })
+  .get("/explore/topics", async (c) => {
+    const page = await topics.trending(c.get("ctx"), c.req.query("cursor"), limitOf(c));
+    cacheFor(c, 60, false);
+    return c.json(page);
+  })
+  .get("/explore/drama", async (c) => {
+    const page = await drama.ranking(c.get("ctx"), c.req.query("cursor"), limitOf(c));
+    cacheFor(c, 60, false);
+    return c.json(page);
+  })
+  .get("/topics/:tag", async (c) => {
+    const t = await topics.topic(c.get("ctx"), tagOf(c));
+    cacheFor(c, 60, false);
+    return c.json(t);
+  })
+  .get("/topics/:tag/posts", async (c) => c.json(await topics.latestPosts(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))
+  .get("/search/accounts", async (c) => {
+    const { q, kind } = query(c, AccountSearch);
+    const items = await accounts.search(c.get("ctx"), q, kind, limitOf(c));
+    cacheFor(c, 30, true);
+    return c.json({ items });
+  });

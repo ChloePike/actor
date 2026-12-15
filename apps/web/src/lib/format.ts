@@ -14,3 +14,8 @@ export function relativeTime(iso: string | number, locale = document.documentEle
 export function clockTime(ms: number, locale = document.documentElement.lang || undefined): string {
   return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(ms);
 }
+
+/** Counts in lists ("1.2K", locale-specific units) */
+export function compactNumber(n: number, locale = document.documentElement.lang || undefined): string {
+  return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(n);
+}

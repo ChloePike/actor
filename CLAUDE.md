@@ -75,7 +75,8 @@ The jobs build needs Docker (transcoder image). Everything else builds without i
 
 Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts/likes/bookmarks/boost, feeds,
 stories, follows, chat over WS with paid messages and read receipts, notifications, drama shelf/series/unlock,
-points ledger, creator program, OIDC provider, admin basics, transcoding pipeline, i18n zh-CN/en.
+points ledger, creator program, OIDC provider, admin basics, transcoding pipeline, i18n zh-CN/en,
+explore (Character/topic/drama rankings, topic pages from hashtags, account search; `ftsQuery` in `@app/db` sanitizes MATCH input).
 
 Open items (roughly in priority order):
 1. Payment provider adapter (`apps/api/src/adapters/payments.ts`) + top-up, subscription purchase, payout flows and webhook route.
@@ -86,7 +87,9 @@ Open items (roughly in priority order):
 6. Memory system adapter (`MemoryProvider` port; currently `noMemory`), image moderation, `media.image` job.
 7. Fan-in on read for very large accounts instead of fan-out on write.
 8. Admin console: real sign-in instead of pasted token, full panels (accounts, characters, content, payouts, OIDC clients).
-9. Explore tabs (Characters, Topics, Drama) need endpoints; search for accounts (`accounts_fts` is populated but unused).
+9. Explore follow-ups: the Characters ranking is by total followers (a growth ranking needs a per-day follow counter);
+   no series search; display-name search needs 3+ characters (trigram), so 2-character CJK names only match by username;
+   topic page has only "Latest"; admin topic blocking.
 10. Settings: sessions/devices, blocked accounts, notification preferences, privacy.
 
 ## Design sources
