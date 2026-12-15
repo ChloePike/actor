@@ -107,3 +107,6 @@
 .sui-pop{animation:sui-pop var(--motion-slow,320ms) var(--ease-pop,cubic-bezier(.34,1.56,.64,1))}
 @media (prefers-reduced-motion:reduce){.sui-btn,.sui-iconbtn,.sui-chip,.sui-switch__knob,.sui-composer__send,.sui-composer__add{transition-property:background-color,color,border-color}.sui-btn:active,.sui-iconbtn:active,.sui-chip:active{transform:none}.sui-sheet,.sui-dialog,.sui-enter-rise,.sui-pop,.sui-tab--on::after{animation-name:sui-fade;animation-duration:120ms}}
 .sui-points{display:inline-flex;align-items:center;gap:.25em;white-space:nowrap;font-variant-numeric:tabular-nums;vertical-align:bottom}
+.sui-storybar{display:flex;gap:4px}
+.sui-storybar__seg{flex:1;height:3px;border-radius:2px;background:rgba(255,255,255,.35);overflow:hidden}
+.sui-storybar__seg>span{display:block;height:100%;background:#fff}

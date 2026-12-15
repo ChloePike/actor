@@ -54,3 +54,27 @@ export interface StoryRingView {
   total: number;
   unseen: number;
 }
+
+export interface StoryView {
+  id: string;
+  media: MediaView;
+  nsfw: boolean;
+  createdAt: string;
+  seen: boolean;
+  /** Distinct viewers; only present for accounts the viewer manages */
+  views: number | null;
+}
+
+/** One account's live Stories, oldest first */
+export interface StoryReelView {
+  account: AccountSummary;
+  items: StoryView[];
+  canManage: boolean;
+}
+
+/** Stories posted in the last 24 hours against the tier's daily cap */
+export interface StoryQuotaView {
+  limit: number;
+  used: number;
+  ttlHours: number;
+}

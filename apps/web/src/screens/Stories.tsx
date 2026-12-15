@@ -1,0 +1,64 @@
+import type { StoryReelView, StoryRingView } from "@app/contracts";
+import { useT } from "@app/i18n/react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState } from "react";
+import { useLocation, useNavigate, useParams } from "react-router";
+import { Empty, QueryView } from "../components/States.tsx";
+import { ringOrder } from "../components/StoryBar.tsx";
+import { StoryComposer } from "../components/StoryComposer.tsx";
+import { StorySkeleton, StoryStage, StoryViewer } from "../components/StoryViewer.tsx";
+import { api } from "../lib/api.ts";
+import { useApi } from "../lib/hooks.ts";
+import { useSession } from "../lib/session.tsx";
+import { PageHeader } from "../layout/AppShell.tsx";
+
+export function StoriesViewer() {
+  const { username = "" } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const qc = useQueryClient();
+  const { me } = useSession();
+  const key = ["stories", "reel", username];
+  const reel = useApi<StoryReelView>(key, `/stories/u/${encodeURIComponent(username)}`);
+  // Snapshot the bar's order on open: refreshed rings re-sort (unseen first) and would reshuffle "next".
+  const [order] = useState(() => ringOrder(qc.getQueryData<{ items: StoryRingView[] }>(["stories", "rings"])?.items ?? [], me?.id).map((r) => r.account.username));
+  useEffect(() => () => void qc.invalidateQueries({ queryKey: ["stories", "rings"] }), [qc]);
+
+  const close = useCallback(() => (location.key === "default" ? navigate("/") : navigate(-1)), [location.key, navigate]);
+  const step = (d: 1 | -1) => {
+    const next = order[order.indexOf(username) + d];
+    if (next && order.includes(username)) navigate(`/stories/${next}`, { replace: true });
+    else if (d === 1) close();
+  };
+
+  return (
+    <StoryStage onClose={close}>
+      <QueryView query={reel} skeleton={<StorySkeleton />} empty={(r) => (r.items.length ? null : <Empty icon="images" title="stories.empty" />)}>
+        {(r) => (
+          <StoryViewer
+            key={r.account.id}
+            reel={r}
+            onSeen={(id) => {
+              qc.setQueryData<StoryReelView>(key, (old) => old && { ...old, items: old.items.map((s) => (s.id === id ? { ...s, seen: true } : s)) });
+              void api(`/stories/${id}/seen`, { method: "PUT" });
+            }}
+            onPrev={() => step(-1)}
+            onNext={() => step(1)}
+            onDelete={(id) => void api(`/stories/${id}`, { method: "DELETE" }).then(() => qc.invalidateQueries({ queryKey: ["stories"] }))}
+          />
+        )}
+      </QueryView>
+    </StoryStage>
+  );
+}
+
+export function StoryCompose() {
+  const t = useT();
+  const navigate = useNavigate();
+  return (
+    <>
+      <PageHeader back title={t("stories.new")} />
+      <StoryComposer onDone={(u) => navigate(`/stories/${u}`, { replace: true })} />
+    </>
+  );
+}

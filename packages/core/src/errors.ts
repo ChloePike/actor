@@ -6,6 +6,7 @@ export type ErrorCode =
   | "conflict"
   | "rate_limited"
   | "payment_required"
+  | "story_limit"
   | "creator_program_required"
   | "age_restricted"
   | "internal";
@@ -18,6 +19,7 @@ const STATUS: Record<ErrorCode, number> = {
   conflict: 409,
   rate_limited: 429,
   payment_required: 402,
+  story_limit: 402,
   creator_program_required: 403,
   age_restricted: 403,
   internal: 500,
