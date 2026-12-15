@@ -44,9 +44,9 @@ export interface ReplyContextInput {
   recalledMemories?: Memory[];
   /** The Character's own newest posts, oldest first, with the user's local day: what it did, as everyone saw it. */
   ownPosts?: { day: string; text: string }[];
-  /** A summary of the relationship, when one is kept. Nothing in this repo writes it yet. */
+  /** A summary of the relationship, rewritten by the memory job (memory/summary.ts). */
   relationshipSummary: string | null;
-  /** The story so far, when one is kept. Nothing in this repo writes it yet. */
+  /** The story so far, rewritten by the nightly pass (memory/night.ts). */
   storySummary: string | null;
   /** Oldest first, already windowed (see `historyWindowStart`). The last line is normally the user's new message. */
   recent: ChatLine[];

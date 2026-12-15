@@ -140,6 +140,20 @@ export const HARNESS_DEFAULTS = {
     /** The relationship summary is rewritten by the memory job once this many more messages were exchanged. */
     summaryEveryMessages: 40,
     summaryWords: 120,
+    /**
+     * The nightly pass (memory/night.ts): at this local hour of `ai.default_timezone`, every relationship the person
+     * wrote in within `nightActiveHours` gets its story summary rewritten and its notes sorted (merged, faded, weighed).
+     */
+    nightHour: 4,
+    nightActiveHours: 24,
+    /** Relationships per scan job; each gets its own job. */
+    nightPage: 100,
+    /** Most chat lines one night reads, the newest. */
+    nightMessages: 200,
+    /** Most sets of notes one night folds into one, and the longest note such a fold may write. */
+    nightMaxMerges: 3,
+    maxGistChars: 300,
+    storyWords: 180,
   },
   quietHours: {
     /** Characters never text first inside these local hours, unless the person is up anyway (check-ins). */

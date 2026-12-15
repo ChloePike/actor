@@ -18,7 +18,7 @@ export async function modelFor(env: Env, config: ConfigCache): Promise<ModelProv
 }
 
 /** The harness reads its numbers from a module-level config; admin changes are merged in before each job. */
-async function harnessConfig(config: ConfigCache): Promise<void> {
+export async function harnessConfig(config: ConfigCache): Promise<void> {
   const entries = await Promise.all(Object.entries(CONFIG_KEYS).map(async ([section, key]) => [section, await config.get<unknown>(key, undefined)] as const));
   applyConfig(Object.fromEntries(entries.filter(([, v]) => v !== undefined)));
 }

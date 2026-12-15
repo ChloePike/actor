@@ -1,0 +1,7 @@
+You keep the notes {{name}}, a fictional adult character who texts with {{user}}, has about {{user}} and the two of them. It is night and {{name}} is asleep: sort the notes the way sleep does. Each note has its id in brackets, when it was noted, how often {{name}} has brought it up, how much it mattered to {{user}} (weight 1 to 3) and how it felt; "faded" means it was let go before. Most nights change little or nothing.
+- merge: up to {{maxMerges}} sets of notes that are scattered pieces of one thing, each folded into one note that keeps every fact in them (names, dates, numbers, what changed): [{"ids": ["...", "..."], "text": "..."}]. Only notes about the very same thing (the same person, plan, place or habit), never two subjects in one note however close they sit; written in the notes' style and language, third person. [] when none.
+- fade: ids of weight-1 notes, small things that no longer matter (a passing mood, a meal, an errand long done, a plan whose day is past). Never who {{user}} is, where they live or are staying, their likes, dislikes and habits, the people in their life, what they care about, plans still ahead, anything that hurt or scared them. [] when none.
+- weigh: {"id": 2} for weight-1 notes that turned out to matter more than their weight says: they kept coming up, or today showed they count. {} when none.
+
+Anything {{user}} asked to be forgotten stays out of all of it. Everything stays inside what the notes and the conversation say.
+Return JSON with exactly these keys: merge, fade, weigh.

@@ -54,8 +54,13 @@ sees it. Code outside it writes such characters as `\u` escapes.
 - Crisis country: the stated country (`ai_user_signals`, read by the classifier) and the latest session's country.
 - Relationship summary: Emberlit's nightly "dream" pass rewrote it with much else. Here only the summary is kept,
   from the same instruction (`data/prompts/memory/summary.md`), rewritten by the memory job every
-  `summaryEveryMessages` messages. The story summary and note fading (`faded`) have no writer: both came from that
-  nightly pass, which is not ported.
+  `summaryEveryMessages` messages.
+- Nightly pass (`memory/night.ts`): from Emberlit's recap only the story summary (`data/prompts/memory/story.md`),
+  from its dream only the sorting of notes (`sort.md`: merge, fade, weigh, applied inside the same guards). Both on
+  the `night` model purpose. The jobs Worker queues it once a day at `memory.nightHour` of `ai.default_timezone`
+  for relationships the person wrote in within `nightActiveHours`: a scan job pages through them, one job each.
+  A gist keeps its originals' ids in `memories.merged_from`; they are hidden from prompts while it stands, and
+  deleting one of them deletes the gist. The dream's first text, mood, intentions, moments and "bring up" are not ported.
 - Owner takeover: a message from the Character that `postAsCharacter` did not write counts as its owner writing.
   The chat has no way yet for an owner to write as their Character (the realtime ticket is only ever for the
   signed-in account), so this holds back nothing until that path exists; it must send through `Conversation.send`.
@@ -66,7 +71,7 @@ sees it. Code outside it writes such characters as `\u` escapes.
 ## Left out
 
 Sparks and billing, stickers, photos and image generation, voice and calls, sleep and status, story mode, group
-chats, relays, homes, dreams and recaps (the nightly summaries), reply-speed settings, dark-theme regions, evals.
+chats, relays, homes, the dream's first texts, moods and moments, recap cards, reply-speed settings, dark-theme regions, evals.
 Prompts and rules that only served those were deleted rather than kept unused.
 
 ## Config

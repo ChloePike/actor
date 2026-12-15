@@ -18,6 +18,10 @@ export type Job =
   | { type: "character.checkin"; characterId: string; userId: string; conversationId: string }
   /** Learn from one exchange: the person's messages and the Character's reply to them */
   | { type: "memory.extract"; characterId: string; userId: string; conversationId: string; messageIds: string[]; replies: string[] }
+  /** The nightly memory pass over relationships active in the last day, a page per run; `after` is the last pair's [last_user_message_at, user_id, character_id] */
+  | { type: "memory.night_scan"; since: number; after?: [number, string, string] }
+  /** One relationship's night: its story summary rewritten and its notes sorted (packages/harness memory/night.ts) */
+  | { type: "memory.night"; userId: string; characterId: string }
   | { type: "email.otp"; email: string; code: string; locale: string }
   | { type: "search.index"; postId: string }
   /** Copy the author's current privacy onto their posts (posts.author_private); re-enqueued while rows remain */

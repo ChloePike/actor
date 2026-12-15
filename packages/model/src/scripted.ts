@@ -52,6 +52,8 @@ function defaultScript(req: CompletionRequest): string {
     }
     case "memory":
       return JSON.stringify({ ops: [] });
+    case "night":
+      return JSON.stringify({});
     case "owncheck":
       return JSON.stringify({});
     case "check":

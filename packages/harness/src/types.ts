@@ -32,10 +32,12 @@ export interface Memory {
   feeling?: string | null;
   /** Times a reply brought it up. */
   recalledCount?: number;
-  /** Let go: a candidate again only on a strong cue (memory/pool.ts). Nothing sets it yet. */
+  /** Let go by the nightly pass (memory/night.ts): leaves the core first and is a candidate again only on a strong cue (memory/pool.ts). */
   faded?: number;
   /** The person asked not to have it brought up again: never a candidate. */
   quiet?: number;
+  /** A gist the nightly pass folded from these notes (ids of the originals, which stay hidden while it stands). */
+  mergedFrom?: string[] | null;
   /** Theirs alone: a game, rule or running joke between them and its state, or a line of the user's in their words (memory/alive.ts). */
   ours?: number;
 }
