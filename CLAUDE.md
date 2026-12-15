@@ -382,7 +382,7 @@ Open items (roughly in priority order):
 5. Chat: a new Character video when nothing in the asset library fits is not generated (photos are). Not built:
    reactions, forwarding, a read-receipts toggle, reporting a whole group. Chat video needs real R2 and the transcoder.
 6. Characters: generating a look with AI (spec "Appearance") is not offered, only reference uploads.
-7. Growth gaps: admin console screens for boosts, cuts and penalties (endpoints exist); the Creator Agreement text
+7. Growth gaps: the Creator Agreement text
    itself (legal copy; only its version string is accepted); the boost "goal" choice and the dashboard's chat-user
    and generation-cost tiles from the boards (no data source yet).
 8. AI creation tools: video generation, image-to-image from one's own picture, and text/sticker overlays in the post
