@@ -74,7 +74,7 @@ export async function autopost(env: Env, job: Extract<Job, { type: "character.au
   const chance = await ctx.config.get<number>("character.post_image_chance", 0.25);
   const picture = hasLook(look) && Math.random() < chance ? await generateImage(env, ctx, look, `A photo that goes with this post of yours: "${text}"`, { idemKey: idem }) : null;
   // Publishes directly or lands in the content queue, depending on the Character's publish settings.
-  await characters.publishGenerated(ctx, job.characterId, text, picture ? { media: [picture] } : {});
+  await characters.publishGenerated(ctx, job.characterId, text, { ...(picture ? { media: [picture] } : {}), notifyOwner: true });
 }
 
 /**

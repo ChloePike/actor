@@ -170,6 +170,10 @@ export interface NotificationView {
   thumb?: string;
   /** Follow notices: whether the viewer follows the actor back (follow-back button) */
   followState?: FollowState;
+  /** Grouped likes and reposts of one item: how many other accounts did the same (board Notifications) */
+  others?: number;
+  /** Grouped Character notices (auto-published, waiting in the queue): how many posts */
+  count?: number;
 }
 
 /** What a data export can hold; each is a switch on the export screen */
@@ -183,8 +187,8 @@ export interface DataExportView { id: string; parts: ExportPart[]; status: "pend
 /** GET /me/exports/:id/url: a short-lived link to a data export (subjectId of its export_ready notification) */
 export interface ExportDownloadView { url: string; expiresAt: number }
 
-/** Notification categories the account can switch off; notification kinds outside them (tips, exports) always arrive. */
-export const NOTIFICATION_PREF_KEYS = ["likes", "replies", "mentions", "follows", "followRequests", "messages", "drama", "system", "newPosts"] as const;
+/** Notification categories the account can switch off; notification kinds outside them (exports) always arrive. */
+export const NOTIFICATION_PREF_KEYS = ["likes", "replies", "mentions", "follows", "followRequests", "messages", "drama", "system", "newPosts", "characterQueue", "characterPosts", "earnings", "account"] as const;
 export type NotificationPrefKey = (typeof NOTIFICATION_PREF_KEYS)[number];
 /** GET/PUT /me/notification-prefs: true = on */
 export type NotificationPrefs = Record<NotificationPrefKey, boolean>;

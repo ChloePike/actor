@@ -14,6 +14,10 @@ const BIT: Record<NotificationPrefKey, number> = {
   drama: 64,
   system: 128,
   newPosts: 256,
+  characterQueue: 512,
+  characterPosts: 1024,
+  earnings: 2048,
+  account: 4096,
 };
 
 /** Notification kinds (the `notify` job's `kind`) per category; unlisted kinds cannot be switched off. */
@@ -58,7 +62,53 @@ const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   announcement: "system",
   // A push for a chat message (push.send); chat itself is never filtered
   message: "messages",
+  // Board SetNotif "My Characters": posts waiting in the content queue, and posts a Character published on its own
+  queue_pending: "characterQueue",
+  post_flagged: "characterQueue",
+  character_posted: "characterPosts",
+  tip: "earnings",
+  // Board SetNotif "Account": membership about to end, points too low for a Character's generated media
+  membership_expiring: "account",
+  points_low: "account",
 };
+
+/** Kinds shown once per item with the number of other accounts that did the same (board Notifications) */
+const GROUP_BY_SUBJECT = new Set(["like", "comment_like", "episode_comment_like", "repost"]);
+/** Character notices shown once per Character with the number of posts */
+const GROUP_BY_ACTOR = new Set(["character_posted", "queue_pending"]);
+
+export interface NotificationRow {
+  id: string;
+  kind: string;
+  actor_id: string;
+  subject_id: string;
+  created_at: number;
+  read: number;
+}
+
+/**
+ * Folds a page of notifications (newest first) into groups: likes and reposts of one item, and the auto-published or
+ * queued posts of one Character. A group keeps its newest row; it is unread when any of its rows is. Groups do not
+ * reach across pages.
+ */
+export function groupNotifications<R extends NotificationRow>(rows: R[]): Array<R & { others: number; count: number }> {
+  const out: Array<R & { others: number; count: number; actors: Set<string> }> = [];
+  const byKey = new Map<string, (typeof out)[number]>();
+  for (const r of rows) {
+    const key = GROUP_BY_SUBJECT.has(r.kind) ? `${r.kind}:s:${r.subject_id}` : GROUP_BY_ACTOR.has(r.kind) ? `${r.kind}:a:${r.actor_id}` : null;
+    const g = key ? byKey.get(key) : undefined;
+    if (g) {
+      g.count++;
+      g.actors.add(r.actor_id);
+      if (!r.read) g.read = 0;
+      continue;
+    }
+    const item = { ...r, others: 0, count: 1, actors: new Set([r.actor_id]) };
+    out.push(item);
+    if (key) byKey.set(key, item);
+  }
+  return out.map(({ actors, ...g }) => ({ ...g, others: actors.size - 1 }) as R & { others: number; count: number });
+}
 
 /** Off = no unread badge for new chat messages; the conversations themselves are unaffected. */
 export const MESSAGES_OFF_BIT = BIT.messages;

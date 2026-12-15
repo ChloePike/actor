@@ -219,9 +219,9 @@ export async function createGenerated(
  */
 export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Promise<"published" | "scheduled" | "flagged" | "removed" | null> {
   const db = ctx.db.get("content");
-  const p = await one<{ author_id: string; status: string; ai_status: string | null; publish_at: number | null; reply_to: string | null }>(
+  const p = await one<{ author_id: string; status: string; ai_status: string | null; publish_at: number | null; reply_to: string | null; kind: string; posted_by: string | null; review: number }>(
     db,
-    "SELECT author_id, status, ai_status, publish_at, reply_to FROM posts WHERE id = ?",
+    "SELECT author_id, status, ai_status, publish_at, reply_to, kind, posted_by, review FROM posts WHERE id = ?",
     postId,
   );
   if (!p) return null;
@@ -241,6 +241,11 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
     const r = await run(db, "UPDATE posts SET status = 'published', ai_status = NULL, created_at = ?, updated_at = ? WHERE id = ? AND status = 'draft' AND ai_status = 'pending'", ctx.now, ctx.now, postId);
     if (!r.meta.changes) return null;
     await afterPublish(ctx, postId, p.author_id, p.reply_to, { scanned: true });
+    // A Character's auto-post that went out without the queue: its owner hears about it (board Notifications)
+    if (p.kind === "post" && !p.posted_by && !p.review) {
+      const owner = (await accounts.byId(ctx, p.author_id))?.owner_id;
+      if (owner) await ctx.jobs.dispatch({ type: "notify", accountId: owner, kind: "character_posted", actorId: p.author_id, subjectId: postId });
+    }
     return "published";
   }
   if (p.status !== "published") return null;

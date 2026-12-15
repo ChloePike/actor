@@ -20,6 +20,8 @@ const TABS: Array<{ label: MessageKey; kinds: string[] | null }> = [
   { label: "notifications.tabs.follows", kinds: ["follow", "follow_request", "follow_accepted"] },
 ];
 
+const MENTIONS = 1;
+
 /** Episode comment notices name only the comment; the row asks where it lives before opening its episode. */
 const EPISODE_COMMENT_KINDS = new Set(["episode_comment", "episode_comment_like"]);
 
@@ -51,19 +53,27 @@ function target(i: NotificationView, username: string | null | undefined): strin
   if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;
   if (i.kind === "story_too_long") return "/compose/story";
   if (i.kind === "media_blocked" || i.kind === "comment_flagged" || i.kind === "report_actioned" || i.kind === "report_dismissed") return "/notifications";
-  if (i.kind === "post_flagged") return i.actor ? `/studio/queue?c=${encodeURIComponent(i.actor.id)}` : "/studio";
+  if (i.kind === "post_flagged" || i.kind === "queue_pending") return i.actor ? `/studio/queue?c=${encodeURIComponent(i.actor.id)}` : "/studio";
+  if (i.kind === "character_posted") return i.count && i.actor ? `/u/${i.actor.username}` : `/p/${i.subjectId}`;
+  if (i.kind === "membership_expiring") return "/membership";
+  if (i.kind === "points_low") return "/points";
   if (i.kind === "story_mention" && i.actor) return `/stories/${i.actor.username}`;
   if ((i.kind === "story_answer" || i.kind === "story_reaction") && username) return `/stories/${username}`;
   return `/p/${i.subjectId}`;
 }
 
 /** Notices that ask the owner to act show a "View" button (board Notifications: the content queue) */
-const VIEW_KINDS = new Set(["post_flagged"]);
+const VIEW_KINDS = new Set(["post_flagged", "queue_pending"]);
+
+/** Notices about one of the viewer's Characters: the Character icon and a "Your Character" lead-in, not its avatar */
+const OWN_CHARACTER_KINDS = new Set(["character_posted", "queue_pending", "points_low"]);
 
 /** Notices without an actor show an icon in the avatar's place. */
-function noticeIcon(kind: string): "gift" | "character" | "bell" {
+function noticeIcon(kind: string): "gift" | "character" | "bell" | "member" | "points" {
   if (kind === "tip") return "gift";
-  if (kind === "post_flagged" || kind === "agency_invite" || kind.startsWith("character_")) return "character";
+  if (kind === "membership_expiring") return "member";
+  if (kind === "points_low") return "points";
+  if (kind === "post_flagged" || kind === "agency_invite" || kind === "queue_pending" || kind.startsWith("character_")) return "character";
   return "bell";
 }
 
@@ -103,7 +113,11 @@ export default function Notifications() {
       </PageHeader>
       {download.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(download.error instanceof ApiError && download.error.code === "export_expired" ? download.error.messageKey : "notifications.exportFailed")}</div> : null}
       {openError ? <div role="alert" className="page-section muted">{t(openError instanceof ApiError ? openError.messageKey : "common.error.title")}</div> : null}
-      <QueryView query={q} skeleton={<ListSkeleton />} empty={(d) => (d.items.some((i) => !kinds || kinds.includes(i.kind)) ? null : <Empty icon="bell" title="notifications.empty.title" />)}>
+      <QueryView
+        query={q}
+        skeleton={<ListSkeleton />}
+        empty={(d) => (d.items.some((i) => !kinds || kinds.includes(i.kind)) ? null : tab === MENTIONS ? <Empty icon="at-sign" title="notifications.empty.mentions" text="notifications.empty.mentionsText" /> : <Empty icon="bell" title="notifications.empty.title" />)}
+      >
         {(d) =>
           d.items
             .filter((i) => !kinds || kinds.includes(i.kind))
@@ -111,9 +125,12 @@ export default function Notifications() {
               const body = (
                 <>
                   <span className={i.read ? "notice__dot" : "notice__dot notice__dot--on"} aria-label={i.read ? undefined : t("notifications.unread")} />
-                  {i.actor ? <Avatar src={i.actor.avatar} size={40} alt={i.actor.displayName} /> : <span className="notice__icon"><Icon name={noticeIcon(i.kind)} size={20} /></span>}
+                  {i.actor && !OWN_CHARACTER_KINDS.has(i.kind) ? <Avatar src={i.actor.avatar} size={40} alt={i.actor.displayName} /> : <span className="notice__icon"><Icon name={noticeIcon(i.kind)} size={20} /></span>}
                   <span className="grow">
-                    <Sentence text={t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor ? NAME : "" })} name={i.actor?.displayName ?? ""} />
+                    <Sentence
+                      text={`${OWN_CHARACTER_KINDS.has(i.kind) ? `${t("notifications.yourCharacter")} ` : ""}${t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor ? (i.others ? t("notifications.andOthers", { name: NAME, n: i.others }) : NAME) : "", n: i.count ?? 1 })}`}
+                      name={i.actor?.displayName ?? ""}
+                    />
                     {i.decision ? (
                       <span className="notice__time">
                         {t(reasonKey(i.decision.reason))} · {t(i.decision.automated ? "standing.automated" : "standing.byStaff")}

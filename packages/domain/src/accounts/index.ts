@@ -1,4 +1,4 @@
-import type { AccountCard, AccountSearchKind, AccountSummary, GrowthPeriod, MeView, NsfwDisplay, Page, RisingCharacterCard, StaffRole, TextFirstRate } from "@app/contracts";
+import type { AccountCard, AccountSearchFilter, AccountSearchKind, AccountSummary, GrowthPeriod, MeView, NsfwDisplay, Page, RisingCharacterCard, StaffRole, TextFirstRate } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import { isReserved } from "./staff.ts";
@@ -254,6 +254,9 @@ export async function activeIdsPage(ctx: Ctx, afterRowid: number, limit: number)
 }
 
 /** Whether account `a` lets the bound account (?) @mention it (accounts.mention_policy) */
+/** Accounts whose "who can message me" admits the viewer (bound parameter: the viewer id, "" when signed out) */
+const MESSAGEABLE = "(a.dm_policy = 'everyone' OR (a.dm_policy = 'following' AND EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = a.id AND f.followee_id = ?)))";
+
 const MENTIONABLE = "(a.mention_policy = 'everyone' OR (a.mention_policy = 'following' AND EXISTS (SELECT 1 FROM follows f WHERE f.follower_id = a.id AND f.followee_id = ?)))";
 
 /**
@@ -278,15 +281,30 @@ const BIGRAM_HITS = 200;
  * 2-character CJK name, say), use prefix ranges: usernames, then display names on accounts_display_prefix; an input
  * of exactly two non-ASCII letters also matches inside names through accounts_bigrams (most followed first).
  */
-export async function search(ctx: Ctx, q: string, kind: AccountSearchKind | undefined, limit: number, opts: { mention?: boolean } = {}): Promise<AccountCard[]> {
+export async function search(
+  ctx: Ctx,
+  q: string,
+  kind: AccountSearchKind | undefined,
+  limit: number,
+  opts: { mention?: boolean; filter?: AccountSearchFilter } = {},
+): Promise<AccountCard[]> {
   const core = ctx.db.get("core");
   const input = q.trim();
   const handle = HANDLE.exec(input)?.[1]?.toLowerCase();
   // Accounts that blocked the viewer do not show up for them; a mention picker also leaves out those the viewer may
   // not @mention.
   const mention = !!opts.mention && !!ctx.viewer;
-  const filterSql = `${kind ? "AND a.kind = ?" : ""} ${ctx.viewer ? "AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.account_id = a.id AND b.target_id = ? AND b.kind = 'block')" : ""} ${mention ? `AND ${MENTIONABLE}` : ""}`;
-  const filterArgs = [...(kind ? [kind] : []), ...(ctx.viewer ? [ctx.viewer.id] : []), ...(mention ? [ctx.viewer!.id] : [])];
+  const viewerId = ctx.viewer?.id ?? "";
+  const extra =
+    opts.filter === "blue"
+      ? { sql: "AND a.verified = 'blue'", args: [] }
+      : opts.filter === "dm"
+        ? { sql: `AND ${MESSAGEABLE}`, args: [viewerId] }
+        : opts.filter === "free"
+          ? { sql: `AND ${MESSAGEABLE} AND NOT EXISTS (SELECT 1 FROM message_pricing mp WHERE mp.account_id = a.id AND (mp.start_price > 0 OR mp.per_message > 0))`, args: [viewerId] }
+          : { sql: "", args: [] };
+  const filterSql = `${kind ? "AND a.kind = ?" : ""} ${ctx.viewer ? "AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.account_id = a.id AND b.target_id = ? AND b.kind = 'block')" : ""} ${mention ? `AND ${MENTIONABLE}` : ""} ${extra.sql}`;
+  const filterArgs = [...(kind ? [kind] : []), ...(ctx.viewer ? [ctx.viewer.id] : []), ...(mention ? [ctx.viewer!.id] : []), ...extra.args];
   // Usernames are [a-z0-9_], all of which sort below "~".
   const usernamePrefix = (prefix: string) =>
     many<CardRow>(core, `SELECT ${CARD_COLS} FROM accounts a WHERE a.username >= ? AND a.username < ? AND ${LISTABLE} ${filterSql} ORDER BY a.username LIMIT ?`, prefix, `${prefix}~`, ...filterArgs, limit);

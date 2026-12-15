@@ -403,6 +403,26 @@ export async function subscriptionTick(ctx: Ctx): Promise<void> {
   );
   for (const id of new Set(expired.map((r) => r.account_id))) await syncTier(ctx, id);
   await grantDue(ctx, null);
+  await remindExpiring(ctx);
+}
+
+const REMIND_BEFORE_MS = 3 * 86_400_000;
+
+/**
+ * Board Notifications: memberships are prepaid, so a period that ends within three days with nothing queued after it
+ * gets one `membership_expiring` notice.
+ */
+async function remindExpiring(ctx: Ctx): Promise<void> {
+  const due = await many<{ id: string; account_id: string }>(
+    ctx.db.primary("commerce"),
+    `UPDATE subscriptions SET reminded = 1
+      WHERE status = 'active' AND reminded = 0 AND current_end > ?1 AND current_end <= ?2
+        AND NOT EXISTS (SELECT 1 FROM subscriptions n WHERE n.account_id = subscriptions.account_id AND n.status = 'active' AND n.current_start >= subscriptions.current_end)
+      RETURNING id, account_id`,
+    ctx.now,
+    ctx.now + REMIND_BEFORE_MS,
+  );
+  if (due.length) await ctx.jobs.dispatchMany(due.map((s) => ({ type: "notify" as const, accountId: s.account_id, kind: "membership_expiring", actorId: "", subjectId: s.id })));
 }
 
 /** Running and queued periods, for the membership screen */

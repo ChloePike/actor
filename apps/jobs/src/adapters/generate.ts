@@ -87,7 +87,11 @@ export async function charge(ctx: Ctx, look: Look, points: number, idemKey: stri
     await commerce.spend(ctx, look.ownerId, points, "generation", { type: "character", id: look.characterId }, `gen:${idemKey}`);
     return true;
   } catch (e) {
-    if (e instanceof AppError && e.code === "payment_required") return false;
+    if (e instanceof AppError && e.code === "payment_required") {
+      // Board SetNotif "low points": the owner learns why the Character's pictures stopped (the hub keeps one a day)
+      await ctx.jobs.dispatch({ type: "notify", accountId: look.ownerId, kind: "points_low", actorId: look.characterId, subjectId: look.characterId });
+      return false;
+    }
     if (String(e).includes("idem_key")) return true;
     throw e;
   }

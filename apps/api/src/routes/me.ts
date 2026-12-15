@@ -19,7 +19,7 @@ import { limit, viewerOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
 
 /** Notices whose subject is a post, shown with its thumbnail */
-const POST_KINDS = new Set(["like", "reply", "mention", "repost", "comment_like", "new_post"]);
+const POST_KINDS = new Set(["like", "reply", "mention", "repost", "comment_like", "new_post", "character_posted", "queue_pending"]);
 /** Notices from a new follower, shown with a follow-back button */
 const FOLLOW_KINDS = new Set(["follow", "follow_accepted"]);
 
@@ -29,7 +29,7 @@ const DECISION_KINDS = new Set(["penalty_warn", "penalty_restrict", "penalty_sus
 export const meRoutes = router()
   .get("/notifications", async (c) => {
     const me = viewerOf(c);
-    const items = await c.env.USER_HUB.getByName(me.id).notifications(c.req.query("before") ?? null, limitOf(c, 30, 100));
+    const items = accounts.groupNotifications(await c.env.USER_HUB.getByName(me.id).notifications(c.req.query("before") ?? null, limitOf(c, 30, 100)));
     const ctx = c.get("ctx");
     const followers = [...new Set(items.filter((i) => FOLLOW_KINDS.has(i.kind)).map((i) => i.actor_id))];
     const [actors, decisions, thumbs, following] = await Promise.all([
@@ -43,7 +43,19 @@ export const meRoutes = router()
         const decision = DECISION_KINDS.has(i.kind) ? decisions.get(i.subject_id) : undefined;
         const thumb = POST_KINDS.has(i.kind) ? thumbs.get(i.subject_id) : undefined;
         const followState = FOLLOW_KINDS.has(i.kind) ? following.get(i.actor_id) : undefined;
-        return { id: i.id, kind: i.kind, actor: actors.get(i.actor_id) ?? null, subjectId: i.subject_id, createdAt: i.created_at, read: !!i.read, ...(decision ? { decision } : {}), ...(thumb ? { thumb } : {}), ...(followState ? { followState } : {}) };
+        return {
+          id: i.id,
+          kind: i.kind,
+          actor: actors.get(i.actor_id) ?? null,
+          subjectId: i.subject_id,
+          createdAt: i.created_at,
+          read: !!i.read,
+          ...(decision ? { decision } : {}),
+          ...(thumb ? { thumb } : {}),
+          ...(followState ? { followState } : {}),
+          ...(i.others ? { others: i.others } : {}),
+          ...(i.count > 1 ? { count: i.count } : {}),
+        };
       }),
     });
   })

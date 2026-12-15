@@ -1,10 +1,12 @@
 import { useT } from "@app/i18n/react";
-import { Avatar, IconButton, Tabs } from "@app/ui";
-import { useState } from "react";
+import { Avatar, Button, IconButton, Tabs } from "@app/ui";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { PostList } from "../components/PostList.tsx";
 import { StoryBar } from "../components/StoryBar.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { realtime } from "../lib/realtime.ts";
 import { useSession } from "../lib/session.tsx";
 
 export default function Home() {
@@ -12,6 +14,20 @@ export default function Home() {
   const navigate = useNavigate();
   const { me } = useSession();
   const [tab, setTab] = useState(0);
+  const qc = useQueryClient();
+  // Board HomeNew: the hub announces posts fanned out to this account since the feed loaded
+  const [fresh, setFresh] = useState(0);
+  useEffect(() => realtime.on((f) => {
+    if (f.body.case === "feedHint") {
+      const n = f.body.value.newItems;
+      setFresh((x) => x + n);
+    }
+  }), []);
+  const showFresh = () => {
+    setFresh(0);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    void qc.resetQueries({ queryKey: ["feed", tab === 0 ? "for-you" : "following"] });
+  };
   const tabs = <Tabs items={[t("home.tabs.forYou"), t("home.tabs.following")]} active={tab} onChange={setTab} />;
   return (
     <>
@@ -25,6 +41,11 @@ export default function Home() {
           <IconButton variant="plain" icon="search" label={t("explore.search")} onClick={() => navigate("/explore")} />
         </div>
         <div className="home-tabs">{tabs}</div>
+        {fresh ? (
+          <div className="feed-fresh">
+            <Button size="sm" onClick={showFresh}>{t("home.newPosts", { n: fresh })}</Button>
+          </div>
+        ) : null}
       </PageHeader>
       <StoryBar />
       {tab === 0 ? (

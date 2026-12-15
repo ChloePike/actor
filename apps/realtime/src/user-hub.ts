@@ -27,6 +27,8 @@ export type { ConversationEntry, ConversationUpdate };
 const TIMELINE_CAP = 1000;
 const DAY_MS = 86_400_000;
 const NOTIF_CAP = 500;
+/** Reminders that arrive at most once a day however often their cause repeats */
+const DAILY_KINDS = new Set(["points_low"]);
 const WATCHING_CAP = 50;
 /** A takeover watch lapses this long after its last subscribe; the studio chat renews it well before */
 const WATCH_MS = 5 * 60_000;
@@ -315,6 +317,7 @@ export class UserHub extends DurableObject<RealtimeEnv> {
   /** The notify job already filters by accounts.notify_off; this catches jobs queued before a change. */
   notify(n: { id: string; kind: string; actorId: string; subjectId: string; createdAt: number }): void {
     if (!notificationAllowed(this.notifyOff, n.kind)) return;
+    if (DAILY_KINDS.has(n.kind) && this.sql.exec("SELECT 1 FROM notifications WHERE kind = ? AND created_at > ? LIMIT 1", n.kind, n.createdAt - DAY_MS).toArray().length) return;
     this.sql.exec("INSERT OR IGNORE INTO notifications (id, kind, actor_id, subject_id, created_at) VALUES (?, ?, ?, ?, ?)", n.id, n.kind, n.actorId, n.subjectId, n.createdAt);
     this.sql.exec(`DELETE FROM notifications WHERE id IN (SELECT id FROM notifications ORDER BY id DESC LIMIT -1 OFFSET ${NOTIF_CAP})`);
     this.broadcast(
@@ -344,11 +347,14 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
   }
 
-  /** Home timeline (fan-out on write). Stores IDs only; the API hydrates them from D1 replicas. */
-  timelinePush(items: TimelineItem[]): void {
+  /**
+   * Home timeline (fan-out on write). Stores IDs only; the API hydrates them from D1 replicas. `hint`: tell open apps
+   * that new posts arrived (the home "N new posts" pill); off for the author's own posts.
+   */
+  timelinePush(items: TimelineItem[], hint = true): void {
     for (const it of items) this.sql.exec("INSERT OR IGNORE INTO timeline (post_id, author_id, created_at) VALUES (?, ?, ?)", it.postId, it.authorId, it.createdAt);
     if (Math.random() < 0.05) this.sql.exec(`DELETE FROM timeline WHERE post_id IN (SELECT post_id FROM timeline ORDER BY created_at DESC LIMIT -1 OFFSET ${TIMELINE_CAP})`);
-    if (items.length) this.broadcast(frame({ case: "feedHint", value: { newItems: items.length } }));
+    if (items.length && hint) this.broadcast(frame({ case: "feedHint", value: { newItems: items.length } }));
   }
 
   timelineRemoveAuthor(authorId: string): void {

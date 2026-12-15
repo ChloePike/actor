@@ -1,4 +1,4 @@
-import { GROWTH_PERIODS, type AccountCard, type GrowthPeriod, type Page, type PostView, type RisingCharacterCard, type SeriesCard, type SeriesView, type TopicView } from "@app/contracts";
+import { ACCOUNT_SEARCH_FILTERS, GROWTH_PERIODS, type AccountCard, type AccountSearchFilter, type GrowthPeriod, type Page, type PostView, type RisingCharacterCard, type SeriesCard, type SeriesView, type TopicView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, EmptyState, NameLine, SearchField, Tabs } from "@app/ui";
@@ -12,6 +12,8 @@ import { FeaturedExplore } from "../components/Featured.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { PostCard, PostSkeleton } from "../components/Post.tsx";
 import { PostList } from "../components/PostList.tsx";
+import { SearchSuggest } from "../components/SearchSuggest.tsx";
+import { rememberSearch } from "../lib/recent-search.ts";
 import { Empty, ErrorView, ListSkeleton } from "../components/States.tsx";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
@@ -33,7 +35,9 @@ export default function Explore() {
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const trending = params.get("view") === "trending";
+  const navigate = useNavigate();
   const [draft, setDraft] = useState(q);
+  const [focused, setFocused] = useState(false);
   const [chip, setChip] = useState(0);
   const [trendTab, setTrendTab] = useState(0);
   const [searchTab, setSearchTab] = useState(0);
@@ -42,7 +46,14 @@ export default function Explore() {
     setDraft(q);
     setSearchTab(0);
   }, [q]);
-  const search = (next: string) => setParams(next ? { q: next } : {});
+  const search = (next: string) => {
+    if (next) rememberSearch({ type: "query", q: next });
+    setFocused(false);
+    (document.activeElement as HTMLElement | null)?.blur();
+    setParams(next ? { q: next } : {});
+  };
+  // Boards SearchRecent / SearchTyping: suggestions while the field has focus and holds something other than the search shown
+  const suggesting = focused && draft.trim() !== q;
   if (trending && !q) {
     return (
       <>
@@ -56,15 +67,22 @@ export default function Explore() {
   return (
     <>
       <PageHeader>
-        <form className="explore-search" onSubmit={(e) => { e.preventDefault(); search(draft.trim()); }}>
+        <form className="explore-search" onSubmit={(e) => { e.preventDefault(); search(draft.trim()); }} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
           <div className="grow">
             <SearchField placeholder={t("explore.searchPlaceholder")} value={draft} onChange={setDraft} />
           </div>
-          {q ? <button type="button" className="link-button explore-search__cancel" onClick={() => { setDraft(""); search(""); }}>{t("common.cancel")}</button> : null}
+          {q || focused ? <button type="button" className="link-button explore-search__cancel" onMouseDown={(e) => e.preventDefault()} onClick={() => { setDraft(""); search(""); }}>{t("common.cancel")}</button> : null}
         </form>
-        {q ? <Tabs items={SEARCH.map((k) => t(k))} active={searchTab} onChange={setSearchTab} /> : null}
+        {q && !suggesting ? <Tabs items={SEARCH.map((k) => t(k))} active={searchTab} onChange={setSearchTab} /> : null}
       </PageHeader>
-      {q ? (
+      {suggesting ? (
+        <SearchSuggest
+          draft={draft}
+          onQuery={(next) => { setDraft(next); search(next); }}
+          onTopic={(tag) => navigate(`/t/${encodeURIComponent(tag)}`)}
+          onAccount={(username) => navigate(`/u/${username}`)}
+        />
+      ) : q ? (
         <SearchResults key={q} q={q} tab={searchTab} onTab={setSearchTab} />
       ) : (
         <>
@@ -228,8 +246,9 @@ const TOP_TOPICS = 3;
 function SearchResults({ q, tab, onTab }: { q: string; tab: number; onTab: (i: number) => void }) {
   const t = useT();
   const navigate = useNavigate();
+  const [filter, setFilter] = useState<AccountSearchFilter | null>(null);
   const enc = encodeURIComponent(q);
-  const kind = tab === PEOPLE ? "&kind=human" : tab === CHARACTERS ? "&kind=character" : "";
+  const kind = tab === PEOPLE ? "&kind=human" : tab === CHARACTERS ? `&kind=character${filter ? `&filter=${filter}` : ""}` : "";
   const wantPeople = tab === TOP || tab === PEOPLE || tab === CHARACTERS;
   const wantPosts = tab === TOP || tab === POSTS;
   const wantSeries = tab === TOP || tab === DRAMA;
@@ -240,15 +259,25 @@ function SearchResults({ q, tab, onTab }: { q: string; tab: number; onTab: (i: n
   const series = useApi<{ items: SeriesView[] }>(["search", "series", q, tab === TOP ? "top" : "all"], `/search/series?q=${enc}&limit=${tab === TOP ? TOP_SERIES : 30}`, wantSeries);
   const queries = [...(wantPeople ? [people] : []), ...(wantTopics ? [topics] : []), ...(wantSeries ? [series] : []), ...(wantPosts ? [posts] : [])];
 
-  if (queries.some((x) => x.isPending)) return tab === POSTS ? <PostSkeleton /> : <ListSkeleton avatar={tab === DRAMA ? 72 : tab === TOPICS ? 0 : undefined} />;
+  // Board SearchCharacters: filter chips above the Character results
+  const chips =
+    tab === CHARACTERS ? (
+      <div className="explore-chips explore-chips--period" role="group" aria-label={t("explore.searchTabs.characters")}>
+        <Chip selected={!filter} onClick={() => setFilter(null)}>{t("explore.filter.all")}</Chip>
+        {ACCOUNT_SEARCH_FILTERS.map((f) => <Chip key={f} selected={filter === f} onClick={() => setFilter(f)}>{t(`explore.filter.${f}`)}</Chip>)}
+      </div>
+    ) : null;
+  if (queries.some((x) => x.isPending)) return <>{chips}{tab === POSTS ? <PostSkeleton /> : <ListSkeleton avatar={tab === DRAMA ? 72 : tab === TOPICS ? 0 : undefined} />}</>;
   const failed = queries.find((x) => x.error);
-  if (failed) return <ErrorView error={failed.error} onRetry={() => void failed.refetch()} />;
+  if (failed) return <>{chips}<ErrorView error={failed.error} onRetry={() => void failed.refetch()} /></>;
   const accounts = wantPeople ? people.data?.items ?? [] : [];
   const shows = wantSeries ? series.data?.items ?? [] : [];
   const found = wantPosts ? posts.data?.items ?? [] : [];
   const tags = wantTopics ? topics.data?.items ?? [] : [];
   if (!accounts.length && !shows.length && !found.length && !tags.length) {
     return (
+      <>
+      {chips}
       <EmptyState
         icon="search"
         title={tab === DRAMA ? t("explore.noResultsDrama") : t("explore.noResultsFor", { q })}
@@ -256,6 +285,7 @@ function SearchResults({ q, tab, onTab }: { q: string; tab: number; onTab: (i: n
       >
         {tab === DRAMA ? <Button variant="secondary" onClick={() => navigate("/drama", { state: { tab: "shelf" } })}>{t("explore.searchDramaBrowse")}</Button> : null}
       </EmptyState>
+      </>
     );
   }
   const head = (title: "explore.section.accounts" | "explore.section.drama" | "explore.section.posts" | "explore.section.topics", more: number | null) =>
@@ -264,6 +294,7 @@ function SearchResults({ q, tab, onTab }: { q: string; tab: number; onTab: (i: n
     ) : null;
   return (
     <>
+      {chips}
       {accounts.length ? (
         <section>
           {head("explore.section.accounts", accounts.length === TOP_ACCOUNTS ? PEOPLE : null)}

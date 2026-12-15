@@ -1,4 +1,4 @@
-import { GROWTH_PERIODS, TopicTag, type AccountCard, type Chart, type Page, type RisingCharacterCard, type SeriesView, type TopicView } from "@app/contracts";
+import { ACCOUNT_SEARCH_FILTERS, GROWTH_PERIODS, TopicTag, type AccountCard, type Chart, type Page, type RisingCharacterCard, type SeriesView, type TopicView } from "@app/contracts";
 import { AppError } from "@app/core";
 import type { Context } from "hono";
 import * as accounts from "@app/domain/accounts";
@@ -35,6 +35,7 @@ const AccountSearch = v.object({
   kind: v.optional(v.picklist(["human", "character"])),
   /** "1": a mention picker; leaves out accounts the viewer may not @mention */
   mention: v.optional(v.picklist(["1"])),
+  filter: v.optional(v.picklist(ACCOUNT_SEARCH_FILTERS)),
 });
 
 const Rising = v.object({ period: v.optional(v.picklist(GROWTH_PERIODS), "week"), rings: v.optional(v.literal("1")) });
@@ -135,8 +136,8 @@ export const exploreRoutes = router()
     return c.json({ items } satisfies { items: TopicView[] });
   })
   .get("/search/accounts", async (c) => {
-    const { q, kind, mention } = query(c, AccountSearch);
-    const items = await accounts.search(c.get("ctx"), q, kind, limitOf(c), { mention: !!mention });
+    const { q, kind, mention, filter } = query(c, AccountSearch);
+    const items = await accounts.search(c.get("ctx"), q, kind, limitOf(c), { mention: !!mention, filter });
     cacheFor(c, 30, true);
     return c.json({ items });
   });

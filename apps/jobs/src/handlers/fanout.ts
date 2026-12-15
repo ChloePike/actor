@@ -19,21 +19,21 @@ export async function fanoutPost(env: Env, job: Extract<Job, { type: "fanout.pos
     createdAt ??= p.created_at;
     // Only-me posts go to the author's own timeline; followers-only posts fan out as usual (followers are the audience).
     if (p.visibility === "private") {
-      await env.USER_HUB.getByName(job.authorId).timelinePush([{ postId: job.postId, authorId: job.authorId, createdAt }]);
+      await env.USER_HUB.getByName(job.authorId).timelinePush([{ postId: job.postId, authorId: job.authorId, createdAt }], false);
       return;
     }
   }
   if (!job.after) {
     const a = await one<{ followers: number }>(env.DB_CORE, "SELECT followers FROM accounts WHERE id = ?", job.authorId);
     if (a && a.followers >= (await fanInThreshold(jobCtx(env)))) {
-      await env.USER_HUB.getByName(job.authorId).timelinePush([{ postId: job.postId, authorId: job.authorId, createdAt }]);
+      await env.USER_HUB.getByName(job.authorId).timelinePush([{ postId: job.postId, authorId: job.authorId, createdAt }], false);
       return;
     }
   }
   const ids = await followerIdsPage(env.DB_CORE, job.authorId, job.after ?? null, PAGE);
   const recipients = job.after ? ids : [job.authorId, ...ids];
   const item = [{ postId: job.postId, authorId: job.authorId, createdAt }];
-  await Promise.allSettled(recipients.map((id) => env.USER_HUB.getByName(id).timelinePush(item)));
+  await Promise.allSettled(recipients.map((id) => env.USER_HUB.getByName(id).timelinePush(item, id !== job.authorId)));
   if (ids.length === PAGE) await env.JOBS.send({ ...job, createdAt, after: ids[ids.length - 1] }, { contentType: "json" });
 }
 

@@ -34,3 +34,6 @@ export interface TopicView {
 }
 
 export type AccountSearchKind = "human" | "character";
+/** Character tab filters (board SearchCharacters): blue check, the viewer may message them, and messaging is free */
+export const ACCOUNT_SEARCH_FILTERS = ["blue", "dm", "free"] as const;
+export type AccountSearchFilter = (typeof ACCOUNT_SEARCH_FILTERS)[number];

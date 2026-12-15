@@ -284,16 +284,23 @@ export async function publishGenerated(
   ctx: Ctx,
   characterId: string,
   text: string,
-  opts: { replyTo?: string; quoteOf?: string; media?: posts.GeneratedMedia[] } = {},
+  opts: { replyTo?: string; quoteOf?: string; media?: posts.GeneratedMedia[]; notifyOwner?: boolean } = {},
 ): Promise<string | null> {
-  const r = await one<{ publish_mode: PublishMode | null; review: number; nsfw: number }>(
+  const { notifyOwner, ...input } = opts;
+  const r = await one<{ publish_mode: PublishMode | null; review: number; nsfw: number; owner_id: string | null }>(
     ctx.db.get("core"),
-    `SELECT a.publish_mode, c.review, c.nsfw FROM accounts a JOIN characters c ON c.account_id = a.id
+    `SELECT a.publish_mode, c.review, c.nsfw, a.owner_id FROM accounts a JOIN characters c ON c.account_id = a.id
       WHERE a.id = ? AND a.status = 'active' AND a.only_me = 0 AND c.review_status = 'approved' AND c.paused = 0 AND c.slot_paused = 0`,
     characterId,
   );
   if (!r || r.publish_mode === "agency") return null;
-  return posts.createGenerated(ctx, characterId, { text, nsfw: !!r.nsfw, review: !!r.review, ...opts });
+  const id = await posts.createGenerated(ctx, characterId, { text, nsfw: !!r.nsfw, review: !!r.review, ...input });
+  // Board Notifications "Your Character": a post waiting for the owner in the content queue. One that goes out by
+  // itself is announced when the AI check publishes it (posts.applyScan).
+  if (notifyOwner && r.review && r.owner_id) {
+    await ctx.jobs.dispatch({ type: "notify", accountId: r.owner_id, kind: "queue_pending", actorId: characterId, subjectId: id });
+  }
+  return id;
 }
 
 interface AutopostRow {
