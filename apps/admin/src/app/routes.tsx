@@ -21,6 +21,7 @@ export const router = createBrowserRouter([
         children: [
           { path: "/accounts", lazy: screen(() => import("../screens/Accounts.tsx")) },
           { path: "/moderation", lazy: screen(() => import("../screens/Moderation.tsx")) },
+          { path: "/drama", lazy: screen(() => import("../screens/Drama.tsx")) },
           { path: "/topics", lazy: screen(() => import("../screens/Topics.tsx")) },
           { path: "/orders", lazy: screen(() => import("../screens/Orders.tsx")) },
           { path: "/plans", lazy: screen(() => import("../screens/Plans.tsx")) },

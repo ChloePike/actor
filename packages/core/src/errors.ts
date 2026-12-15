@@ -14,6 +14,7 @@ export type ErrorCode =
   | "creator_program_required"
   | "age_restricted"
   | "private_account"
+  | "export_expired"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -32,6 +33,7 @@ const STATUS: Record<ErrorCode, number> = {
   creator_program_required: 403,
   age_restricted: 403,
   private_account: 403,
+  export_expired: 410,
   internal: 500,
 };
 

@@ -6,7 +6,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
-import { api } from "../lib/api.ts";
+import { api, ApiError } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
@@ -44,7 +44,7 @@ export default function Notifications() {
       <PageHeader title={t("notifications.title")}>
         <Tabs items={TABS.map((x) => t(x.label))} active={tab} onChange={setTab} />
       </PageHeader>
-      {download.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t("notifications.exportFailed")}</div> : null}
+      {download.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(download.error instanceof ApiError && download.error.code === "export_expired" ? download.error.messageKey : "notifications.exportFailed")}</div> : null}
       <QueryView query={q} skeleton={<ListSkeleton />} empty={(d) => (d.items.some((i) => !kinds || kinds.includes(i.kind)) ? null : <Empty icon="bell" title="notifications.empty.title" />)}>
         {(d) =>
           d.items

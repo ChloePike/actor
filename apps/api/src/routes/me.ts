@@ -1,5 +1,5 @@
 import { CreateOrder, InviteMember, NotificationPrefsPatch, type ExportDownloadView, type LedgerEntry, type NotificationView, type PayoutList } from "@app/contracts";
-import { AppError, EXPORT_URL_TTL_SEC, exportPath, isExportId, signExport } from "@app/core";
+import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
 import * as auth from "@app/domain/auth";
@@ -178,6 +178,7 @@ export const meRoutes = router()
   .get("/exports/:id/url", async (c) => {
     const id = c.req.param("id");
     if (!isExportId(id)) throw new AppError("not_found");
+    if (exportExpired(id, Date.now())) throw new AppError("export_expired");
     const expiresAt = Math.floor(Date.now() / 1000) + EXPORT_URL_TTL_SEC;
     const me = viewerOf(c);
     const token = await signExport(c.env.PLAYBACK_SECRET, me.id, id, expiresAt);
