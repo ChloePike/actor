@@ -91,7 +91,7 @@ export async function popularCharacters(ctx: Ctx, cursor: string | undefined, li
   return { items: await toCards(ctx, page), next: rows.length > limit && last ? encodeCursor([last.followers, last.id]) : null };
 }
 
-const HANDLE = /^@?([a-z0-9_]{1,20})$/i;
+const HANDLE = /^@?([a-z0-9_]{1,32})$/i;
 
 /**
  * Account search, best matches first (no pagination: it is a top-N list).

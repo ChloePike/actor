@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { Username } from "./common.ts";
 
 export const EmailOtpStart = v.object({
   email: v.pipe(v.string(), v.trim(), v.toLowerCase(), v.email(), v.maxLength(254)),
@@ -12,7 +13,7 @@ export const EmailOtpVerify = v.object({
 
 /** Finish sign-up: birthday (age check) + username */
 export const CompleteSignup = v.object({
-  username: v.pipe(v.string(), v.trim(), v.toLowerCase(), v.regex(/^[a-z0-9_]{3,20}$/)),
+  username: Username,
   displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(50)),
   birthday: v.pipe(v.string(), v.isoDate()),
   locale: v.optional(v.string(), "zh-CN"),

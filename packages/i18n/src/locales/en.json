@@ -300,6 +300,8 @@
   "topic.empty.text": "Post with this hashtag and you'll be the first.",
   "topic.empty.title": "No posts in this topic yet",
   "topic.title": "Topic",
+  "username.invalid": "This username doesn't follow the rules",
+  "username.rule": "4-32 characters: lowercase letters, digits or underscores. Starts with a letter.",
   "wallet.amount": "You receive",
   "wallet.earnings": "Withdrawable earnings",
   "wallet.empty": "No payouts yet",

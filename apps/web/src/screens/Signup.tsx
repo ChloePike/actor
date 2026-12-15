@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api, ApiError, refresh } from "../lib/api.ts";
 import { queryClient } from "../lib/query.ts";
+import { isValidUsername, UsernameField } from "../components/UsernameField.tsx";
 
 /** Finish sign-up: birthday (age verification), username, display name. */
 export default function Signup() {
@@ -27,8 +28,8 @@ export default function Signup() {
         <h1 style={{ margin: 0, fontSize: 28 }}>{t("signup.title")}</h1>
         <TextField label={t("signup.birthday")} hint={t("signup.birthdayHint")} type="date" value={form.birthday} onChange={(v) => setForm((f) => ({ ...f, birthday: v }))} error={err?.code === "age_restricted" ? t("error.age_restricted") : undefined} />
         <TextField label={t("signup.displayName")} value={form.displayName} onChange={(v) => setForm((f) => ({ ...f, displayName: v }))} />
-        <TextField label={t("signup.username")} value={form.username} onChange={(v) => setForm((f) => ({ ...f, username: v.toLowerCase() }))} error={err?.code === "conflict" ? t("error.conflict") : undefined} />
-        <Button type="submit" block disabled={submit.isPending || !form.birthday || !form.username || !form.displayName}>{t("signup.submit")}</Button>
+        <UsernameField value={form.username} onChange={(v) => setForm((f) => ({ ...f, username: v }))} taken={err?.code === "conflict"} />
+        <Button type="submit" block disabled={submit.isPending || !form.birthday || !isValidUsername(form.username) || !form.displayName}>{t("signup.submit")}</Button>
       </form>
     </div>
   );

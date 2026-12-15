@@ -300,6 +300,8 @@
   "topic.empty.text": "带上这个话题发一条，你就是第一个。",
   "topic.empty.title": "这个话题还没有帖子",
   "topic.title": "话题",
+  "username.invalid": "用户名不符合规则",
+  "username.rule": "4-32 位，小写字母、数字或下划线，以字母开头",
   "wallet.amount": "到账金额",
   "wallet.earnings": "可提现收益",
   "wallet.empty": "还没有提现记录",
