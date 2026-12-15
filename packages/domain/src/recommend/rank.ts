@@ -26,6 +26,8 @@ export interface Weights {
   topic: number;
   /** Subtracted, times the similarity to what the viewer marked "not interested" */
   avoid: number;
+  /** Subtracted for a Character's post when the viewer asked for fewer of them (Settings > Content) */
+  character: number;
 }
 
 export interface Candidate {
@@ -44,6 +46,8 @@ export interface Candidate {
   affinity: number;
   priority: boolean;
   languageMatch: boolean;
+  /** A Character's post for a viewer who prefers people */
+  lessCharacter?: boolean;
 }
 
 export interface RankOptions {
@@ -75,7 +79,8 @@ export function score(c: Candidate, o: Pick<RankOptions, "weights" | "now" | "fr
     w.language * (c.languageMatch ? 1 : 0) +
     w.explore * (c.sources.has("explore") ? 1 : 0) +
     w.creator * (c.sources.has("creator") ? 1 : 0) +
-    w.topic * (c.sources.has("topic") ? 1 : 0)
+    w.topic * (c.sources.has("topic") ? 1 : 0) -
+    w.character * (c.lessCharacter ? 1 : 0)
   );
 }
 

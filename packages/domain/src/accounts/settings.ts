@@ -35,21 +35,25 @@ interface PrefsRow {
   nsfw_display: NsfwDisplay;
   muted_words: string;
   hidden_kinds: string;
+  prefer_humans: number;
+  not_interested_topics: string;
 }
 
 export async function contentPrefs(ctx: Ctx, accountId: string): Promise<ContentPrefs> {
-  const [r, minAge] = await Promise.all([one<PrefsRow>(ctx.db.get("core"), "SELECT birthday, nsfw_display, muted_words, hidden_kinds FROM accounts WHERE id = ?", accountId), minNsfwAge(ctx)]);
+  const [r, minAge] = await Promise.all([one<PrefsRow>(ctx.db.get("core"), "SELECT birthday, nsfw_display, muted_words, hidden_kinds, prefer_humans, not_interested_topics FROM accounts WHERE id = ?", accountId), minNsfwAge(ctx)]);
   if (!r) throw new AppError("not_found");
   return {
     nsfwDisplay: nsfwDisplayOf(r.birthday, r.nsfw_display, minAge, ctx.now),
     nsfwAllowed: nsfwAllowed(r.birthday, minAge, ctx.now),
     mutedWords: parseList(r.muted_words),
     hiddenKinds: parseList(r.hidden_kinds).filter((k): k is HiddenKind => (HIDDEN_KINDS as readonly string[]).includes(k)),
+    preferHumans: !!r.prefer_humans,
+    notInterestedTopics: parseList(r.not_interested_topics),
   };
 }
 
 /** Words are stored folded and de-duplicated; choosing anything but "hide" needs the NSFW age. */
-export async function updateContentPrefs(ctx: Ctx, accountId: string, patch: Partial<Pick<ContentPrefs, "nsfwDisplay" | "mutedWords" | "hiddenKinds">>): Promise<ContentPrefs> {
+export async function updateContentPrefs(ctx: Ctx, accountId: string, patch: Partial<Pick<ContentPrefs, "nsfwDisplay" | "mutedWords" | "hiddenKinds" | "preferHumans" | "notInterestedTopics">>): Promise<ContentPrefs> {
   const sets: string[] = [];
   const vals: unknown[] = [];
   if (patch.nsfwDisplay !== undefined) {
@@ -67,6 +71,17 @@ export async function updateContentPrefs(ctx: Ctx, accountId: string, patch: Par
   if (patch.hiddenKinds !== undefined) {
     sets.push("hidden_kinds = ?");
     vals.push(JSON.stringify([...new Set(patch.hiddenKinds)]));
+  }
+  if (patch.preferHumans !== undefined) sets.push("prefer_humans = ?"), vals.push(patch.preferHumans ? 1 : 0);
+  if (patch.notInterestedTopics !== undefined) {
+    // Topics are case-insensitive; the first spelling is kept, like followed topics.
+    const seen = new Map<string, string>();
+    for (const raw of patch.notInterestedTopics) {
+      const tag = raw.replace(/^#/, "").normalize("NFKC").trim();
+      if (tag && !seen.has(tag.toLowerCase())) seen.set(tag.toLowerCase(), tag);
+    }
+    sets.push("not_interested_topics = ?");
+    vals.push(JSON.stringify([...seen.values()]));
   }
   if (sets.length) await run(ctx.db.get("core"), `UPDATE accounts SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`, ...vals, ctx.now, accountId);
   return contentPrefs(ctx, accountId);

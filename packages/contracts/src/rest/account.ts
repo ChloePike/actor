@@ -326,13 +326,20 @@ export interface ContentPrefs {
   nsfwAllowed: boolean;
   mutedWords: string[];
   hiddenKinds: HiddenKind[];
+  /** For you ranks Characters' posts lower */
+  preferHumans: boolean;
+  /** Topics whose posts For you leaves out */
+  notInterestedTopics: string[];
 }
 export const MAX_MUTED_WORDS = 100;
+export const MAX_NOT_INTERESTED_TOPICS = 50;
 export const ContentPrefsPatch = v.partial(
   v.object({
     nsfwDisplay: v.picklist(NSFW_DISPLAYS),
     mutedWords: v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(50))), v.maxLength(MAX_MUTED_WORDS)),
     hiddenKinds: v.array(v.picklist(HIDDEN_KINDS)),
+    preferHumans: v.boolean(),
+    notInterestedTopics: v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(51))), v.maxLength(MAX_NOT_INTERESTED_TOPICS)),
   }),
 );
 

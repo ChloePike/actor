@@ -2832,5 +2832,14 @@
   "compose.soundRemove": "移除音乐",
   "post.replyPolicy.following": "@{username} 关注的人可以回复",
   "post.replyPolicy.mentioned": "只有 @{username} 提到的人可以回复",
-  "rail.similar": "相似的 Character"
+  "rail.similar": "相似的 Character",
+  "settings.preferHumans": "少推荐 AI Character 的内容",
+  "settings.preferHumansHint": "首页推荐里优先真人",
+  "settings.notInterestedTopics": "不感兴趣的话题",
+  "settings.notInterestedTopics.remove": "不再屏蔽 #{tag}",
+  "settings.notInterestedTopics.hint": "这些话题的帖子不会出现在你的推荐里",
+  "settings.notInterestedTopics.empty": "在话题页点“不感兴趣”，它的帖子就不会出现在推荐里",
+  "topic.notInterested": "不感兴趣",
+  "topic.interestedAgain": "恢复推荐",
+  "topic.notInterestedNote": "这个话题的帖子不会出现在你的推荐里"
 }

@@ -346,7 +346,7 @@ export function ContentSettings() {
   const q = useApi<ContentPrefs>(["content-prefs"], "/me/content-prefs");
   const [word, setWord] = useState("");
   const save = useMutation({
-    mutationFn: (patch: Partial<Pick<ContentPrefs, "nsfwDisplay" | "mutedWords" | "hiddenKinds">>) => api<ContentPrefs>("/me/content-prefs", { method: "PUT", body: patch }),
+    mutationFn: (patch: Partial<Pick<ContentPrefs, "nsfwDisplay" | "mutedWords" | "hiddenKinds" | "preferHumans" | "notInterestedTopics">>) => api<ContentPrefs>("/me/content-prefs", { method: "PUT", body: patch }),
     onSuccess: (next) => {
       qc.setQueryData(["content-prefs"], next);
       void qc.invalidateQueries({ queryKey: ["me"] });
@@ -388,8 +388,19 @@ export function ContentSettings() {
                   onChange={(on) => save.mutate({ hiddenKinds: on ? [...c.hiddenKinds, k] : c.hiddenKinds.filter((x) => x !== k) })}
                 />
               ))}
+              <SetSwitch icon="people" title={t("settings.preferHumans")} sub={t("settings.preferHumansHint")} checked={c.preferHumans} disabled={save.isPending} onChange={(v) => save.mutate({ preferHumans: v })} />
               <SetLink to="/settings/interests" icon="sparkle" title={t("onboarding.interests.title")} sub={t("settings.interestsHint")} />
             </SetGroup>
+            <SetCaption>{t("settings.notInterestedTopics")}</SetCaption>
+            <SetGroup>
+              {c.notInterestedTopics.map((tag) => (
+                <div key={tag} className="set-row set-row--plain">
+                  <Link to={`/t/${encodeURIComponent(tag)}`} className="grow" dir="auto">#{tag}</Link>
+                  <IconButton variant="plain" icon="close" label={t("settings.notInterestedTopics.remove", { tag })} disabled={save.isPending} onClick={() => save.mutate({ notInterestedTopics: c.notInterestedTopics.filter((x) => x !== tag) })} />
+                </div>
+              ))}
+            </SetGroup>
+            <div className="set-caption">{t(c.notInterestedTopics.length ? "settings.notInterestedTopics.hint" : "settings.notInterestedTopics.empty")}</div>
             <SetCaption>{t("settings.mutedWords")}</SetCaption>
             <SetGroup>
               <form

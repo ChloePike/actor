@@ -1,4 +1,4 @@
-import type { TopicView } from "@app/contracts";
+import type { ContentPrefs, TopicView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button, IconButton, Skeleton, Tabs } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -38,9 +38,30 @@ export default function Topic() {
     onSuccess: (_r, on) => qc.setQueryData<TopicView>(["topic", tag], (d) => (d ? { ...d, following: on, followers: Math.max(0, (d.followers ?? 0) + (on ? 1 : -1)) } : d)),
   });
   const following = !!info.data?.following;
+  // "Not interested" (Settings > Content): For you leaves the topic's posts out
+  const prefs = useApi<ContentPrefs>(["content-prefs"], "/me/content-prefs", signedIn);
+  const skipped = (prefs.data?.notInterestedTopics ?? []).some((x) => x.toLowerCase() === tag.toLowerCase());
+  const skip = useMutation({
+    mutationFn: (on: boolean) => {
+      const list = (prefs.data?.notInterestedTopics ?? []).filter((x) => x.toLowerCase() !== tag.toLowerCase());
+      return api<ContentPrefs>("/me/content-prefs", { method: "PUT", body: { notInterestedTopics: on ? [...list, tag] : list } });
+    },
+    onSuccess: (next) => qc.setQueryData(["content-prefs"], next),
+  });
   return (
     <>
-      <PageHeader back title={t("topic.title")} trailing={<IconButton variant="plain" icon="share" label={t("post.share")} onClick={() => shareLink(`/t/${enc}`)} />} />
+      <PageHeader
+        back
+        title={t("topic.title")}
+        trailing={
+          <>
+            {signedIn && prefs.data ? (
+              <IconButton variant="plain" icon="eye-off" aria-pressed={skipped} label={t(skipped ? "topic.interestedAgain" : "topic.notInterested")} disabled={skip.isPending} onClick={() => skip.mutate(!skipped)} />
+            ) : null}
+            <IconButton variant="plain" icon="share" label={t("post.share")} onClick={() => shareLink(`/t/${enc}`)} />
+          </>
+        }
+      />
       <div className="topic-head">
         <div className="grow">
           <div className="topic-head__tag" dir="auto">#{info.data?.tag ?? tag}</div>
@@ -56,7 +77,8 @@ export default function Topic() {
           </Button>
         ) : null}
       </div>
-      {follow.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(follow.error instanceof ApiError ? follow.error.messageKey : "common.error.title")}</div> : null}
+      {skipped ? <div className="page-section muted" role="status">{t("topic.notInterestedNote")}</div> : null}
+      {follow.error || skip.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t((follow.error ?? skip.error) instanceof ApiError ? ((follow.error ?? skip.error) as ApiError).messageKey : "common.error.title")}</div> : null}
       {unavailable ? (
         <Empty icon="search" title="topic.unavailable.title" text="topic.unavailable.text" />
       ) : (

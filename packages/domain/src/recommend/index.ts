@@ -15,6 +15,7 @@ import * as creator from "../creator/index.ts";
 import * as drama from "../drama/index.ts";
 import * as graph from "../graph/index.ts";
 import * as posts from "../posts/index.ts";
+import * as topics from "../topics/index.ts";
 import { rank, withPromoted, type Candidate, type Weights } from "./rank.ts";
 import type { Feed, ListItem, Profile, ReadRequest, Source } from "./state.ts";
 import { embeddingText, languageOf, localeLanguage } from "./text.ts";
@@ -287,24 +288,37 @@ export function vectorId(feed: Feed, id: string): string {
   return PREFIX[feed] + id;
 }
 
-async function viewerPrefs(ctx: Ctx, viewerId: string): Promise<{ nsfw: boolean; language: string }> {
+async function viewerPrefs(ctx: Ctx, viewerId: string): Promise<{ nsfw: boolean; language: string; preferHumans: boolean; skipTopics: Set<string> }> {
   const [me, minAge] = await Promise.all([
-    one<{ birthday: string | null; nsfw_display: NsfwDisplay; locale: string }>(ctx.db.get("core"), "SELECT birthday, nsfw_display, locale FROM accounts WHERE id = ?", viewerId),
+    one<{ birthday: string | null; nsfw_display: NsfwDisplay; locale: string; prefer_humans: number; not_interested_topics: string }>(
+      ctx.db.get("core"),
+      "SELECT birthday, nsfw_display, locale, prefer_humans, not_interested_topics FROM accounts WHERE id = ?",
+      viewerId,
+    ),
     ctx.config.get<number>("age.min_nsfw", CONFIG_DEFAULTS["age.min_nsfw"]),
   ]);
-  return { nsfw: me ? accounts.nsfwDisplayOf(me.birthday, me.nsfw_display, minAge, ctx.now) !== "hide" : false, language: localeLanguage(me?.locale) };
+  return {
+    nsfw: me ? accounts.nsfwDisplayOf(me.birthday, me.nsfw_display, minAge, ctx.now) !== "hide" : false,
+    language: localeLanguage(me?.locale),
+    preferHumans: !!me?.prefer_humans,
+    skipTopics: new Set((me ? (JSON.parse(me.not_interested_topics) as string[]) : []).map((t) => t.toLowerCase())),
+  };
 }
 
-/** Authors whose tier has priority placement (tiers[n].priority, Blue; gold check counts as Blue) */
-async function priorityAuthors(ctx: Ctx, ids: string[]): Promise<Set<string>> {
+/** Authors whose tier has priority placement (tiers[n].priority, Blue; gold check counts as Blue), and the Characters */
+async function authorFlags(ctx: Ctx, ids: string[]): Promise<{ priority: Set<string>; characters: Set<string> }> {
   const tiers = await ctx.config.get<Record<string, TierEntitlements>>("tiers", CONFIG_DEFAULTS.tiers);
-  const out = new Set<string>();
+  const priority = new Set<string>();
+  const characters = new Set<string>();
   for (let i = 0; i < ids.length; i += CHUNK) {
     const part = ids.slice(i, i + CHUNK);
-    const rows = await many<{ id: string; tier: number; verified: string | null }>(ctx.db.get("core"), `SELECT id, tier, verified FROM accounts WHERE id IN (${placeholders(part.length)})`, ...part);
-    for (const r of rows) if (tiers[String(effectiveTier(r.tier, r.verified))]?.priority) out.add(r.id);
+    const rows = await many<{ id: string; kind: string; tier: number; verified: string | null }>(ctx.db.get("core"), `SELECT id, kind, tier, verified FROM accounts WHERE id IN (${placeholders(part.length)})`, ...part);
+    for (const r of rows) {
+      if (tiers[String(effectiveTier(r.tier, r.verified))]?.priority) priority.add(r.id);
+      if (r.kind === "character") characters.add(r.id);
+    }
   }
-  return out;
+  return { priority, characters };
 }
 
 /** Stage one (candidates) and two (ranking) for one viewer. Exported for tests. */
@@ -354,7 +368,8 @@ export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile:
 
   const seen = new Set(profile.seen);
   const hiddenAuthors = new Set(profile.hiddenAuthors);
-  const eligible = (r: Row) => !seen.has(r.id) && !hiddenAuthors.has(r.author_id) && r.author_id !== viewerId && (prefs.nsfw || !r.nsfw);
+  const skipped = (r: Row) => prefs.skipTopics.size > 0 && topics.extractHashtags(r.text).some((t) => prefs.skipTopics.has(t.toLowerCase()));
+  const eligible = (r: Row) => !seen.has(r.id) && !hiddenAuthors.has(r.author_id) && r.author_id !== viewerId && (prefs.nsfw || !r.nsfw) && !skipped(r);
   // Boosted posts are only shown in promoted slots, never ranked organically.
   for (const [id, r] of rows) if (!eligible(r) || (r.boost_until ?? 0) > ctx.now) rows.delete(id);
   const explore = shuffle(src.fresh.filter((r) => eligible(r) && !rows.has(r.id) && !((r.boost_until ?? 0) > ctx.now))).slice(0, s.exploreCount);
@@ -362,7 +377,7 @@ export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile:
   const promoted = src.promoted.filter(eligible);
 
   const authorIds = [...new Set([...[...rows.values()].map((r) => r.author_id), ...promoted.map((r) => r.author_id)])];
-  const [vis, priority] = await Promise.all([graph.visibility(ctx, authorIds, viewerId), priorityAuthors(ctx, authorIds)]);
+  const [vis, { priority, characters }] = await Promise.all([graph.visibility(ctx, authorIds, viewerId), authorFlags(ctx, authorIds)]);
   const visible = (r: Row) => !vis.hidden.has(r.author_id) && !vis.filtered.has(r.author_id);
 
   const trendRank = new Map(src.trending.map((r, i) => [r.id, 1 - i / Math.max(1, src.trending.length)]));
@@ -384,6 +399,7 @@ export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile:
       affinity: affinity.get(r.author_id) ?? 0,
       priority: priority.has(r.author_id),
       languageMatch: !!prefs.language && languageOf(r.text) === prefs.language,
+      lessCharacter: prefs.preferHumans && characters.has(r.author_id),
     });
   }
   const list = rank(cands, { weights: s.weights, now: ctx.now, freshnessHalfLifeMs: s.freshnessMs, authorPenalty: s.authorPenalty, maxPerAuthor: s.maxPerAuthor, size: s.listSize });
