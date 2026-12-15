@@ -158,6 +158,19 @@ export function StoryOverlays({ story, onVote, onAnswer }: { story: StoryView; o
   );
 }
 
+/** Text and emoji overlays shown in place without taking input (the image editor while it crops) */
+export function OverlayFaces({ overlays }: { overlays: ComposerOverlay[] }) {
+  return (
+    <div className="story-ov">
+      {overlays.map((o, i) => (
+        <div key={i} className="story-ov__item" style={place(o)}>
+          <Face o={o} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Composer layer: drag an element to move it; the selected one shows a remove button. */
 export function OverlayEditor({ overlays, onChange }: { overlays: ComposerOverlay[]; onChange: (next: ComposerOverlay[]) => void }) {
   const t = useT();

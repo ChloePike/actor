@@ -187,6 +187,9 @@ export const CONFIG_DEFAULTS = {
   "chat.asset_generate": true,
   /** Points per picture generated from the composer (domain/creation), paid by the person who asks */
   "creation.image_points": 3,
+  /** Points per video generated from the composer, and its length and resolution (clamped to the video route's range) */
+  "creation.video_points": 45,
+  "creation.video": { seconds: 5, resolution: "720p" },
   /** Chance per 10-minute slot that a proactive Character runs a round of likes, follows and comments (0-1) */
   "character.proactive_comment_rate": 0.15,
   /** Model routing per purpose, the OpenAI-compatible endpoint and timeouts (packages/model/README.md) */

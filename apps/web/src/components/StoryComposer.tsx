@@ -48,7 +48,7 @@ const TOOLS: Array<{ kind: OverlayKind; icon: IconName; label: MessageKey }> = [
 
 /**
  * Story composer: take the media from the device (album), from earlier uploads (library), the camera or a generated
- * picture (AI tab, or `ai` from the /ai/images screen; it is the viewer's own upload, so it goes as a library pick),
+ * picture or video (AI tab, or `ai` from the /ai/images screen; the viewer's own upload, so it goes as a library pick),
  * crop and filter a picked image, add overlays, publish as yourself or a managed Character.
  * Upload order: presign -> PUT to R2 -> create the story -> complete (queues transcode/scan for that story). Library
  * picks are already processed and skip the upload.
@@ -58,7 +58,7 @@ const TOOLS: Array<{ kind: OverlayKind; icon: IconName; label: MessageKey }> = [
  */
 const aiItem = (pick: AiPick): Picked => {
   const i = pick.items[0]!;
-  return { source: "library", item: { key: i.key, kind: "image", thumb: i.url, width: i.width, height: i.height, durationMs: null, createdAt: "" } };
+  return { source: "library", item: { key: i.key, kind: i.kind, thumb: i.posterUrl ?? i.url, width: i.width, height: i.height, durationMs: i.durationMs, createdAt: "" } };
 };
 
 export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: SharedAnswer; sound?: SoundView; ai?: AiPick; onDone: (username: string) => void }) {

@@ -42,6 +42,8 @@ const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   invite_reward: "system",
   ai_images_ready: "system",
   ai_images_failed: "system",
+  ai_video_ready: "system",
+  ai_video_failed: "system",
   asset_request_failed: "system",
   // A push for a chat message (push.send); chat itself is never filtered
   message: "messages",

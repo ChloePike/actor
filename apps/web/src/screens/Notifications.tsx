@@ -40,7 +40,7 @@ function target(i: NotificationView, username: string | null | undefined): strin
   if (i.kind === "creator_approved" || i.kind === "creator_rejected") return "/creator";
   if (i.kind === "invite_reward") return "/invite";
   if (i.kind === "boost_ended") return `/boosts/${i.subjectId}`;
-  if (i.kind === "ai_images_ready" || i.kind === "ai_images_failed") return `/ai/images/${i.subjectId}`;
+  if (i.kind.startsWith("ai_images_") || i.kind.startsWith("ai_video_")) return `/ai/images/${i.subjectId}`;
   if (i.kind === "asset_request_failed") return `/messages/${i.subjectId}`;
   if (i.kind.startsWith("penalty_")) return "/settings/standing";
   if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;

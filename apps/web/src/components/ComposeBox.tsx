@@ -35,7 +35,11 @@ type Sheet = "visibility" | "location" | "schedule" | "aiImage" | "aiCopy" | nul
 /** A GIF would lose its animation on the canvas */
 const editable = (im: Picked) => !!im.file && im.file.type !== "image/gif";
 
-const fromAi = (pick: AiPick): Picked[] => pick.items.map((i) => ({ id: i.key, preview: i.url, uploaded: { key: i.key, kind: "image", width: i.width, height: i.height } }));
+const fromAi = (pick: AiPick): Picked[] =>
+  pick.items.map((i) => ({ id: i.key, preview: i.posterUrl ?? i.url, uploaded: { key: i.key, kind: i.kind, width: i.width, height: i.height, durationMs: i.durationMs ?? undefined } }));
+
+/** A post holds images, or one generated video alone */
+const hasVideo = (xs: Picked[]) => xs.some((x) => x.uploaded?.kind === "video");
 
 /**
  * Post composer (boards Compose, ComposeEmpty): identity (self or a managed Character), text with @mention and #topic
@@ -44,8 +48,9 @@ const fromAi = (pick: AiPick): Picked[] => pick.items.map((i) => ({ id: i.key, p
  * inherit the parent's audience.
  * Leaving the full composer with unsaved content asks to save a draft (board ComposeLeave); closing the dialog keeps
  * editing.
- * AI tools: generated pictures (AiImageTool, or `ai` from the /ai/images screen) and copywriting help on the full
- * composer; crop and filters for picked images (ImageEditor, in the browser) everywhere.
+ * AI tools: generated pictures or a generated video, which goes alone (AiImageTool, or `ai` from the /ai/images
+ * screen), and copywriting help on the full composer; crop, filters, text and stickers for picked images
+ * (ImageEditor, in the browser) everywhere.
  */
 export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?: string; compact?: boolean; draftId?: string; ai?: AiPick; onDone?: (saved: "posted" | "draft") => void }) {
   const t = useT();
@@ -82,7 +87,7 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
     setVisibility(loaded.visibility);
     setLocation(loaded.location ?? "");
     setScheduledAt(loaded.publishAt ? Date.parse(loaded.publishAt) : null);
-    setImages(loaded.media.map((m) => ({ id: m.key, preview: m.url, uploaded: { key: m.key, kind: "image", width: m.width, height: m.height } })));
+    setImages(loaded.media.map((m) => ({ id: m.key, preview: m.poster ?? m.url, uploaded: { key: m.key, kind: m.kind, width: m.width, height: m.height } })));
     const author = loaded.author.id === me?.id ? null : loaded.author.id;
     setBaseline(JSON.stringify([author, loaded.text, loaded.nsfw, loaded.visibility, loaded.location ?? "", loaded.publishAt ? Date.parse(loaded.publishAt) : null, loaded.media.map((m) => m.key)]));
   }, [loaded, me?.id]);
@@ -145,7 +150,8 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
   };
 
   const takeAi = (pick: AiPick) => {
-    setImages((xs) => [...xs, ...fromAi(pick).filter((p) => !xs.some((x) => x.id === p.id))].slice(0, POST_MEDIA_MAX));
+    const picked = fromAi(pick);
+    setImages((xs) => (hasVideo(picked) ? picked.slice(0, 1) : [...xs, ...picked.filter((p) => !xs.some((x) => x.id === p.id))].slice(0, POST_MEDIA_MAX)));
     if (pick.nsfw) setNsfw(true);
     setSheet(null);
   };
@@ -210,6 +216,11 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
           {images.map((im) => (
             <div key={im.id} style={{ flex: "none", position: "relative", width: compact ? 96 : 148, height: compact ? 96 : 148, borderRadius: 16, overflow: "hidden", background: "var(--placeholder)" }}>
               <img src={im.preview} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+              {im.uploaded?.kind === "video" ? (
+                <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "#fff" }}>
+                  <Icon name="play" size={28} />
+                </span>
+              ) : null}
               <span style={{ position: "absolute", top: 6, insetInlineEnd: 6 }}>
                 <IconButton icon="close" label={t("compose.removeImage")} variant="plain" onClick={() => setImages((xs) => xs.filter((x) => x !== im))} />
               </span>
@@ -235,8 +246,8 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
         </div>
       ) : null}
       <div className="row" style={{ gap: 4, borderTop: compact ? undefined : "1px solid var(--line)", paddingTop: compact ? 0 : 4 }}>
-        <IconButton icon="images" variant="plain" label={t("compose.addImages")} disabled={images.length >= POST_MEDIA_MAX} onClick={() => files.current?.click()} />
-        {!compact ? <IconButton icon="character" variant="plain" label={t("compose.aiImage")} disabled={images.length >= POST_MEDIA_MAX} onClick={() => setSheet("aiImage")} /> : null}
+        <IconButton icon="images" variant="plain" label={t("compose.addImages")} disabled={images.length >= POST_MEDIA_MAX || hasVideo(images)} onClick={() => files.current?.click()} />
+        {!compact ? <IconButton icon="character" variant="plain" label={t("compose.aiImage")} disabled={images.length >= POST_MEDIA_MAX || hasVideo(images)} onClick={() => setSheet("aiImage")} /> : null}
         {!compact ? <IconButton icon="sparkle" variant="plain" label={t("compose.aiCopy")} disabled={!text.trim()} onClick={() => setSheet("aiCopy")} /> : null}
         <IconButton icon="at-sign" variant="plain" label={t("compose.mention")} onClick={() => insert("@")} />
         {!compact ? <IconButton icon="trend" variant="plain" label={t("compose.topic")} onClick={() => insert("#")} /> : null}
@@ -264,7 +275,7 @@ export function ComposeBox({ replyTo, compact, draftId, ai, onDone }: { replyTo?
           )
         : null}
       {sheet === "aiCopy" ? <CopyAssist text={text} onReplace={setText} onAddTags={addTags} onClose={() => setSheet(null)} /> : null}
-      {editing?.file ? <ImageEditor file={editing.file} onDone={(file, meta) => edited(editing, file, meta)} onClose={() => setEditing(null)} /> : null}
+      {editing?.file ? <ImageEditor file={editing.file} overlays onDone={(file, meta) => edited(editing, file, meta)} onClose={() => setEditing(null)} /> : null}
       {blocker.state === "blocked" ? (
         <Dialog title={t("compose.leaveTitle")} text={t("compose.leaveText")} onClose={() => blocker.reset()}>
           <Button disabled={submit.isPending} onClick={() => submit.mutate("draft")}>{t("compose.leaveSave")}</Button>
