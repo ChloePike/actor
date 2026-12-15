@@ -386,7 +386,7 @@ add `seriesPrice`: unlock episode 0 buys the whole series at full price.
   JSON export and import (`PUT /copy/import`); announcements may also go out as a push when they start
   (`announcement.push` job, pages of subscribed accounts through `push.plan`, category system), and count views and
   dismissals per device (`POST /announcements/:id/seen`, CounterShard stat keys `ann_view_<id>`/`ann_dismiss_<id>`).
-  Staff have no 2FA (not built). Moderation: restoring an AI-blocked post or comment overturns its pending block;
+  Moderation: restoring an AI-blocked post or comment overturns its pending block;
   quarantined media previews through `quarantineUrl` in the queue; an overturn or appeal reversal lifts the automatic
   spam restriction it triggered unless the remaining blocks still reach `antispam.auto_restrict_after`; a creation
   picture released while its job runs is kept when the job finishes.
@@ -519,7 +519,7 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 - Stripe: Checkout Sessions (order id = `client_reference_id`, copied into PaymentIntent metadata for refunds and
   looked up from the PaymentIntent for dispute events). Stripe is pay-in only. Only full refunds and disputes revoke
   an order (status `disputed`); a lost dispute also restricts the payer (penalty reason `chargeback`). A won dispute
-  restores nothing automatically.
+  is reversed (see Clawbacks).
 - Orders: `POST /me/orders` (points pack or plan; price resolved on the server, frozen on the order as `quantity`)
   -> provider-hosted checkout -> `POST /payments/webhook/:provider` -> `commerce.applyPaymentEvent`.
   Every step is idempotent (ledger `idem_key`, subscription id = order id, `payment_events`), so redelivery is safe.
@@ -584,8 +584,8 @@ Open items (roughly in priority order):
    unset ones show as `[name]`). Sign-up stores `TERMS_VERSION` in `accounts.terms_version`; later versions apply on
    continued use after notice (no re-accept step, the creator agreement included). `creator.agreement_version` must
    equal the agreement's `version`.
-5. Stablecoin payouts: only the manual sender exists (no custody or signing integration); addresses are checked for
-   format, not EIP-55 checksum. Payouts requested under Stripe Connect before commerce/0010 have no network: reject them.
+5. Stablecoin payouts: only the manual sender exists (no custody or signing integration). After deploy, reject
+   Stripe-era requests with `POST /api/v1/admin/maintenance/legacy-payouts`.
 6. AI creation tools: voiceover is deferred.
 
 Known issues:
