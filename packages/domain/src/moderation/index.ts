@@ -187,7 +187,7 @@ export async function blockingLabels(ctx: Ctx, verdict: { labels: string[]; scor
 }
 
 /** AI moderation block log entry, for the admin console */
-export async function logBlock(ctx: Ctx, subject: "post" | "character" | "media" | "comment", subjectId: string, ownerId: string | null, labels: string[]): Promise<void> {
+export async function logBlock(ctx: Ctx, subject: "post" | "character" | "media" | "comment" | "answer", subjectId: string, ownerId: string | null, labels: string[]): Promise<void> {
   await run(ctx.db.get("content"), "INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(ctx.now), subject, subjectId, ownerId, JSON.stringify(labels), ctx.now);
 }
 

@@ -91,7 +91,9 @@ with an "edited" mark), feeds (Following = fan-out plus fan-in of large accounts
 `domain/recommend`), follows and privacy (private accounts, follow requests, blocks, mutes, `graph.visibility`),
 chat over WS (paid messages, read receipts, daily Character chat cap, image scanning), Character replies and memory
 (`packages/harness`, with the nightly pass: story summary, merged and faded notes), notifications and preferences,
-Stories (viewer, composer with album/library/camera, overlays, polls, Q&A sticker, likes, quick reactions (kept on the
+Stories (viewer, composer with album/library/camera, overlays, polls, Q&A sticker (answers pass the AI text check
+after the fact and a blocked one leaves the author's list; the author can share an answer to a new Story as an
+`answer` overlay holding the question and the text, never the answerer), likes, quick reactions (kept on the
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
 playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
 takedown refunds), comments (post replies are posts; episode comments have likes via CounterShard key `c:<id>`,
@@ -150,7 +152,7 @@ Open items (roughly in priority order):
    (fills `accounts_bigrams`) and the recommend reindex once.
 2. Drama studio: no UI yet to create a series or manage episodes (only pricing and cadence of an existing series,
    `/studio/drama`); the admin price bounds in the spec are not enforced; per-episode pricing has no whole-series option.
-3. Sharing a Story answer to a new Story (not on the boards); Story music.
+3. Story music: needs a licensed music provider, which is the user's decision.
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see

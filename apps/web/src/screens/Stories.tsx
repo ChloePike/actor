@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { Empty, QueryView } from "../components/States.tsx";
 import { ringOrder } from "../components/StoryBar.tsx";
-import { StoryComposer } from "../components/StoryComposer.tsx";
+import { type SharedAnswer, StoryComposer } from "../components/StoryComposer.tsx";
 import { StorySkeleton, StoryStage, StoryViewer } from "../components/StoryViewer.tsx";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
@@ -92,13 +92,16 @@ export function HighlightViewer() {
   );
 }
 
+/** location.state.answer: a Q&A answer to share, set by the answers list */
 export function StoryCompose() {
   const t = useT();
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const answer = (state as { answer?: SharedAnswer } | null)?.answer;
   return (
     <>
       <PageHeader back title={t("stories.new")} />
-      <StoryComposer onDone={(u) => navigate(`/stories/${u}`, { replace: true })} />
+      <StoryComposer answer={answer} onDone={(u) => navigate(`/stories/${u}`, { replace: true })} />
     </>
   );
 }

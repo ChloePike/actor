@@ -5,6 +5,8 @@ import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import {
   answer,
   answers,
+  answerText,
+  applyAnswerScan,
   create,
   createHighlight,
   deleteHighlight,
@@ -253,6 +255,44 @@ describe("Q&A sticker", () => {
 
     await remove(ctx("alice"), "alice", id);
     expect(count("SELECT COUNT(*) AS n FROM story_answers")).toBe(0);
+  });
+
+  it("queues the AI check for new answers; a blocked answer leaves the author's list and count once", async () => {
+    const id = await ask();
+    await answer(ctx("bob"), "bob", id, "nasty");
+    await answer(ctx("bob", NOW + 1), "bob", id, "again");
+    await answer(ctx("carol", NOW + 2), "carol", id, "kind");
+    expect(env.jobs.filter((j) => j.type === "moderation.scan")).toEqual([
+      { type: "moderation.scan", subject: "answer", id: `${id}:bob` },
+      { type: "moderation.scan", subject: "answer", id: `${id}:carol` },
+    ]);
+    expect(await answerText(ctx(null), `${id}:bob`)).toEqual({ text: "nasty", responderId: "bob" });
+    expect(await applyAnswerScan(ctx(null), `${id}:carol`, [])).toBe(false);
+    expect(await applyAnswerScan(ctx(null), `${id}:bob`, ["hate"])).toBe(true);
+    expect(await applyAnswerScan(ctx(null), `${id}:bob`, ["hate"])).toBe(false);
+    expect(await answerText(ctx(null), `${id}:bob`)).toBeNull();
+    expect((await answers(ctx("alice"), "alice", id, undefined, 5)).items.map((a) => a.account.id)).toEqual(["carol"]);
+    expect((await reel(ctx("alice"), "alice")).items[0]).toMatchObject({ answers: 1 });
+    // Still final for the answerer
+    expect((await reel(ctx("bob"), "alice")).items[0]).toMatchObject({ answered: true });
+  });
+
+  it("shares an answer to a new Story with the question and the text, never the answerer", async () => {
+    const id = await ask();
+    await answer(ctx("bob"), "bob", id, "Pizza");
+    const at = { x: 0.5, y: 0.5, scale: 1, rotation: 0 };
+    const shared = await create(ctx("alice", NOW + 1), "alice", { authorId: "alice", media: upload("alice", 2), nsfw: false, overlays: [{ type: "answer", storyId: id, responderId: "bob", ...at }] });
+    const s = (await reel(ctx("carol"), "alice")).items.find((x) => x.id === shared)!;
+    expect(s.overlays).toEqual([{ type: "answer", prompt: "Ask me anything", text: "Pizza", ...at }]);
+    expect(JSON.stringify(s)).not.toContain("bob");
+
+    // Only the author's own answers, and only while the AI check has not hidden them
+    const share = (author: string, responderId: string, n: number) =>
+      create(ctx(author, NOW + n), author, { authorId: author, media: upload(author, n), nsfw: false, overlays: [{ type: "answer", storyId: id, responderId, ...at }] });
+    await expect(share("carol", "bob", 3)).rejects.toMatchObject({ code: "not_found" });
+    await expect(share("alice", "carol", 4)).rejects.toMatchObject({ code: "not_found" });
+    await applyAnswerScan(ctx(null), `${id}:bob`, ["hate"]);
+    await expect(share("alice", "bob", 5)).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("refuses answers to Stories without a question and to your own", async () => {

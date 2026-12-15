@@ -797,6 +797,8 @@
   "stories.question.private": "Only the author can see your answer.",
   "stories.answers": "{n} answer|{n} answers",
   "stories.answersEmpty": "No answers yet",
+  "stories.answerShare": "Share",
+  "stories.answerShareLabel": "Share this answer to a new Story",
   "stories.react": "Quick reactions",
   "stories.reactionSent": "Reaction sent",
   "stories.viewerReacted": "Reacted {emoji}",

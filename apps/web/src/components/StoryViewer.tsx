@@ -4,12 +4,13 @@ import { useT } from "@app/i18n/react";
 import { Avatar, Button, Dialog, Icon, IconButton, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, StoryProgress, TextField } from "@app/ui";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { relativeTime } from "../lib/format.ts";
 import { AccountRow } from "./AccountRow.tsx";
 import { HighlightActions, SaveToHighlight } from "./Highlights.tsx";
 import { PagedList } from "./PagedList.tsx";
+import type { SharedAnswer } from "./StoryComposer.tsx";
 import { Empty, ListSkeleton } from "./States.tsx";
 import { StoryOverlays } from "./StoryOverlays.tsx";
 import { TipSheet } from "./TipSheet.tsx";
@@ -270,7 +271,7 @@ export function StoryViewer({
         />
       )}
       {answering ? <AnswerSheet storyId={story.id} prompt={questionPrompt(story)} onSent={() => patch(story.id, { answered: true })} onClose={() => setAnswering(false)} /> : null}
-      {answersOpen ? <StoryAnswers storyId={story.id} count={story.answers ?? 0} onClose={() => setAnswersOpen(false)} /> : null}
+      {answersOpen ? <StoryAnswers authorId={account.id} storyId={story.id} prompt={questionPrompt(story)} count={story.answers ?? 0} onClose={() => setAnswersOpen(false)} /> : null}
       {tipping ? <TipSheet title={t("stories.tip.title", { name: account.displayName })} path={`/stories/${story.id}/tip`} onClose={() => setTipping(false)} /> : null}
       {menuOpen
         ? createPortal(
@@ -491,9 +492,11 @@ function AnswerSheet({ storyId, prompt, onSent, onClose }: { storyId: string; pr
   );
 }
 
-/** Answers to the Q&A sticker (owners and managers only), most recent first */
-function StoryAnswers({ storyId, count, onClose }: { storyId: string; count: number; onClose: () => void }) {
+/** Answers to the Q&A sticker (owners and managers only), most recent first; each can be shared to a new Story */
+function StoryAnswers({ authorId, storyId, prompt, count, onClose }: { authorId: string; storyId: string; prompt: string; count: number; onClose: () => void }) {
   const t = useT();
+  const navigate = useNavigate();
+  const share = (a: StoryAnswerView) => navigate("/compose/story", { state: { answer: { authorId, storyId, responderId: a.account.id, prompt, text: a.text } satisfies SharedAnswer } });
   return createPortal(
     <Sheet title={t("stories.answers", { n: count })} onClose={onClose}>
       <div className="story-viewers">
@@ -503,7 +506,19 @@ function StoryAnswers({ storyId, count, onClose }: { storyId: string; count: num
           skeleton={<ListSkeleton rows={4} avatar={44} lines={2} />}
           empty={<Empty icon="help" title="stories.answersEmpty" />}
         >
-          {(a) => <AccountRow key={a.account.id} account={a.account} detail={a.text} trailing={<span className="muted" style={{ fontSize: 13 }}>{relativeTime(a.answeredAt)}</span>} />}
+          {(a) => (
+            <AccountRow
+              key={a.account.id}
+              account={a.account}
+              detail={a.text}
+              trailing={
+                <span className="stack" style={{ alignItems: "flex-end", gap: 6 }}>
+                  <span className="muted" style={{ fontSize: 13 }}>{relativeTime(a.answeredAt)}</span>
+                  <Button size="sm" variant="secondary" aria-label={t("stories.answerShareLabel")} onClick={() => share(a)}>{t("stories.answerShare")}</Button>
+                </span>
+              }
+            />
+          )}
         </PagedList>
       </div>
     </Sheet>,

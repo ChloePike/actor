@@ -797,6 +797,8 @@
   "stories.question.private": "只有发布者能看到你的回答。",
   "stories.answers": "{n} 条回答",
   "stories.answersEmpty": "还没有回答",
+  "stories.answerShare": "分享",
+  "stories.answerShareLabel": "把这条回答分享到新的 Story",
   "stories.react": "快速回应",
   "stories.reactionSent": "回应已发送",
   "stories.viewerReacted": "回应了 {emoji}",

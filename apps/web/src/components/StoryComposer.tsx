@@ -1,4 +1,4 @@
-import type { LibraryItemView, StoryOverlayInput, StoryQuotaView, StudioCharacter } from "@app/contracts";
+import type { LibraryItemView, StoryQuotaView, StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, EmptyState, Icon, type IconName, Sheet, Skeleton, Tabs } from "@app/ui";
@@ -13,10 +13,19 @@ import { completeUpload, mediaKind, probe, upload } from "../lib/upload.ts";
 import { PagedList } from "./PagedList.tsx";
 import { Empty } from "./States.tsx";
 import { StoryCamera } from "./StoryCamera.tsx";
-import { OverlayEditor, OverlayForm, type OverlayKind } from "./StoryOverlays.tsx";
+import { type ComposerOverlay, OverlayEditor, OverlayForm, type OverlayKind, overlayInput } from "./StoryOverlays.tsx";
 
 const MAX_VIDEO_S = 60;
 const MAX_OVERLAYS = 10;
+
+/** An answer to one of the author's Q&A stickers, shared to a new Story by that author */
+export interface SharedAnswer {
+  authorId: string;
+  storyId: string;
+  responderId: string;
+  prompt: string;
+  text: string;
+}
 
 type Picked =
   | { source: "file"; file: File; url: string; meta: { width: number; height: number; durationMs?: number } }
@@ -38,18 +47,22 @@ const TOOLS: Array<{ kind: OverlayKind; icon: IconName; label: MessageKey }> = [
  * Upload order: presign -> PUT to R2 -> create the story -> complete (queues transcode/scan for that story). Library
  * picks are already processed and skip the upload.
  * The daily cap is checked before uploading so a capped user never uploads a file that cannot be posted.
+ * Sharing a Q&A answer starts with its sticker placed and the author fixed to the account that was asked.
  */
-export function StoryComposer({ onDone }: { onDone: (username: string) => void }) {
+export function StoryComposer({ answer, onDone }: { answer?: SharedAnswer; onDone: (username: string) => void }) {
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { me } = useSession();
   const chars = useApi<{ items: StudioCharacter[] }>(["me", "characters"], "/me/characters");
-  const [asId, setAsId] = useState<string | null>(null);
+  const [asId, setAsId] = useState<string | null>(answer && answer.authorId !== me?.id ? answer.authorId : null);
   const quota = useApi<StoryQuotaView>(["stories", "quota", asId], `/stories/quota${asId ? `?as=${encodeURIComponent(asId)}` : ""}`);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [tab, setTab] = useState(0);
-  const [overlays, setOverlays] = useState<StoryOverlayInput[]>([]);
+  const [initial] = useState<ComposerOverlay[]>(() =>
+    answer ? [{ type: "answer", storyId: answer.storyId, responderId: answer.responderId, prompt: answer.prompt, text: answer.text, x: 0.5, y: 0.45, scale: 1, rotation: 0 }] : [],
+  );
+  const [overlays, setOverlays] = useState(initial);
   const [tool, setTool] = useState<OverlayKind | null>(null);
   const [nsfw, setNsfw] = useState(false);
   const [problem, setProblem] = useState<MessageKey | null>(null);
@@ -77,7 +90,7 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
 
   const publish = useMutation({
     mutationFn: async (p: Picked) => {
-      const common = { overlays, nsfw, asAccountId: asId ?? undefined };
+      const common = { overlays: overlays.map(overlayInput), nsfw, asAccountId: asId ?? undefined };
       if (p.source === "library") return void (await api("/stories", { method: "POST", body: { library: p.item.key, ...common } }));
       const media = await upload(p.file, p.meta);
       const { id } = await api<{ id: string }>("/stories", { method: "POST", body: { media, ...common } });
@@ -119,7 +132,7 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
     const tabs: MessageKey[] = ["stories.tabs.album", "stories.tabs.library", "stories.tabs.camera"];
     return (
       <div className="stack" style={{ paddingTop: 12 }}>
-        {chars.data?.items.length ? (
+        {chars.data?.items.length && !answer ? (
           <div className="row" style={{ flexWrap: "wrap", gap: 8, padding: "0 16px" }}>
             <span className="muted">{t("compose.postAs")}</span>
             <Chip selected={!asId} onClick={() => setAsId(null)}>@{me?.username}</Chip>
@@ -157,7 +170,7 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
         )}
         <OverlayEditor overlays={overlays} onChange={setOverlays} />
         <div className="story-compose__top">
-          <button type="button" className="story-compose__btn" aria-label={t("common.close")} onClick={() => (setPicked(null), setOverlays([]))} disabled={publish.isPending}>
+          <button type="button" className="story-compose__btn" aria-label={t("common.close")} onClick={() => (setPicked(null), setOverlays(initial))} disabled={publish.isPending}>
             <Icon name="close" size={20} />
           </button>
           <span className="grow" />

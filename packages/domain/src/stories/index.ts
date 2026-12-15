@@ -65,7 +65,7 @@ export async function create(
     if (kind === "video" && tooLong(durationMs)) throw new AppError("story_video_too_long", undefined, { seconds: maxSeconds });
     media = { key, kind, width, height, durationMs };
   } else throw new AppError("bad_request");
-  const overlays = await resolveOverlays(ctx, input.overlays ?? []);
+  const overlays = await resolveOverlays(ctx, input.authorId, input.overlays ?? []);
   const poll = overlays.find((o) => o.type === "poll");
   const q = await quota(ctx, input.authorId);
   if (q.used >= q.limit) throw new AppError("story_limit", "daily story limit reached", { limit: q.limit });
@@ -92,10 +92,26 @@ export async function create(
   return id;
 }
 
-/** Mentions are stored with the account they name; an unknown username is refused. */
-async function resolveOverlays(ctx: Ctx, input: StoryOverlayInput[]): Promise<StoryOverlay[]> {
+/**
+ * Mentions are stored with the account they name; an unknown username is refused. A shared answer is copied from
+ * one of the author's own Q&A answers that the AI check has not hidden, without the answerer.
+ */
+async function resolveOverlays(ctx: Ctx, authorId: string, input: StoryOverlayInput[]): Promise<StoryOverlay[]> {
   return Promise.all(
     input.map(async (o): Promise<StoryOverlay> => {
+      if (o.type === "answer") {
+        const { storyId, responderId, x, y, scale, rotation } = o;
+        const a = await one<{ text: string; overlays: string | null }>(
+          ctx.db.get("content"),
+          "SELECT a.text, s.overlays FROM story_answers a JOIN stories s ON s.id = a.story_id WHERE a.story_id = ? AND a.responder_id = ? AND a.removed_at IS NULL AND s.author_id = ?",
+          storyId,
+          responderId,
+          authorId,
+        );
+        const question = a?.overlays ? (JSON.parse(a.overlays) as StoryOverlay[]).find((q) => q.type === "question") : undefined;
+        if (!a || !question) throw new AppError("not_found");
+        return { type: "answer", prompt: question.prompt, text: a.text, x, y, scale, rotation };
+      }
       if (o.type !== "mention") return o;
       const a = await accounts.byUsername(ctx, o.username.replace(/^@/, ""));
       if (!a || a.status !== "active" || !a.username) throw new AppError("not_found", "unknown mention");
@@ -379,10 +395,39 @@ export async function answer(ctx: Ctx, viewerId: string, storyId: string, text: 
     stmt(db, "INSERT OR IGNORE INTO story_answers (story_id, responder_id, text, created_at) VALUES (?, ?, ?, ?)", storyId, viewerId, text, ctx.now),
     stmt(db, "UPDATE stories SET answers = answers + 1 WHERE id = ? AND changes() = 1", storyId),
   ]);
-  if (inserted?.meta.changes) await ctx.jobs.dispatch({ type: "notify", accountId: s.author_id, kind: "story_answer", actorId: viewerId, subjectId: storyId });
+  if (inserted?.meta.changes) {
+    await ctx.jobs.dispatchMany([
+      { type: "notify", accountId: s.author_id, kind: "story_answer", actorId: viewerId, subjectId: storyId },
+      { type: "moderation.scan", subject: "answer", id: `${storyId}:${viewerId}` },
+    ]);
+  }
 }
 
-/** Answers to a Story's Q&A sticker, most recent first; managers of the author only. */
+/** Text of an answer still shown, for the AI check; key is "<storyId>:<responderId>" */
+export async function answerText(ctx: Ctx, key: string): Promise<{ text: string; responderId: string } | null> {
+  const [storyId, responderId] = key.split(":");
+  if (!storyId || !responderId) return null;
+  const a = await one<{ text: string }>(ctx.db.get("content"), "SELECT text FROM story_answers WHERE story_id = ? AND responder_id = ? AND removed_at IS NULL", storyId, responderId);
+  return a && { text: a.text, responderId };
+}
+
+/**
+ * Apply a moderation.scan verdict (blocking labels; empty = pass) to an answer: a blocked one is hidden from the
+ * author's list and leaves the count. Answers are private to the author, so no report is filed. Returns whether it
+ * was hidden now, so a redelivered job changes nothing.
+ */
+export async function applyAnswerScan(ctx: Ctx, key: string, labels: string[]): Promise<boolean> {
+  const [storyId, responderId] = key.split(":");
+  if (!labels.length || !storyId || !responderId) return false;
+  const db = ctx.db.get("content");
+  const [hidden] = await batch(db, [
+    stmt(db, "UPDATE story_answers SET removed_at = ? WHERE story_id = ? AND responder_id = ? AND removed_at IS NULL", ctx.now, storyId, responderId),
+    stmt(db, "UPDATE stories SET answers = MAX(answers - 1, 0) WHERE id = ? AND changes() = 1", storyId),
+  ]);
+  return !!hidden?.meta.changes;
+}
+
+/** Answers to a Story's Q&A sticker, most recent first, without those the AI check hid; managers of the author only. */
 export async function answers(ctx: Ctx, actorId: string, storyId: string, cursor: string | undefined, limit: number): Promise<Page<StoryAnswerView>> {
   const db = ctx.db.get("content");
   const s = await one<{ author_id: string }>(db, "SELECT author_id FROM stories WHERE id = ?", storyId);
@@ -392,7 +437,7 @@ export async function answers(ctx: Ctx, actorId: string, storyId: string, cursor
   const rows = await many<{ responder_id: string; text: string; created_at: number }>(
     db,
     `SELECT responder_id, text, created_at FROM story_answers INDEXED BY story_answers_recent
-      WHERE story_id = ? ${c ? "AND (created_at, responder_id) < (?, ?)" : ""}
+      WHERE story_id = ? AND removed_at IS NULL ${c ? "AND (created_at, responder_id) < (?, ?)" : ""}
       ORDER BY created_at DESC, responder_id DESC LIMIT ?`,
     storyId,
     ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),

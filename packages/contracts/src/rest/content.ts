@@ -51,11 +51,21 @@ export const StoryOverlayInput = v.variant("type", [
   v.object({ type: v.literal("poll"), question: Line(80), options: v.pipe(v.array(Line(25)), v.minLength(2), v.maxLength(4)), ...OverlayPlacement }),
   /** Q&A sticker: viewers answer the prompt; only the author's managers read the answers */
   v.object({ type: v.literal("question"), prompt: Line(80), ...OverlayPlacement }),
+  /** Shares one answer to the author's Q&A sticker; the server fills in the question and the answer */
+  v.object({ type: v.literal("answer"), storyId: v.string(), responderId: v.string(), ...OverlayPlacement }),
 ]);
 export type StoryOverlayInput = v.InferOutput<typeof StoryOverlayInput>;
 
-/** As stored and served: mentions carry the account they resolved to */
-export type StoryOverlay = Exclude<StoryOverlayInput, { type: "mention" }> | (Extract<StoryOverlayInput, { type: "mention" }> & { accountId: string });
+type Placed = Pick<StoryOverlayInput, "x" | "y" | "scale" | "rotation">;
+
+/**
+ * As stored and served: mentions carry the account they resolved to; a shared answer carries the question and the
+ * answer text, never who answered.
+ */
+export type StoryOverlay =
+  | Exclude<StoryOverlayInput, { type: "mention" | "answer" }>
+  | (Extract<StoryOverlayInput, { type: "mention" }> & { accountId: string })
+  | ({ type: "answer"; prompt: string; text: string } & Placed);
 
 /** A new upload (media) or one of the poster's earlier uploads (library key), never both */
 export const CreateStory = v.pipe(
@@ -68,6 +78,7 @@ export const CreateStory = v.pipe(
         v.maxLength(10),
         v.check((o) => o.filter((x) => x.type === "poll").length <= 1, "one poll per story"),
         v.check((o) => o.filter((x) => x.type === "question").length <= 1, "one question per story"),
+        v.check((o) => o.filter((x) => x.type === "answer").length <= 1, "one shared answer per story"),
       ),
       [],
     ),

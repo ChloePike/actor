@@ -6,6 +6,16 @@ import { Link } from "react-router";
 
 type Placed = Pick<StoryOverlayInput, "x" | "y" | "scale" | "rotation">;
 
+/** An overlay in the composer: a shared answer also keeps the question and the text to show until the server fills them in */
+export type ComposerOverlay = Exclude<StoryOverlayInput, { type: "answer" }> | (Extract<StoryOverlayInput, { type: "answer" }> & { prompt: string; text: string });
+
+/** What the API takes: the display copy of a shared answer is dropped */
+export const overlayInput = (o: ComposerOverlay): StoryOverlayInput => {
+  if (o.type !== "answer") return o;
+  const { prompt: _prompt, text: _text, ...input } = o;
+  return input;
+};
+
 /** x/y are the element's center as fractions of the frame, the same box in the composer and the viewer */
 const place = (o: Placed): React.CSSProperties => ({
   left: `${o.x * 100}%`,
@@ -22,7 +32,7 @@ const host = (url: string) => {
 };
 
 /** Static look of one element; the viewer wraps the interactive ones. */
-function Face({ o }: { o: StoryOverlay | StoryOverlayInput }) {
+function Face({ o }: { o: StoryOverlay | ComposerOverlay }) {
   switch (o.type) {
     case "text":
       return (
@@ -39,6 +49,13 @@ function Face({ o }: { o: StoryOverlay | StoryOverlayInput }) {
         <span className="story-ov__chip">
           <Icon name="link" size={14} /> {o.label ?? host(o.url)}
         </span>
+      );
+    case "answer":
+      return (
+        <div className="story-ov__poll" role="group" aria-label={o.prompt}>
+          <b dir="auto">{o.prompt}</b>
+          <span className="story-ov__answer" dir="auto">{o.text}</span>
+        </div>
       );
     case "poll":
     case "question":
@@ -142,7 +159,7 @@ export function StoryOverlays({ story, onVote, onAnswer }: { story: StoryView; o
 }
 
 /** Composer layer: drag an element to move it; the selected one shows a remove button. */
-export function OverlayEditor({ overlays, onChange }: { overlays: StoryOverlayInput[]; onChange: (next: StoryOverlayInput[]) => void }) {
+export function OverlayEditor({ overlays, onChange }: { overlays: ComposerOverlay[]; onChange: (next: ComposerOverlay[]) => void }) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<{ i: number; dx: number; dy: number } | null>(null);
@@ -197,12 +214,12 @@ export function OverlayEditor({ overlays, onChange }: { overlays: StoryOverlayIn
   );
 }
 
-export type OverlayKind = StoryOverlayInput["type"];
+export type OverlayKind = Exclude<StoryOverlayInput["type"], "answer">;
 const EMOJI = ["\u{1F60D}", "\u{1F602}", "\u{1F525}", "\u{2728}", "\u{1F389}", "\u{1F4AF}", "\u{1F44F}", "\u{1F64F}", "\u{1F496}", "\u{1F31F}", "\u{1F338}", "\u{2615}", "\u{1F3B5}", "\u{1F308}", "\u{1F440}", "\u{1F973}"];
 const CENTER = { x: 0.5, y: 0.45, scale: 1, rotation: 0 };
 
 /** Form for one new overlay; the element starts centered and is dragged into place afterwards. */
-export function OverlayForm({ kind, onAdd }: { kind: OverlayKind; onAdd: (o: StoryOverlayInput) => void }) {
+export function OverlayForm({ kind, onAdd }: { kind: OverlayKind; onAdd: (o: ComposerOverlay) => void }) {
   const t = useT();
   const [text, setText] = useState("");
   const [label, setLabel] = useState("");
