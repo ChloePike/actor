@@ -33,7 +33,7 @@ export default function Watch() {
             <div className="watch media-dark">
               {ep.locked ? <div className="episode__poster episode__poster--blur" style={{ backgroundImage: ep.poster ? `url("${ep.poster}")` : undefined }} /> : null}
               {ep.hls && failedSrc !== ep.hls ? (
-                <EpisodePlayer key={ep.id} src={ep.hls} poster={ep.poster} controls autoPlay onEnded={() => {
+                <EpisodePlayer key={`player-${ep.id}`} src={ep.hls} poster={ep.poster} controls autoPlay onEnded={() => {
                     setEndedIdx(ep.idx);
                     reportWatched(s.id);
                   }} onError={() => setFailedSrc(ep.hls)} />
@@ -47,7 +47,7 @@ export default function Watch() {
               ) : endedIdx === ep.idx ? (
                 <CaughtUp seriesId={s.id} />
               ) : null}
-              <div className="watch__rail" key={ep.id}>
+              <div className="watch__rail" key={`rail-${ep.id}`}>
                 <EpisodeLike episode={ep} />
                 <EpisodeComments episode={ep} />
                 {s.tippable ? <EpisodeTip episode={ep} /> : null}
