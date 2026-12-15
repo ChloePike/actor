@@ -74,3 +74,11 @@ export function counterShardOf(postId: string): string {
   for (let i = 0; i < postId.length; i++) h = (h * 31 + postId.charCodeAt(i)) | 0;
   return `shard-${Math.abs(h) % COUNTER_SHARDS}`;
 }
+
+/**
+ * CounterShard key of new one-to-one chats someone started with an account; flushed (views field) into that
+ * account's running boost, if any
+ */
+export function boostChatKey(accountId: string): string {
+  return `m:${accountId}`;
+}

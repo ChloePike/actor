@@ -42,10 +42,11 @@ export function Analytics() {
                 />
               ) : null}
               <Stat label={t("analytics.spent")} value={a.spent.toLocaleString()} hint={t("analytics.spentHint")} />
-              {a.chats !== null ? <Stat label={t("analytics.chats")} value={compactNumber(a.chats)} /> : null}
+              {a.chats !== null ? <Stat label={t("analytics.chats")} value={compactNumber(a.chats)} hint={a.paidChats !== null ? t("analytics.paidChats", { n: a.paidChats.toLocaleString() }) : undefined} /> : null}
             </div>
             <DailyBars label={t("analytics.daily")} items={fillDays(a.daily, now - (days - 1) * DAY, now, (d) => d.followers)} />
             <DailyBars label={t("analytics.interactionsDaily")} items={fillDays(a.daily, now - (days - 1) * DAY, now, (d) => d.interactions)} />
+            {a.generation ? <GenerationCost cost={a.generation} days={days} /> : null}
             {a.topPosts.length ? (
               <>
                 <div className="page-section muted" style={{ fontSize: 12 }}>{t("analytics.topPosts")}</div>
@@ -58,6 +59,25 @@ export function Analytics() {
         )}
       </QueryView>
     </>
+  );
+}
+
+/** Board Dashboard "Generation cost": what the owner spent on a Character's pictures and videos in the range */
+function GenerationCost({ cost, days }: { cost: NonNullable<CreatorAnalytics["generation"]>; days: number }) {
+  const t = useT();
+  const line = (label: string, value: React.ReactNode, strong = false) => (
+    <div className="row page-section" style={{ justifyContent: "space-between", paddingBlock: 10 }}>
+      <span className="muted">{label}</span>
+      <span style={{ fontVariantNumeric: "tabular-nums", fontWeight: strong ? 700 : 400 }}>{value}</span>
+    </div>
+  );
+  return (
+    <section aria-label={t("analytics.generation")}>
+      <div className="page-section muted" style={{ fontSize: 12, paddingBottom: 0 }}>{t("analytics.generation")}</div>
+      {line(t("analytics.generation.posts"), <>{t("analytics.generation.pictures", { n: cost.posts.items })} · <Points value={cost.posts.points} /></>)}
+      {line(t("analytics.generation.chat"), <>{t("analytics.generation.chatItems", { n: cost.chat.items })} · {t("analytics.generation.reused", { n: cost.chat.reused })}</>)}
+      {line(t("analytics.generation.total", { n: days }), <Points value={cost.points} />, true)}
+    </section>
   );
 }
 

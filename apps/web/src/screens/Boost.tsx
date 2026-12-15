@@ -1,6 +1,6 @@
-import type { BoostSummary, BoostView, PointsBalance, PostDetailView, PublicConfig } from "@app/contracts";
+import { BOOST_GOALS, type BoostGoal, type BoostSummary, type BoostView, type PointsBalance, type PostDetailView, type PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Dialog, MenuRow, Points } from "@app/ui";
+import { Button, Dialog, Icon, MenuRow, Points, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -13,9 +13,10 @@ import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
 const DAY = 86_400_000;
+const GOAL_ICON: Record<BoostGoal, IconName> = { views: "trend", followers: "invite", chats: "message" };
 const impressionsFor = (points: number, per1000: number) => Math.floor((points * 1000) / Math.max(1, per1000));
 
-/** Boards Boost / BoostRejected: budget and duration for one post, paid in points up front */
+/** Boards Boost / BoostRejected: goal, budget and duration for one post, paid in points up front */
 export function BoostNew() {
   const t = useT();
   const { id = "" } = useParams();
@@ -41,10 +42,11 @@ function BoostForm({ post, settings }: { post: PostDetailView; settings: PublicC
   const balance = useApi<PointsBalance>(["points"], "/me/points");
   const [points, setPoints] = useState(Math.min(settings.maxPoints, Math.max(settings.minPoints, 500)));
   const [days, setDays] = useState(Math.min(3, settings.maxDays));
+  const [goal, setGoal] = useState<BoostGoal>("views");
   const [key] = useState(() => crypto.randomUUID());
   const qc = useQueryClient();
   const start = useMutation({
-    mutationFn: () => api<BoostView>("/boosts", { method: "POST", body: { postId: post.id, points, days }, idempotencyKey: key }),
+    mutationFn: () => api<BoostView>("/boosts", { method: "POST", body: { postId: post.id, points, days, goal }, idempotencyKey: key }),
     onSuccess: (b) => {
       void qc.invalidateQueries({ queryKey: ["points"] });
       void qc.invalidateQueries({ queryKey: ["boosts"] });
@@ -66,6 +68,14 @@ function BoostForm({ post, settings }: { post: PostDetailView; settings: PublicC
   return (
     <>
       <PostLine post={post} />
+      <div role="radiogroup" aria-label={t("boost.goal")}>
+        <div className="page-section muted" style={{ fontSize: 12, paddingBottom: 0 }}>{t("boost.goal")}</div>
+        {BOOST_GOALS.map((g) => (
+          <MenuRow key={g} onClick={() => setGoal(g)} trailing={<span role="radio" aria-checked={goal === g}>{goal === g ? <Icon name="read" size={18} /> : null}</span>}>
+            <span className="row"><Icon name={GOAL_ICON[g]} size={18} />{t(`boost.goal.${g}`)}</span>
+          </MenuRow>
+        ))}
+      </div>
       <section className="page-section stack">
         <label className="stack" style={{ gap: 4 }}>
           <span className="row"><b className="grow">{t("boost.budget")}</b><Points value={points} /></span>
@@ -127,12 +137,18 @@ function BoostResults({ boost: b }: { boost: BoostView }) {
   const now = Date.now();
   const daily = fillDays(b.daily, b.createdAt, Math.min(now, b.endedAt ?? b.endsAt), (d) => d.impressions);
   const sign = (n: number) => (n > 0 ? `+${n.toLocaleString()}` : n.toLocaleString());
+  // The goal's own metric comes first; the other two follow
+  const metric: Record<BoostGoal, React.ReactNode> = {
+    views: <Stat key="views" label={t("boost.newViews")} value={sign(b.results.views)} hint={b.goal === "views" ? t("boost.goalTag") : undefined} />,
+    followers: <Stat key="followers" label={t("boost.newFollowers")} value={sign(b.results.followers)} hint={b.goal === "followers" ? t("boost.goalTag") : undefined} />,
+    chats: <Stat key="chats" label={t("boost.newChats")} value={sign(b.results.chats)} hint={b.goal === "chats" ? t("boost.goalTag") : undefined} />,
+  };
   return (
     <>
       {b.post ? <PostLine post={b.post} /> : <div className="page-section muted">{t("boost.postGone")}</div>}
       {!active ? (
         <Empty icon="trend" title="boost.done.title">
-          <span className="muted">{t("boost.done.text", { points: b.spent.toLocaleString(), impressions: compactNumber(b.served), followers: b.results.followers.toLocaleString() })}</span>
+          <span className="muted">{t(`boost.done.text.${b.goal}`, { points: b.spent.toLocaleString(), impressions: compactNumber(b.served), n: (b.goal === "views" ? b.results.views : b.results[b.goal]).toLocaleString() })}</span>
           {b.post ? <Button onClick={() => navigate(`/p/${b.postId}/boost`)}>{t("boost.again")}</Button> : null}
           {b.post ? <Button variant="secondary" onClick={() => navigate(`/analytics?account=${b.post!.author.id}`)}>{t("boost.dashboard")}</Button> : null}
         </Empty>
@@ -140,7 +156,7 @@ function BoostResults({ boost: b }: { boost: BoostView }) {
       <div className="stat-grid">
         <Stat label={t("boost.spent")} value={`${b.spent.toLocaleString()} / ${b.budget.toLocaleString()}`} hint={t("common.points")} />
         <Stat label={t("boost.impressions")} value={compactNumber(b.served)} hint={active ? t("boost.daysLeft", { n: Math.max(1, Math.ceil((b.endsAt - now) / DAY)) }) : t(`boost.status.${b.status}`)} />
-        <Stat label={t("boost.newFollowers")} value={sign(b.results.followers)} />
+        {[b.goal, ...BOOST_GOALS.filter((g) => g !== b.goal)].map((g) => metric[g])}
         <Stat label={t("boost.newLikes")} value={sign(b.results.likes)} />
         <Stat label={t("boost.newReplies")} value={sign(b.results.replies)} />
         <Stat label={t("boost.newReposts")} value={sign(b.results.reposts)} />
@@ -175,7 +191,7 @@ export function BoostList() {
         empty={<Empty icon="trend" title="boost.list.empty" text="boost.list.emptyText" />}
       >
         {(b) => (
-          <MenuRow key={b.id} onClick={() => navigate(`/boosts/${b.id}`)} description={`${t(`boost.status.${b.status}`)} · ${relativeTime(b.createdAt)}`} trailing={<Points value={`${b.spent.toLocaleString()} / ${b.budget.toLocaleString()}`} />}>
+          <MenuRow key={b.id} onClick={() => navigate(`/boosts/${b.id}`)} description={`${t(`boost.goal.${b.goal}`)} · ${t(`boost.status.${b.status}`)} · ${relativeTime(b.createdAt)}`} trailing={<Points value={`${b.spent.toLocaleString()} / ${b.budget.toLocaleString()}`} />}>
             {t("boost.list.item", { served: compactNumber(b.served), impressions: compactNumber(b.impressions) })}
           </MenuRow>
         )}

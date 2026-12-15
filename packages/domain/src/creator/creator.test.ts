@@ -93,4 +93,29 @@ describe("creator program", () => {
     expect(a.spent).toBe(10);
     expect(a.daily).toEqual([{ day: new Date(NOW - 2 * DAY).toISOString().slice(0, 10), followers: 0, interactions: 8 }]);
   });
+
+  it("splits a Character's generation cost by where the media went and counts the people who paid in its chats", async () => {
+    const id = (t: number, n: number) => t.toString(36).padStart(10, "0") + String(n).padStart(10, "0");
+    const row = env.commerce.prepare("INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+    const at = NOW - DAY;
+    let n = 0;
+    const add = (account: string, delta: number, bucket: string, reason: string, refType: string, refId: string, idem: string) => row.run(id(at, ++n), account, delta, bucket, reason, refType, refId, idem, at);
+    add("op", -3, "balance", "generation", "character", "mira", "gen:post:mira:1");
+    add("op", -3, "balance", "generation", "character", "mira", "gen:story:mira:2");
+    add("op", -3, "balance", "generation", "character", "mira", "gen:dm:mira:fan:3");
+    add("op", -60, "balance", "generation", "character", "mira", "gen:video:dm:mira:fan:3");
+    add("op", 60, "balance", "refund", "character", "mira", "refund:video:v1");
+    add("op", -3, "balance", "generation", "character", "mira", "gen:ask:g1");
+    // Earnings: two messages and a library photo from one fan, a generated photo for another
+    add("mira", 9, "earnings", "message_received", "message", "dm-a:c1", "msg:dm-a:fan:c1:mira:earn");
+    add("mira", 9, "earnings", "message_received", "message", "dm-a:c2", "msg:dm-a:fan:c2:mira:earn");
+    add("mira", 3, "earnings", "message_received", "asset", "dm-a:asset1", "asset:dm-a:fan:asset1:earn");
+    add("mira", 3, "earnings", "message_received", "asset", "dm-b:asset2", "asset:gen:g1:earn");
+    const a = await analytics(as(), "mira", 7);
+    expect(a.paidChats).toBe(2);
+    expect(a.generation).toEqual({ posts: { items: 2, points: 6 }, chat: { items: 3, points: 6, reused: 1 }, points: 12 });
+    expect(a.spent).toBe(12);
+    const own = await analytics(as(), "op", 7);
+    expect([own.paidChats, own.generation]).toEqual([null, null]);
+  });
 });

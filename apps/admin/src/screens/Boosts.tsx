@@ -32,6 +32,7 @@ export default function Boosts() {
               columns={[
                 { key: "account", header: t("admin.col.account"), render: (b) => (b.account ? <Link to={`/accounts?id=${b.account.id}`}>@{b.account.username}</Link> : "-") },
                 { key: "post", header: t("admin.boost.post"), render: (b) => <span className="adm-mono">{b.postId}</span> },
+                { key: "goal", header: t("admin.boost.goal"), render: (b) => t(`boost.goal.${b.goal}`) },
                 { key: "budget", header: t("admin.boost.budget"), align: "end", render: (b) => n(b.budget) },
                 { key: "served", header: t("admin.boost.served"), align: "end", render: (b) => t("admin.boost.servedOf", { served: n(b.served), total: n(b.impressions) }) },
                 { key: "spent", header: t("admin.boost.spent"), align: "end", render: (b) => n(b.spent) },
