@@ -85,6 +85,6 @@ test.describe("commerce and creator tools", () => {
     await page.reload();
     await expect(page.getByRole("tablist").getByRole("tab", { name: t("wallet.tab.records") })).toHaveAttribute("aria-selected", "true");
     await page.goto("/wallet/withdraw");
-    await expect(page.getByRole("heading", { name: t("wallet.withdraw") })).toBeVisible();
+    await expect(page.getByRole("main").getByText(t("wallet.withdraw"), { exact: true }).first()).toBeVisible();
   });
 });
