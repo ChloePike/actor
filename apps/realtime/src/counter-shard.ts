@@ -2,15 +2,24 @@
  * CounterShard merges like/reply/repost/view deltas.
  * Each bump is a local SQLite write; every 5 s one D1 batch flushes the shard,
  * so even a viral post costs one D1 write per shard per interval.
+ * Keys are post ids, or "e:<episodeId>" (episodeCounterKey) for episodes, whose comment count is the replies field.
  */
 import type { RealtimeEnv } from "./env.ts";
 import { DurableObject } from "cloudflare:workers";
-import { createLogger } from "@app/core";
+import { createLogger, episodeCounterKey } from "@app/core";
 
 const FLUSH_MS = 5_000;
 const log = createLogger({ do: "CounterShard" });
 type Field = "likes" | "replies" | "reposts" | "views";
 const FIELDS: Field[] = ["likes", "replies", "reposts", "views"];
+const EPISODE = episodeCounterKey("");
+
+/** D1 statement for a key: posts by id, episodes by the id after the prefix */
+function target(key: string): { sql: string; id: string } {
+  return key.startsWith(EPISODE)
+    ? { sql: "SELECT likes, comments AS replies, 0 AS reposts, views FROM episodes WHERE id = ?", id: key.slice(EPISODE.length) }
+    : { sql: "SELECT likes, replies, reposts, views FROM posts WHERE id = ?", id: key };
+}
 
 export class CounterShard extends DurableObject<RealtimeEnv> {
   private sql: SqlStorage;
@@ -23,19 +32,17 @@ export class CounterShard extends DurableObject<RealtimeEnv> {
     });
   }
 
-  async bump(postId: string, field: Field, delta: number): Promise<void> {
+  async bump(key: string, field: Field, delta: number): Promise<void> {
     if (!FIELDS.includes(field)) return;
-    this.sql.exec(`INSERT INTO pending (post_id, ${field}) VALUES (?, ?) ON CONFLICT(post_id) DO UPDATE SET ${field} = ${field} + excluded.${field}`, postId, delta);
+    this.sql.exec(`INSERT INTO pending (post_id, ${field}) VALUES (?, ?) ON CONFLICT(post_id) DO UPDATE SET ${field} = ${field} + excluded.${field}`, key, delta);
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + FLUSH_MS);
   }
 
   /** Current count = value in D1 + pending delta */
-  async get(postId: string): Promise<Record<Field, number>> {
-    const base = await this.env.DB_CONTENT.withSession("first-unconstrained")
-      .prepare("SELECT likes, replies, reposts, views FROM posts WHERE id = ?")
-      .bind(postId)
-      .first<Record<Field, number>>();
-    const p = this.sql.exec("SELECT likes, replies, reposts, views FROM pending WHERE post_id = ?", postId).toArray()[0] as Record<Field, number> | undefined;
+  async get(key: string): Promise<Record<Field, number>> {
+    const t = target(key);
+    const base = await this.env.DB_CONTENT.withSession("first-unconstrained").prepare(t.sql).bind(t.id).first<Record<Field, number>>();
+    const p = this.sql.exec("SELECT likes, replies, reposts, views FROM pending WHERE post_id = ?", key).toArray()[0] as Record<Field, number> | undefined;
     const out = { likes: 0, replies: 0, reposts: 0, views: 0 };
     for (const f of FIELDS) out[f] = Math.max(0, (base?.[f] ?? 0) + (p?.[f] ?? 0));
     return out;
@@ -46,9 +53,11 @@ export class CounterShard extends DurableObject<RealtimeEnv> {
     if (!rows.length) return;
     const db = this.env.DB_CONTENT;
     const stmts = rows.map((r) =>
-      db
-        .prepare("UPDATE posts SET likes = MAX(likes + ?, 0), replies = MAX(replies + ?, 0), reposts = MAX(reposts + ?, 0), views = MAX(views + ?, 0) WHERE id = ?")
-        .bind(r.likes, r.replies, r.reposts, r.views, r.post_id),
+      r.post_id.startsWith(EPISODE)
+        ? db.prepare("UPDATE episodes SET likes = MAX(likes + ?, 0), comments = MAX(comments + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.views, r.post_id.slice(EPISODE.length))
+        : db
+            .prepare("UPDATE posts SET likes = MAX(likes + ?, 0), replies = MAX(replies + ?, 0), reposts = MAX(reposts + ?, 0), views = MAX(views + ?, 0) WHERE id = ?")
+            .bind(r.likes, r.replies, r.reposts, r.views, r.post_id),
     );
     try {
       await db.batch(stmts);

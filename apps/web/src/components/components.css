@@ -83,6 +83,9 @@
 .dcard__paused span { display: flex; align-items: center; justify-content: center; width: 72px; height: 72px; border-radius: 50%; background: rgba(0, 0, 0, 0.5); }
 .dcard__rail { position: absolute; right: 10px; bottom: 132px; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 18px; }
 .dact { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0; border: 0; background: none; color: #fff; font: inherit; font-size: 12px; line-height: 16px; cursor: pointer; }
+.dact--like[aria-pressed="true"] { color: var(--like); }
+/* Above the native controls of the watch player */
+.watch__rail { position: absolute; right: 10px; bottom: 72px; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 18px; }
 .dcard__info { position: absolute; left: 16px; right: 76px; bottom: 84px; z-index: 2; }
 .dcard__line { margin-top: 4px; font-size: 14px; line-height: 20px; }
 .dcard__bar { position: absolute; left: 12px; right: 12px; bottom: 24px; z-index: 2; display: flex; align-items: center; gap: 10px; height: 48px; padding: 0 14px; border: 0; border-radius: 14px; background: rgba(255, 255, 255, 0.14); color: #fff; font: inherit; text-align: start; cursor: pointer; }
@@ -91,6 +94,11 @@
 .dcard__chevron { display: flex; transform: rotate(180deg); }
 .dcard__progress { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; height: 3px; background: rgba(255, 255, 255, 0.2); }
 .dcard__progress > div { height: 100%; background: #fff; }
+.ep-comments { max-height: 55dvh; overflow-y: auto; }
+.ep-comment { display: flex; gap: 10px; padding: 10px 20px; }
+.ep-comment__head { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; }
+.ep-comments__composer { display: flex; gap: 8px; padding: 8px 12px 12px; }
+.ep-comments__error { padding: 0 20px 12px; color: var(--text-muted); font-size: 13px; }
 .ep-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; padding: 0 16px 8px; }
 .ep { position: relative; display: flex; align-items: center; justify-content: center; height: 44px; border-radius: 12px; background: var(--bg); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ep[aria-current] { background: var(--primary); color: var(--on-primary); }

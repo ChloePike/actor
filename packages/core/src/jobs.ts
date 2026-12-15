@@ -9,7 +9,8 @@ export type Job =
   | { type: "media.image"; key: string; ownerId: string }
   /** R2 objects of removed content: exact keys, and prefixes (HLS output) to list and delete */
   | { type: "media.delete"; keys: string[]; prefixes: string[] }
-  | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message"; id: string }
+  /** "episode" scans the episode's poster frame */
+  | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode"; id: string }
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }
   | { type: "character.comment"; characterId: string; postId: string }
   | { type: "character.autopost"; characterId: string; kind: "post" | "story" }
@@ -22,7 +23,9 @@ export type Job =
   | { type: "export.account"; accountId: string }
   | { type: "delete.account"; accountId: string }
   | { type: "payout.process"; payoutId: string }
-  | { type: "order.refund"; orderId: string };
+  | { type: "order.refund"; orderId: string }
+  /** Refund unlocks after a takedown: of one episode, or of the whole series when episodeIdx is null */
+  | { type: "drama.refund"; seriesId: string; episodeIdx: number | null };
 
 export type JobType = Job["type"];
 

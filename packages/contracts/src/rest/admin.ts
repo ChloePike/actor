@@ -62,8 +62,8 @@ export const SetGoldCheck = v.object({ verified: v.nullable(v.literal("gold")) }
 // ---------- Moderation ----------
 
 export type ReportSubject = "post" | "account" | "story" | "episode" | "message";
-/** Subjects that can be taken down and restored from the queue */
-export const ModeratedKind = v.picklist(["post", "story", "episode"]);
+/** Subjects staff can take down and restore. Series are never reported, so they are taken down by id. */
+export const ModeratedKind = v.picklist(["post", "story", "episode", "series"]);
 export type ModeratedKind = v.InferOutput<typeof ModeratedKind>;
 
 export interface ModerationTarget {

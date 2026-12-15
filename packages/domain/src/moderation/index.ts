@@ -124,19 +124,38 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
     await batch(db, removed ? [set, closeReports] : [set]);
     return;
   }
-  const e = await one<{ series_id: string }>(db, "SELECT series_id FROM episodes WHERE id = ?", id);
+  if (kind === "series") {
+    const s = await one(db, "SELECT 1 FROM series WHERE id = ?", id);
+    if (!s) throw new AppError("not_found");
+    // Series are created ongoing and nothing marks them completed yet, so restore returns to ongoing.
+    await run(db, `UPDATE series SET status = ?, updated_at = ? WHERE id = ? AND status ${removed ? "<> 'removed'" : "= 'removed'"}`, removed ? "removed" : "ongoing", ctx.now, id);
+    if (removed) await ctx.jobs.dispatch({ type: "drama.refund", seriesId: id, episodeIdx: null });
+    return;
+  }
+  const e = await one<{ series_id: string; idx: number }>(db, "SELECT series_id, idx FROM episodes WHERE id = ?", id);
   if (!e) throw new AppError("not_found");
-  // Restore follows the transcoder's rule: published once due, ready while scheduled, failed if never transcoded.
-  const set = removed
-    ? stmt(db, "UPDATE episodes SET status = 'removed' WHERE id = ?", id)
-    : stmt(
-        db,
-        "UPDATE episodes SET status = CASE WHEN hls_key IS NULL THEN 'failed' WHEN publish_at IS NULL OR publish_at <= ? THEN 'published' ELSE 'ready' END WHERE id = ? AND status = 'removed'",
-        ctx.now,
-        id,
-      );
-  const count = stmt(db, "UPDATE series SET episodes = (SELECT COUNT(*) FROM episodes WHERE series_id = ?1 AND status = 'published'), updated_at = ?2 WHERE id = ?1", e.series_id, ctx.now);
-  await batch(db, removed ? [set, count, closeReports] : [set, count]);
+  await batch(db, removed ? [removeEpisode(ctx, id), episodeCount(ctx, e.series_id), closeReports] : [restoreEpisode(ctx, id), episodeCount(ctx, e.series_id)]);
+  // Points spent on the episode go back to its buyers (spec: takedown refunds the original payer).
+  if (removed) await ctx.jobs.dispatch({ type: "drama.refund", seriesId: e.series_id, episodeIdx: e.idx });
+}
+
+function removeEpisode(ctx: Ctx, id: string): D1PreparedStatement {
+  return stmt(ctx.db.primary("content"), "UPDATE episodes SET status = 'removed' WHERE id = ?", id);
+}
+
+/** Restore follows the transcoder's rule: published once due, ready while scheduled, failed if never transcoded. */
+function restoreEpisode(ctx: Ctx, id: string): D1PreparedStatement {
+  const db = ctx.db.primary("content");
+  return stmt(
+    db,
+    "UPDATE episodes SET status = CASE WHEN hls_key IS NULL THEN 'failed' WHEN publish_at IS NULL OR publish_at <= ? THEN 'published' ELSE 'ready' END WHERE id = ? AND status = 'removed'",
+    ctx.now,
+    id,
+  );
+}
+
+function episodeCount(ctx: Ctx, seriesId: string): D1PreparedStatement {
+  return stmt(ctx.db.primary("content"), "UPDATE series SET episodes = (SELECT COUNT(*) FROM episodes WHERE series_id = ?1 AND status = 'published'), updated_at = ?2 WHERE id = ?1", seriesId, ctx.now);
 }
 
 /**
@@ -222,4 +241,43 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
     await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [`${stories.hlsPrefix(key)}/`] : [] });
   }
   await ctx.jobs.dispatch({ type: "notify", accountId: m.owner_id, kind: "media_blocked", actorId: "", subjectId: key });
+}
+
+/** Poster frame of a transcoded episode, in the private episodes bucket. null = nothing to scan, or already scanned. */
+export async function episodeScanSource(ctx: Ctx, episodeId: string): Promise<{ imageKey: string; ownerId: string } | null> {
+  const e = await one<{ poster_key: string | null; poster_moderation: string | null; owner_id: string }>(
+    ctx.db.get("content"),
+    "SELECT e.poster_key, e.poster_moderation, s.owner_id FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id = ?",
+    episodeId,
+  );
+  return e?.poster_key && !e.poster_moderation ? { imageKey: e.poster_key, ownerId: e.owner_id } : null;
+}
+
+export async function markEpisodeClean(ctx: Ctx, episodeId: string): Promise<void> {
+  await run(ctx.db.get("content"), "UPDATE episodes SET poster_moderation = 'ok' WHERE id = ?", episodeId);
+}
+
+/**
+ * Take down an episode whose poster was blocked. Unlike a blocked upload the objects are kept: the block is filed as a
+ * report so staff can restore a false positive from the queue. Buyers are refunded as for any episode takedown.
+ */
+export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: string[]): Promise<void> {
+  const db = ctx.db.primary("content");
+  const e = await one<{ series_id: string; idx: number; poster_key: string | null; owner_id: string }>(
+    db,
+    "SELECT e.series_id, e.idx, e.poster_key, s.owner_id FROM episodes e JOIN series s ON s.id = e.series_id WHERE e.id = ?",
+    episodeId,
+  );
+  if (!e) return;
+  await batch(db, [
+    stmt(db, "UPDATE episodes SET poster_moderation = 'blocked' WHERE id = ?", episodeId),
+    removeEpisode(ctx, episodeId),
+    episodeCount(ctx, e.series_id),
+    stmt(db, "INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, 'episode', ?, ?, ?)", newId(ctx.now), SYSTEM_REPORTER, episodeId, `ai: ${labels.join(", ")}`.slice(0, 500), ctx.now),
+  ]);
+  await logBlock(ctx, "media", e.poster_key ?? episodeId, e.owner_id, labels);
+  await ctx.jobs.dispatchMany([
+    { type: "drama.refund", seriesId: e.series_id, episodeIdx: e.idx },
+    { type: "notify", accountId: e.owner_id, kind: "media_blocked", actorId: "", subjectId: episodeId },
+  ]);
 }

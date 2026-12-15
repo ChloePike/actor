@@ -1,7 +1,7 @@
 import type { Job } from "@app/core";
 import { applyScan } from "@app/domain/posts";
 import { one } from "@app/db";
-import { blockingLabels, logBlock, markMediaClean, scanSource, takeDownMedia } from "@app/domain/moderation";
+import { blockingLabels, episodeScanSource, logBlock, markEpisodeClean, markMediaClean, scanSource, takeDownEpisode, takeDownMedia } from "@app/domain/moderation";
 import { workersAiImageModerator, workersAiModerator } from "../adapters/ai.ts";
 import { jobCtx } from "../ctx.ts";
 
@@ -14,10 +14,12 @@ const SCAN_SIZE = 768;
  */
 export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan" }>): Promise<void> {
   const ctx = jobCtx(env);
-  if (job.subject === "media") {
-    const src = await scanSource(ctx, job.id);
+  if (job.subject === "media" || job.subject === "episode") {
+    // Episode posters sit in the private episodes bucket next to the HLS output.
+    const episode = job.subject === "episode";
+    const src = episode ? await episodeScanSource(ctx, job.id) : await scanSource(ctx, job.id);
     if (!src) return;
-    const obj = await env.MEDIA.get(src.imageKey);
+    const obj = await (episode ? env.EPISODES : env.MEDIA).get(src.imageKey);
     if (!obj) return;
     // The Images binding decodes and resizes outside this Worker and returns base64, so no pixels are handled here.
     const small = await env.IMAGES.input(obj.body)
@@ -26,8 +28,8 @@ export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan"
     const dataUrl = `data:image/jpeg;base64,${await new Response(small.image({ encoding: "base64" })).text()}`;
     const mod = workersAiImageModerator(env, await ctx.config.get("ai.image_moderation_model", "@cf/meta/llama-4-scout-17b-16e-instruct"));
     const blocked = await blockingLabels(ctx, await mod.check({ kind: "image", content: dataUrl }));
-    if (blocked.length) await takeDownMedia(ctx, job.id, blocked);
-    else await markMediaClean(ctx, job.id);
+    if (episode) await (blocked.length ? takeDownEpisode(ctx, job.id, blocked) : markEpisodeClean(ctx, job.id));
+    else await (blocked.length ? takeDownMedia(ctx, job.id, blocked) : markMediaClean(ctx, job.id));
     return;
   }
   const mod = workersAiModerator(env, await ctx.config.get("ai.moderation_model", "@cf/meta/llama-guard-3-8b"));

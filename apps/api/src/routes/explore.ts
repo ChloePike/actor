@@ -1,4 +1,4 @@
-import { TopicTag } from "@app/contracts";
+import { TopicTag, type SeriesView } from "@app/contracts";
 import { AppError } from "@app/core";
 import type { Context } from "hono";
 import * as accounts from "@app/domain/accounts";
@@ -24,6 +24,8 @@ const AccountSearch = v.object({
   q: v.pipe(v.string(), v.maxLength(100)),
   kind: v.optional(v.picklist(["human", "character"])),
 });
+
+const SeriesSearch = v.object({ q: v.pipe(v.string(), v.maxLength(100)) });
 
 export const exploreRoutes = router()
   .get("/explore/characters", async (c) => {
@@ -54,6 +56,12 @@ export const exploreRoutes = router()
   })
   .get("/topics/:tag/posts", async (c) => c.json(await topics.latestPosts(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))
   .get("/topics/:tag/top", async (c) => c.json(await topics.topPosts(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))
+  .get("/search/series", async (c) => {
+    const { q } = query(c, SeriesSearch);
+    const items = await drama.search(c.get("ctx"), q, limitOf(c));
+    cacheFor(c, 30, true);
+    return c.json({ items } satisfies { items: SeriesView[] });
+  })
   .get("/search/accounts", async (c) => {
     const { q, kind } = query(c, AccountSearch);
     const items = await accounts.search(c.get("ctx"), q, kind, limitOf(c));

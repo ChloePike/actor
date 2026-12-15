@@ -7,7 +7,8 @@ import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
-import { EpisodeOverlay, EpisodePlayer, LoadFailed, NextUp, UnlockPanel } from "./Episode.tsx";
+import { CaughtUp, EpisodeOverlay, EpisodePlayer, LoadFailed, NextUp, UnlockPanel } from "./Episode.tsx";
+import { EpisodeComments, EpisodeLike, EpisodeTip } from "./EpisodeSocial.tsx";
 import { QueryView } from "./States.tsx";
 
 /** Dark full-height frame of the "For you" tab; the tabs float over the video as in the design. */
@@ -100,7 +101,7 @@ function FeedCard({ item, active, onSkip, onRefresh }: { item: DramaFeedItem; ac
         </>
       ) : null}
 
-      <FeedRail series={series} lead={lead} />
+      <FeedRail item={item} />
       <div className="dcard__info">
         <Link to={`/u/${lead.username}`}>
           <NameLine name={lead.displayName} verified={lead.verified} ai={lead.kind === "character"} />
@@ -133,6 +134,8 @@ function FeedCard({ item, active, onSkip, onRefresh }: { item: DramaFeedItem; ac
         <LoadFailed onRetry={onRefresh} />
       ) : ended && next ? (
         <NextUp idx={next} onPlay={() => navigate(`/s/${series.id}/e/${next}`)} onCancel={() => setEnded(false)} />
+      ) : ended ? (
+        <CaughtUp seriesId={series.id} />
       ) : null}
 
       {picker ? <EpisodePicker series={series} current={episode.idx} onClose={() => setPicker(false)} /> : null}
@@ -140,8 +143,9 @@ function FeedCard({ item, active, onSkip, onRefresh }: { item: DramaFeedItem; ac
   );
 }
 
-function FeedRail({ series, lead }: { series: SeriesView; lead: DramaFeedItem["lead"] }) {
+function FeedRail({ item }: { item: DramaFeedItem }) {
   const t = useT();
+  const { series, lead, episode } = item;
   const [following, setFollowing] = useState(series.following);
   const follow = useMutation({
     mutationFn: (on: boolean) => api(`/drama/series/${series.id}/follow`, { method: on ? "PUT" : "DELETE" }),
@@ -158,10 +162,13 @@ function FeedRail({ series, lead }: { series: SeriesView; lead: DramaFeedItem["l
       <Link to={`/u/${lead.username}`}>
         <Avatar src={lead.avatar} size={44} alt={lead.displayName} />
       </Link>
+      <EpisodeLike episode={episode} />
+      <EpisodeComments episode={episode} />
       <button type="button" className="dact" aria-pressed={following} onClick={() => follow.mutate(!following)}>
         <Icon name="bookmark" size={28} filled={following} />
         <span>{t(following ? "drama.unfollow" : "drama.follow")}</span>
       </button>
+      {item.tippable ? <EpisodeTip episode={episode} /> : null}
       <button type="button" className="dact" aria-label={t("post.share")} onClick={share}>
         <Icon name="share" size={28} />
       </button>
