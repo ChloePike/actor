@@ -1,5 +1,5 @@
 import { useT } from "@app/i18n/react";
-import { Button, Dialog, Icon, IconButton, MenuRow, Sheet } from "@app/ui";
+import { Button, Dialog, IconButton, MenuRow, Sheet } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -40,32 +40,22 @@ export function AccountActions({ accountId, username, muting, onChange }: { acco
   };
   return (
     <>
-      <IconButton icon="more" label={t("common.more")} onClick={() => setOpen("menu")} />
+      <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")} />
       {open === "menu"
         ? createPortal(
             <Sheet label={t("common.more")} onClose={close}>
-              <MenuRow onClick={act(() => shareLink(`/u/${username}`))}>
-                <span className="row"><Icon name="share" size={20} />{t("profile.share")}</span>
-              </MenuRow>
-              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/u/${username}`))}>
-                <span className="row"><Icon name="link" size={20} />{t("post.copyLink")}</span>
-              </MenuRow>
-              <MenuRow onClick={() => m.mutate({ kind: "mute", on: !muting })} description={muting ? undefined : t("profile.muteHint")}>
-                <span className="row"><Icon name="eye-off" size={20} />{t(muting ? "profile.unmute" : "profile.mute")}</span>
-              </MenuRow>
-              <MenuRow onClick={() => setOpen("block")}>
-                <span className="row"><Icon name="shield" size={20} />{t("profile.block")}</span>
-              </MenuRow>
-              <MenuRow onClick={() => setOpen("report")}>
-                <span className="row"><Icon name="help" size={20} />{t("report.action")}</span>
-              </MenuRow>
+              <MenuRow onClick={act(() => shareLink(`/u/${username}`))}>{t("profile.share")}</MenuRow>
+              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/u/${username}`))}>{t("post.copyLink")}</MenuRow>
+              <MenuRow onClick={() => m.mutate({ kind: "mute", on: !muting })}>{t(muting ? "profile.unmute" : "post.muteAuthor", { username })}</MenuRow>
+              <MenuRow onClick={() => setOpen("block")}>{t("post.blockAuthor", { username })}</MenuRow>
+              <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow>
             </Sheet>,
             document.body,
           )
         : null}
       {open === "block"
         ? createPortal(
-            <Dialog title={t("profile.block")} text={t("profile.blockConfirm")} onClose={close}>
+            <Dialog title={t("post.blockAuthor", { username })} text={t("profile.blockConfirm")} onClose={close}>
               <Button disabled={m.isPending} onClick={() => m.mutate({ kind: "block", on: true })}>{t("profile.block")}</Button>
               <Button variant="secondary" onClick={close}>{t("common.cancel")}</Button>
             </Dialog>,

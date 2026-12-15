@@ -3,8 +3,8 @@ import { LOCALES, type Locale, type MessageKey } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, Icon, MenuRow, Switch, TextField, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useRef, useState } from "react";
+import { useBlocker, useLocation, useNavigate } from "react-router";
 import { ImagePicker, SaveError } from "../components/Studio.tsx";
 import { Empty, ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
 import { isValidUsername, UsernameField } from "../components/UsernameField.tsx";
@@ -17,7 +17,7 @@ import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
 import { useSession } from "../lib/session.tsx";
 import { getTheme, setTheme, type Theme } from "../lib/theme.ts";
 import { useLocaleSwitch } from "../app/LocaleSwitch.tsx";
-import { PageHeader } from "../layout/AppShell.tsx";
+import { goBack, PageHeader } from "../layout/AppShell.tsx";
 
 const SECTIONS: Array<{ to: string; icon: IconName; label: MessageKey; hint?: MessageKey }> = [
   { to: "/settings/profile", icon: "edit", label: "profile.edit" },
@@ -250,15 +250,15 @@ export function AccountSettings() {
 }
 
 /** Board EditProfile: avatar, banner, name, username (limited changes), bio, location, link; NSFW account mark. */
+/** Board EditProfile: its own header (cancel, title, save), banner and avatar pickers over the pictures, switches. */
 export function ProfileSettings() {
   const t = useT();
   const { me } = useSession();
   const q = useApi<ProfileView>(["profile", me?.username], `/accounts/u/${me?.username}`, !!me?.username);
   return (
-    <>
-      <PageHeader back title={t("profile.edit")} />
-      <QueryView query={q} skeleton={<ListSkeleton rows={4} lines={2} avatar={0} />}>{(p) => (me ? <ProfileForm p={p} me={me} /> : null)}</QueryView>
-    </>
+    <QueryView query={q} skeleton={<><PageHeader back title={t("profile.edit")} /><ListSkeleton rows={4} lines={2} avatar={0} /></>}>
+      {(p) => (me ? <ProfileForm p={p} me={me} /> : null)}
+    </QueryView>
   );
 }
 
@@ -266,53 +266,91 @@ function ProfileForm({ p, me }: { p: ProfileView; me: MeView }) {
   const t = useT();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const [form, setForm] = useState({ displayName: p.displayName, bio: p.bio, location: p.location ?? "", link: p.link ?? "", nsfwAccount: p.nsfw });
+  const initial = { displayName: p.displayName, bio: p.bio, location: p.location ?? "", link: p.link ?? "", nsfwAccount: p.nsfw, isPrivate: p.isPrivate };
+  const [form, setForm] = useState(initial);
   const [username, setUsername] = useState(p.username);
   const [avatar, setAvatar] = useState<{ key: string; url: string } | null>(null);
   const [banner, setBanner] = useState<{ key: string; url: string } | null>(null);
   const set = (k: keyof typeof form) => (v: string | boolean) => setForm((f) => ({ ...f, [k]: v }));
   const linkValue = form.link.trim() && !/^https?:\/\//i.test(form.link.trim()) ? `https://${form.link.trim()}` : form.link.trim();
+  const saved = useRef(false);
   const save = useMutation({
     mutationFn: async () => {
       if (username !== p.username) await api(`/accounts/${me.id}/username`, { method: "PUT", body: { username } });
       await api(`/accounts/${me.id}/profile`, {
         method: "PATCH",
-        body: { displayName: form.displayName, bio: form.bio, location: form.location.trim() || null, link: linkValue || null, nsfwAccount: form.nsfwAccount, avatarKey: avatar?.key, bannerKey: banner?.key },
+        body: { displayName: form.displayName, bio: form.bio, location: form.location.trim() || null, link: linkValue || null, nsfwAccount: form.nsfwAccount, ...(form.isPrivate !== p.isPrivate ? { isPrivate: form.isPrivate } : {}), avatarKey: avatar?.key, bannerKey: banner?.key },
       });
     },
     onSuccess: async () => {
+      saved.current = true;
       await qc.invalidateQueries({ queryKey: ["me"] });
       await qc.invalidateQueries({ queryKey: ["profile"] });
-      navigate(`/u/${username}`, { replace: true });
+      void navigate(`/u/${username}`, { replace: true });
     },
   });
+  const dirty = username !== p.username || !!avatar || !!banner || (Object.keys(initial) as Array<keyof typeof initial>).some((k) => form[k] !== initial[k]);
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !saved.current && currentLocation.pathname !== nextLocation.pathname);
   const locked = !!me.usernameChangeableAt;
   const bannerUrl = banner?.url ?? p.banner;
+  const canSave = !save.isPending && !!form.displayName.trim() && (username === p.username || isValidUsername(username));
   return (
-    <form className="page-section stack" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-      <div className="profile__banner" style={{ borderRadius: 12, backgroundImage: bannerUrl ? `url("${bannerUrl}")` : undefined }} />
-      <div className="row" style={{ flexWrap: "wrap" }}>
-        <Avatar src={avatar?.url ?? p.avatar} size={74} alt={p.displayName} />
-        <ImagePicker label={t("character.changeAvatar")} onPicked={(key, url) => setAvatar({ key, url })} />
-        <ImagePicker label={t("character.changeBanner")} onPicked={(key, url) => setBanner({ key, url })} />
+    <form id="profile-form" onSubmit={(e) => { e.preventDefault(); if (canSave) save.mutate(); }}>
+      <div className="edit-head">
+        <button type="button" className="edit-head__cancel" onClick={() => goBack(navigate, `/u/${p.username}`)}>{t("common.cancel")}</button>
+        <h1 className="edit-head__title">{t("profile.edit")}</h1>
+        <Button size="sm" type="submit" disabled={!canSave}>{t(save.isPending ? "common.saving" : "common.save")}</Button>
       </div>
-      <TextField label={t("signup.displayName")} hint={`${form.displayName.length} / 50`} value={form.displayName} onChange={set("displayName")} />
-      {locked ? (
-        <MenuRow description={t("profile.usernameLocked", { date: shortDate(Date.parse(me.usernameChangeableAt!)) })}>@{p.username}</MenuRow>
-      ) : (
-        <>
-          <UsernameField value={username} onChange={setUsername} taken={save.error instanceof ApiError && save.error.code === "conflict"} />
-          {username !== p.username ? <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t("profile.usernameChangeHint")}</p> : null}
-        </>
-      )}
-      <TextField label={t("character.bio")} hint={`${form.bio.length} / 300`} value={form.bio} onChange={set("bio")} multiline />
-      <TextField label={t("profile.location")} hint={`${form.location.length} / 60`} value={form.location} onChange={set("location")} />
-      <TextField label={t("profile.link")} type="url" value={form.link} onChange={set("link")} />
-      <MenuRow description={t("settings.nsfwAccountHint")} trailing={<Switch checked={form.nsfwAccount} onChange={set("nsfwAccount")} label={t("settings.nsfwAccount")} />}>
-        {t("settings.nsfwAccount")}
-      </MenuRow>
-      <SaveError error={save.error} />
-      <Button type="submit" disabled={save.isPending || !form.displayName.trim() || (username !== p.username && !isValidUsername(username))}>{t("common.save")}</Button>
+      <fieldset className="edit-profile" disabled={save.isPending}>
+        <div className="edit-profile__banner" style={{ backgroundImage: bannerUrl ? `url("${bannerUrl}")` : undefined }}>
+          <ImagePicker overlay label={t("profile.changeBanner")} onPicked={(key, url) => setBanner({ key, url })} />
+        </div>
+        <div className="edit-profile__avatar-row">
+          <div className="edit-profile__avatar">
+            <Avatar src={avatar?.url ?? p.avatar} size={84} alt={p.displayName} />
+            <ImagePicker overlay label={t("profile.changeAvatar")} onPicked={(key, url) => setAvatar({ key, url })} />
+          </div>
+        </div>
+        <div className="edit-profile__field"><TextField label={t("profile.displayName")} hint={`${form.displayName.length} / 50`} value={form.displayName} onChange={set("displayName")} /></div>
+        <div className="edit-profile__field">
+          {locked ? (
+            <MenuRow description={t("profile.usernameLocked", { date: shortDate(Date.parse(me.usernameChangeableAt!)) })}>@{p.username}</MenuRow>
+          ) : (
+            <>
+              <UsernameField value={username} onChange={setUsername} taken={save.error instanceof ApiError && save.error.code === "conflict"} />
+              {username !== p.username ? <p className="muted" style={{ margin: "4px 0 0", fontSize: 13 }}>{t("profile.usernameChangeHint")}</p> : null}
+            </>
+          )}
+        </div>
+        <div className="edit-profile__field"><TextField label={t("character.bio")} hint={`${form.bio.length} / 300`} value={form.bio} onChange={set("bio")} multiline /></div>
+        <div className="edit-profile__field"><TextField label={t("profile.location")} placeholder={t("profile.unset")} value={form.location} onChange={set("location")} /></div>
+        <div className="edit-profile__field"><TextField label={t("profile.link")} type="url" placeholder={t("profile.unset")} value={form.link} onChange={set("link")} /></div>
+        <div className="edit-profile__field"><SaveError error={save.error instanceof ApiError && save.error.code === "conflict" ? null : save.error} /></div>
+        <div className="edit-profile__sep" />
+        <div className="toggle-row">
+          <span className="toggle-row__icon"><Icon name="lock" size={18} /></span>
+          <div className="grow">
+            <div className="toggle-row__title">{t("settings.private")}</div>
+            <div className="toggle-row__text">{t("settings.privateHint")}</div>
+          </div>
+          <Switch checked={form.isPrivate} onChange={set("isPrivate")} label={t("settings.private")} />
+        </div>
+        <div className="toggle-row">
+          <span className="toggle-row__icon"><Icon name="eye-off" size={18} /></span>
+          <div className="grow">
+            <div className="toggle-row__title">{t("settings.nsfwAccount")}</div>
+            <div className="toggle-row__text">{t("settings.nsfwAccountHint")}</div>
+          </div>
+          <Switch checked={form.nsfwAccount} onChange={set("nsfwAccount")} label={t("settings.nsfwAccount")} />
+        </div>
+        <div style={{ height: 24 }} />
+      </fieldset>
+      {blocker.state === "blocked" ? (
+        <Dialog title={t("profile.leaveTitle")} text={t("profile.leaveText")} onClose={() => blocker.reset()}>
+          <Button onClick={() => blocker.reset()}>{t("profile.leaveStay")}</Button>
+          <Button variant="secondary" onClick={() => blocker.proceed()}>{t("profile.leaveDiscard")}</Button>
+        </Dialog>
+      ) : null}
     </form>
   );
 }

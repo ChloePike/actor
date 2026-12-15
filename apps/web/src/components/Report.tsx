@@ -12,18 +12,21 @@ export function ReportSheet({ subject, id, onClose }: { subject: ReportSubject; 
   const [reason, setReason] = useState<ReportReason | null>(null);
   const send = useMutation({ mutationFn: (r: ReportReason) => api("/reports", { method: "POST", body: { subject, id, reason: r } }) });
   return createPortal(
-    <Sheet title={t(send.isSuccess ? "report.done" : "report.title")} onClose={onClose}>
+    <Sheet title={send.isSuccess ? t("report.done") : t(`report.title.${subject}`)} onClose={onClose}>
       {send.isSuccess ? (
         <div style={{ padding: "8px 20px 20px" }}>
           <Button block variant="secondary" onClick={onClose}>{t("common.close")}</Button>
         </div>
       ) : (
         <>
-          {REPORT_REASONS.map((r) => (
-            <MenuRow key={r} onClick={() => setReason(r)} trailing={reason === r ? <Icon name="sent" size={20} label={t("report.selected")} /> : null}>
-              {t(`report.reason.${r}`)}
-            </MenuRow>
-          ))}
+          <div role="radiogroup" aria-label={t(`report.title.${subject}`)}>
+            {REPORT_REASONS.map((r) => (
+              <button key={r} type="button" role="radio" aria-checked={reason === r} className="choice-row" onClick={() => setReason(r)}>
+                <span className="grow">{t(`report.reason.${r}`)}</span>
+                <span className={reason === r ? "radio radio--on" : "radio"} aria-hidden />
+              </button>
+            ))}
+          </div>
           <div className="stack" style={{ padding: "8px 20px 20px", gap: 8 }}>
             <Button block disabled={!reason || send.isPending} onClick={() => reason && send.mutate(reason)}>{t("report.submit")}</Button>
             {send.error ? <div role="alert" className="muted">{t(send.error instanceof ApiError ? send.error.messageKey : "common.error.title")}</div> : null}

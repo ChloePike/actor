@@ -1,10 +1,27 @@
 import type { AccountCard, Page, TopicView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { SearchField } from "@app/ui";
-import { useNavigate } from "react-router";
+import { Avatar, NameLine, SearchField } from "@app/ui";
+import { Link, useNavigate } from "react-router";
 import { useState } from "react";
+import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
-import { AccountCardRow, TopicRow } from "./Explore.tsx";
+import { FollowButton } from "./AccountRow.tsx";
+
+function RailAccount({ account }: { account: AccountCard }) {
+  const href = `/u/${account.username}`;
+  return (
+    <div className="rail-account">
+      <Link to={href}>
+        <Avatar src={account.avatar} size={40} alt={account.displayName} />
+      </Link>
+      <Link to={href} className="grow">
+        <NameLine name={account.displayName} verified={account.verified} ai={account.kind === "character"} />
+        <span className="rail-muted ellipsis">@{account.username}</span>
+      </Link>
+      {account.following !== null ? <FollowButton accountId={account.id} initial={account.following ? "following" : "none"} outline /> : null}
+    </div>
+  );
+}
 
 /** Desktop-only right column: search, suggested follows and trending topics. */
 export function RightRail() {
@@ -21,14 +38,24 @@ export function RightRail() {
         <SearchField placeholder={t("explore.search")} value={q} onChange={setQ} />
       </form>
       {people.length ? (
-        <section className="rail-card">
-          <div className="rail-card__title">{t("rail.suggested")}</div>
-          {people.map((a) => <AccountCardRow key={a.id} account={a} compact />)}
+        <section>
+          <h2 className="rail-title">{t("rail.suggested")}</h2>
+          {people.map((a) => <RailAccount key={a.id} account={a} />)}
+          <div className="rail-sep" aria-hidden />
         </section>
       ) : null}
-      <section className="rail-card">
-        <div className="rail-card__title">{t("rail.trending")}</div>
-        {topics.isPending ? null : items.length ? items.map((topic) => <TopicRow key={topic.tag} topic={topic} />) : <p className="muted" style={{ margin: 0 }}>{t("rail.trendingEmpty")}</p>}
+      <section>
+        <h2 className="rail-title" style={people.length ? { marginTop: 12 } : undefined}>{t("rail.trending")}</h2>
+        {topics.isPending ? null : items.length ? (
+          items.map((topic) => (
+            <Link key={topic.tag} to={`/t/${encodeURIComponent(topic.tag)}`} className="rail-topic">
+              <span className="ellipsis" dir="auto">#{topic.tag}</span>
+              <span className="rail-muted">{t("explore.topicPosts", { n: compactNumber(topic.posts) })}</span>
+            </Link>
+          ))
+        ) : (
+          <p className="rail-muted" style={{ margin: 0 }}>{t("rail.trendingEmpty")}</p>
+        )}
       </section>
     </div>
   );

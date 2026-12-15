@@ -1,4 +1,4 @@
-import { ChangeUsername, ProfilePatch, Username, type AccountCard, type FollowState, type MeView, type ProfileView } from "@app/contracts";
+import { ChangeUsername, ProfilePatch, Username, type AccountCard, type FollowState, type MeView, type Page, type ProfileView } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as characters from "@app/domain/characters";
@@ -140,12 +140,12 @@ export const accountRoutes = router()
     const id = await commerce.tip(ctx, me.id, to, input.points, null, input.note ?? null, c.req.header("idempotency-key") ?? `${me.id}:${ctx.now}`);
     return c.json({ id }, 201);
   })
-  .get("/u/:username/:dir{followers|following}", async (c) => {
+  .get("/u/:username/:dir{followers|following|known}", async (c) => {
     const ctx = c.get("ctx");
     const a = await resolve(ctx, c.req.param("username"));
-    const page = await graph.list(ctx, a.id, c.req.param("dir") as "followers" | "following", c.req.query("cursor"), limitOf(c));
-    const s = await accounts.summaries(ctx, page.items);
-    return c.json({ items: page.items.map((id) => s.get(id)).filter(Boolean), next: page.next });
+    const q = c.req.query("q")?.trim().slice(0, 50) || undefined;
+    const page = await graph.list(ctx, a.id, c.req.param("dir") as "followers" | "following" | "known", c.req.query("cursor"), limitOf(c), q);
+    return c.json({ items: await accounts.cards(ctx, page.items), next: page.next } satisfies Page<AccountCard>);
   })
   .put("/:id/follow", async (c) => {
     await moderation.checkRate(c.get("ctx"), viewerOf(c).id, "follow");

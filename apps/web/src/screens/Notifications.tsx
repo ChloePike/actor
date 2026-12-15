@@ -1,13 +1,13 @@
 import type { EpisodeCommentTarget, ExportDownloadView, NotificationView, TipTarget } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Tabs } from "@app/ui";
+import { Avatar, Icon, IconButton, Tabs } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
 import { api, ApiError } from "../lib/api.ts";
-import { relativeTime } from "../lib/format.ts";
+import { shortAge } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
@@ -52,6 +52,21 @@ function target(i: NotificationView, username: string | null | undefined): strin
   return `/p/${i.subjectId}`;
 }
 
+/** Notices without an actor show an icon in the avatar's place. */
+function noticeIcon(kind: string): "gift" | "character" | "bell" {
+  if (kind === "tip") return "gift";
+  if (kind === "post_flagged" || kind === "agency_invite" || kind.startsWith("character_")) return "character";
+  return "bell";
+}
+
+const NAME = "\u0000";
+
+/** The sentence with the actor's name in bold: the name goes in as a marker, so no translation needs markup. */
+function Sentence({ text, name }: { text: string; name: string }) {
+  const parts = text.split(NAME);
+  return <span className="notice__text">{parts.map((p, n) => (n === 0 ? p : <span key={n}><b>{name}</b>{p}</span>))}</span>;
+}
+
 export default function Notifications() {
   const t = useT();
   const { me } = useSession();
@@ -75,7 +90,7 @@ export default function Notifications() {
   const openError = openComment.error ?? openTip.error;
   return (
     <>
-      <PageHeader title={t("notifications.title")}>
+      <PageHeader title={t("notifications.title")} trailing={<IconButton icon="more" label={t("notifications.settings")} variant="plain" onClick={() => void navigate("/settings/notifications")} />}>
         <Tabs items={TABS.map((x) => t(x.label))} active={tab} onChange={setTab} />
       </PageHeader>
       {download.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(download.error instanceof ApiError && download.error.code === "export_expired" ? download.error.messageKey : "notifications.exportFailed")}</div> : null}
@@ -87,16 +102,18 @@ export default function Notifications() {
             .map((i) => {
               const body = (
                 <>
-                  <Avatar src={i.actor?.avatar} size={40} alt={i.actor?.displayName} />
-                  <span className="grow">{t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor?.displayName ?? "" })}</span>
-                  <span className="muted" style={{ fontSize: 13 }}>{relativeTime(i.createdAt)}</span>
+                  <span className={i.read ? "notice__dot" : "notice__dot notice__dot--on"} aria-label={i.read ? undefined : t("notifications.unread")} />
+                  {i.actor ? <Avatar src={i.actor.avatar} size={40} alt={i.actor.displayName} /> : <span className="notice__icon"><Icon name={noticeIcon(i.kind)} size={20} /></span>}
+                  <span className="grow">
+                    <Sentence text={t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor ? NAME : "" })} name={i.actor?.displayName ?? ""} />
+                    <span className="notice__time">{shortAge(i.createdAt)}</span>
+                  </span>
                 </>
               );
-              const style = { fontWeight: i.read ? 400 : 600 };
               // Exports sit in a private bucket: the row asks for a fresh signed link instead of linking to a page
               if (i.kind === "export_ready") {
                 return (
-                  <button key={i.id} type="button" className="list-row" style={{ ...style, width: "100%", textAlign: "start" }} disabled={download.isPending} onClick={() => download.mutate(i.subjectId)}>
+                  <button key={i.id} type="button" className="notice" disabled={download.isPending} onClick={() => download.mutate(i.subjectId)}>
                     {body}
                   </button>
                 );
@@ -104,12 +121,12 @@ export default function Notifications() {
               if (EPISODE_COMMENT_KINDS.has(i.kind) || i.kind === "tip") {
                 const open = i.kind === "tip" ? openTip : openComment;
                 return (
-                  <button key={i.id} type="button" className="list-row" style={{ ...style, width: "100%", textAlign: "start" }} disabled={open.isPending} onClick={() => open.mutate(i.subjectId)}>
+                  <button key={i.id} type="button" className="notice" disabled={open.isPending} onClick={() => open.mutate(i.subjectId)}>
                     {body}
                   </button>
                 );
               }
-              return <Link key={i.id} to={target(i, me?.username)} className="list-row" style={style}>{body}</Link>;
+              return <Link key={i.id} to={target(i, me?.username)} className="notice">{body}</Link>;
             })
         }
       </QueryView>

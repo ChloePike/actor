@@ -3,12 +3,14 @@ import { Icon } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { api } from "../lib/api.ts";
+import { compactNumber } from "../lib/format.ts";
 
 /**
  * Like button of posts, replies and episode comments: PUT/DELETE on `path`, optimistic, rolled back on failure.
  * Counts are merged by CounterShard on the server, so the local count is only ever adjusted, never refetched.
  */
-export function LikeButton({ path, liked: initialLiked, count: initialCount, size = 20 }: { path: string; liked: boolean; count: number; size?: number }) {
+/** showZero: post cards show "0" like the boards; other lists hide an empty count */
+export function LikeButton({ path, liked: initialLiked, count: initialCount, size = 20, showZero }: { path: string; liked: boolean; count: number; size?: number; showZero?: boolean }) {
   const t = useT();
   const [liked, setLiked] = useState(initialLiked);
   const [count, setCount] = useState(initialCount);
@@ -26,7 +28,7 @@ export function LikeButton({ path, liked: initialLiked, count: initialCount, siz
   return (
     <button type="button" className="post__action post__action--like" aria-label={t(liked ? "post.unlike" : "post.like")} aria-pressed={liked} onClick={() => like.mutate(!liked)}>
       <Icon name="heart" size={size} filled={liked} />
-      {count ? <span>{count.toLocaleString()}</span> : null}
+      {count || showZero ? <span>{compactNumber(Math.max(0, count))}</span> : null}
     </button>
   );
 }

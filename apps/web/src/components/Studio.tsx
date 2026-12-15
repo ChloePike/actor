@@ -150,7 +150,8 @@ export function SaveError({ error }: { error: unknown }) {
 }
 
 /** Uploads an image (avatar, banner, series cover) and hands back its key and a local preview URL. */
-export function ImagePicker({ label, onPicked }: { label: string; onPicked: (key: string, url: string) => void }) {
+/** overlay: a round icon button laid over the picture it replaces (edit profile banner and avatar) */
+export function ImagePicker({ label, onPicked, overlay }: { label: string; onPicked: (key: string, url: string) => void; overlay?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -169,7 +170,11 @@ export function ImagePicker({ label, onPicked }: { label: string; onPicked: (key
   };
   return (
     <>
-      <Button size="sm" variant="secondary" disabled={busy} onClick={() => input.current?.click()}>{label}</Button>
+      {overlay ? (
+        <button type="button" className="pick-overlay" aria-label={label} disabled={busy} onClick={() => input.current?.click()}><Icon name="images" size={20} /></button>
+      ) : (
+        <Button size="sm" variant="secondary" disabled={busy} onClick={() => input.current?.click()}>{label}</Button>
+      )}
       <input ref={input} type="file" accept="image/*" hidden onChange={(e) => e.target.files?.[0] && void pick(e.target.files[0])} />
       <SaveError error={error} />
     </>

@@ -3,14 +3,18 @@ import { Button, EmptyState, Skeleton, type IconName } from "@app/ui";
 import type { MessageKey } from "@app/i18n";
 import { ApiError } from "../lib/api.ts";
 
-/** Standard error view: localized from the API error code. */
+/** Standard error view: localized from the API error code. A missing item gets no "check your network" retry. */
 export function ErrorView({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const t = useT();
-  const title = error instanceof ApiError ? t(error.messageKey) : t("common.error.title");
+  const title = error instanceof ApiError && error.status < 500 ? t(error.messageKey) : t("common.loadFailed.title");
+  const gone = error instanceof ApiError && error.status === 404;
+  // Boards HomeError, PostDeleted: centred in the column, no icon
   return (
-    <EmptyState icon="failed" title={title} text={t("common.error.text")}>
-      {onRetry ? <Button variant="secondary" onClick={onRetry}>{t("common.retry")}</Button> : null}
-    </EmptyState>
+    <div className="state-fill">
+      <EmptyState title={title} text={gone ? undefined : t("common.loadFailed.text")}>
+        {onRetry && !gone ? <Button variant="secondary" onClick={onRetry}>{t("common.retry")}</Button> : null}
+      </EmptyState>
+    </div>
   );
 }
 
@@ -44,8 +48,10 @@ export function ListSkeleton({ rows = 6, lines, avatar }: { rows?: number; lines
 }
 
 /** Wraps a query result into loading / error / empty / content states. */
-export function QueryView<T>({ query, skeleton, empty, children }: { query: { data?: T; isPending: boolean; error: unknown; refetch: () => unknown }; skeleton: React.ReactNode; empty?: (data: T) => React.ReactNode | null; children: (data: T) => React.ReactNode }) {
+/** notFound: shown instead of the generic error when the thing is gone (404) */
+export function QueryView<T>({ query, skeleton, empty, notFound, children }: { query: { data?: T; isPending: boolean; error: unknown; refetch: () => unknown }; skeleton: React.ReactNode; empty?: (data: T) => React.ReactNode | null; notFound?: React.ReactNode; children: (data: T) => React.ReactNode }) {
   if (query.isPending) return <>{skeleton}</>;
+  if (notFound && query.error instanceof ApiError && query.error.status === 404) return <div className="state-fill">{notFound}</div>;
   if (query.error || query.data === undefined) return <ErrorView error={query.error} onRetry={() => void query.refetch()} />;
   return <>{empty?.(query.data) ?? children(query.data)}</>;
 }
