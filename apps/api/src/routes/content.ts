@@ -128,6 +128,7 @@ export const contentRoutes = router()
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreateReport);
     if (input.subject === "message" && !parseMessageReportId(input.id)) throw new AppError("bad_request");
+    if (input.subject === "group" && !input.id.startsWith("grp-")) throw new AppError("bad_request");
     await moderation.report(c.get("ctx"), me.id, input.subject, input.id, input.reason);
     return c.body(null, 204);
   })

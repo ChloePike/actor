@@ -203,12 +203,13 @@ export const meRoutes = router()
     if (accountId !== me.id && !(await accounts.canConfigure(c.get("ctx"), me.id, accountId))) throw new AppError("forbidden");
     return c.json(await chat.privacy(c.get("ctx"), accountId) satisfies MessagingPrivacy);
   })
-  // Who can message me and online status; the UserHub keeps a copy of the online setting for presence reads.
+  // Who can message me, online status and read receipts; the UserHub keeps a copy of the last two for presence and receipts.
   .put("/messaging-privacy", async (c) => {
     const me = viewerOf(c);
     const accountId = c.req.query("account") ?? me.id;
     const next = await chat.setPrivacy(c.get("ctx"), me.id, accountId, await body(c, MessagingPrivacyPatch));
-    await c.env.USER_HUB.getByName(accountId).setShowOnline(next.showOnline);
+    const hub = c.env.USER_HUB.getByName(accountId);
+    await Promise.all([hub.setShowOnline(next.showOnline), hub.setReadReceipts(next.readReceipts)]);
     return c.json(next satisfies MessagingPrivacy);
   })
   .get("/characters", async (c) => c.json({ items: await characters.studio(c.get("ctx"), viewerOf(c).id) }))

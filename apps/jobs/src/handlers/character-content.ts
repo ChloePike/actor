@@ -2,6 +2,7 @@ import { MediaKind } from "@app/contracts/realtime";
 import { AppError, type Job } from "@app/core";
 import { one } from "@app/db";
 import * as characters from "@app/domain/characters";
+import * as chat from "@app/domain/chat";
 import * as commerce from "@app/domain/commerce";
 import * as stories from "@app/domain/stories";
 import { config, fillLines, localDay, localHour, parseReply, readOwnTexts, splitBubbles } from "@app/harness";
@@ -143,15 +144,24 @@ type Ctx = ReturnType<typeof jobCtx>;
 
 /** Pays for and starts a short video of the Character; the character.video job delivers it when it is ready. */
 async function startVideo(env: Env, ctx: Ctx, look: Look, t: { userId: string; conversationId: string }, scene: string, idem: string, cap: number): Promise<void> {
+  const v = await renderVideo(env, ctx, look, scene, idem, cap);
+  if (v) await ctx.jobs.dispatch({ type: "character.video", characterId: look.characterId, userId: t.userId, conversationId: t.conversationId, ...v, attempt: 0 }, { delaySeconds: 30 });
+}
+
+/**
+ * Starts a short video of the Character at the provider, paid by its owner: only within the daily video cap and with
+ * the points (`character.generation_points.video`). Null when it cannot be made; the caller polls with character.video.
+ */
+export async function renderVideo(env: Env, ctx: Ctx, look: Look, scene: string, idem: string, cap: number): Promise<{ videoId: string; points: number; frameKey: string } | null> {
   const points = (await generationPoints(ctx)).video;
-  if ((await commerce.balance(ctx, look.ownerId)).balance < points) return;
-  if (!(await characters.mayAct(ctx, look.characterId, "video", cap, look.timeZone))) return;
+  if ((await commerce.balance(ctx, look.ownerId)).balance < points) return null;
+  if (!(await characters.mayAct(ctx, look.characterId, "video", cap, look.timeZone))) return null;
   // Providers do not all return a thumbnail to scan, so the video starts from a picture that already passed the scan:
   // the first reference picture (scanned on upload) or a generated one.
   const frameKey = look.refImages[0] ?? (await generateImage(env, ctx, look, scene, { idemKey: `frame:${idem}`, size: "720x1280" }))?.key;
-  if (!frameKey) return;
+  if (!frameKey) return null;
   const key = `video:${idem}`;
-  if (!(await charge(ctx, look, points, key))) return;
+  if (!(await charge(ctx, look, points, key))) return null;
   const opts = { seconds: 5, resolution: "720p", ...(await ctx.config.get<Partial<{ seconds: number; resolution: string }>>("character.video", {})) };
   try {
     const media = await mediaFor(env, ctx.config, look.characterId);
@@ -162,10 +172,7 @@ async function startVideo(env: Env, ctx: Ctx, look: Look, t: { userId: string; c
       firstFrame: ctx.media.publicUrl(frameKey),
       idempotencyKey: key,
     });
-    await ctx.jobs.dispatch(
-      { type: "character.video", characterId: look.characterId, userId: t.userId, conversationId: t.conversationId, videoId: v.id, points, attempt: 0, frameKey },
-      { delaySeconds: 30 },
-    );
+    return { videoId: v.id, points, frameKey };
   } catch (e) {
     await refund(ctx, look.ownerId, look.characterId, points, key);
     throw e;
@@ -180,14 +187,19 @@ const MAX_POLLS = 12;
 const pollDelay = (attempt: number) => Math.min(300, 20 * 2 ** attempt);
 
 /**
- * A video for an initiated message: polled until the provider is done, copied to R2 at once (its link lasts minutes),
- * its thumbnail scanned like any image (or, without one, its scanned first frame stands in), then sent in the chat. Failure, timeout or a blocked result refund the points.
+ * A video for an initiated message or a fan's asset request: polled until the provider is done, copied to R2 at once
+ * (its link lasts minutes), its thumbnail scanned like any image (or, without one, its scanned first frame stands in),
+ * then sent in the chat; an asked-for video joins the Character's library and the fan is charged then. Failure,
+ * timeout or a blocked result refund the owner's points (and the fan pays nothing).
  */
 export async function video(env: Env, job: Extract<Job, { type: "character.video" }>): Promise<void> {
   const ctx = jobCtx(env);
   const p = await persona(env, job.characterId);
   const owner = p?.owner_id ?? (await one<{ owner_id: string }>(env.DB_CORE, "SELECT owner_id FROM accounts WHERE id = ?", job.characterId))?.owner_id;
-  const giveUp = () => (owner ? refund(ctx, owner, job.characterId, job.points, `video:${job.videoId}`) : Promise.resolve());
+  const giveUp = async () => {
+    if (owner) await refund(ctx, owner, job.characterId, job.points, `video:${job.videoId}`);
+    if (job.generationId) await chat.settleAssetGeneration(ctx, job.generationId, null);
+  };
   const media = await mediaFor(env, ctx.config, job.characterId);
   const v = await media.video(job.videoId);
   if (v.status === "queued" || v.status === "in_progress") {
@@ -208,8 +220,16 @@ export async function video(env: Env, job: Extract<Job, { type: "character.video
   const frame = !info && job.frameKey ? await one<{ width: number; height: number }>(env.DB_CONTENT, "SELECT width, height FROM media WHERE key = ?", job.frameKey) : null;
   const size = info && "width" in info ? { width: info.width, height: info.height } : frame ? { width: frame.width, height: frame.height } : { width: 0, height: 0 };
   const seconds = (await ctx.config.get<Partial<{ seconds: number }>>("character.video", {})).seconds ?? 5;
-  const key = await storeMedia(env, ctx, job.characterId, bytes, "video", file.contentType || "video/mp4", { ...size, durationMs: seconds * 1000 });
-  await env.CONVERSATION.getByName(job.conversationId).postAsCharacter(job.characterId, "", [
-    { key, kind: MediaKind.VIDEO, ...size, durationMs: seconds * 1000, nsfw: !!p.nsfw, placeholder: "" },
-  ]);
+  const durationMs = seconds * 1000;
+  const key = await storeMedia(env, ctx, job.characterId, bytes, "video", file.contentType || "video/mp4", { ...size, durationMs });
+  const convo = env.CONVERSATION.getByName(job.conversationId);
+  if (!job.generationId) {
+    await convo.postAsCharacter(job.characterId, "", [{ key, kind: MediaKind.VIDEO, ...size, durationMs, nsfw: !!p.nsfw, placeholder: "" }]);
+    return;
+  }
+  const g = await one<{ hint: string }>(env.DB_CORE, "SELECT hint FROM chat_asset_generations WHERE id = ?", job.generationId);
+  const asset = await chat.addGeneratedAsset(ctx, job.characterId, { key, kind: "video", ...size, durationMs }, g?.hint ?? "");
+  const r = await convo.postAsCharacter(job.characterId, "", [{ key, kind: MediaKind.VIDEO, ...size, durationMs, nsfw: !!p.nsfw, placeholder: "" }], { asset: true });
+  // The owner paid for a video that is now in the library; only the fan's charge depends on the send.
+  await chat.settleAssetGeneration(ctx, job.generationId, "error" in r ? null : { assetId: asset.id });
 }

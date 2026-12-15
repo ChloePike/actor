@@ -169,6 +169,7 @@ span.story-ov__option { cursor: default; }
 .chat__line[data-mine] .chat__msg { align-self: flex-end; }
 .chat__line[data-mine] { align-items: flex-end; }
 .chat__sender { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); }
+.chat__forwarded { display: flex; align-items: center; gap: 4px; margin-bottom: 2px; font-size: 12px; opacity: 0.7; }
 .chat__system { align-self: center; max-width: 80%; padding: 4px 0; font-size: 12px; color: var(--text-muted); text-align: center; }
 .chat__status { font-size: 12px; }
 .chat__announcement { padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 13px; white-space: pre-wrap; }
@@ -268,3 +269,4 @@ span.story-ov__option { cursor: default; }
 .ai-library { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; }
 .ai-library__item { position: relative; aspect-ratio: 1 / 1; padding: 0; border: 0; background: var(--placeholder); cursor: pointer; overflow: hidden; }
 .ai-library__item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.forward__list { max-height: 50dvh; overflow-y: auto; }

@@ -48,7 +48,7 @@ export function PrivacySettings() {
   );
 }
 
-/** Who can message me (strangers land in message requests under "everyone") and whether others see me online. */
+/** Who can message me (strangers land in message requests under "everyone"), whether others see me online and my read receipts. */
 function MessagingPrivacyRows() {
   const t = useT();
   const qc = useQueryClient();
@@ -66,6 +66,9 @@ function MessagingPrivacyRows() {
       </MenuRow>
       <MenuRow description={t("privacy.online.hint")} trailing={<Switch checked={p?.showOnline ?? true} disabled={!p || save.isPending} onChange={(v) => save.mutate({ showOnline: v })} label={t("privacy.online.title")} />}>
         <span className="row"><Icon name="eye-off" size={20} />{t("privacy.online.title")}</span>
+      </MenuRow>
+      <MenuRow description={t("privacy.receipts.hint")} trailing={<Switch checked={p?.readReceipts ?? true} disabled={!p || save.isPending} onChange={(v) => save.mutate({ readReceipts: v })} label={t("privacy.receipts.title")} />}>
+        <span className="row"><Icon name="read" size={20} />{t("privacy.receipts.title")}</span>
       </MenuRow>
       {picking ? (
         <Sheet title={t("privacy.dm.title")} onClose={() => setPicking(false)}>

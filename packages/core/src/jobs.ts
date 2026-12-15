@@ -32,10 +32,11 @@ export type Job =
   | { type: "character.initiate"; characterId: string }
   /** A video for an initiated message, polled until the provider is done; attempt counts the polls, points were charged */
   /** frameKey: the scanned picture the video starts from (absent on jobs queued before it existed) */
-  | { type: "character.video"; characterId: string; userId: string; conversationId: string; videoId: string; points: number; attempt: number; frameKey?: string }
+  /** generationId: the video answers a fan's asset request (chat_asset_generations) */
+  | { type: "character.video"; characterId: string; userId: string; conversationId: string; videoId: string; points: number; attempt: number; frameKey?: string; generationId?: string }
   /** Pictures generated from the composer (domain/creation); the requester paid at the start */
   | { type: "creation.image"; id: string }
-  /** A new photo of a Character for a fan's asset request that nothing in its library fit (chat.startAssetGeneration) */
+  /** A new photo or video of a Character for a fan's asset request that nothing in its library fit (chat.startAssetGeneration) */
   | { type: "chat.asset_generate"; id: string }
   /** Check on someone who talked about harming themselves (packages/harness safety/checkin.ts) */
   | { type: "character.checkin"; characterId: string; userId: string; conversationId: string }

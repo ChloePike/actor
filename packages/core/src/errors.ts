@@ -22,6 +22,8 @@ export type ErrorCode =
   | "group_full"
   | "unsend_expired"
   | "asset_none"
+  | "not_forwardable"
+  | "group_removed"
   | "username_change_too_soon"
   | "last_sign_in_method"
   | "identity_in_use"
@@ -59,6 +61,8 @@ const STATUS: Record<ErrorCode, number> = {
   group_full: 409,
   unsend_expired: 410,
   asset_none: 404,
+  not_forwardable: 422,
+  group_removed: 403,
   username_change_too_soon: 409,
   last_sign_in_method: 409,
   identity_in_use: 409,

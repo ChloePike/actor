@@ -209,7 +209,15 @@ export class UserHub extends DurableObject<RealtimeEnv> {
         }
         case "markRead": {
           const as = this.actor(att, f.body.value.asAccountId);
-          if (as) await own(this.ctx).Conversation.getByName(f.body.value.conversationId).markRead(as, Number(f.body.value.upToSeq));
+          // A Character read as (takeover) always shares its reads; Characters have no receipts setting.
+          if (as) await own(this.ctx).Conversation.getByName(f.body.value.conversationId).markRead(as, Number(f.body.value.upToSeq), as !== att.accountId || this.setting("no_receipts") !== 1);
+          return;
+        }
+        case "react": {
+          const r = f.body.value;
+          const as = this.actor(att, r.asAccountId);
+          const refused = as ? await own(this.ctx).Conversation.getByName(r.conversationId).react(as, r.messageId, r.emoji) : "forbidden";
+          if (refused) ws.send(frame({ case: "error", value: { code: refused === "bad_request" ? ErrorCode.BAD_FRAME : refused === "forbidden" ? ErrorCode.FORBIDDEN : ErrorCode.NOT_FOUND, message: refused } }, ack));
           return;
         }
         case "typing": {
@@ -295,6 +303,11 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     this.setSetting("hide_online", show ? 0 : 1);
   }
 
+  /** Copy of accounts.read_receipts, pushed by the API when the account changes it */
+  setReadReceipts(on: boolean): void {
+    this.setSetting("no_receipts", on ? 0 : 1);
+  }
+
   override async webSocketError(ws: WebSocket): Promise<void> {
     ws.close(1011, "error");
   }
@@ -319,6 +332,11 @@ export class UserHub extends DurableObject<RealtimeEnv> {
   /** Forward a frame to every live socket (messages, receipts, typing) */
   deliver(bytes: Uint8Array): void {
     this.broadcast(bytes);
+  }
+
+  /** Another member's read receipt; an account that turned receipts off does not see others' either */
+  receipt(bytes: Uint8Array): void {
+    if (this.setting("no_receipts") !== 1) this.broadcast(bytes);
   }
 
   /** The notify job already filters by accounts.notify_off; this catches jobs queued before a change. */
