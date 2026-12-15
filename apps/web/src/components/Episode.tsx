@@ -18,6 +18,11 @@ export function reportWatched(seriesId: string, episode: number): void {
   if (isSignedIn()) api(`/drama/series/${seriesId}/watched`, { method: "POST", body: { episode } }).catch(() => {});
 }
 
+/** The first play of an episode in a player: counted against plays to the end for the studio's completion rate */
+function reportStarted(episodeId: string): void {
+  if (isSignedIn()) api(`/drama/episodes/${episodeId}/started`, { method: "POST" }).catch(() => {});
+}
+
 /** The player asks for a fresh URL before its short-lived token runs out; null once the viewer lost access */
 function renewPlayback(episodeId: string): Promise<string | null> {
   return api<EpisodePlayback>(`/drama/episodes/${episodeId}/playback`).then((r) => r.hls, () => null);
@@ -39,6 +44,7 @@ export function EpisodePlayer({ episodeId, src, poster, controls, autoPlay, paus
   const ref = useRef<HTMLVideoElement>(null);
   const latest = useRef({ paused, onPausedChange });
   latest.current = { paused, onPausedChange };
+  const started = useRef<string | null>(null);
   useHls(ref, src, onError, () => renewPlayback(episodeId));
   // Starts playback once media is ready; browsers may refuse it until the user interacts, which shows as paused.
   const resume = () => {
@@ -61,6 +67,11 @@ export function EpisodePlayer({ episodeId, src, poster, controls, autoPlay, paus
       autoPlay={autoPlay}
       playsInline
       onCanPlay={resume}
+      onPlaying={() => {
+        if (started.current === episodeId) return;
+        started.current = episodeId;
+        reportStarted(episodeId);
+      }}
       onEnded={onEnded}
       onTimeUpdate={(e) => onProgress?.(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration : 0)}
     />

@@ -1451,7 +1451,6 @@
   "studio.analytics.heading": "Analytics",
   "studio.analytics.views": "Views",
   "studio.analytics.followers": "Followers",
-  "studio.analytics.unlocks": "Unlocks",
   "studio.analytics.ep": "Ep {n}",
   "post.quoteUnavailable": "This post is unavailable",
   "post.quoteLabel": "Quoted post by {name}",
@@ -2856,5 +2855,12 @@
   "drama.gone.title": "This series is unavailable",
   "drama.gone.text": "The creator may have taken it down. Points for episodes you unlocked go back to you.",
   "drama.gone.back": "Back to the theater",
-  "report.title.series": "Report this series"
+  "report.title.series": "Report this series",
+  "studio.analytics.period.7d": "7 days",
+  "studio.analytics.period.30d": "30 days",
+  "studio.analytics.period.all": "All time",
+  "studio.analytics.change": "{n}%",
+  "studio.analytics.completion": "Finished an episode",
+  "studio.analytics.completionChange.week": "{n}% vs last week",
+  "studio.analytics.completionChange.month": "{n}% vs last month"
 }

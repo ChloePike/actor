@@ -282,11 +282,17 @@ export async function follow(ctx: Ctx, accountId: string, seriesId: string, on: 
   const db = ctx.db.get("content");
   if (on) {
     const [r] = await batch(db, [stmt(db, "INSERT OR IGNORE INTO series_follows (account_id, series_id, created_at) VALUES (?, ?, ?)", accountId, seriesId, ctx.now)]);
-    if (r?.meta.changes) await run(db, "UPDATE series SET followers = followers + 1 WHERE id = ?", seriesId);
+    if (r?.meta.changes) await batch(db, [stmt(db, "UPDATE series SET followers = followers + 1 WHERE id = ?", seriesId), dailyFollows(ctx, seriesId, 1)]);
   } else {
     const [r] = await batch(db, [stmt(db, "DELETE FROM series_follows WHERE account_id = ? AND series_id = ?", accountId, seriesId)]);
-    if (r?.meta.changes) await run(db, "UPDATE series SET followers = MAX(followers - 1, 0) WHERE id = ?", seriesId);
+    if (r?.meta.changes) await batch(db, [stmt(db, "UPDATE series SET followers = MAX(followers - 1, 0) WHERE id = ?", seriesId), dailyFollows(ctx, seriesId, -1)]);
   }
+}
+
+/** Net new followers of the UTC day, for the studio stats periods (content/0035) */
+function dailyFollows(ctx: Ctx, seriesId: string, n: number) {
+  const db = ctx.db.get("content");
+  return stmt(db, "INSERT INTO series_views_daily (series_id, day, views, follows) VALUES (?, ?, 0, ?) ON CONFLICT(series_id, day) DO UPDATE SET follows = follows + excluded.follows", seriesId, Math.floor(ctx.now / 86_400_000), n);
 }
 
 interface SeriesRow {

@@ -49,14 +49,14 @@ export async function everyTenMinutes(env: Env): Promise<void> {
   )
     .bind(now)
     .run();
-  // Weekly drama chart: plays of the last 7 UTC days (today included); older days are no longer needed
+  // Weekly drama chart: plays of the last 7 UTC days (today included); days are kept 60 days for the studio stats
   const weekStart = Math.floor(now / 86_400_000) - 6;
   await env.DB_CONTENT.batch([
     env.DB_CONTENT.prepare(
       `UPDATE series SET week_views = COALESCE((SELECT SUM(views) FROM series_views_daily d WHERE d.series_id = series.id AND d.day >= ?1), 0)
         WHERE week_views > 0 OR id IN (SELECT series_id FROM series_views_daily WHERE day >= ?1)`,
     ).bind(weekStart),
-    env.DB_CONTENT.prepare("DELETE FROM series_views_daily WHERE day < ?").bind(weekStart),
+    env.DB_CONTENT.prepare("DELETE FROM series_views_daily WHERE day < ?").bind(weekStart - 53),
   ]);
   await refreshTopicScores(jobCtx(env));
   if (new Date(now).getUTCMinutes() < 10) {

@@ -57,14 +57,15 @@ function target(key: string): { sql: string; id: string } {
 function flush(db: D1Database, r: { post_id: string } & Record<Field, number>): D1PreparedStatement[] {
   if (r.post_id.startsWith(EPISODE)) {
     const id = r.post_id.slice(EPISODE.length);
-    const out = [db.prepare("UPDATE episodes SET likes = MAX(likes + ?, 0), comments = MAX(comments + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.views, id)];
-    // Plays also count for the series: its total and the day's row of the weekly chart (content/0030)
-    if (r.views > 0) {
+    // The reposts field of an episode key counts starts (content/0035); views count plays to the end.
+    const out = [db.prepare("UPDATE episodes SET likes = MAX(likes + ?, 0), comments = MAX(comments + ?, 0), views = MAX(views + ?, 0), starts = starts + MAX(?, 0) WHERE id = ?").bind(r.likes, r.replies, r.views, r.reposts, id)];
+    // Plays also count for the series: its total and the day's row (weekly chart, content/0030; studio stats)
+    if (r.views > 0) out.push(db.prepare("UPDATE series SET views = views + ? WHERE id = (SELECT series_id FROM episodes WHERE id = ?)").bind(r.views, id));
+    if (r.views > 0 || r.reposts > 0) {
       out.push(
-        db.prepare("UPDATE series SET views = views + ? WHERE id = (SELECT series_id FROM episodes WHERE id = ?)").bind(r.views, id),
         db
-          .prepare("INSERT INTO series_views_daily (series_id, day, views) SELECT series_id, ?, ? FROM episodes WHERE id = ? ON CONFLICT(series_id, day) DO UPDATE SET views = views + excluded.views")
-          .bind(Math.floor(Date.now() / 86_400_000), r.views, id),
+          .prepare("INSERT INTO series_views_daily (series_id, day, views, starts) SELECT series_id, ?, ?, ? FROM episodes WHERE id = ? ON CONFLICT(series_id, day) DO UPDATE SET views = views + excluded.views, starts = starts + excluded.starts")
+          .bind(Math.floor(Date.now() / 86_400_000), Math.max(r.views, 0), Math.max(r.reposts, 0), id),
       );
     }
     return out;

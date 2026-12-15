@@ -1,4 +1,4 @@
-import { EpisodeComment, EpisodeTip, RecordWatch, SeriesSettings, ShelfQuery, StudioEpisodeAction, UpsertSeries, type DramaShelfSections, type EpisodeCommentTarget, type EpisodeCommentView, type EpisodePlayback, type Page, type SeriesAnalytics, type SeriesDetail, type SeriesView, type StudioEpisodes, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
+import { SERIES_STATS_PERIODS, EpisodeComment, EpisodeTip, RecordWatch, SeriesSettings, ShelfQuery, StudioEpisodeAction, UpsertSeries, type DramaShelfSections, type EpisodeCommentTarget, type EpisodeCommentView, type EpisodePlayback, type Page, type SeriesAnalytics, type SeriesDetail, type SeriesView, type StudioEpisodes, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as drama from "@app/domain/drama";
 import * as featured from "@app/domain/featured";
@@ -83,7 +83,15 @@ export const dramaRoutes = router()
     if (r.success && r.output.episode) await drama.recordWatch(ctx, me.id, c.req.param("id"), r.output.episode);
     return c.body(null, 204);
   })
-  .get("/series/:id/analytics", async (c) => c.json((await drama.analytics(c.get("ctx"), viewerOf(c).id, c.req.param("id"))) satisfies SeriesAnalytics))
+  .post("/episodes/:id/started", async (c) => {
+    viewerOf(c);
+    await drama.recordStart(c.get("ctx"), c.req.param("id"));
+    return c.body(null, 204);
+  })
+  .get("/series/:id/analytics", async (c) => {
+    const { period } = query(c, v.object({ period: v.optional(v.picklist(SERIES_STATS_PERIODS), "all") }));
+    return c.json((await drama.analytics(c.get("ctx"), viewerOf(c).id, c.req.param("id"), period)) satisfies SeriesAnalytics);
+  })
   .post("/series/:id/unlock", async (c) => {
     const { episode } = await body(c, v.object({ episode: v.pipe(v.number(), v.integer(), v.minValue(0)) }));
     await drama.unlock(c.get("ctx"), viewerOf(c).id, c.req.param("id"), episode);

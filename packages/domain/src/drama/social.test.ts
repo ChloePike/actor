@@ -3,7 +3,7 @@ import { balance } from "../commerce/index.ts";
 import type { Ctx } from "../context.ts";
 import { decideAppeal, episodeScanSource, fileAppeal, markEpisodeClean, queue, report, setRemoved, takeDownEpisode } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { comment, comments, deleteComment, like, playback, refundTakedown, search, series, takeDown, tip, unlock, upsertSeries } from "./index.ts";
+import { analytics, comment, comments, deleteComment, follow, following, like, playback, recordStart, refundTakedown, search, series, takeDown, tip, unlock, upsertSeries } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 let env: TestEnv;
@@ -284,5 +284,28 @@ describe("series search", () => {
     await setRemoved(as(null), "series", seriesId, true);
     expect(await search(as(null), "pier", 10)).toEqual([]);
     expect(await search(as(null), "  ", 10)).toEqual([]);
+  });
+});
+
+describe("following and studio stats", () => {
+  it("lists followed series with the viewer's progress and the next scheduled episode", async () => {
+    await follow(as("fan"), "fan", seriesId, true);
+    const ctx = as("fan");
+    ctx.realtime.watching = { recent: async () => [{ seriesId, episode: 1, at: NOW }], last: async () => 1, record: async () => {} };
+    const [f] = await following(ctx, "fan");
+    expect(f).toMatchObject({ id: seriesId, watched: 1, nextAt: new Date(NOW + 3_600_000).toISOString() });
+  });
+
+  it("counts plays, starts and new followers per period against the period before", async () => {
+    const day = Math.floor(NOW / 86_400_000);
+    const row = env.content.prepare("INSERT INTO series_views_daily (series_id, day, views, starts, follows) VALUES (?, ?, ?, ?, ?)");
+    row.run(seriesId, day, 30, 50, 4);
+    row.run(seriesId, day - 8, 10, 20, 1);
+    await follow(as("fan"), "fan", seriesId, true);
+    await recordStart(as("fan"), "ep1");
+    expect(env.bumps).toContainEqual(["e:ep1", "reposts", 1]);
+    const week = await analytics(as("op"), "op", seriesId, "7d");
+    expect(week).toMatchObject({ views: 30, newFollowers: 5, completion: 0.6, previous: { views: 10, newFollowers: 1, completion: 0.5 } });
+    expect((await analytics(as("op"), "op", seriesId, "all")).previous).toBeNull();
   });
 });

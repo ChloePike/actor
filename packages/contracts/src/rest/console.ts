@@ -224,13 +224,27 @@ export interface DramaShelfSections {
 export const RecordWatch = v.object({ episode: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))) });
 
 /** GET /drama/series/:id/analytics (owner and agency staff): totals plus per-episode retention and revenue */
+export const SERIES_STATS_PERIODS = ["7d", "30d", "all"] as const;
+export type SeriesStatsPeriod = (typeof SERIES_STATS_PERIODS)[number];
+
+/**
+ * GET /drama/series/:id/analytics?period=: plays, followers, revenue and payers within the period (UTC days; "all" =
+ * all time), each against the period before when there is one. Episodes and retention are all time.
+ */
 export interface SeriesAnalytics {
+  period: SeriesStatsPeriod;
   views: number;
+  /** All followers; `newFollowers` is the net change within the period */
   followers: number;
+  newFollowers: number;
   revenue: { episodes: number; wholeSeries: number; tips: number };
   unlocks: number;
-  /** Distinct viewers holding an open unlock */
+  /** Distinct viewers holding an open unlock bought in the period */
   payers: number;
+  /** Plays to the end against starts; null before any start was counted */
+  completion: number | null;
+  /** The period before (7d and 30d only) */
+  previous: { views: number; newFollowers: number; completion: number | null } | null;
   episodes: Array<{ idx: number; title: string; views: number; likes: number; comments: number; unlocks: number; points: number; retention: number | null }>;
 }
 

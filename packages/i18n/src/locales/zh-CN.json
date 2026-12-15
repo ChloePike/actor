@@ -1451,7 +1451,6 @@
   "studio.analytics.heading": "数据",
   "studio.analytics.views": "播放",
   "studio.analytics.followers": "追剧",
-  "studio.analytics.unlocks": "解锁",
   "studio.analytics.ep": "第 {n} 集",
   "post.quoteUnavailable": "这条帖子无法查看",
   "post.quoteLabel": "引用了 {name} 的帖子",
@@ -2856,5 +2855,12 @@
   "drama.gone.title": "这部剧看不了了",
   "drama.gone.text": "可能已被创作者下架。你已解锁的集数会原路退回积分。",
   "drama.gone.back": "返回剧场",
-  "report.title.series": "举报这部剧"
+  "report.title.series": "举报这部剧",
+  "studio.analytics.period.7d": "7 天",
+  "studio.analytics.period.30d": "30 天",
+  "studio.analytics.period.all": "全部",
+  "studio.analytics.change": "{n}%",
+  "studio.analytics.completion": "看完一集的比例",
+  "studio.analytics.completionChange.week": "比上周 {n}%",
+  "studio.analytics.completionChange.month": "比上月 {n}%"
 }

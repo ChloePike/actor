@@ -1,28 +1,38 @@
-import type { SeriesAnalytics as Data } from "@app/contracts";
+import { SERIES_STATS_PERIODS, type SeriesAnalytics as Data, type SeriesStatsPeriod } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Points, Skeleton } from "@app/ui";
+import { Points, Skeleton, Tabs } from "@app/ui";
+import { useState } from "react";
 import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { ErrorView } from "./States.tsx";
 
 /**
- * Board DramaStats: totals, how many viewers each episode keeps (plays against episode 1), the drop where paid
- * episodes start (`freeEpisodes`, per-episode pricing only) and where the points come from. All time: the counters
- * keep no history per period.
+ * Board DramaStats: plays, followers, unlock revenue and the completion rate for 7 days, 30 days or all time, each
+ * against the period before; how many viewers each episode keeps (plays against episode 1, all time), the drop where
+ * paid episodes start (`freeEpisodes`, per-episode pricing only) and where the points come from.
  */
 export function SeriesAnalytics({ id, freeEpisodes }: { id: string; freeEpisodes: number | null }) {
   const t = useT();
-  const q = useApi<Data>(["studio", "analytics", id], `/drama/series/${id}/analytics`);
+  const [period, setPeriod] = useState<SeriesStatsPeriod>("7d");
+  const q = useApi<Data>(["studio", "analytics", id, period], `/drama/series/${id}/analytics?period=${period}`);
   const locale = useLocale();
+  const tabs = <Tabs items={SERIES_STATS_PERIODS.map((p) => t(`studio.analytics.period.${p}`))} active={SERIES_STATS_PERIODS.indexOf(period)} onChange={(i) => setPeriod(SERIES_STATS_PERIODS[i]!)} />;
   if (q.isPending) {
     return (
-      <div className="stat-grid" aria-busy>
-        {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} height={78} />)}
-      </div>
+      <>
+        {tabs}
+        <div className="stat-grid" aria-busy>
+          {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} height={78} />)}
+        </div>
+      </>
     );
   }
-  if (q.error || !q.data) return <ErrorView error={q.error} onRetry={() => void q.refetch()} />;
+  if (q.error || !q.data) return <>{tabs}<ErrorView error={q.error} onRetry={() => void q.refetch()} /></>;
   const d = q.data;
+  const p = d.previous;
+  const signed = (n: number) => `${n > 0 ? "+" : ""}${n.toLocaleString(locale)}`;
+  const viewsDelta = p && p.views > 0 ? t("studio.analytics.change", { n: signed(Math.round(((d.views - p.views) / p.views) * 100)) }) : null;
+  const completionDelta = p && p.completion !== null && d.completion !== null ? t(`studio.analytics.completionChange.${period === "7d" ? "week" : "month"}`, { n: signed(Math.round((d.completion - p.completion) * 100)) }) : null;
   const unlockPoints = d.revenue.episodes + d.revenue.wholeSeries;
   const eps = d.episodes;
   // The first paid episode and the one before it, both published, both with a retention figure
@@ -36,14 +46,17 @@ export function SeriesAnalytics({ id, freeEpisodes }: { id: string; freeEpisodes
   ];
   return (
     <>
+      {tabs}
       <div className="stat-grid">
         <div className="stat">
           <div className="stat__label">{t("studio.analytics.views")}</div>
           <div className="stat__value">{compactNumber(d.views, locale)}</div>
+          {viewsDelta ? <div className="stat__hint">{viewsDelta}</div> : null}
         </div>
         <div className="stat">
           <div className="stat__label">{t("studio.analytics.followers")}</div>
           <div className="stat__value">{compactNumber(d.followers, locale)}</div>
+          {d.previous ? <div className="stat__hint">{signed(d.newFollowers)}</div> : null}
         </div>
         <div className="stat">
           <div className="stat__label">{t("studio.analytics.unlockRevenue")}</div>
@@ -51,8 +64,9 @@ export function SeriesAnalytics({ id, freeEpisodes }: { id: string; freeEpisodes
           <div className="stat__hint">{t("studio.analytics.payers", { n: d.payers.toLocaleString(locale) })}</div>
         </div>
         <div className="stat">
-          <div className="stat__label">{t("studio.analytics.unlocks")}</div>
-          <div className="stat__value">{d.unlocks.toLocaleString(locale)}</div>
+          <div className="stat__label">{t("studio.analytics.completion")}</div>
+          <div className="stat__value">{d.completion === null ? "-" : `${Math.round(d.completion * 100)}%`}</div>
+          {completionDelta ? <div className="stat__hint">{completionDelta}</div> : null}
         </div>
       </div>
       {eps.length ? (
