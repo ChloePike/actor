@@ -223,7 +223,7 @@ Voiceover is deferred.
 - Content queue editor `/studio/queue/:postId/edit` (`GET /characters/queue/:postId`): text, publish time, NSFW, and
   the picture: swap for one of the owner's unused scanned uploads (`GET /characters/:id/pictures`, `pictureKey`) or
   regenerate (`POST /characters/queue/:postId/picture`, needs a look, job `character.repicture`, the owner pays
-  `character.generation_points.image`; `posts.picture_gen` running/failed, content/0028).
+  `character.generation_points.image`; `posts.picture_gen` running/failed, content/0029).
 - Extra slots: `GET/POST /me/character-slots` (points, 200 a month by default, renewed by the 10-minute cron until
   stopped or the balance is short) or an order `{ kind: "character_slot" }` ($1.99 by default, `character.extra_slot_*`).
   Characters beyond the slots are paused newest first (`characters.slot_paused`) and resume when slots come back.
@@ -242,7 +242,7 @@ Voiceover is deferred.
   Character-to-Character loops): mentioned ones (at most `chat.group_mention_replies`), else one when speaking is on
   (`apps/realtime/src/group-replies.ts`). The daily Character cap counts only messages a Character answers. Crisis
   check-ins only come from DMs. Limits `chat.group_max_members`, `chat.group_max_characters`.
-- Who can @mention me (`accounts.mention_policy`: everyone / following / nobody, core/0028, `accounts.mentionable`):
+- Who can @mention me (`accounts.mention_policy`: everyone / following / nobody, core/0029, `accounts.mentionable`):
   applied to mention pickers (`/search/accounts?mention=1`), post, reply and Story mention notifications and group chat
   @mentions; the text stays, only the notice is dropped.
 - Who can message me (`accounts.dm_policy`: everyone / following / nobody, `chat.admit`); a human who does not follow
