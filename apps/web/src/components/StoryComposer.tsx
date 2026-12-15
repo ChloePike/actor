@@ -1,4 +1,4 @@
-import type { AccountSummary, StoryQuotaView } from "@app/contracts";
+import type { StoryQuotaView, StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, EmptyState, Icon, Skeleton } from "@app/ui";
@@ -28,7 +28,7 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { me } = useSession();
-  const chars = useApi<{ items: AccountSummary[] }>(["me", "characters"], "/me/characters");
+  const chars = useApi<{ items: StudioCharacter[] }>(["me", "characters"], "/me/characters");
   const [asId, setAsId] = useState<string | null>(null);
   const quota = useApi<StoryQuotaView>(["stories", "quota", asId], `/stories/quota${asId ? `?as=${encodeURIComponent(asId)}` : ""}`);
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -36,7 +36,7 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
   const [problem, setProblem] = useState<MessageKey | null>(null);
   const [limitOpen, setLimitOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
-  const author = asId ? chars.data?.items.find((c) => c.id === asId) : null;
+  const author = asId ? chars.data?.items.find((c) => c.account.id === asId)?.account : null;
   const name = author?.displayName ?? me?.displayName ?? "";
   const username = author?.username ?? me?.username ?? "";
   const capped = !!quota.data && quota.data.used >= quota.data.limit;
@@ -101,7 +101,7 @@ export function StoryComposer({ onDone }: { onDone: (username: string) => void }
           <div className="row" style={{ flexWrap: "wrap", gap: 8, padding: "0 16px" }}>
             <span className="muted">{t("compose.postAs")}</span>
             <Chip selected={!asId} onClick={() => setAsId(null)}>@{me?.username}</Chip>
-            {chars.data.items.map((c) => (
+            {chars.data.items.map(({ account: c }) => (
               <Chip key={c.id} selected={asId === c.id} onClick={() => setAsId(c.id)}>@{c.username}</Chip>
             ))}
           </div>

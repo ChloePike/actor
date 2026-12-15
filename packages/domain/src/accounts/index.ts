@@ -14,6 +14,7 @@ export interface AccountRow {
   banner_key: string | null;
   verified: "blue" | "gold" | null;
   owner_id: string | null;
+  publish_mode: "self" | "agency" | null;
   tier: number;
   birthday: string | null;
   show_nsfw: number;
@@ -147,24 +148,43 @@ export interface ProfilePatch {
   locale?: string;
 }
 
-/** Whether actor may manage target (self, Character owner, or member of the owning agency) */
-export async function canManage(ctx: Ctx, actorId: string, targetId: string): Promise<boolean> {
-  if (actorId === targetId) return true;
-  const db = ctx.db.get("core");
-  const r = await one<{ ok: number }>(
-    db,
-    `SELECT 1 AS ok FROM accounts a
-       LEFT JOIN agency_members m ON m.agency_id = a.owner_id AND m.member_id = ?
-      WHERE a.id = ? AND (a.owner_id = ? OR m.member_id IS NOT NULL)`,
+/**
+ * How actor relates to target: itself, the Character's owner, or an accepted member of the owning agency.
+ * Pending invitations grant nothing. Agency rows with role 'owner' count as managers.
+ */
+export async function access(ctx: Ctx, actorId: string, targetId: string): Promise<ManageRole | null> {
+  if (actorId === targetId) return "self";
+  const r = await one<{ owner_id: string | null; role: string | null }>(
+    ctx.db.get("core"),
+    `SELECT a.owner_id, m.role FROM accounts a
+       LEFT JOIN agency_members m ON m.agency_id = a.owner_id AND m.member_id = ? AND m.accepted_at IS NOT NULL
+      WHERE a.id = ?`,
     actorId,
     targetId,
-    actorId,
   );
-  return !!r;
+  if (!r) return null;
+  if (r.owner_id === actorId) return "owner";
+  if (r.role === "editor") return "editor";
+  return r.role ? "manager" : null;
+}
+
+export type ManageRole = "self" | "owner" | "manager" | "editor";
+
+/** Whether actor may post and work the content queue for target */
+export async function canManage(ctx: Ctx, actorId: string, targetId: string): Promise<boolean> {
+  return (await access(ctx, actorId, targetId)) !== null;
+}
+
+/** Whether actor may change target's profile and settings (editors may not) */
+export async function canConfigure(ctx: Ctx, actorId: string, targetId: string): Promise<boolean> {
+  const r = await access(ctx, actorId, targetId);
+  return r !== null && r !== "editor";
 }
 
 export async function updateProfile(ctx: Ctx, actorId: string, targetId: string, patch: ProfilePatch): Promise<void> {
-  if (!(await canManage(ctx, actorId, targetId))) throw new AppError("forbidden");
+  if (!(await canConfigure(ctx, actorId, targetId))) throw new AppError("forbidden");
+  // Avatars and banners must be the actor's own uploads (keys are namespaced per uploader).
+  for (const key of [patch.avatarKey, patch.bannerKey]) if (key && !key.startsWith(`u/${actorId}/`)) throw new AppError("forbidden");
   const sets: string[] = [];
   const vals: unknown[] = [];
   const map: Array<[keyof ProfilePatch, string, (v: unknown) => unknown]> = [

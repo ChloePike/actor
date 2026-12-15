@@ -1,4 +1,4 @@
-import type { MediaView, Page, PostView } from "@app/contracts";
+import type { MediaView, Page, PostView, QueueItem, QueueTab } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -43,6 +43,8 @@ export interface CreatePostInput {
   replyTo?: string;
   quoteOf?: string;
   scheduledAt?: number;
+  /** Keep it in the content queue's drafts; scheduledAt is then only the plan */
+  draft?: boolean;
 }
 
 export async function create(ctx: Ctx, actorId: string, input: CreatePostInput): Promise<string> {
@@ -56,7 +58,8 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
     rootId = parent.root_id ?? parent.id;
   }
   if (input.quoteOf) await visiblePost(ctx, input.quoteOf, input.authorId);
-  const scheduled = input.scheduledAt && input.scheduledAt > ctx.now;
+  const planned = input.scheduledAt && input.scheduledAt > ctx.now ? input.scheduledAt : null;
+  const status = input.draft ? "draft" : planned ? "scheduled" : "published";
   await run(
     db,
     `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, created_at, updated_at)
@@ -71,12 +74,35 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
     input.replyTo ?? null,
     rootId,
     input.quoteOf ?? null,
-    scheduled ? "scheduled" : "published",
-    scheduled ? input.scheduledAt : null,
+    status,
+    planned,
     ctx.now,
     ctx.now,
   );
-  if (!scheduled) await afterPublish(ctx, id, input.authorId, input.replyTo ?? null);
+  if (status === "published") await afterPublish(ctx, id, input.authorId, input.replyTo ?? null);
+  return id;
+}
+
+/**
+ * A post a Character wrote by itself (no acting human, so posted_by stays empty). With review on it waits in the
+ * content queue as a draft planned for now; otherwise it is published at once.
+ */
+export async function createGenerated(ctx: Ctx, authorId: string, input: { text: string; nsfw: boolean; review: boolean }): Promise<string> {
+  const id = newId(ctx.now);
+  await run(
+    ctx.db.get("content"),
+    "INSERT INTO posts (id, author_id, kind, text, nsfw, status, review, publish_at, created_at, updated_at) VALUES (?, ?, 'post', ?, ?, ?, ?, ?, ?, ?)",
+    id,
+    authorId,
+    input.text,
+    input.nsfw ? 1 : 0,
+    input.review ? "draft" : "published",
+    input.review ? 1 : 0,
+    input.review ? ctx.now : null,
+    ctx.now,
+    ctx.now,
+  );
+  if (!input.review) await afterPublish(ctx, id, authorId, null);
   return id;
 }
 
@@ -179,21 +205,11 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
     const r = byId.get(id);
     const author = r && authors.get(r.author_id);
     if (!r || !author || vis.hidden.has(r.author_id) || (!opts.direct && vis.filtered.has(r.author_id))) continue;
-    const media = (JSON.parse(r.media) as StoredMedia[]).map(
-      (m): MediaView => ({
-        url: ctx.media.publicUrl(m.key),
-        kind: m.kind,
-        width: m.width,
-        height: m.height,
-        hls: m.hls ? ctx.media.publicUrl(m.hls) : undefined,
-        poster: m.poster ? ctx.media.publicUrl(m.poster) : undefined,
-      }),
-    );
     out.push({
       id: r.id,
       author,
       text: r.text,
-      media,
+      media: mediaViews(ctx, r.media),
       nsfw: !!r.nsfw,
       createdAt: new Date(r.created_at).toISOString(),
       counts: { likes: r.likes, replies: r.replies, reposts: r.reposts, views: r.views },
@@ -203,6 +219,17 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
     });
   }
   return out;
+}
+
+function mediaViews(ctx: Ctx, json: string): MediaView[] {
+  return (JSON.parse(json) as StoredMedia[]).map((m) => ({
+    url: ctx.media.publicUrl(m.key),
+    kind: m.kind,
+    width: m.width,
+    height: m.height,
+    hls: m.hls ? ctx.media.publicUrl(m.hls) : undefined,
+    poster: m.poster ? ctx.media.publicUrl(m.poster) : undefined,
+  }));
 }
 
 async function pageOf(ctx: Ctx, sql: string, params: unknown[], limit: number, opts: { direct?: boolean } = {}): Promise<Page<PostView>> {
@@ -274,4 +301,164 @@ export async function boost(ctx: Ctx, accountId: string, postId: string, hours: 
   const base = Math.max(p.boost_until ?? 0, ctx.now);
   await run(db, "UPDATE posts SET boost_until = ? WHERE id = ?", base + hours * 3600_000, postId);
   void accountId;
+}
+
+// Content queue: scheduled posts, drafts and generated drafts waiting for review.
+
+interface QueueRow {
+  id: string;
+  author_id: string;
+  text: string;
+  media: string;
+  nsfw: number;
+  status: "scheduled" | "draft" | "published";
+  review: number;
+  publish_at: number | null;
+  reply_to: string | null;
+  created_at: number;
+}
+
+const QUEUE_COLS = "id, author_id, text, media, nsfw, status, review, publish_at, reply_to, created_at";
+
+/**
+ * One queue tab for the given authors (the caller has checked the viewer manages them).
+ * Pending review is first in, first out; scheduled is by planned time; drafts and published are newest first.
+ */
+export async function queue(ctx: Ctx, authorIds: string[], tab: QueueTab, cursor: string | undefined, limit: number): Promise<Page<QueueItem>> {
+  if (!authorIds.length) return { items: [], next: null };
+  const c = decodeCursor(cursor);
+  const authors = `author_id IN (${placeholders(authorIds.length)})`;
+  let sql: string;
+  let args: unknown[];
+  if (tab === "scheduled") {
+    sql = `SELECT ${QUEUE_COLS} FROM posts WHERE ${authors} AND status = 'scheduled' ${c ? "AND (publish_at, id) > (?, ?)" : ""} ORDER BY publish_at, id LIMIT ?`;
+    args = c ? [Number(c[0]), c[1]] : [];
+  } else {
+    const where = { pending: "status = 'draft' AND review = 1", drafts: "status = 'draft' AND review = 0", published: "status = 'published' AND kind <> 'reply'" }[tab];
+    const asc = tab === "pending";
+    sql = `SELECT ${QUEUE_COLS} FROM posts WHERE ${authors} AND ${where} ${c ? `AND id ${asc ? ">" : "<"} ?` : ""} ORDER BY id ${asc ? "ASC" : "DESC"} LIMIT ?`;
+    args = c ? [c[0]] : [];
+  }
+  const rows = await many<QueueRow>(ctx.db.get("content"), sql, ...authorIds, ...args, limit + 1);
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  const people = await accounts.summaries(ctx, page.map((r) => r.author_id));
+  const items = page.flatMap((r): QueueItem[] => {
+    const author = people.get(r.author_id);
+    if (!author) return [];
+    const at = r.status === "published" ? r.created_at : r.publish_at;
+    return [{ id: r.id, author, text: r.text, media: mediaViews(ctx, r.media), nsfw: !!r.nsfw, status: r.status, review: !!r.review, publishAt: at === null ? null : new Date(at).toISOString() }];
+  });
+  const next = rows.length > limit && last ? encodeCursor(tab === "scheduled" ? [last.publish_at ?? 0, last.id] : [last.id]) : null;
+  return { items, next };
+}
+
+/** Generated drafts waiting for review, per author */
+export async function pendingCounts(ctx: Ctx, authorIds: string[]): Promise<Map<string, number>> {
+  if (!authorIds.length) return new Map();
+  const rows = await many<{ author_id: string; n: number }>(
+    ctx.db.get("content"),
+    `SELECT author_id, COUNT(*) AS n FROM posts WHERE author_id IN (${placeholders(authorIds.length)}) AND status = 'draft' AND review = 1 GROUP BY author_id`,
+    ...authorIds,
+  );
+  return new Map(rows.map((r) => [r.author_id, r.n]));
+}
+
+async function queued(ctx: Ctx, actorId: string, postId: string): Promise<QueueRow> {
+  // A stale replica read is harmless: every write below is conditional on the queued status.
+  const p = await one<QueueRow>(ctx.db.get("content"), `SELECT ${QUEUE_COLS} FROM posts WHERE id = ? AND status IN ('scheduled', 'draft')`, postId);
+  if (!p) throw new AppError("not_found");
+  if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
+  return p;
+}
+
+export interface QueuePatch {
+  text?: string;
+  nsfw?: boolean;
+  /** Planned time; null unschedules (a scheduled post goes back to drafts) */
+  publishAt?: number | null;
+}
+
+export async function updateQueued(ctx: Ctx, actorId: string, postId: string, patch: QueuePatch): Promise<void> {
+  const p = await queued(ctx, actorId, postId);
+  if (patch.text !== undefined && !patch.text.trim() && p.media === "[]") throw new AppError("bad_request", "empty post");
+  if (patch.publishAt != null && patch.publishAt <= ctx.now) throw new AppError("bad_request", "publish time is in the past");
+  const sets: string[] = [];
+  const vals: unknown[] = [];
+  if (patch.text !== undefined) sets.push("text = ?"), vals.push(patch.text);
+  if (patch.nsfw !== undefined) sets.push("nsfw = ?"), vals.push(patch.nsfw ? 1 : 0);
+  if (patch.publishAt !== undefined) {
+    sets.push("publish_at = ?");
+    vals.push(patch.publishAt);
+    if (p.status === "scheduled" && patch.publishAt === null) sets.push("status = 'draft'");
+  }
+  if (!sets.length) return;
+  const r = await run(ctx.db.get("content"), `UPDATE posts SET ${sets.join(", ")}, updated_at = ? WHERE id = ? AND status IN ('scheduled', 'draft')`, ...vals, ctx.now, postId);
+  if (!r.meta.changes) throw new AppError("conflict", "already published");
+}
+
+/**
+ * Approve a draft or publish a queued post. A future planned time schedules it (unless immediately is set);
+ * otherwise it is published now. Conditional on the queued status, so a concurrent cron run or a second
+ * operator cannot publish it twice.
+ */
+export async function release(ctx: Ctx, actorId: string, postId: string, immediately: boolean): Promise<"published" | "scheduled"> {
+  return releaseRow(ctx, await queued(ctx, actorId, postId), immediately);
+}
+
+async function releaseRow(ctx: Ctx, p: Pick<QueueRow, "id" | "author_id" | "publish_at" | "reply_to">, immediately: boolean): Promise<"published" | "scheduled"> {
+  const db = ctx.db.get("content");
+  if (!immediately && p.publish_at !== null && p.publish_at > ctx.now) {
+    const r = await run(db, "UPDATE posts SET status = 'scheduled', review = 0, updated_at = ? WHERE id = ? AND status IN ('scheduled', 'draft')", ctx.now, p.id);
+    if (!r.meta.changes) throw new AppError("conflict", "already published");
+    return "scheduled";
+  }
+  const r = await run(db, "UPDATE posts SET status = 'published', review = 0, created_at = ?, updated_at = ? WHERE id = ? AND status IN ('scheduled', 'draft')", ctx.now, ctx.now, p.id);
+  if (!r.meta.changes) throw new AppError("conflict", "already published");
+  await afterPublish(ctx, p.id, p.author_id, p.reply_to);
+  return "published";
+}
+
+/** "Approve all" for the given authors (already checked by the caller); at most limit drafts per call */
+export async function approveAll(ctx: Ctx, authorIds: string[], limit = 50): Promise<number> {
+  if (!authorIds.length) return 0;
+  const rows = await many<Pick<QueueRow, "id" | "author_id" | "publish_at" | "reply_to">>(
+    ctx.db.get("content"),
+    `SELECT id, author_id, publish_at, reply_to FROM posts WHERE author_id IN (${placeholders(authorIds.length)}) AND status = 'draft' AND review = 1 ORDER BY id LIMIT ?`,
+    ...authorIds,
+    limit,
+  );
+  let n = 0;
+  for (const r of rows) {
+    const done = await releaseRow(ctx, r, false).catch((e: unknown) => {
+      if (e instanceof AppError && e.code === "conflict") return null;
+      throw e;
+    });
+    if (done) n++;
+  }
+  return n;
+}
+
+/** Cron: publish scheduled posts that are due. Returns how many were published. */
+export async function publishDue(ctx: Ctx, limit = 200): Promise<number> {
+  const db = ctx.db.get("content");
+  const due = await many<{ id: string; author_id: string; reply_to: string | null }>(
+    db,
+    "SELECT id, author_id, reply_to FROM posts WHERE status = 'scheduled' AND publish_at <= ? ORDER BY publish_at LIMIT ?",
+    ctx.now,
+    limit,
+  );
+  if (!due.length) return 0;
+  // Conditional on status: a post unscheduled or deleted since the select stays as it is.
+  const results = await batch(
+    db,
+    due.map((p) => stmt(db, "UPDATE posts SET status = 'published', created_at = ?, updated_at = ? WHERE id = ? AND status = 'scheduled'", ctx.now, ctx.now, p.id)),
+  );
+  let n = 0;
+  for (const [i, p] of due.entries()) {
+    if (!results[i]?.meta.changes) continue;
+    await afterPublish(ctx, p.id, p.author_id, p.reply_to);
+    n++;
+  }
+  return n;
 }

@@ -19,6 +19,7 @@ const TABS: Array<{ label: MessageKey; kinds: string[] | null }> = [
 /** Removed Stories and uploads no longer exist, so those notices lead to a new Story or stay on this page. */
 function target(i: NotificationView): string {
   if (i.kind === "follow_request") return "/settings/follow-requests";
+  if (i.kind === "agency_invite") return "/studio";
   if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;
   if (i.kind === "story_too_long") return "/compose/story";
   if (i.kind === "media_blocked") return "/notifications";
