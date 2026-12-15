@@ -67,7 +67,7 @@ async function fanInPage(ctx: Ctx, authorIds: string[], before: TimelineEntry | 
         ? stmt(
             db,
             `SELECT id, created_at FROM posts INDEXED BY posts_author_time
-              WHERE author_id = ? AND status = 'published' AND kind <> 'reply' AND (created_at, id) < (?, ?)
+              WHERE author_id = ? AND status = 'published' AND kind <> 'reply' AND visibility <> 'private' AND (created_at, id) < (?, ?)
               ORDER BY created_at DESC, id DESC LIMIT ?`,
             id,
             before.createdAt,
@@ -77,7 +77,7 @@ async function fanInPage(ctx: Ctx, authorIds: string[], before: TimelineEntry | 
         : stmt(
             db,
             `SELECT id, created_at FROM posts INDEXED BY posts_author_time
-              WHERE author_id = ? AND status = 'published' AND kind <> 'reply'
+              WHERE author_id = ? AND status = 'published' AND kind <> 'reply' AND visibility <> 'private'
               ORDER BY created_at DESC, id DESC LIMIT ?`,
             id,
             n,

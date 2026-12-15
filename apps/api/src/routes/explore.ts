@@ -1,4 +1,4 @@
-import { TopicTag, type SeriesView } from "@app/contracts";
+import { TopicTag, type SeriesView, type TopicView } from "@app/contracts";
 import { AppError } from "@app/core";
 import type { Context } from "hono";
 import * as accounts from "@app/domain/accounts";
@@ -25,6 +25,7 @@ const AccountSearch = v.object({
   kind: v.optional(v.picklist(["human", "character"])),
 });
 
+/** A plain search box: series titles, topic prefixes */
 const SeriesSearch = v.object({ q: v.pipe(v.string(), v.maxLength(100)) });
 
 export const exploreRoutes = router()
@@ -61,6 +62,12 @@ export const exploreRoutes = router()
     const items = await drama.search(c.get("ctx"), q, limitOf(c));
     cacheFor(c, 30, true);
     return c.json({ items } satisfies { items: SeriesView[] });
+  })
+  .get("/search/topics", async (c) => {
+    const { q } = query(c, SeriesSearch);
+    const items = await topics.search(c.get("ctx"), q, limitOf(c, 8, 20));
+    cacheFor(c, 30, false);
+    return c.json({ items } satisfies { items: TopicView[] });
   })
   .get("/search/accounts", async (c) => {
     const { q, kind } = query(c, AccountSearch);

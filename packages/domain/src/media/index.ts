@@ -92,3 +92,39 @@ export async function claimForMessage(ctx: Ctx, senderId: string, ref: string, k
 export async function releaseMessage(ctx: Ctx, ref: string): Promise<void> {
   await run(ctx.db.get("content"), "UPDATE media SET ref = NULL WHERE ref = ?", ref);
 }
+
+/** Registry ref of a post's images */
+export const postRef = (postId: string) => `post:${postId}`;
+
+/**
+ * Post images, the same rules as chat images: each key must be the actor's own image upload, not claimed by anything
+ * else and not blocked. Keys the post already holds are kept; keys it no longer lists are released. A refusal undoes
+ * this call's claims. Unscanned images are queued for the image scan; a block then takes the post down.
+ */
+export async function claimForPost(ctx: Ctx, actorId: string, postId: string, keys: string[]): Promise<void> {
+  const db = ctx.db.get("content");
+  const ref = postRef(postId);
+  const held = new Set((await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ?", ref)).map((m) => m.key));
+  const wanted = [...new Set(keys)];
+  const added = wanted.filter((k) => !held.has(k));
+  if (added.length) {
+    const results = await batch(
+      db,
+      added.map((key) => stmt(db, "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = 'image' AND ref IS NULL AND (moderation IS NULL OR moderation = 'ok')", ref, key, actorId)),
+    );
+    if (results.some((r) => r.meta.changes !== 1)) {
+      await run(db, "UPDATE media SET ref = NULL WHERE ref = ? AND key IN (SELECT value FROM json_each(?))", ref, JSON.stringify(added));
+      throw new AppError("media_in_use");
+    }
+  }
+  const dropped = [...held].filter((k) => !wanted.includes(k));
+  if (dropped.length) await run(db, "UPDATE media SET ref = NULL WHERE ref = ? AND key IN (SELECT value FROM json_each(?))", ref, JSON.stringify(dropped));
+  if (!added.length) return;
+  const unscanned = await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ? AND moderation IS NULL AND key IN (SELECT value FROM json_each(?))", ref, JSON.stringify(added));
+  if (unscanned.length) await ctx.jobs.dispatchMany(unscanned.map((m) => ({ type: "moderation.scan" as const, subject: "media" as const, id: m.key })));
+}
+
+/** Undo claimForPost when the post is not stored after all */
+export async function releasePost(ctx: Ctx, postId: string): Promise<void> {
+  await run(ctx.db.get("content"), "UPDATE media SET ref = NULL WHERE ref = ?", postRef(postId));
+}

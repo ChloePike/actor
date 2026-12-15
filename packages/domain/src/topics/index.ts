@@ -108,6 +108,22 @@ export async function trending(ctx: Ctx, cursor: string | undefined, limit: numb
   };
 }
 
+/** Rows a prefix search reads before ranking by post count */
+const SEARCH_SCAN = 50;
+
+/** Composer topic picker: topics starting with the prefix (case-insensitive), most used first; blocked ones left out */
+export async function search(ctx: Ctx, prefix: string, limit: number): Promise<TopicView[]> {
+  const q = prefix.normalize("NFKC").replace(/^#/, "").trim();
+  if (!q) return [];
+  const rows = await many<{ tag: string; posts: number }>(
+    ctx.db.get("content"),
+    "SELECT tag, posts FROM topics WHERE tag >= ?1 AND tag < ?1 || char(1114111) AND blocked_at IS NULL LIMIT ?2",
+    q,
+    SEARCH_SCAN,
+  );
+  return rows.sort((a, b) => b.posts - a.posts).slice(0, limit).map((r) => ({ tag: r.tag, posts: r.posts }));
+}
+
 /** Topic header; an unknown tag is an empty topic, not an error (the page invites the first post). Blocked = not_found. */
 export async function topic(ctx: Ctx, tag: string): Promise<TopicView> {
   const r = await one<{ tag: string; posts: number; blocked_at: number | null }>(ctx.db.get("content"), "SELECT tag, posts, blocked_at FROM topics WHERE tag = ?", tag);

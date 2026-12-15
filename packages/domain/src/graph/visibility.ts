@@ -16,6 +16,9 @@ import type { Ctx } from "../context.ts";
 export interface Visibility {
   hidden: Set<string>;
   filtered: Set<string>;
+  /** Visible accounts the viewer manages, and visible accounts the viewer follows (per-post audiences need both) */
+  managed: Set<string>;
+  followed: Set<string>;
 }
 
 export interface Relationship {
@@ -85,13 +88,18 @@ async function relations(ctx: Ctx, ids: string[], viewer: string | null): Promis
 
 /** viewerId defaults to the signed-in viewer; jobs and writes on behalf of another account pass it explicitly. */
 export async function visibility(ctx: Ctx, accountIds: string[], viewerId: string | null = ctx.viewer?.id ?? null): Promise<Visibility> {
-  const out: Visibility = { hidden: new Set(), filtered: new Set() };
+  const out: Visibility = { hidden: new Set(), filtered: new Set(), managed: new Set(), followed: new Set() };
   const uniq = [...new Set(accountIds)];
   if (!uniq.length) return out;
   for (const r of await relations(ctx, uniq, viewerId)) {
     const rel = toRelationship(r);
-    if (!rel.canView) out.hidden.add(r.id);
-    else if (!rel.manages && (rel.blocking || rel.muting)) out.filtered.add(r.id);
+    if (!rel.canView) {
+      out.hidden.add(r.id);
+      continue;
+    }
+    if (rel.manages) out.managed.add(r.id);
+    else if (rel.blocking || rel.muting) out.filtered.add(r.id);
+    if (rel.following) out.followed.add(r.id);
   }
   return out;
 }
