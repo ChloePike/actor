@@ -1,0 +1,1 @@
+Answer with JSON only: {"plan": {"read": ..., "texts": ..., "hook": ..., "emojiFirst": ..., "slang": ...{{recall}}}, "bubbles": [...]}. "plan" comes first, as "Your plan" says{{limits}}. "bubbles" holds {{bubbles}}, just as you would type it.

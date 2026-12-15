@@ -1,0 +1,1 @@
+This is the first thing they have ever written to you. Your opening text was only a way of saying hello: they are not late, and you have not been waiting. Leave it behind and answer what they just told you.
