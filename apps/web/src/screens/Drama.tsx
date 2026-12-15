@@ -2,6 +2,7 @@ import type { DramaFeedItem, Page, SeriesView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Tabs } from "@app/ui";
 import { useState } from "react";
+import { useLocation } from "react-router";
 import { DramaFeed, DramaFeedFrame, DramaFeedSkeleton } from "../components/DramaFeed.tsx";
 import { SeriesGrid, SeriesGridSkeleton } from "../components/Series.tsx";
 import { Empty, ErrorView, QueryView } from "../components/States.tsx";
@@ -12,7 +13,9 @@ const FEED_PAGE = 6;
 
 export default function Drama() {
   const t = useT();
-  const [tab, setTab] = useState(0);
+  // The "caught up" board links here with the theater tab open.
+  const initial = (useLocation().state as { tab?: string } | null)?.tab === "shelf" ? 2 : 0;
+  const [tab, setTab] = useState(initial);
   const feed = usePaged<DramaFeedItem>(["drama", "feed"], `/drama/feed?limit=${FEED_PAGE}`, tab === 0);
   const shelf = useApi<Page<SeriesView>>(["drama", "shelf"], "/drama/shelf", tab === 2);
   const following = useApi<{ items: SeriesView[] }>(["drama", "following"], "/drama/following", tab === 1);
