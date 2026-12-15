@@ -383,7 +383,7 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   the first push inside the window queues one summary push for its end (`push.digest`), the rest are dropped
   (`push.quiet_digest: false` drops all). Expired subscriptions (404/410) are deleted. The service worker shows the
   push unless an app window is visible and keeps the last `/` as an offline shell.
-- Appeals (DSA internal complaint handling, core/0028, `moderation/appeals.ts`): every takedown record names its
+- Appeals (DSA internal complaint handling, core/0027, `moderation/appeals.ts`): every takedown record names its
   item (`account_penalties.subject`, `subject_id`), reason (report reason code, or the AI label, spam first) and
   decider (`actor_id`, null = automated); staff takedowns take the reason from `ContentAction.reason` or the closed
   reports. The account (a Character's owner) gets `content_removed` / `penalty_*` with that statement
