@@ -1,5 +1,4 @@
 import type { HighlightReelView, SoundView, StoryReelView, StoryRingView } from "@app/contracts";
-import { useT } from "@app/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams, useSearchParams } from "react-router";
@@ -11,7 +10,7 @@ import { StorySkeleton, StoryStage, StoryViewer } from "../components/StoryViewe
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
-import { PageHeader } from "../layout/AppShell.tsx";
+import { goBack } from "../layout/AppShell.tsx";
 
 export function StoriesViewer() {
   const { username = "" } = useParams();
@@ -104,14 +103,10 @@ export function HighlightViewer() {
 
 /** location.state.answer: a Q&A answer to share, set by the answers list; location.state.sound: "use this sound" */
 export function StoryCompose() {
-  const t = useT();
   const navigate = useNavigate();
   const { state } = useLocation();
   const { answer, sound, ai } = (state as { answer?: SharedAnswer; sound?: SoundView; ai?: AiPick } | null) ?? {};
   return (
-    <>
-      <PageHeader back title={t("stories.new")} />
-      <StoryComposer answer={answer} sound={sound} ai={ai} onDone={(u) => navigate(`/stories/${u}`, { replace: true })} />
-    </>
+    <StoryComposer answer={answer} sound={sound} ai={ai} onClose={() => goBack(navigate)} onDone={(u) => navigate(`/stories/${u}`, { replace: true })} />
   );
 }

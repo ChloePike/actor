@@ -16,17 +16,16 @@ import * as posts from "../posts/index.ts";
 const DAY = 86_400_000;
 
 export async function settings(ctx: Ctx): Promise<BoostSettings & { allowNsfw: boolean }> {
-  const get = <K extends "boost.points_per_1000" | "boost.min_points" | "boost.max_points" | "boost.max_days" | "boost.allow_nsfw" | "boost.reach_factor">(k: K) =>
+  const get = <K extends "boost.points_per_1000" | "boost.min_points" | "boost.max_points" | "boost.max_days" | "boost.allow_nsfw">(k: K) =>
     ctx.config.get(k, CONFIG_DEFAULTS[k]) as Promise<(typeof CONFIG_DEFAULTS)[K]>;
-  const [pointsPer1000, minPoints, maxPoints, maxDays, allowNsfw, reachFactor] = await Promise.all([
+  const [pointsPer1000, minPoints, maxPoints, maxDays, allowNsfw] = await Promise.all([
     get("boost.points_per_1000"),
     get("boost.min_points"),
     get("boost.max_points"),
     get("boost.max_days"),
     get("boost.allow_nsfw"),
-    get("boost.reach_factor"),
   ]);
-  return { pointsPer1000, minPoints, maxPoints, maxDays, allowNsfw, reachFactor };
+  return { pointsPer1000, minPoints, maxPoints, maxDays, allowNsfw };
 }
 
 /** Impressions a budget buys */

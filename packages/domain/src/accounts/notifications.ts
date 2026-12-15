@@ -13,6 +13,7 @@ const BIT: Record<NotificationPrefKey, number> = {
   messages: 32,
   drama: 64,
   system: 128,
+  newPosts: 256,
 };
 
 /** Notification kinds (the `notify` job's `kind`) per category; unlisted kinds cannot be switched off. */
@@ -30,6 +31,8 @@ const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   follow_accepted: "follows",
   follow_request: "followRequests",
   episode: "drama",
+  // Posts from accounts the person subscribed to with the profile bell
+  new_post: "newPosts",
   system: "system",
   media_blocked: "system",
   comment_flagged: "system",

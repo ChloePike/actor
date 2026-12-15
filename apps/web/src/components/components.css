@@ -177,6 +177,11 @@ span.story-ov__option { cursor: default; }
 .story-library__item { position: relative; padding: 0; border: 0; background: var(--surface); color: #fff; cursor: pointer; overflow: hidden; }
 .story-library__item img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .story-library__item svg { position: absolute; right: 6px; top: 6px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.6)); }
+.story-album { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; align-content: start; }
+.story-album__tile { aspect-ratio: 3 / 4; background: var(--placeholder); }
+.story-album__device { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 8px; border: 0; color: var(--text); font: inherit; font-size: 13px; line-height: 18px; text-align: center; cursor: pointer; }
+.story-album__empty { grid-column: 2 / -1; align-self: center; margin: 0; padding: 0 16px; font-size: 13px; line-height: 18px; color: var(--text-muted); }
+.story-album__hint { margin: 0; padding: 0 16px 12px; font-size: 12px; line-height: 16px; color: var(--text-muted); }
 .story-camera__wait { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .story-library__skel { display: flex; align-items: flex-end; padding: 8px; background: var(--surface); }
 .story-camera__controls { justify-content: space-between; }
@@ -560,6 +565,7 @@ button.notice { border-width: 0 0 1px; background: none; color: inherit; font: i
 .range::-moz-range-thumb { width: 24px; height: 24px; box-sizing: border-box; border: 4px solid var(--bg); border-radius: 50%; background: var(--text); }
 .range:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
 .boost-fact { display: flex; justify-content: space-between; gap: 12px; padding: 10px 16px; font-variant-numeric: tabular-nums; }
+.boost-fact__note { margin: 0; padding: 0 16px 10px; font-size: 13px; line-height: 18px; color: var(--text-muted); }
 .boost-bar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--bg); }
 .boost-bar__note { font-size: 13px; line-height: 18px; color: var(--text-muted); }
 .boost-bar__short { display: block; color: var(--unread); }

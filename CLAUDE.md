@@ -108,8 +108,10 @@ read receipts, daily Character chat cap, image scanning; see "Chat" below), Char
 Character's feeling, a note brought up in a morning first text (Settings "Chats with Characters": time zone, texting
 first), merged and faded notes with the folded notes' vectors deleted; moments and sleep shift left out, see
 `packages/harness/README.md`), per-account time zone (`accounts.time_zone`, from the browser on sign-in or Settings,
-else `ai.default_timezone`), notifications and preferences,
-Stories (report from the viewer, viewer, composer with album/library/camera, overlays, polls, Q&A sticker (answers pass the AI text check
+else `ai.default_timezone`), notifications and preferences (`new_post` notices from the profile bell have their own
+category `newPosts`, on by default),
+Stories (report from the viewer, viewer, composer with album/library/camera (the album grid is the account's own
+recent media from `/stories/library` after a device-picker tile: a web app cannot list the phone's album), overlays, polls, Q&A sticker (answers pass the AI text check
 after the fact and a blocked one leaves the author's list; the author can share an answer to a new Story as an
 `answer` overlay holding the question and the text, never the answerer), likes, quick reactions (kept on the
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap, sounds: user-uploaded
@@ -399,7 +401,8 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
 
 ### Growth, push and account rules
 
-- Boost (`domain/boost`, commerce/0007): a budget in points buys `budget * 1000 / boost.points_per_1000` impressions
+- Boost (`domain/boost`, commerce/0007): a budget in points buys exactly `budget * 1000 / boost.points_per_1000` impressions
+  (the estimate shows that number, not a range)
   over 1..`boost.max_days` days, paid up front (ledger `boost`). Public, non-NSFW top-level posts only (config
   `boost.allow_nsfw`), one running boost per post. Served impressions are counted when the For you feed serves the
   post in a promoted slot (CounterShard key `b:<postId>:<day>`, flushed into `boost_daily` and `boosts.served`).

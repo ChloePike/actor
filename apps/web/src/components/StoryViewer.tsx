@@ -310,7 +310,8 @@ export function StoryViewer({
             </button>
           ) : null}
           <IconButton variant="plain" icon="share" label={t("post.share")} onClick={() => shareLink(`/stories/${account.username}`)} />
-          <IconButton variant="plain" icon="more" label={t("stories.manage")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
+          {/* Same menu as the header's button; a different name keeps the two apart for assistive tech */}
+          <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
         </div>
       ) : (
         <ReplyBar

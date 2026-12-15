@@ -7,10 +7,10 @@ import { SetCaption, SetGroup, SetSwitch } from "./SettingsRows.tsx";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../lib/api.ts";
 
-const HINTS: Partial<Record<NotificationPrefKey, MessageKey>> = { messages: "settings.notify.messagesHint" };
-const ICONS: Record<NotificationPrefKey, IconName> = { likes: "heart", replies: "comment", mentions: "at-sign", follows: "invite", followRequests: "people", messages: "message", drama: "play", system: "bell" };
+const HINTS: Partial<Record<NotificationPrefKey, MessageKey>> = { messages: "settings.notify.messagesHint", newPosts: "settings.notify.newPostsHint" };
+const ICONS: Record<NotificationPrefKey, IconName> = { likes: "heart", replies: "comment", mentions: "at-sign", follows: "invite", followRequests: "people", messages: "message", drama: "play", system: "bell", newPosts: "compose" };
 const GROUPS: Array<{ caption: MessageKey; keys: NotificationPrefKey[] }> = [
-  { caption: "settings.notify.groupActivity", keys: ["likes", "replies", "mentions", "follows", "followRequests", "messages"] },
+  { caption: "settings.notify.groupActivity", keys: ["likes", "replies", "mentions", "follows", "followRequests", "messages", "newPosts"] },
   { caption: "settings.notify.groupOther", keys: ["drama", "system"] },
 ];
 

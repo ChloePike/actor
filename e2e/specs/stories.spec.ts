@@ -6,7 +6,7 @@ import { sheet } from "../support/ui.ts";
 const CENTER = { x: 0.5, y: 0.5, scale: 1, rotation: 0 };
 
 test.describe("Stories", () => {
-  test("composer: library pick, text and Q&A stickers, share", async ({ as, user, uniq }) => {
+  test("composer: album pick, text and Q&A stickers, share", async ({ as, user, uniq }) => {
     const teller = await user("teller");
     // The free plan allows one Story a day; the sandbox plan raises it so reruns work
     await ensureTier(teller, 1);
@@ -15,7 +15,9 @@ test.describe("Stories", () => {
 
     const page = await as(teller);
     await page.goto("/compose/story");
-    await page.getByRole("tab", { name: t("stories.tabs.library") }).click();
+    // The album grid (selected source) starts with the device picker, then the account's own recent media
+    await expect(page.getByRole("button", { name: exact("stories.tabs.album") })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: exact("stories.pick") })).toBeVisible();
     await page.getByRole("button", { name: t("stories.libraryImage") }).first().click();
 
     const caption = uniq("caption");
@@ -100,8 +102,9 @@ test.describe("Stories", () => {
     const ownViewer = own.getByRole("dialog", { name: t("stories.title") });
     await own.goto(`/stories/${teller.username}?story=${asked.id}`);
     await ownViewer.getByRole("button", { name: new RegExp(t("stories.views", { n: 1 })) }).click();
-    const row = sheet(own, t("stories.viewers")).locator(".account-row").filter({ hasText: `@${fan.username}` });
-    await expect(row.getByRole("img", { name: t("stories.viewerLiked") })).toBeVisible();
+    // A reply outranks the like in the row's status
+    const row = sheet(own, t("stories.viewers")).getByRole("link").filter({ hasText: fan.username });
+    await expect(row).toContainText(t("stories.viewerReplied"));
     await expect(row.getByRole("img", { name: /^Reacted / })).toBeVisible();
 
     await own.goto(`/stories/${teller.username}?story=${asked.id}`);

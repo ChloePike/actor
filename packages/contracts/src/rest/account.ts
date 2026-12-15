@@ -184,7 +184,7 @@ export interface DataExportView { id: string; parts: ExportPart[]; status: "pend
 export interface ExportDownloadView { url: string; expiresAt: number }
 
 /** Notification categories the account can switch off; notification kinds outside them (tips, exports) always arrive. */
-export const NOTIFICATION_PREF_KEYS = ["likes", "replies", "mentions", "follows", "followRequests", "messages", "drama", "system"] as const;
+export const NOTIFICATION_PREF_KEYS = ["likes", "replies", "mentions", "follows", "followRequests", "messages", "drama", "system", "newPosts"] as const;
 export type NotificationPrefKey = (typeof NOTIFICATION_PREF_KEYS)[number];
 /** GET/PUT /me/notification-prefs: true = on */
 export type NotificationPrefs = Record<NotificationPrefKey, boolean>;
@@ -198,6 +198,7 @@ export const NotificationPrefsPatch = v.partial(
     messages: v.boolean(),
     drama: v.boolean(),
     system: v.boolean(),
+    newPosts: v.boolean(),
   }),
 );
 

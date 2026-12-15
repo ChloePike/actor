@@ -85,7 +85,8 @@ function BoostForm({ post, settings }: { post: PostDetailView; settings: PublicC
       <Slider label={t("boost.budget")} value={points} min={settings.minPoints} max={settings.maxPoints} step={Math.max(1, Math.round(settings.minPoints / 2))} onChange={setPoints} display={<Points value={points} />} format={(n) => n.toLocaleString()} />
       <Slider label={t("boost.days")} value={days} min={1} max={settings.maxDays} step={1} onChange={setDays} display={t("boost.daysValue", { n: days })} format={(n) => t("boost.daysValue", { n })} />
       <div className="boost-label">{t("boost.estimate")}</div>
-      <div className="boost-fact"><span className="muted">{t("boost.impressions")}</span><span>{t("boost.impressionsRange", { low: compactNumber(bought), high: compactNumber(Math.round(bought * Math.max(1, settings.reachFactor))) })}</span></div>
+      <div className="boost-fact"><span className="muted">{t("boost.impressions")}</span><span>{t("boost.impressionsCount", { n: bought.toLocaleString() })}</span></div>
+      <p className="boost-fact__note">{t("boost.impressionsRefund")}</p>
       <div className="boost-fact"><span className="muted">{t("boost.mark")}</span><span>{t("boost.markYes")}</span></div>
       <div className="page-section"><LegalLink doc="paid-services" /></div>
       {start.error ? <ErrorView error={start.error} /> : null}

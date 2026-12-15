@@ -121,7 +121,6 @@ export const CONFIG_DEFAULTS = {
   "boost.max_days": 7,
   "boost.allow_nsfw": false,
   /** Upper end of the impressions estimate on the boost form, as a multiple of the bought impressions */
-  "boost.reach_factor": 1.6,
   /** Place search in the composer: "photon" (OpenStreetMap search by komoot) or "off" (a typed label only) */
   "geo.provider": "off" as string,
   /**

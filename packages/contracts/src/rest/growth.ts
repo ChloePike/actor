@@ -22,8 +22,6 @@ export interface BoostSettings {
   minPoints: number;
   maxPoints: number;
   maxDays: number;
-  /** The estimate shown before buying is a range: the bought impressions up to this many times them */
-  reachFactor: number;
 }
 
 export type BoostStatus = "active" | "completed" | "canceled";
