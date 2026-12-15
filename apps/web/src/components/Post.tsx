@@ -27,6 +27,10 @@ function Action({ icon, label, count, pressed, onClick }: { icon: IconName; labe
   );
 }
 
+let native: boolean | undefined;
+/** Safari plays the HLS playlist; elsewhere the original mp4 plays */
+const hlsNative = () => (native ??= document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "");
+
 /** One image or video at its own ratio; several images in a two-column grid (the first spans both rows of three). */
 function Media({ post }: { post: PostView }) {
   const { me } = useSession();
@@ -36,7 +40,7 @@ function Media({ post }: { post: PostView }) {
   if (post.media.length === 1) {
     const body =
       m.kind === "video" ? (
-        <video src={m.hls ?? m.url} poster={m.poster} controls playsInline preload="none" />
+        <video src={m.hls && hlsNative() ? m.hls : m.url} poster={m.poster} controls playsInline preload="none" />
       ) : (
         <img src={m.url} alt="" loading="lazy" decoding="async" width={m.width} height={m.height} />
       );

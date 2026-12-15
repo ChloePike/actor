@@ -72,12 +72,12 @@ export interface CreatePostInput {
 }
 
 /**
- * Images are claimed for the post in the media registry (media.claimForPost), so an upload serves one post and its
+ * Media is claimed for the post in the media registry (media.claimForPost), so an upload serves one post and its
  * scan can take that post down. A reply takes its parent's audience; a quote needs a public post.
  */
 export async function create(ctx: Ctx, actorId: string, input: CreatePostInput): Promise<string> {
   if (!input.text.trim() && !input.media.length) throw new AppError("bad_request", "empty post");
-  assertImages(actorId, input.media);
+  assertMedia(actorId, input.media);
   if (!(await accounts.canManage(ctx, actorId, input.authorId))) throw new AppError("forbidden");
   const db = ctx.db.get("content");
   const id = newId(ctx.now);
@@ -91,7 +91,14 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
   if (input.quoteOf && (await visiblePost(ctx, input.quoteOf, input.authorId)).visibility !== "public") throw new AppError("forbidden");
   const planned = input.scheduledAt && input.scheduledAt > ctx.now ? input.scheduledAt : null;
   const status = input.draft ? "draft" : planned ? "scheduled" : "published";
-  await media.claimForPost(ctx, actorId, id, input.media.map((m) => m.key));
+  await media.claimForPost(ctx, actorId, id, input.media);
+  let stored: StoredMedia[];
+  try {
+    stored = await storedMedia(ctx, input.media);
+  } catch (e) {
+    await media.releasePost(ctx, id);
+    throw e;
+  }
   try {
     await run(
       db,
@@ -102,7 +109,7 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
       actorId === input.authorId ? null : actorId,
       input.replyTo ? "reply" : input.quoteOf ? "quote" : "post",
       input.text,
-      JSON.stringify(input.media.map(storedImage)),
+      JSON.stringify(stored),
       input.nsfw ? 1 : 0,
       input.replyTo ?? null,
       rootId,
@@ -133,14 +140,28 @@ function placeOf(r: { place_id: string | null; lat: number | null; lng: number |
   return r.place_id && r.lat !== null && r.lng !== null ? { id: r.place_id, lat: r.lat, lng: r.lng } : null;
 }
 
-/** Posts carry images only (spec: image-and-text posts), each one the actor's own upload */
-function assertImages(actorId: string, items: StoredMedia[]): void {
-  if (items.some((m) => m.kind !== "image")) throw new AppError("bad_request", "images only");
+/**
+ * Posts carry images (spec: image-and-text posts), or one video made with the AI tool (domain/creation stores those
+ * as `u/<id>/gen-*`) and nothing else; each one the actor's own upload.
+ */
+function assertMedia(actorId: string, items: StoredMedia[]): void {
+  const videos = items.filter((m) => m.kind === "video");
+  if (videos.length && (items.length > 1 || !videos[0]!.key.startsWith(`u/${actorId}/gen-`))) throw new AppError("bad_request", "images or one generated video");
   // Upload keys are namespaced by uploader (see media.requestUpload).
   if (items.some((m) => !m.key.startsWith(`u/${actorId}/`))) throw new AppError("forbidden");
 }
 
-const storedImage = (m: StoredMedia): StoredMedia => ({ key: m.key, kind: "image", width: m.width, height: m.height });
+/** What the post row keeps: an image as given, a video with its HLS playlist and poster (claimed, so transcoded) */
+async function storedMedia(ctx: Ctx, items: StoredMedia[]): Promise<StoredMedia[]> {
+  return Promise.all(
+    items.map(async (m): Promise<StoredMedia> => {
+      if (m.kind === "image") return { key: m.key, kind: "image", width: m.width, height: m.height };
+      const v = await media.videoOf(ctx, m.key);
+      if (!v) throw new AppError("bad_request", "video not transcoded");
+      return { key: m.key, kind: "video", width: v.width || m.width, height: v.height || m.height, hls: v.hls, poster: v.poster };
+    }),
+  );
+}
 
 /**
  * The author's privacy, copied onto the post. A replica may be a moment stale; the posts.privacy job rewrites the
@@ -783,7 +804,7 @@ export interface QueuePatch {
   nsfw?: boolean;
   /** Planned time; null unschedules (a scheduled post goes back to drafts) */
   publishAt?: number | null;
-  /** Images, claimed like on create; ones left out are released */
+  /** Media, claimed like on create; ones left out are released */
   media?: StoredMedia[];
   visibility?: PostVisibility;
   location?: string | null;
@@ -799,15 +820,17 @@ export async function updateQueued(ctx: Ctx, actorId: string, postId: string, pa
   if (patch.publishAt != null && patch.publishAt <= ctx.now) throw new AppError("bad_request", "publish time is in the past");
   // A reply keeps its parent's audience.
   if (patch.visibility !== undefined && p.reply_to) throw new AppError("bad_request");
+  let stored: StoredMedia[] | null = null;
   if (patch.media) {
-    assertImages(actorId, patch.media);
-    await media.claimForPost(ctx, actorId, postId, patch.media.map((m) => m.key));
+    assertMedia(actorId, patch.media);
+    await media.claimForPost(ctx, actorId, postId, patch.media);
+    stored = await storedMedia(ctx, patch.media);
   }
   const sets: string[] = [];
   const vals: unknown[] = [];
   if (patch.text !== undefined) sets.push("text = ?"), vals.push(patch.text);
   if (patch.nsfw !== undefined) sets.push("nsfw = ?"), vals.push(patch.nsfw ? 1 : 0);
-  if (patch.media !== undefined) sets.push("media = ?"), vals.push(JSON.stringify(patch.media.map(storedImage)));
+  if (patch.media !== undefined) sets.push("media = ?"), vals.push(JSON.stringify(stored));
   if (patch.visibility !== undefined) sets.push("visibility = ?"), vals.push(patch.visibility);
   if (patch.location !== undefined) {
     sets.push("location = ?", "place_id = ?", "lat = ?", "lng = ?");

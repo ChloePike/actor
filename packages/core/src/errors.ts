@@ -35,6 +35,7 @@ export type ErrorCode =
   | "series_published"
   | "character_slots_full"
   | "ai_unavailable"
+  | "ai_source_invalid"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -74,6 +75,7 @@ const STATUS: Record<ErrorCode, number> = {
   series_published: 409,
   character_slots_full: 402,
   ai_unavailable: 503,
+  ai_source_invalid: 400,
   internal: 500,
 };
 

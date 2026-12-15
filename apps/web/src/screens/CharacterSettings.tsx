@@ -1,9 +1,10 @@
-import { CHARACTER_STATUSES, CHARACTER_STYLES, COMMENT_LEVELS, MAX_REF_IMAGES, type CharacterSettings, type CharacterStatus, type CharacterStyle, type UpdateCharacterInput } from "@app/contracts";
+import { CHARACTER_STATUSES, CHARACTER_STYLES, COMMENT_LEVELS, MAX_REF_IMAGES, type CharacterSettings, type CharacterStatus, type CharacterStyle, type StudioCharacter, type UpdateCharacterInput } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, Icon, MenuRow, Skeleton, Switch, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
+import { AiLook } from "../components/AiLook.tsx";
 import { ListSkeleton, QueryView } from "../components/States.tsx";
 import { CharacterHeader, ChoiceRow, DisclosureNote, ImagePicker, RefThumb, SaveError, SettingRow } from "../components/Studio.tsx";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
@@ -297,7 +298,10 @@ export function CharacterComments() {
   );
 }
 
-/** /studio/:id/appearance: reference pictures and a locked art style, kept in every picture generated of it. */
+/**
+ * /studio/:id/appearance: reference pictures (uploaded, or generated from a description by the owner) and a locked art
+ * style, kept in every picture generated of it.
+ */
 export function CharacterAppearance() {
   const t = useT();
   const { query } = useCharacter();
@@ -315,6 +319,8 @@ function AppearanceForm({ s }: { s: CharacterSettings }) {
   const [refs, setRefs] = useState(s.refImages);
   const [styleLock, setStyleLock] = useState(s.styleLock);
   const save = useSave(s.account.id, () => navigate(-1));
+  // Generated looks are paid by the owner, so only the owner is offered them.
+  const owner = useApi<{ items: StudioCharacter[] }>(["me", "characters"], "/me/characters").data?.items.some((c) => c.account.id === s.account.id && c.role === null);
   return (
     <form className="page-section stack" onSubmit={(e) => { e.preventDefault(); save.mutate({ refImages: refs.map((r) => r.key), styleLock }); }}>
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t("character.refImages.hint", { n: MAX_REF_IMAGES })}</p>
@@ -324,6 +330,11 @@ function AppearanceForm({ s }: { s: CharacterSettings }) {
         ))}
       </div>
       {refs.length < MAX_REF_IMAGES ? <ImagePicker label={t("character.refImages.add")} onPicked={(key, url) => setRefs([...refs, { key, url }])} /> : null}
+      {owner ? (
+        <div style={{ borderTop: "1px solid var(--line)", paddingTop: 16 }}>
+          <AiLook characterId={s.account.id} description={s.appearance} taken={refs.map((r) => r.key)} room={MAX_REF_IMAGES - refs.length} onAdd={(more) => setRefs([...refs, ...more].slice(0, MAX_REF_IMAGES))} />
+        </div>
+      ) : null}
       <TextField label={t("character.styleLock")} hint={`${styleLock.length} / 200`} value={styleLock} onChange={setStyleLock} multiline />
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t("character.styleLock.hint")}</p>
       <SaveError error={save.error} />

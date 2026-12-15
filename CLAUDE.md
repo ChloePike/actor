@@ -143,23 +143,42 @@ forms "one|other"), AI creation tools in the composers (see below).
 
 ### AI creation tools
 
-`packages/domain/src/creation`, routes `apps/api/src/routes/ai.ts`, job `creation.image` (`apps/jobs/src/handlers/creation.ts`),
-web `components/AiImage.tsx`, `CopyAssist.tsx`, `ImageEditor.tsx`, screen `/ai/images[/:id]`. Voiceover is not built.
+`packages/domain/src/creation`, routes `apps/api/src/routes/ai.ts`, jobs `creation.image` and `creation.video`
+(`apps/jobs/src/handlers/creation.ts`), web `components/AiImage.tsx`, `AiLook.tsx`, `CopyAssist.tsx`,
+`ImageEditor.tsx`, screen `/ai/images[/:id]`. Rows in `ai_generations` (core/0022, kinds and frames core/0024).
+Voiceover is deferred.
 - Pictures (boards AiImage*, AiLibrary): `POST /ai/images` (prompt up to 300, optional Character the requester
   runs for its reference pictures and style lock, aspect 1:1/4:5/9:16/16:9, 1/2/4 pictures, NSFW). The requester
   pays `creation.image_points` (3) per picture up front (ledger `generation`, ref `ai_image:<id>`, short balance =
   `payment_required`); the job generates each through `packages/model` media routes, scans it like an upload and
   stores it as the requester's own upload (`u/<id>/gen-*`, moderation ok), then refunds the pictures that failed
   or were blocked and notifies (`ai_images_ready` / `ai_images_failed`). Cancel (`POST /ai/images/:id/cancel`) only
-  before the job starts, fully refunded. Rows in `ai_generations` (core/0022). Results go to a post (claimed like an
-  upload) or a Story (library pick); `GET /ai/library` lists finished ones (by Character or "none", prompt search),
-  a picture once used shows as used.
+  before the job starts, fully refunded. Results go to a post (claimed like an upload) or a Story (library pick);
+  `GET /ai/library` lists finished pictures and videos (by Character or "none", prompt search), one used shows as used.
+- Image-to-image: `sourceKey` on `POST /ai/images` (and `/ai/videos`) is one of the requester's own image uploads
+  that passed the scan (`moderation = 'ok'`, else `ai_source_invalid`), listed by `GET /ai/sources`; it goes to the
+  model as a reference next to the Character's.
+- Video (Video tab): `POST /ai/videos` (prompt, optional Character, optional `sourceKey` as the first frame, aspect,
+  NSFW), one video for `creation.video_points` (45) up front (ref `ai_video:<id>`). Job attempt 0 takes the source
+  or generates and scans a frame (Seedance returns no thumbnail), starts the provider job and stores its id
+  (`provider_job`, `frame_key`); later attempts poll with backoff (12 polls, about 40 minutes), copy the mp4 to R2 at
+  once, scan the provider thumbnail only when there is one, store it as `u/<id>/gen-*.mp4` and queue
+  `media.transcode` (target `chat`). Failure, timeout or a block refund everything (`ai_video_ready` /
+  `ai_video_failed`). The item is `ready` once transcoded (the view polls); length and resolution from
+  `creation.video`. A post takes images or one such generated video alone (`posts.assertMedia`, HLS and poster kept
+  on the post); a Story takes it as a library pick. Needs real R2 and the transcoder, like chat video.
+- Character look (spec "Appearance"): on `/studio/:id/appearance` the owner (not managers) describes a look,
+  `POST /ai/looks/:characterId` makes 1/2/4 candidates (kind `look`, style lock only, no references, no
+  notification), paid by the owner at `character.generation_points.image` each with ref the Character (so it shows in
+  its generation spending); `GET /ai/looks/:characterId` lists earlier candidates. Chosen ones become reference
+  pictures (they are the owner's scanned uploads) and save with the usual `refImages` update.
 - Copywriting help: `POST /ai/copy` (rewrite / expand / shorten / hashtags) on model purpose `copy` (defaults to the
   text route), rate-limited by `antispam.limits.ai_copy`; a suggestion replaces the draft only when taken. It is the
   only model call on an API request path: the api Worker has `AI`, `MODEL_CALLS`, `MODEL_PROVIDER` and the
   `LLM_API_KEY` secret (`apps/api/src/adapters/model.ts`). A bad answer is `ai_unavailable`.
 - Crop (original, 1:1, 4:5, 16:9, zoom, drag) and filters, client-side on a canvas (`lib/image-edit.ts`) before
-  upload, in the post and Story composers (not for GIFs).
+  upload, in the post and Story composers (not for GIFs). The post composer's editor adds text and emoji stickers
+  (the Story overlay form and drag layer, `OverlayEditor`), burned into the pixels on save (`drawLayers`).
 
 ### Character life
 
@@ -186,7 +205,7 @@ web `components/AiImage.tsx`, `CopyAssist.tsx`, `ImageEditor.tsx`, screen `/ai/i
   (`bytedance/seedream-5.0-flash`, with the reference pictures when set) and video (`bytedance/seedance-2.0-fast`,
   switchable to `alibaba/wan3.0`; `seconds` clamped to the route's range). The owner pays points per item
   (`character.generation_points`, ledger reason `generation`, ref the Character); a short balance means no picture.
-  Appearance: up to 4 reference pictures and a style lock in the studio.
+  Appearance: up to 4 reference pictures (uploaded, or picked from AI-generated candidates) and a style lock.
 - Status: active, paused, only me (`accounts.only_me`, hides it like a private account its managers can still see),
   delete (owner, the usual `delete.account` job). Studio analytics is the creator dashboard (`/studio/:id/analytics`),
   templates (4 built-in in i18n, plus Characters whose owners offer them, `GET /characters/templates`).
@@ -404,10 +423,8 @@ Open items (roughly in priority order):
    alerts go by email only (no in-app staff notification); the dashboard has no export.
 3. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
 4. Chat: video needs real R2 and the transcoder (generated asset videos need R2 for their public first frame).
-5. Characters: generating a look with AI (spec "Appearance") is not offered, only reference uploads.
-6. Growth gaps: the Creator Agreement text itself (legal copy; only its version string is accepted).
-7. AI creation tools: video generation, image-to-image from one's own picture, and text/sticker overlays in the post
-   editor (Stories have overlays) are not built; voiceover is deferred.
+5. Growth gaps: the Creator Agreement text itself (legal copy; only its version string is accepted).
+6. AI creation tools: voiceover is deferred. A generated video whose transcode fails for good is not refunded.
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see

@@ -1,6 +1,7 @@
 /**
- * Crop and filters for picked images, on a canvas in the browser before upload (nothing goes to the server). Filters
- * are per-pixel colour transforms on ImageData, so they work where `CanvasRenderingContext2D.filter` is missing.
+ * Crop, filters, text and stickers for picked images, on a canvas in the browser before upload (nothing goes to the
+ * server). Filters are per-pixel colour transforms on ImageData, so they work where `CanvasRenderingContext2D.filter`
+ * is missing. Text and stickers are the Story overlay elements, burned into the pixels.
  */
 
 export const CROP_ASPECTS = ["original", "1:1", "4:5", "16:9"] as const;
@@ -105,10 +106,94 @@ export function render(canvas: HTMLCanvasElement, img: HTMLImageElement, e: Edit
   g.putImageData(data, 0, 0);
 }
 
-/** The edited image as a new file (PNG and WebP keep their type, everything else becomes JPEG) */
-export async function exportEdit(img: HTMLImageElement, e: Edit, name: string, type: string): Promise<{ file: File; width: number; height: number }> {
+/** A text or sticker placed on the picture: center x/y and size as fractions of the frame, as in Story overlays */
+export type Layer =
+  | { type: "text"; text: string; color: string; background?: boolean; x: number; y: number; scale: number; rotation: number }
+  | { type: "emoji"; emoji: string; x: number; y: number; scale: number; rotation: number };
+
+/** CSS sizes of the Story overlay elements (components.css .story-ov__*), in preview pixels */
+const TEXT_PX = 24;
+const TEXT_LINE = 1.25;
+const TEXT_PAD = [10, 4] as const;
+const TEXT_RADIUS = 8;
+const EMOJI_PX = 56;
+/** An element is at most this share of the frame wide (.story-ov__item max-width) */
+const MAX_SHARE = 0.8;
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"';
+
+/** Greedy line breaks within `max` pixels, at the last space when there is one (text without spaces breaks anywhere) */
+export function wrapText(measure: (s: string) => number, text: string, max: number): string[] {
+  const lines: string[] = [];
+  for (const para of text.split("\n")) {
+    let line = "";
+    for (const ch of Array.from(para)) {
+      if (line && measure(line + ch) > max) {
+        const cut = line.lastIndexOf(" ");
+        if (cut > 0 && ch !== " ") {
+          lines.push(line.slice(0, cut));
+          line = line.slice(cut + 1) + ch;
+        } else {
+          lines.push(line);
+          line = ch === " " ? "" : ch;
+        }
+      } else line += ch;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+/**
+ * Draws the layers over the whole canvas. `unit` is canvas pixels per preview pixel, so text keeps the size it had
+ * on screen relative to the picture.
+ */
+export function drawLayers(g: CanvasRenderingContext2D, layers: Layer[], unit: number): void {
+  const { width, height } = g.canvas;
+  for (const l of layers) {
+    g.save();
+    g.translate(l.x * width, l.y * height);
+    g.rotate((l.rotation * Math.PI) / 180);
+    g.scale(l.scale, l.scale);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    if (l.type === "emoji") {
+      g.font = `${EMOJI_PX * unit}px ${FONT}`;
+      g.fillText(l.emoji, 0, 0);
+    } else {
+      const size = TEXT_PX * unit;
+      const [padX, padY] = [TEXT_PAD[0] * unit, TEXT_PAD[1] * unit];
+      g.font = `700 ${size}px ${FONT}`;
+      const lines = wrapText((s) => g.measureText(s).width, l.text, width * MAX_SHARE - (l.background ? 2 * padX : 0));
+      const lineH = size * TEXT_LINE;
+      const top = (-lineH * lines.length) / 2;
+      if (l.background) {
+        const w = Math.max(...lines.map((s) => g.measureText(s).width)) + 2 * padX;
+        const h = lineH * lines.length + 2 * padY;
+        g.fillStyle = l.color;
+        g.beginPath();
+        g.roundRect(-w / 2, -h / 2, w, h, TEXT_RADIUS * unit);
+        g.fill();
+        g.fillStyle = l.color === "#ffffff" ? "#000" : "#fff";
+      } else {
+        g.fillStyle = l.color;
+        g.shadowColor = "rgba(0, 0, 0, 0.4)";
+        g.shadowOffsetY = unit;
+        g.shadowBlur = 3 * unit;
+      }
+      lines.forEach((s, i) => g.fillText(s, 0, top + lineH * (i + 0.5)));
+    }
+    g.restore();
+  }
+}
+
+/**
+ * The edited image as a new file (PNG and WebP keep their type, everything else becomes JPEG). `previewWidth` is the
+ * on-screen width of the preview the layers were placed on.
+ */
+export async function exportEdit(img: HTMLImageElement, e: Edit, name: string, type: string, layers: Layer[] = [], previewWidth = 0): Promise<{ file: File; width: number; height: number }> {
   const canvas = document.createElement("canvas");
   render(canvas, img, e, MAX_SIDE);
+  if (layers.length && previewWidth > 0) drawLayers(canvas.getContext("2d")!, layers, canvas.width / previewWidth);
   const out = type === "image/png" || type === "image/webp" ? type : "image/jpeg";
   const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("encode failed"))), out, 0.92));
   const ext = out.split("/")[1]!.replace("jpeg", "jpg");

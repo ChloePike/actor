@@ -48,6 +48,7 @@ const handlers: Handlers = {
   "character.initiate": content.initiate,
   "character.video": content.video,
   "creation.image": creation.image,
+  "creation.video": creation.video,
   "chat.asset_generate": creation.assetGenerate,
   "character.checkin": character.checkin,
   "character.first_text": character.firstText,

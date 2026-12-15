@@ -34,8 +34,10 @@ export type Job =
   /** frameKey: the scanned picture the video starts from (absent on jobs queued before it existed) */
   /** generationId: the video answers a fan's asset request (chat_asset_generations) */
   | { type: "character.video"; characterId: string; userId: string; conversationId: string; videoId: string; points: number; attempt: number; frameKey?: string; generationId?: string }
-  /** Pictures generated from the composer (domain/creation); the requester paid at the start */
+  /** Pictures generated from the composer or a Character's look candidates (domain/creation); the requester paid at the start */
   | { type: "creation.image"; id: string }
+  /** A composer video (domain/creation): attempt 0 makes the first frame and starts it, later attempts poll the provider */
+  | { type: "creation.video"; id: string; attempt: number }
   /** A new photo or video of a Character for a fan's asset request that nothing in its library fit (chat.startAssetGeneration) */
   | { type: "chat.asset_generate"; id: string }
   /** Check on someone who talked about harming themselves (packages/harness safety/checkin.ts) */

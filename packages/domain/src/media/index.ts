@@ -127,20 +127,31 @@ export async function deleteForMessage(ctx: Ctx, ref: string): Promise<void> {
 export const postRef = (postId: string) => `post:${postId}`;
 
 /**
- * Post images, the same rules as chat images: each key must be the actor's own image upload, not claimed by anything
- * else and not blocked. Keys the post already holds are kept; keys it no longer lists are released. A refusal undoes
- * this call's claims. Unscanned images are queued for the image scan; a block then takes the post down.
+ * Post media, the same rules as chat media: each key must be the actor's own upload of the stated kind (a video
+ * transcoded), not claimed by anything else and not blocked. Keys the post already holds are kept; keys it no longer
+ * lists are released. A refusal undoes this call's claims. Unscanned images are queued for the image scan; a block
+ * then takes the post down.
  */
-export async function claimForPost(ctx: Ctx, actorId: string, postId: string, keys: string[]): Promise<void> {
+export async function claimForPost(ctx: Ctx, actorId: string, postId: string, items: Array<{ key: string; kind: "image" | "video" }>): Promise<void> {
   const db = ctx.db.get("content");
   const ref = postRef(postId);
   const held = new Set((await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ?", ref)).map((m) => m.key));
-  const wanted = [...new Set(keys)];
+  const kinds = new Map(items.map((m) => [m.key, m.kind]));
+  const wanted = [...kinds.keys()];
   const added = wanted.filter((k) => !held.has(k));
   if (added.length) {
     const results = await batch(
       db,
-      added.map((key) => stmt(db, "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = 'image' AND ref IS NULL AND (moderation IS NULL OR moderation = 'ok')", ref, key, actorId)),
+      added.map((key) =>
+        stmt(
+          db,
+          "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = ? AND ref IS NULL AND (moderation IS NULL OR moderation = 'ok') AND (kind <> 'video' OR hls_key IS NOT NULL)",
+          ref,
+          key,
+          actorId,
+          kinds.get(key),
+        ),
+      ),
     );
     if (results.some((r) => r.meta.changes !== 1)) {
       await run(db, "UPDATE media SET ref = NULL WHERE ref = ? AND key IN (SELECT value FROM json_each(?))", ref, JSON.stringify(added));
@@ -152,6 +163,12 @@ export async function claimForPost(ctx: Ctx, actorId: string, postId: string, ke
   if (!added.length) return;
   const unscanned = await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ? AND moderation IS NULL AND key IN (SELECT value FROM json_each(?))", ref, JSON.stringify(added));
   if (unscanned.length) await ctx.jobs.dispatchMany(unscanned.map((m) => ({ type: "moderation.scan" as const, subject: "media" as const, id: m.key })));
+}
+
+/** A transcoded video's playlist and size, for the post that carries it */
+export async function videoOf(ctx: Ctx, key: string): Promise<{ hls: string; poster: string; width: number; height: number } | null> {
+  const m = await one<{ hls_key: string | null; width: number | null; height: number | null }>(ctx.db.get("content"), "SELECT hls_key, width, height FROM media WHERE key = ? AND kind = 'video'", key);
+  return m?.hls_key ? { hls: m.hls_key, poster: `${hlsPrefix(key)}/poster.jpg`, width: m.width ?? 0, height: m.height ?? 0 } : null;
 }
 
 /** Undo claimForPost when the post is not stored after all */

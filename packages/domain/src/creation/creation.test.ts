@@ -2,7 +2,8 @@ import { ScriptedProvider } from "@app/model";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { RateLimiter } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { cancel, claim, cleanHashtag, copyAssist, finish, generation, library, startImages } from "./index.ts";
+import * as posts from "../posts/index.ts";
+import { cancel, claim, cleanHashtag, copyAssist, finish, generation, library, looks, polling, sources, startImages, startLook, startVideo, videoStarted } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 let env: TestEnv;
@@ -12,11 +13,12 @@ const ledger = (id: string) => env.commerce.prepare("SELECT delta, reason, ref_t
 const request = { prompt: "a pier after the rain", aspect: "4:5" as const, count: 4, nsfw: false };
 
 beforeEach(() => {
-  env = testEnv({ "creation.image_points": 3 });
+  env = testEnv({ "creation.image_points": 3, "creation.video_points": 15, "character.generation_points": { image: 4 } });
   const add = env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0)");
   add.run("alice", "human", "alice", "Alice", null);
   add.run("bob", "human", "bob", "Bob", null);
   add.run("mira", "character", "mira", "Mira", "alice");
+  env.core.prepare("INSERT INTO characters (account_id, persona, review_status, nsfw, created_at, updated_at) VALUES ('mira', 'p', 'approved', 1, 0, 0)").run();
   env.commerce.prepare("INSERT INTO points_balance (account_id, balance, updated_at) VALUES ('alice', 20, 0)").run();
 });
 
@@ -102,6 +104,111 @@ describe("composer image generation", () => {
     const page = await library(ctx(), "alice", {}, undefined, 1);
     expect((await library(ctx(), "alice", {}, page.next!, 1)).items.map((g) => g.id)).toEqual([a.id]);
     expect((await library(testCtx(env, { id: "bob", tier: 0 }, NOW), "bob", {}, undefined, 10)).items).toEqual([]);
+  });
+});
+
+const scanned = (key: string, owner = "alice", moderation: string | null = "ok") =>
+  env.content.prepare("INSERT INTO media (key, owner_id, kind, status, moderation, width, height, created_at) VALUES (?, ?, 'image', 'ready', ?, 8, 10, 0)").run(key, owner, moderation);
+const storedVideo = (key: string) => {
+  env.content.prepare("INSERT INTO media (key, owner_id, kind, status, moderation, width, height, duration_ms, created_at) VALUES (?, 'alice', 'video', 'ready', 'ok', 720, 1280, 5000, 0)").run(key);
+  return { key, kind: "video" as const, width: 720, height: 1280, durationMs: 5000 };
+};
+const transcoded = (key: string) => env.content.prepare("UPDATE media SET hls_key = ? WHERE key = ?").run(key.replace(".mp4", "/hls/index.m3u8"), key);
+
+describe("image-to-image", () => {
+  it("starts from one of the requester's own scanned pictures only", async () => {
+    scanned("u/alice/cat.jpg");
+    scanned("u/alice/new.jpg", "alice", null);
+    scanned("u/bob/dog.jpg", "bob");
+    const g = await startImages(ctx(), "alice", { ...request, count: 1, sourceKey: "u/alice/cat.jpg" });
+    expect(g.source).toEqual({ key: "u/alice/cat.jpg", url: "https://m.test/u/alice/cat.jpg" });
+    for (const sourceKey of ["u/alice/new.jpg", "u/bob/dog.jpg", "u/alice/missing.jpg"]) {
+      await expect(startImages(ctx(), "alice", { ...request, count: 1, sourceKey })).rejects.toMatchObject({ code: "ai_source_invalid" });
+    }
+    expect(balanceOf("alice")).toBe(17);
+    expect((await sources(ctx(), "alice", undefined, 10)).items.map((s) => s.key)).toEqual(["u/alice/cat.jpg"]);
+  });
+});
+
+describe("composer video generation", () => {
+  const video = { prompt: "waves on the pier", aspect: "9:16" as const, nsfw: false };
+
+  it("charges up front, polls the provider and serves the video once transcoded", async () => {
+    const g = await startVideo(ctx(), "alice", { ...video, characterId: "mira" });
+    expect(g).toMatchObject({ kind: "video", status: "pending", points: 15, count: 1 });
+    expect(balanceOf("alice")).toBe(5);
+    expect(ledger("alice")).toEqual([{ delta: -15, reason: "generation", ref_type: "ai_video" }]);
+    expect(env.jobs).toEqual([{ type: "creation.video", id: g.id, attempt: 0 }]);
+
+    await claim(ctx(), g.id);
+    expect(await polling(ctx(), g.id)).toBeNull();
+    stored("u/alice/gen-frame.jpg");
+    await videoStarted(ctx(), g.id, "vid_1", "u/alice/gen-frame.jpg");
+    expect((await polling(ctx(), g.id))?.provider_job).toBe("vid_1");
+    // Once the provider has it, a stale run is not started again; the poll jobs carry it.
+    expect(await claim(ctx(NOW + 16 * 60_000), g.id)).toBeNull();
+
+    await finish(ctx(), g.id, [storedVideo("u/alice/gen-v.mp4")]);
+    const done = await generation(ctx(), "alice", g.id);
+    expect(done).toMatchObject({ status: "done", refunded: 0 });
+    expect(done.items[0]).toMatchObject({ kind: "video", ready: false, durationMs: 5000, posterUrl: "https://m.test/u/alice/gen-frame.jpg" });
+    expect(env.jobs).toContainEqual({ type: "notify", accountId: "alice", kind: "ai_video_ready", actorId: "", subjectId: g.id });
+    transcoded("u/alice/gen-v.mp4");
+    expect((await generation(ctx(), "alice", g.id)).items[0]).toMatchObject({ ready: true, posterUrl: "https://m.test/u/alice/gen-v/hls/poster.jpg" });
+    expect((await library(ctx(), "alice", {}, undefined, 10)).items.map((x) => x.id)).toEqual([g.id]);
+  });
+
+  it("refunds everything when the video fails, and refuses a short balance", async () => {
+    const g = await startVideo(ctx(), "alice", video);
+    await claim(ctx(), g.id);
+    await finish(ctx(), g.id, []);
+    expect(await generation(ctx(), "alice", g.id)).toMatchObject({ status: "failed", refunded: 15 });
+    expect(env.jobs).toContainEqual({ type: "notify", accountId: "alice", kind: "ai_video_failed", actorId: "", subjectId: g.id });
+    expect(balanceOf("alice")).toBe(20);
+    await startVideo(ctx(), "alice", video);
+    await expect(startVideo(ctx(), "alice", video)).rejects.toMatchObject({ code: "payment_required" });
+    await expect(startVideo(testCtx(env, { id: "bob", tier: 0 }, NOW), "bob", { ...video, characterId: "mira" })).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("goes into a post alone, once transcoded", async () => {
+    const g = await startVideo(ctx(), "alice", video);
+    await claim(ctx(), g.id);
+    const v = storedVideo("u/alice/gen-v.mp4");
+    await finish(ctx(), g.id, [v]);
+    const post = (extra: Partial<posts.CreatePostInput>) => posts.create(ctx(), "alice", { authorId: "alice", text: "sea", media: [], nsfw: false, ...extra });
+    await expect(post({ media: [v] })).rejects.toMatchObject({ code: "media_in_use" });
+    transcoded(v.key);
+    await expect(post({ media: [v, { ...stored("u/alice/gen-1.jpg"), kind: "image" }] })).rejects.toMatchObject({ code: "bad_request" });
+    const id = await post({ media: [v] });
+    expect((await posts.detail(ctx(), id)).media[0]).toMatchObject({ kind: "video", hls: "https://m.test/u/alice/gen-v/hls/index.m3u8", poster: "https://m.test/u/alice/gen-v/hls/poster.jpg" });
+    expect((await generation(ctx(), "alice", g.id)).items[0]!.used).toBe(true);
+    // A video that was not generated here does not go into a post.
+    const own = { ...storedVideo("u/alice/clip.mp4"), key: "u/alice/clip.mp4" };
+    transcoded(own.key);
+    await expect(post({ media: [own] })).rejects.toMatchObject({ code: "bad_request" });
+  });
+});
+
+describe("Character look generation", () => {
+  it("charges the owner per candidate against the Character, refunds the failed ones and lists them for the studio", async () => {
+    const g = await startLook(ctx(), "alice", "mira", { description: "short silver hair, freckles", count: 4 });
+    expect(g).toMatchObject({ kind: "look", characterId: "mira", aspect: "4:5", nsfw: true, points: 16 });
+    expect(env.commerce.prepare("SELECT delta, reason, ref_type, ref_id FROM points_ledger WHERE account_id = 'alice'").all()).toEqual([{ delta: -16, reason: "generation", ref_type: "character", ref_id: "mira" }]);
+    expect(env.jobs).toEqual([{ type: "creation.image", id: g.id }]);
+    await claim(ctx(), g.id);
+    await finish(ctx(), g.id, [stored("u/alice/gen-a.jpg"), stored("u/alice/gen-b.jpg")]);
+    expect(await generation(ctx(), "alice", g.id)).toMatchObject({ status: "done", refunded: 8 });
+    expect(balanceOf("alice")).toBe(12);
+    // The owner waits on the studio page: no notification. Looks stay out of the composer's library.
+    expect(env.jobs.filter((j) => j.type === "notify")).toEqual([]);
+    expect((await library(ctx(), "alice", {}, undefined, 10)).items).toEqual([]);
+    expect((await looks(ctx(), "alice", "mira", undefined, 10)).items.map((x) => x.id)).toEqual([g.id]);
+  });
+
+  it("is for the owner only", async () => {
+    await expect(startLook(testCtx(env, { id: "bob", tier: 0 }, NOW), "bob", "mira", { description: "x", count: 1 })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(looks(testCtx(env, { id: "bob", tier: 0 }, NOW), "bob", "mira", undefined, 10)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(startLook(ctx(), "alice", "bob", { description: "x", count: 1 })).rejects.toMatchObject({ code: "forbidden" });
   });
 });
 
