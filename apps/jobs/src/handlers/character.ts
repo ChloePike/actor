@@ -262,7 +262,8 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
     viewer.id,
     job.characterId,
   );
-  if (crisis) await ctx.jobs.dispatch({ type: "character.checkin", characterId: job.characterId, userId: viewer.id, conversationId: job.conversationId }, { delaySeconds: config.safety.checkInQuietHours * 3600 });
+  // One check-in job per crisis: a later crisis turn moves `check_in_from`, which the waiting job reads again.
+  if (crisis && !rel.check_in_from) await ctx.jobs.dispatch({ type: "character.checkin", characterId: job.characterId, userId: viewer.id, conversationId: job.conversationId }, { delaySeconds: config.safety.checkInQuietHours * 3600 });
   if (!bubbles.length) return;
 
   // Human pace: read, think, the pause the plan chose (never on a crisis or a heavy turn past the cap), then typing.
