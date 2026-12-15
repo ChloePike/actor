@@ -1,6 +1,6 @@
 import type { AdminAccountRow, Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Chip, DataTable, SearchField, Tag } from "@app/ui";
+import { Avatar, Chip, DataTable, NameLine, SearchField, Tag } from "@app/ui";
 import { useDebounced } from "../lib/debounce.ts";
 import { useSearchParams } from "react-router";
 import { AccountPanel, tierKey } from "../components/AccountPanel.tsx";
@@ -34,9 +34,9 @@ export default function Accounts() {
 
   return (
     <>
-      <PageHeader title="admin.nav.accounts" />
       <div className={selected ? "adm-split adm-split--open" : "adm-split"}>
         <div>
+          <PageHeader />
           <div className="adm-toolbar">
             <SearchField placeholder={t("admin.accounts.search")} value={q} onChange={(v) => update({ q: v || null })} />
             {FILTERS.map((f) => (
@@ -53,11 +53,10 @@ export default function Accounts() {
                   onRowClick={(r) => update({ id: r.id })}
                   columns={[
                     { key: "username", header: t("admin.col.username"), render: (r) => (r.username ? `@${r.username}` : <span className="adm-mono">{r.id}</span>) },
-                    { key: "name", header: t("admin.col.name"), render: (r) => r.displayName },
+                    { key: "name", header: t("admin.col.name"), render: (r) => <span className="adm-who"><Avatar size={28} /><NameLine name={r.displayName || "—"} verified={r.verified} ai={r.kind === "character"} /></span> },
                     { key: "kind", header: t("admin.col.kind"), render: (r) => t(`admin.kind.${r.kind}`) },
-                    { key: "tier", header: t("admin.col.tier"), render: (r) => (r.kind === "human" ? t(tierKey(r.tier)) : "-") },
-                    { key: "verified", header: t("admin.col.verified"), render: (r) => (r.verified ? t(r.verified === "gold" ? "badge.gold" : "badge.verified") : "-") },
-                    { key: "followers", header: t("admin.col.followers"), align: "end", render: (r) => r.followers.toLocaleString(locale) },
+                    { key: "tier", header: t("admin.col.tier"), render: (r) => (r.kind === "human" ? t(tierKey(r.tier)) : "—") },
+                    { key: "followers", header: t("admin.col.followers"), render: (r) => r.followers.toLocaleString(locale) },
                     { key: "status", header: t("admin.col.status"), render: (r) => <Tag strong={r.status !== "active"}>{t(`admin.status.${r.status}`)}</Tag> },
                     { key: "created", header: t("admin.col.created"), render: (r) => date(r.createdAt, locale) },
                   ]}

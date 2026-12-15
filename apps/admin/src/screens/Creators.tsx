@@ -20,7 +20,7 @@ export default function Creators() {
   });
   return (
     <>
-      <PageHeader title="admin.nav.creators" />
+      <PageHeader />
       <ErrorLine error={decide.error} />
       <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={3} />} isEmpty={(d) => !d.items.length} empty={<Empty icon="sparkle" title="admin.creators.empty" />}>
         {(d) => (
@@ -33,10 +33,9 @@ export default function Creators() {
                 { key: "applied", header: t("admin.creators.applied"), render: (a) => dateTime(a.appliedAt, locale) },
                 {
                   key: "actions",
-                  header: "",
-                  align: "end",
+                  header: t("admin.col.actions"),
                   render: (a) => (
-                    <span className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+                    <span className="row" style={{ gap: 6 }}>
                       <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.accountId, approve: true })}>{t("admin.approve")}</Button>
                       <Button size="sm" variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.accountId, approve: false })}>{t("admin.reject")}</Button>
                     </span>

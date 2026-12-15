@@ -2,76 +2,130 @@ import type { StaffArea, StaffInboxCount, StaffRole } from "@app/contracts";
 import { staffCan } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Button, SideNav, type IconName } from "@app/ui";
+import { Avatar, IconButton, UnreadBadge } from "@app/ui";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { adminApi } from "../lib/api.ts";
 import { signOut, useSession } from "../lib/session.tsx";
 
-type Section =
-  | "dashboard" | "inbox" | "accounts" | "characters" | "moderation" | "content" | "drama" | "topics" | "orders" | "subscriptions" | "plans"
-  | "pricing" | "payouts" | "boosts" | "tips" | "creators" | "costs" | "oidc" | "system" | "config" | "audit";
+interface PageDef { path: string; label: MessageKey; areas: StaffArea[] }
+interface GroupDef { key: string; label: MessageKey; pages: PageDef[] }
 
-/** A section shows when the role holds any of its areas; screens hide the parts of other areas (the API refuses them). */
-const SECTIONS: Array<{ key: Section; icon: IconName; label: MessageKey; areas: StaffArea[] }> = [
-  { key: "dashboard", icon: "trend", label: "admin.nav.dashboard", areas: ["dashboard"] },
-  { key: "inbox", icon: "bell", label: "admin.nav.inbox", areas: ["inbox"] },
-  { key: "accounts", icon: "people", label: "admin.nav.accounts", areas: ["accounts"] },
-  { key: "characters", icon: "character", label: "admin.nav.characters", areas: ["characters"] },
-  { key: "moderation", icon: "shield", label: "admin.nav.moderation", areas: ["moderation"] },
-  { key: "content", icon: "images", label: "admin.nav.content", areas: ["moderation"] },
-  { key: "drama", icon: "video", label: "admin.nav.drama", areas: ["moderation"] },
-  { key: "topics", icon: "trend", label: "admin.nav.topics", areas: ["curation"] },
-  { key: "orders", icon: "cash", label: "admin.nav.orders", areas: ["orders"] },
-  { key: "subscriptions", icon: "calendar", label: "admin.nav.subscriptions", areas: ["subscriptions"] },
-  { key: "plans", icon: "member", label: "admin.nav.plans", areas: ["plans"] },
-  { key: "pricing", icon: "points", label: "admin.nav.pricing", areas: ["config", "cuts"] },
-  { key: "payouts", icon: "wallet", label: "admin.nav.payouts", areas: ["payouts"] },
-  { key: "boosts", icon: "repost", label: "admin.nav.boosts", areas: ["boosts"] },
-  { key: "tips", icon: "gift", label: "admin.nav.tips", areas: ["tips"] },
-  { key: "creators", icon: "sparkle", label: "admin.nav.creators", areas: ["creators"] },
-  { key: "costs", icon: "refresh", label: "admin.nav.costs", areas: ["costs"] },
-  { key: "oidc", icon: "lock", label: "admin.nav.oidc", areas: ["oidc"] },
-  { key: "system", icon: "help", label: "admin.nav.system", areas: ["system", "config", "announcements", "copy"] },
-  { key: "config", icon: "settings", label: "admin.nav.config", areas: ["config"] },
-  { key: "audit", icon: "read", label: "admin.nav.audit", areas: ["audit"] },
+/**
+ * Navigation groups as the boards show them; a group with several pages shows them as chips under its header.
+ * A page shows when the role holds any of its areas; screens hide the parts of other areas (the API refuses them).
+ */
+const GROUPS: GroupDef[] = [
+  { key: "dashboard", label: "admin.nav.dashboard", pages: [{ path: "/dashboard", label: "admin.nav.dashboard", areas: ["dashboard"] }] },
+  { key: "inbox", label: "admin.nav.inbox", pages: [{ path: "/inbox", label: "admin.nav.inbox", areas: ["inbox"] }] },
+  { key: "accounts", label: "admin.nav.accounts", pages: [{ path: "/accounts", label: "admin.nav.accounts", areas: ["accounts"] }] },
+  { key: "characters", label: "admin.nav.characters", pages: [{ path: "/characters", label: "admin.nav.characters", areas: ["characters"] }] },
+  {
+    key: "content",
+    label: "admin.nav.content",
+    pages: [
+      { path: "/content", label: "admin.content.tab.search", areas: ["moderation"] },
+      { path: "/content/featured", label: "admin.content.tab.featured", areas: ["curation"] },
+      { path: "/content/charts", label: "admin.content.tab.charts", areas: ["curation"] },
+      { path: "/topics", label: "admin.nav.topics", areas: ["curation"] },
+      { path: "/drama", label: "admin.nav.drama", areas: ["moderation"] },
+      { path: "/content/categories", label: "admin.content.tab.categories", areas: ["curation"] },
+    ],
+  },
+  {
+    key: "moderation",
+    label: "admin.nav.moderation",
+    pages: [
+      { path: "/moderation", label: "admin.moderation.tab.queue", areas: ["moderation"] },
+      { path: "/moderation/blocks", label: "admin.moderation.tab.blocks", areas: ["moderation"] },
+    ],
+  },
+  {
+    key: "orders",
+    label: "admin.group.orders",
+    pages: [
+      { path: "/orders", label: "admin.nav.orders", areas: ["orders"] },
+      { path: "/subscriptions", label: "admin.nav.subscriptions", areas: ["subscriptions"] },
+    ],
+  },
+  {
+    key: "pricing",
+    label: "admin.group.pricing",
+    pages: [
+      { path: "/pricing", label: "admin.nav.pricing", areas: ["config", "cuts"] },
+      { path: "/plans", label: "admin.nav.plans", areas: ["plans"] },
+      { path: "/config", label: "admin.nav.config", areas: ["config"] },
+    ],
+  },
+  {
+    key: "payouts",
+    label: "admin.group.payouts",
+    pages: [
+      { path: "/payouts", label: "admin.nav.payouts", areas: ["payouts"] },
+      { path: "/tips", label: "admin.nav.tips", areas: ["tips"] },
+      { path: "/creators", label: "admin.nav.creators", areas: ["creators"] },
+    ],
+  },
+  { key: "boosts", label: "admin.nav.boosts", pages: [{ path: "/boosts", label: "admin.nav.boosts", areas: ["boosts"] }] },
+  { key: "costs", label: "admin.nav.costs", pages: [{ path: "/costs", label: "admin.nav.costs", areas: ["costs"] }] },
+  {
+    key: "system",
+    label: "admin.nav.system",
+    pages: [
+      { path: "/system", label: "admin.sys.tab.flags", areas: ["config"] },
+      { path: "/system/staff", label: "admin.sys.tab.staff", areas: ["system"] },
+      { path: "/audit", label: "admin.nav.audit", areas: ["audit"] },
+      { path: "/system/announcements", label: "admin.sys.tab.announcements", areas: ["announcements"] },
+      { path: "/system/copy", label: "admin.sys.tab.copy", areas: ["copy"] },
+      { path: "/system/invite", label: "admin.sys.tab.invite", areas: ["config"] },
+      { path: "/system/reserved", label: "admin.sys.tab.reserved", areas: ["system"] },
+      { path: "/oidc", label: "admin.nav.oidc", areas: ["oidc"] },
+    ],
+  },
 ];
 
-export function sectionsFor(role: StaffRole): Section[] {
-  return SECTIONS.filter((s) => s.areas.some((a) => staffCan(role, a))).map((s) => s.key);
+const canSee = (role: StaffRole, p: PageDef) => p.areas.some((a) => staffCan(role, a));
+
+/** Page paths the role may open, in navigation order */
+export function pagesFor(role: StaffRole): string[] {
+  return GROUPS.flatMap((g) => g.pages.filter((p) => canSee(role, p)).map((p) => p.path));
+}
+
+function groupOf(path: string): GroupDef | undefined {
+  return GROUPS.find((g) => g.pages.some((p) => p.path === path));
 }
 
 export function Shell() {
   const t = useT();
   const { account } = useSession();
   const loc = useLocation();
-  const allowed = account ? sectionsFor(account.role) : [];
-  const active = (loc.pathname.split("/")[1] ?? "") as Section;
+  const current = groupOf(loc.pathname);
   const unread = useQuery({ queryKey: ["inbox", "unread"], queryFn: () => adminApi<StaffInboxCount>("/inbox/unread"), enabled: !!account, refetchInterval: 60_000 }).data?.unread ?? 0;
+  const groups = account ? GROUPS.map((g) => ({ ...g, pages: g.pages.filter((p) => canSee(account.role, p)) })).filter((g) => g.pages.length) : [];
   return (
     <div className="adm-shell">
-      <SideNav
-        title={t("admin.title")}
-        items={SECTIONS.filter((s) => allowed.includes(s.key)).map((s) => ({
-          key: s.key,
-          icon: s.icon,
-          label: t(s.label),
-          ...(s.key === "inbox" ? { badge: unread, badgeLabel: t("admin.inbox.unread", { n: unread }) } : {}),
-        }))}
-        active={allowed.includes(active) ? active : null}
-        renderLink={(key, props) => <Link to={`/${key}`} {...props} />}
-        footer={
-          account ? (
-            <div className="stack" style={{ gap: 8 }}>
-              <div>
-                <div className="adm-strong">{account.username ? `@${account.username}` : account.id}</div>
-                <div className="muted">{t(`admin.role.${account.role}`)}</div>
-              </div>
-              <Button size="sm" variant="secondary" onClick={() => void signOut()}>{t("admin.signOut")}</Button>
-            </div>
-          ) : null
-        }
-      />
+      <nav className="adm-nav" aria-label={t("admin.title")}>
+        <div className="adm-nav__title">{t("admin.title")}</div>
+        <div className="adm-nav__items">
+          {groups.map((g) => (
+            <Link key={g.key} to={g.pages[0]!.path} className="adm-nav__item" aria-current={g.key === current?.key ? "page" : undefined}>
+              <span>{t(g.label)}</span>
+              {g.key === "inbox" && unread ? <UnreadBadge count={unread} label={t("admin.inbox.unread", { n: unread })} /> : null}
+            </Link>
+          ))}
+        </div>
+        {account ? (
+          <div className="adm-nav__me">
+            <Avatar size={32} />
+            <span className="adm-nav__who">
+              <span className="adm-nav__name">{account.username ?? account.id}</span>
+              <span className="adm-nav__role">{t(`admin.role.${account.role}`)}</span>
+            </span>
+            <IconButton icon="logout" variant="plain" label={t("admin.signOut")} onClick={() => void signOut()} />
+          </div>
+        ) : null}
+      </nav>
       <main className="adm-main">
         <Outlet />
       </main>
@@ -79,12 +133,29 @@ export function Shell() {
   );
 }
 
-export function PageHeader({ title, children }: { title: MessageKey; children?: React.ReactNode }) {
+/** Header of the current navigation group (title, meta text, actions) plus chips for the group's other pages. */
+export function PageHeader({ meta, children }: { meta?: ReactNode; children?: ReactNode }) {
   const t = useT();
+  const loc = useLocation();
+  const role = useSession().account?.role;
+  const group = groupOf(loc.pathname);
+  const pages = role && group ? group.pages.filter((p) => canSee(role, p)) : [];
   return (
-    <header className="adm-header">
-      <h1>{t(title)}</h1>
-      {children ? <div className="row" style={{ gap: 8 }}>{children}</div> : null}
-    </header>
+    <>
+      <header className="adm-header">
+        <h1>{group ? t(group.label) : null}</h1>
+        {meta ? <span className="adm-header__meta">{meta}</span> : null}
+        {children ? <div className="adm-header__actions">{children}</div> : null}
+      </header>
+      {pages.length > 1 ? (
+        <nav className="adm-subnav" aria-label={group ? t(group.label) : undefined}>
+          {pages.map((p) => (
+            <Link key={p.path} to={p.path} className={p.path === loc.pathname ? "sui-chip sui-chip--on" : "sui-chip"} aria-current={p.path === loc.pathname ? "page" : undefined}>
+              {t(p.label)}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+    </>
   );
 }
