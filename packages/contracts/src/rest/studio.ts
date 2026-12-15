@@ -140,3 +140,16 @@ export interface AgencyInvite {
   agency: AccountSummary;
   role: AgencyRole;
 }
+
+/**
+ * POST /characters/:id/conversations/:conversationId/messages: the owner (or a manager) writes as the Character.
+ * The Character's AI stays quiet in that chat while they are active. List and history reuse ConversationSummary and
+ * ChatHistory (GET /characters/:id/conversations, GET .../messages), read as the Character.
+ */
+export const CharacterChatMessage = v.object({
+  text: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(1000)),
+  /** Idempotency key of the chat message */
+  clientId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+});
+
+export interface CharacterChatSent { messageId: string; seq: number; createdAt: number }

@@ -12,9 +12,9 @@ function setup() {
       return { toArray: () => rows };
     },
   };
-  // The newest message from the person, by seq.
-  const chat = { lastHumanSeq: 10 };
-  const queue = new ReplyQueue(sql, (seq) => chat.lastHumanSeq > seq);
+  // The newest message from the person, and the newest one each Character's owner wrote by hand, by seq.
+  const chat = { lastHumanSeq: 10, byHand: {} as Record<string, number> };
+  const queue = new ReplyQueue(sql, (characterId, seq) => chat.lastHumanSeq > seq || (chat.byHand[characterId] ?? 0) > seq);
   const sent: string[] = [];
   const run = async (characterId: string, step: ReplyStep) => void sent.push(`${characterId}:${step.kind}${step.text ? `:${step.text}` : ""}`);
   return { queue, chat, sent, run };
@@ -76,5 +76,17 @@ describe("reply queue", () => {
     queue.schedule("c1", 10, [{ at: 50, kind: "text", text: "again" }]);
     await queue.runDue(1000, run);
     expect(sent).toEqual(["c1:text:again"]);
+  });
+
+  it("the owner writing as one Character drops only that Character's waiting reply and refuses later ones", async () => {
+    const { queue, chat, sent, run } = setup();
+    queue.schedule("c1", 10, steps);
+    queue.schedule("c2", 10, [{ at: 150, kind: "text", text: "hi" }]);
+    chat.byHand.c1 = 11;
+    queue.clear("c1");
+    await queue.runDue(1000, run);
+    expect(sent).toEqual(["c2:text:hi"]);
+    // A reply job that was still writing when the owner stepped in.
+    expect(queue.schedule("c1", 10, steps)).toBe(false);
   });
 });

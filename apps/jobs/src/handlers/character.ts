@@ -152,6 +152,12 @@ const toChatLine = (l: ChatLines[number], characterId: string, name: string): Ch
   ...(l.asksLanguage && { asksLanguage: l.asksLanguage }),
 });
 
+/** The owner is writing as their Character: it stays quiet until they have left the chat alone for a while. */
+const takenOver = (lines: ChatLines, characterId: string, now: Date) => {
+  const quietFrom = now.getTime() - config.harness.takeoverQuietMinutes * 60_000;
+  return lines.some((l) => l.senderId === characterId && !l.ai && l.createdAt > quietFrom);
+};
+
 /**
  * A Character's reply in a direct chat (packages/harness): read the turn, write and review the reply, then hand the
  * texts to the Conversation Durable Object, which sends them at human pace. Several quick messages from a person
@@ -166,9 +172,7 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
   const latest = all.findLast((l) => l.senderId !== job.characterId);
   if (!latest || latest.id !== job.messageId) return;
   const now = new Date();
-  // The owner is writing as their Character: it stays quiet until they have left the chat alone for a while.
-  const quietFrom = now.getTime() - config.harness.takeoverQuietMinutes * 60_000;
-  if (all.some((l) => l.senderId === job.characterId && !l.ai && l.createdAt > quietFrom)) return;
+  if (takenOver(all, job.characterId, now)) return;
   const viewer = await person(env, latest.senderId);
   if (!viewer) return;
 
@@ -324,7 +328,7 @@ export async function checkin(env: Env, job: Extract<Job, { type: "character.che
     inHours(localHour(now, tz), config.quietHours),
   );
   if (step === "done") return;
-  if (step === "wait") {
+  if (step === "wait" || takenOver(all, job.characterId, now)) {
     await ctx.jobs.dispatch(job, { delaySeconds: config.safety.checkInRecheckMinutes * 60 });
     return;
   }

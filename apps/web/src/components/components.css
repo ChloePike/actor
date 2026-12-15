@@ -153,3 +153,8 @@ span.story-ov__option { cursor: default; }
 .ep--locked { color: var(--text-muted); }
 .ep i { position: absolute; right: 4px; top: 4px; display: flex; }
 .chat__peer { display: inline-flex; align-items: center; gap: 8px; color: inherit; text-decoration: none; font-size: 17px; }
+/* A message the viewer can open the menu on (long press, right click, or Enter when focused) */
+.chat__msg { display: flex; flex-direction: column; align-self: flex-start; max-width: 100%; border-radius: var(--radius-bubble); cursor: context-menu; -webkit-touch-callout: none; user-select: none; }
+.chat__as { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--text-muted); }
+.radio { flex: none; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--border); }
+.radio--on { border: 6px solid var(--text); }

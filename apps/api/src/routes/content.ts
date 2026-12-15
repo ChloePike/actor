@@ -1,5 +1,4 @@
 import { CreateHighlight, CreatePost, CreateStory, EditPost, parseMessageReportId, PollVote, ReorderHighlights, StoryReply, UpdateHighlight } from "@app/contracts";
-import { ErrorCode } from "@app/contracts/realtime";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as commerce from "@app/domain/commerce";
@@ -10,7 +9,7 @@ import * as stories from "@app/domain/stories";
 import { many } from "@app/db";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
-import { openDm } from "../lib/dm.ts";
+import { openDm, sendRefused } from "../lib/dm.ts";
 import { limit, viewerOf } from "../lib/guards.ts";
 import { body, limitOf } from "../lib/validate.ts";
 
@@ -177,12 +176,7 @@ export const contentRoutes = router()
       replyToId: "",
       story: { storyId, authorId: target.authorId, previewUrl: target.preview, nsfw: target.nsfw },
     });
-    if ("error" in r) {
-      const n = Number(r.message.split(":")[1] ?? 0);
-      if (r.error === ErrorCode.PAYMENT_REQUIRED) throw new AppError("payment_required", undefined, r.message.startsWith("price:") ? { price: n } : undefined);
-      if (r.error === ErrorCode.CHAT_LIMIT) throw new AppError("chat_limit", undefined, { limit: n });
-      throw new AppError(r.error === ErrorCode.FORBIDDEN ? "forbidden" : "bad_request");
-    }
+    if ("error" in r) throw sendRefused(r);
     await stories.markReplied(ctx, me.id, storyId);
     return c.json({ conversationId, messageId: r.messageId }, 201);
   })

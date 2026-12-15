@@ -63,6 +63,10 @@ export const SetGoldCheck = v.object({ verified: v.nullable(v.literal("gold")) }
 
 export type ReportSubject = "post" | "account" | "story" | "episode" | "message";
 
+/** Reasons a person picks when reporting (board Report). Sent as the report's `reason`; AI reports write their labels instead. */
+export const REPORT_REASONS = ["spam", "harassment", "nsfw", "impersonation", "minor", "other"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
 /** A message lives in its conversation's Durable Object, so its report subject id names both. */
 export function messageReportId(conversationId: string, messageId: string): string {
   return `${conversationId}:${messageId}`;

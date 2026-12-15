@@ -16,23 +16,30 @@ export const REPLY_QUEUE_SCHEMA =
   "CREATE TABLE IF NOT EXISTS pending_replies (id INTEGER PRIMARY KEY AUTOINCREMENT, character_id TEXT NOT NULL, answers_seq INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '');";
 
 export class ReplyQueue {
-  /** `newerHuman(seq)`: a person in the chat wrote after message `seq`. */
+  /**
+   * `superseded(characterId, seq)`: someone answered or moved on after message `seq` (a person in the chat wrote, or the
+   * Character's owner wrote as the Character), so a reply to it must not go out.
+   */
   constructor(
     private readonly sql: Sql,
-    private readonly newerHuman: (seq: number) => boolean,
+    private readonly superseded: (characterId: string, seq: number) => boolean,
   ) {}
 
-  /** Replaces the Character's waiting reply with these steps; false when a person wrote after `answersSeq`. */
+  /** Replaces the Character's waiting reply with these steps; false when the reply is superseded. */
   schedule(characterId: string, answersSeq: number, steps: ReplyStep[]): boolean {
-    if (this.newerHuman(answersSeq)) return false;
+    if (this.superseded(characterId, answersSeq)) return false;
     this.sql.exec("DELETE FROM pending_replies WHERE character_id = ?", characterId);
     for (const s of steps) this.sql.exec("INSERT INTO pending_replies (character_id, answers_seq, at, kind, text) VALUES (?, ?, ?, ?, ?)", characterId, answersSeq, s.at, s.kind, s.text ?? "");
     return true;
   }
 
-  /** A person wrote: every waiting reply goes, since the reply job of their new message answers instead. */
-  clear(): void {
-    this.sql.exec("DELETE FROM pending_replies");
+  /**
+   * A person wrote: every waiting reply goes, since the reply job of their new message answers instead. With a
+   * Character id: its owner took over, so only that Character's waiting reply goes.
+   */
+  clear(characterId?: string): void {
+    if (characterId) this.sql.exec("DELETE FROM pending_replies WHERE character_id = ?", characterId);
+    else this.sql.exec("DELETE FROM pending_replies");
   }
 
   /**
@@ -44,7 +51,7 @@ export class ReplyQueue {
     for (const row of due) {
       if (!this.sql.exec("SELECT 1 FROM pending_replies WHERE id = ?", row.id).toArray().length) continue;
       this.sql.exec("DELETE FROM pending_replies WHERE id = ?", row.id);
-      if (this.newerHuman(row.answers_seq as number)) continue;
+      if (this.superseded(row.character_id as string, row.answers_seq as number)) continue;
       await run(row.character_id as string, { at: row.at as number, kind: row.kind as ReplyStep["kind"], text: row.text as string });
     }
   }

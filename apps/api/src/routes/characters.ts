@@ -1,10 +1,11 @@
-import { CreateCharacter, QUEUE_TABS, UpdateCharacter, UpdateQueuedPost } from "@app/contracts";
+import { CharacterChatMessage, type CharacterChatSent, CreateCharacter, QUEUE_TABS, UpdateCharacter, UpdateQueuedPost } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as characters from "@app/domain/characters";
 import * as posts from "@app/domain/posts";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
-import { viewerOf } from "../lib/guards.ts";
+import { chatHistory, conversationList, sendRefused } from "../lib/dm.ts";
+import { limit, viewerOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
 
 const QueueQuery = v.object({ tab: v.optional(v.picklist(QUEUE_TABS), "pending"), character: v.optional(v.string()), cursor: v.optional(v.string()) });
@@ -51,6 +52,29 @@ export const characterRoutes = router()
   .delete("/queue/:postId", async (c) => {
     await posts.remove(c.get("ctx"), viewerOf(c).id, c.req.param("postId"));
     return c.body(null, 204);
+  })
+  // Owner takeover: the Character's chats, read and written as the Character. Sending goes through the Conversation
+  // object like any message, so it is stored, delivered and keeps the Character's AI quiet there.
+  .get("/:id/conversations", async (c) => {
+    const id = c.req.param("id");
+    await characters.assertCanChatAs(c.get("ctx"), viewerOf(c).id, id);
+    const before = c.req.query("before");
+    return c.json({ items: await conversationList(c, id, before ? Number(before) : null, limitOf(c, 30, 100)) });
+  })
+  .get("/:id/conversations/:conversationId/messages", async (c) => {
+    const id = c.req.param("id");
+    await characters.assertCanChatAs(c.get("ctx"), viewerOf(c).id, id);
+    const before = c.req.query("before");
+    return c.json(await chatHistory(c, id, c.req.param("conversationId"), before ? Number(before) : null, limitOf(c, 40, 100)));
+  })
+  .post("/:id/conversations/:conversationId/messages", async (c) => {
+    const id = c.req.param("id");
+    await characters.assertCanChatAs(c.get("ctx"), viewerOf(c).id, id);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, CharacterChatMessage);
+    const r = await c.env.CONVERSATION.getByName(c.req.param("conversationId")).send(id, { clientId: input.clientId, text: input.text, media: [], maxPricePoints: 0, replyToId: "" });
+    if ("error" in r) throw sendRefused(r);
+    return c.json({ messageId: r.messageId, seq: r.seq, createdAt: r.createdAt } satisfies CharacterChatSent, 201);
   })
   .get("/:id", async (c) => c.json(await characters.settings(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
   .patch("/:id", async (c) => {

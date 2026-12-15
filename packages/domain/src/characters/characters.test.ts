@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx, RealtimePort } from "../context.ts";
 import * as posts from "../posts/index.ts";
-import { accept, dueAutoposts, invite, invites, MAX_PENDING, members, publishGenerated, settings, studio, update } from "./index.ts";
+import { accept, assertCanChatAs, dueAutoposts, invite, invites, MAX_PENDING, members, publishGenerated, settings, studio, update } from "./index.ts";
 
 const migrations = new URL("../../../db/", import.meta.url).pathname;
 
@@ -157,6 +157,19 @@ describe("agency members", () => {
     expect(await accounts.canConfigure(ctx("bob"), "bob", "mira")).toBe(true);
     // Membership covers the agency's Characters, not the agency account itself.
     expect(await accounts.canManage(ctx("bob"), "bob", "alice")).toBe(false);
+  });
+
+  it("lets owners and managers write as the Character in chat, never editors or strangers", async () => {
+    await assertCanChatAs(ctx("alice"), "alice", "mira");
+    await expect(assertCanChatAs(ctx("bob"), "bob", "mira")).rejects.toMatchObject({ code: "forbidden" });
+    core.prepare("INSERT INTO agency_members (agency_id, member_id, role, created_at, accepted_at) VALUES ('alice', 'bob', 'editor', 0, 0)").run();
+    await expect(assertCanChatAs(ctx("bob"), "bob", "mira")).rejects.toMatchObject({ code: "forbidden" });
+    core.prepare("UPDATE agency_members SET role = 'manager' WHERE member_id = 'bob'").run();
+    await assertCanChatAs(ctx("bob"), "bob", "mira");
+    // Not a Character, or one that is no longer active.
+    await expect(assertCanChatAs(ctx("alice"), "alice", "alice")).rejects.toMatchObject({ code: "forbidden" });
+    core.prepare("UPDATE accounts SET status = 'suspended' WHERE id = 'mira'").run();
+    await expect(assertCanChatAs(ctx("alice"), "alice", "mira")).rejects.toMatchObject({ code: "not_found" });
   });
 
   it("rejects inviting yourself, Characters and unknown accounts", async () => {

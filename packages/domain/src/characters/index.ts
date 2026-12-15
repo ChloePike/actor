@@ -131,6 +131,17 @@ export async function settings(ctx: Ctx, actorId: string, id: string): Promise<C
 }
 
 /**
+ * Owner takeover: reading the Character's chats and writing in them as the Character. Chats are private, so owners
+ * and managers only; editors work the content queue and nothing else.
+ */
+export async function assertCanChatAs(ctx: Ctx, actorId: string, id: string): Promise<void> {
+  const role = await accounts.access(ctx, actorId, id);
+  if (role !== "owner" && role !== "manager") throw new AppError("forbidden");
+  const account = await accounts.byId(ctx, id);
+  if (account?.kind !== "character" || account.status !== "active") throw new AppError("not_found");
+}
+
+/**
  * Settings and profile in one call. Tier limits apply only to values that change, so a Character whose owner
  * moved to a lower tier can still be edited; lowering a value is always allowed.
  */

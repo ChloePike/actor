@@ -94,7 +94,10 @@ chat over WS (paid messages, read receipts, daily Character chat cap, image scan
 polls, likes, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
 playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
 takedown refunds), explore (rankings incl. rising Characters, topics with Top/Latest, admin topic blocking),
-Character studio (settings, content queue, publish modes, agency members, AI gate for generated posts and comments),
+Character studio (settings, content queue, publish modes, agency members, AI gate for generated posts and comments,
+owner takeover: owners and managers read the Character's chats and write as it via `Conversation.send(characterId)`;
+such messages carry no AI mark, which keeps the harness quiet for `takeoverQuietMinutes`; the studio chat polls),
+message reports from chat (long press / right click menu, reason codes `REPORT_REASONS`),
 payments (Stripe, see below), creator program, OIDC provider, admin console (staff sign-in, accounts, moderation
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log), account
 export to the private bucket, i18n zh-CN/en (plural forms "one|other").
@@ -138,13 +141,11 @@ Open items (roughly in priority order):
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
    admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, optional `LLM_API_KEY`;
    after deploy run `POST /api/v1/admin/maintenance/post-privacy` and the recommend reindex once.
-2. Character owner takeover: detection exists (`takeoverQuietMinutes`), but owners have no way to write as their
-   Character in chat yet; such a path must go through `Conversation.send(characterId, ...)`.
-3. Memory: Emberlit's nightly pass (faded notes, story summary) is not ported; the relationship summary is.
-4. Comments: likes, notifications, AI check and reports on comments; Story Q&A sticker, reactions and tips; music.
-5. Drama: "tipped the creator watches free" pricing; admin series takedown button; studio cadence UI.
-6. Explore: display-name search needs 3+ characters (trigram), so 2-character CJK names only match by username.
-7. R2 lifecycle rule for `exports/` in `sp-episodes`; a "report message" button in chat.
+2. Memory: Emberlit's nightly pass (faded notes, story summary) is not ported; the relationship summary is.
+3. Comments: likes, notifications, AI check and reports on comments; Story Q&A sticker, reactions and tips; music.
+4. Drama: "tipped the creator watches free" pricing; admin series takedown button; studio cadence UI.
+5. Explore: display-name search needs 3+ characters (trigram), so 2-character CJK names only match by username.
+6. R2 lifecycle rule for `exports/` in `sp-episodes`.
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see
