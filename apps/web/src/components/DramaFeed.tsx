@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
-import { EpisodeOverlay, EpisodePlayer, LoadFailed, NextUp, UnlockPanel } from "./Episode.tsx";
+import { EpisodeOverlay, EpisodePlayer, LoadFailed, NextUp, UnlockPanel, reportWatched } from "./Episode.tsx";
 import { QueryView } from "./States.tsx";
 
 /** Dark full-height frame of the "For you" tab; the tabs float over the video as in the design. */
@@ -88,7 +88,10 @@ function FeedCard({ item, active, onSkip, onRefresh }: { item: DramaFeedItem; ac
             paused={paused || ended}
             onPausedChange={setPaused}
             onProgress={setProgress}
-            onEnded={() => setEnded(true)}
+            onEnded={() => {
+              setEnded(true);
+              reportWatched(series.id);
+            }}
             onError={() => setFailedSrc(episode.hls)}
           />
           <button type="button" className="dcard__tap" aria-label={t(paused ? "drama.play" : "drama.pause")} onClick={() => setPaused((p) => !p)} />

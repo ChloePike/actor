@@ -50,6 +50,7 @@ export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan"
     const blocked = await blockingLabels(ctx, await mod.check({ kind: "text", content: p.text }));
     if (!blocked.length) return;
     await env.DB_CONTENT.prepare("UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ?").bind(Date.now(), job.id).run();
+    await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: job.id });
     await logBlock(ctx, "post", job.id, p.author_id, blocked);
   }
   // Message scanning plugs in here.

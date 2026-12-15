@@ -64,6 +64,32 @@ export const CONFIG_DEFAULTS = {
   "ai.image_moderation_model": "@cf/meta/llama-4-scout-17b-16e-instruct",
   /** Upper bound on the probability of a Character commenting proactively (0-1) */
   "character.proactive_comment_rate": 0.15,
+  /** Recommendation ranking weights; each feature is scaled to 0..1 (see recommend/README.md) */
+  "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1 },
+  /** Signal weights added to the interest vector and to the author's affinity per interaction */
+  "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2 },
+  /** Each further item from the same author in one list is multiplied by this; and capped per list */
+  "recommend.author_penalty": 0.5,
+  "recommend.max_per_author": 3,
+  /** Ranked list length per refill, and how long a first page reuses it */
+  "recommend.list_size": 100,
+  "recommend.cache_minutes": 5,
+  /** Served items are not recommended again for this long */
+  "recommend.seen_hours": 72,
+  /** Candidates per source */
+  "recommend.vector_top_k": 100,
+  "recommend.affinity_authors": 30,
+  "recommend.trending_candidates": 100,
+  "recommend.explore_count": 5,
+  /** Posts older than this are not candidates (the drama feed has no age limit) */
+  "recommend.max_age_days": 7,
+  "recommend.freshness_half_life_hours": 24,
+  "recommend.interest_half_life_days": 30,
+  "recommend.affinity_half_life_days": 21,
+  /** Views added to the denominator of the engagement rate, so a post with few views cannot top it by luck */
+  "recommend.engagement_prior": 50,
+  /** One promoted (boosted) slot per this many items in the home feed; 0 turns promoted slots off */
+  "recommend.promoted_every": 8,
 } as const;
 
 export type ConfigKey = keyof typeof CONFIG_DEFAULTS;

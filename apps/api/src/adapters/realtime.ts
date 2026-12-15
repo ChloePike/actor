@@ -1,4 +1,5 @@
 import type { RealtimePort } from "@app/domain/context";
+import type { RecommendStore } from "@app/domain/recommend";
 
 const SHARDS = 64;
 export function shardOf(postId: string): string {
@@ -18,5 +19,14 @@ export function realtimePort(env: Env): RealtimePort {
     async bumpCounter(postId, field, delta) {
       await env.COUNTERS.getByName(shardOf(postId)).bump(postId, field, delta);
     },
+  };
+}
+
+/** The recommendation state in each account's UserHub: one RPC per page, two when a list is ranked. */
+export function hubRecommendStore(env: Env): RecommendStore {
+  return {
+    read: (accountId, feed, req) => env.USER_HUB.getByName(accountId).recommendRead(feed, req),
+    write: (accountId, feed, list) => env.USER_HUB.getByName(accountId).recommendWrite(feed, list),
+    signal: (accountId, input) => env.USER_HUB.getByName(accountId).recommendSignal(input),
   };
 }

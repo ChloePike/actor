@@ -87,3 +87,20 @@ export interface MediaStore {
   episodePlaybackUrl(episodeId: string): Promise<string>;
   episodePosterUrl(episodeId: string): string;
 }
+
+/** Metadata values a vector carries; only the properties with a metadata index can be filtered on. */
+export type VectorMetadata = Record<string, string | number | boolean>;
+export type VectorFilter = Record<string, string | number | boolean | { $eq?: string | number | boolean; $ne?: string | number | boolean; $gte?: number; $lte?: number; $in?: Array<string | number> }>;
+
+/** Nearest-neighbour index over content embeddings (Vectorize) */
+export interface VectorIndex {
+  query(vector: number[], opts: { topK: number; filter?: VectorFilter }): Promise<Array<{ id: string; score: number }>>;
+  getByIds(ids: string[]): Promise<Array<{ id: string; values: number[] }>>;
+  upsert(vectors: Array<{ id: string; values: number[]; metadata: VectorMetadata }>): Promise<void>;
+  deleteByIds(ids: string[]): Promise<void>;
+}
+
+/** Append-only analytics events (Analytics Engine): one index (the sampling key), string and number columns */
+export interface EventLog {
+  write(point: { index: string; blobs: string[]; doubles: number[] }): void;
+}

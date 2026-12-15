@@ -76,17 +76,14 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
     const core = ctx.db.get("core");
     const owned = await many<{ id: string }>(core, "SELECT id FROM accounts WHERE id = ? UNION ALL SELECT id FROM accounts WHERE owner_id = ? LIMIT 90", m.owner_id, m.owner_id);
     const ids = owned.map((a) => a.id);
+    // posts_author only covers published top-level posts; replies and scheduled posts are not searched here.
+    const affected = `author_id IN (${placeholders(ids.length)}) AND status = 'published' AND kind <> 'reply' AND instr(media, ?) > 0`;
+    // Read before the update so the recommendation vectors of the posts taken down can be dropped.
+    const removed = await many<{ id: string }>(content, `SELECT id FROM posts WHERE ${affected}`, ...ids, JSON.stringify(key));
     await Promise.all([
       batch(content, [
         stmt(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key),
-        // posts_author only covers published top-level posts; replies and scheduled posts are not searched here.
-        stmt(
-          content,
-          `UPDATE posts SET status = 'removed', updated_at = ? WHERE author_id IN (${placeholders(ids.length)}) AND status = 'published' AND kind <> 'reply' AND instr(media, ?) > 0`,
-          ctx.now,
-          ...ids,
-          JSON.stringify(key),
-        ),
+        stmt(content, `UPDATE posts SET status = 'removed', updated_at = ? WHERE ${affected}`, ctx.now, ...ids, JSON.stringify(key)),
       ]),
       run(
         core,
@@ -99,7 +96,10 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
         key,
       ),
     ]);
-    await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [`${stories.hlsPrefix(key)}/`] : [] });
+    await ctx.jobs.dispatchMany([
+      { type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [`${stories.hlsPrefix(key)}/`] : [] },
+      ...removed.map((p) => ({ type: "recommend.index" as const, subject: "post" as const, id: p.id })),
+    ]);
   }
   await ctx.jobs.dispatch({ type: "notify", accountId: m.owner_id, kind: "media_blocked", actorId: "", subjectId: key });
 }

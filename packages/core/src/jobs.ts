@@ -18,7 +18,13 @@ export type Job =
   | { type: "export.account"; accountId: string }
   | { type: "delete.account"; accountId: string }
   | { type: "payout.process"; payoutId: string }
-  | { type: "order.refund"; orderId: string };
+  | { type: "order.refund"; orderId: string }
+  /** Embed a post or series into the recommendation index, or drop its vector when it is no longer published */
+  | { type: "recommend.index"; subject: "post" | "series"; id: string }
+  /** An interaction that feeds the account's interest vector and author affinity (kept in its UserHub) */
+  | { type: "recommend.signal"; accountId: string; signal: RecommendSignal; subject: "post" | "series" | "account"; id: string };
+
+export type RecommendSignal = "like" | "reply" | "bookmark" | "follow" | "visit" | "watched";
 
 export type JobType = Job["type"];
 

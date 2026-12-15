@@ -1,6 +1,7 @@
 /**
  * UserHub: one SQLite Durable Object per account.
- * Holds the hot state: live sockets, notifications, home timeline cache, conversation list, unread counts.
+ * Holds the hot state: live sockets, notifications, home timeline cache, conversation list, unread counts, and the
+ * recommendation state (interest vector, author affinity, served items, cached "For you" lists).
  * Reading it is one call to an object near the user instead of D1 queries.
  *
  * Cost controls:
@@ -13,6 +14,7 @@ import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
 import { REALTIME_SUBPROTOCOL, decodeClient, NotificationKind } from "@app/contracts/realtime";
 import { createLogger } from "@app/core";
+import { RecommendState, type Feed, type ListItem, type ReadRequest, type ReadResult, type SignalInput } from "@app/domain/recommend/state";
 import { frame } from "./frames.ts";
 
 const TIMELINE_CAP = 1000;
@@ -53,6 +55,7 @@ const NOTIF_KIND: Record<string, NotificationKind> = {
 
 export class UserHub extends DurableObject<RealtimeEnv> {
   private sql: SqlStorage;
+  private rec!: RecommendState;
 
   constructor(ctx: DurableObjectState, env: RealtimeEnv) {
     super(ctx, env);
@@ -67,6 +70,7 @@ export class UserHub extends DurableObject<RealtimeEnv> {
         CREATE TABLE IF NOT EXISTS chat_sends (at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS chat_sends_at ON chat_sends (at);
       `);
+      this.rec = new RecommendState((q, ...p) => this.sql.exec(q, ...p).toArray());
     });
     // Auto-answer text heartbeats without waking the object
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -266,6 +270,24 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     if (used >= limit) return false;
     this.sql.exec("INSERT INTO chat_sends (at) VALUES (?)", now);
     return true;
+  }
+
+  /** A page of the cached "For you" list, or the profile to rank a new one (with the follow timeline for the home feed). */
+  recommendRead(feed: Feed, req: ReadRequest): ReadResult {
+    const r = this.rec.read(feed, req);
+    if ("miss" in r && feed === "post") {
+      const rows = this.sql.exec("SELECT post_id, author_id FROM timeline WHERE created_at >= ? ORDER BY created_at DESC LIMIT 200", req.since).toArray();
+      r.miss.followed = rows.map((t) => ({ id: t.post_id as string, authorId: t.author_id as string }));
+    }
+    return r;
+  }
+
+  recommendWrite(feed: Feed, list: { listId: string; items: ListItem[]; served: number; now: number }): void {
+    this.rec.write(feed, list);
+  }
+
+  recommendSignal(input: SignalInput): void {
+    this.rec.signal(input);
   }
 
   configChanged(version: number): void {

@@ -1,6 +1,7 @@
 import { UpsertSeries } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as drama from "@app/domain/drama";
+import * as recommend from "@app/domain/recommend";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
 import { viewerOf } from "../lib/guards.ts";
@@ -8,7 +9,7 @@ import { body, limitOf } from "../lib/validate.ts";
 
 export const dramaRoutes = router()
   .get("/shelf", async (c) => c.json(await drama.shelf(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
-  .get("/feed", async (c) => c.json(await drama.feed(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
+  .get("/feed", async (c) => c.json(await recommend.dramaForYou(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
   .get("/following", async (c) => c.json({ items: await drama.following(c.get("ctx"), viewerOf(c).id) }))
   .get("/series/:id", async (c) => {
     const s = await drama.series(c.get("ctx"), c.req.param("id"));
@@ -31,6 +32,11 @@ export const dramaRoutes = router()
   })
   .delete("/series/:id/follow", async (c) => {
     await drama.follow(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
+    return c.body(null, 204);
+  })
+  // The player reports an episode played to the end; it feeds the viewer's recommendations.
+  .post("/series/:id/watched", async (c) => {
+    await drama.watched(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.body(null, 204);
   })
   .post("/series/:id/unlock", async (c) => {

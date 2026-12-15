@@ -142,7 +142,7 @@ describe("private accounts", () => {
     expect(reqs.items.map((r) => r.account.username)).toEqual(["carol"]);
 
     await answerFollowRequest(ctx("alice"), "alice", "alice", "carol", true);
-    expect(jobs.at(-1)).toEqual({ type: "notify", accountId: "carol", kind: "follow_accepted", actorId: "alice", subjectId: "alice" });
+    expect(jobs).toContainEqual({ type: "notify", accountId: "carol", kind: "follow_accepted", actorId: "alice", subjectId: "alice" });
     expect(counts("alice")).toEqual({ followers: 1, following: 0 });
     expect(counts("carol")).toEqual({ followers: 0, following: 1 });
     expect(ids(await posts.byAuthor(ctx("carol"), "alice", undefined, 20))).toEqual(["p_alice"]);

@@ -46,7 +46,10 @@ export async function follow(ctx: Ctx, followerId: string, followeeId: string): 
     return "requested";
   }
   if (await addFollow(ctx, followerId, followeeId)) {
-    await ctx.jobs.dispatch({ type: "notify", accountId: followeeId, kind: "follow", actorId: followerId, subjectId: followerId });
+    await ctx.jobs.dispatchMany([
+      { type: "notify", accountId: followeeId, kind: "follow", actorId: followerId, subjectId: followerId },
+      { type: "recommend.signal", accountId: followerId, signal: "follow", subject: "account", id: followeeId },
+    ]);
   }
   return "following";
 }
@@ -99,7 +102,10 @@ export async function answerFollowRequest(ctx: Ctx, actorId: string, accountId: 
   const [del] = await batch(db, [stmt(db, "DELETE FROM follow_requests WHERE requester_id = ? AND target_id = ?", requesterId, accountId)]);
   if (!del?.meta.changes) throw new AppError("not_found");
   if (approve && (await addFollow(ctx, requesterId, accountId))) {
-    await ctx.jobs.dispatch({ type: "notify", accountId: requesterId, kind: "follow_accepted", actorId: accountId, subjectId: accountId });
+    await ctx.jobs.dispatchMany([
+      { type: "notify", accountId: requesterId, kind: "follow_accepted", actorId: accountId, subjectId: accountId },
+      { type: "recommend.signal", accountId: requesterId, signal: "follow", subject: "account", id: accountId },
+    ]);
   }
 }
 

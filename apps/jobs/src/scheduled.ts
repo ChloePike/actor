@@ -21,12 +21,12 @@ export async function everyMinute(env: Env): Promise<void> {
 export async function everyTenMinutes(env: Env): Promise<void> {
   const now = Date.now();
   const since = now - 48 * 3600_000;
-  // Gravity-style decay without math functions: engagement / (age_hours + 2)^2, plus a flat boost bonus.
+  // Gravity-style decay without math functions: engagement / (age_hours + 2)^2. Boosts add nothing here: bought reach
+  // is only shown in labeled promoted slots (recommend.buildList), never as organic rank.
   await env.DB_CONTENT.prepare(
     `UPDATE posts SET score =
        (likes * 2.0 + replies * 3.0 + reposts * 4.0 + views * 0.02)
        / (((?1 - created_at) / 3600000.0 + 2) * ((?1 - created_at) / 3600000.0 + 2))
-       + CASE WHEN boost_until > ?1 THEN 50 ELSE 0 END
      WHERE status = 'published' AND kind IN ('post', 'quote') AND (created_at > ?2 OR boost_until > ?2)`,
   )
     .bind(now, since)

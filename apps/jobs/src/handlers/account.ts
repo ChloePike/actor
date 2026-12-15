@@ -1,4 +1,6 @@
 import type { Job } from "@app/core";
+import { forgetAuthor } from "@app/domain/recommend";
+import { jobCtx } from "../ctx.ts";
 
 /** Account deletion: anonymise the account row, remove content and identities, wipe the UserHub. */
 export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.account" }>): Promise<void> {
@@ -11,6 +13,8 @@ export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.
     env.DB_CORE.prepare("DELETE FROM follows WHERE follower_id = ? OR followee_id = ?").bind(job.accountId, job.accountId),
     env.DB_CORE.prepare("UPDATE accounts SET status = 'deleted', username = NULL, display_name = '', bio = '', avatar_key = NULL, banner_key = NULL, birthday = NULL, updated_at = ? WHERE id = ?").bind(now, job.accountId),
   ]);
+  // Reads the published posts, so it runs before they are removed (a retry after that finds none left to drop).
+  await forgetAuthor(jobCtx(env), job.accountId);
   await env.DB_CONTENT.prepare("UPDATE posts SET status = 'removed', updated_at = ? WHERE author_id = ?").bind(now, job.accountId).run();
   await env.JOBS.send({ type: "search.index", postId: `account:${job.accountId}` }, { contentType: "json" });
   await env.USER_HUB.getByName(job.accountId).destroy();

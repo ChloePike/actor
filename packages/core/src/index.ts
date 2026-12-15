@@ -9,3 +9,4 @@ export * from "./jobs.ts";
 export * from "./ports.ts";
 export * from "./age.ts";
 export * from "./payments.ts";
+export * from "./vectors.ts";

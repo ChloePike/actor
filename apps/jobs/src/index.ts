@@ -6,6 +6,7 @@ import { fanoutPost } from "./handlers/fanout.ts";
 import { deleteObjects, image, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
+import * as recommend from "./handlers/recommend.ts";
 import { indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
 import { jobCtx } from "./ctx.ts";
@@ -33,6 +34,8 @@ const handlers: Handlers = {
   "delete.account": deleteAccount,
   "payout.process": (env, job) => processPayout(jobCtx(env), job.payoutId),
   "order.refund": (env, job) => processRefund(jobCtx(env), job.orderId),
+  "recommend.index": recommend.index,
+  "recommend.signal": recommend.signal,
 };
 
 export default {

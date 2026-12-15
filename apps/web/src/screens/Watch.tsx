@@ -3,7 +3,7 @@ import { useT } from "@app/i18n/react";
 import { Skeleton } from "@app/ui";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { EpisodePlayer, LoadFailed, NextUp, UnlockPanel } from "../components/Episode.tsx";
+import { EpisodePlayer, LoadFailed, NextUp, UnlockPanel, reportWatched } from "../components/Episode.tsx";
 import { Empty, QueryView } from "../components/States.tsx";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
@@ -32,7 +32,10 @@ export default function Watch() {
             <div className="watch media-dark">
               {ep.locked ? <div className="episode__poster episode__poster--blur" style={{ backgroundImage: ep.poster ? `url("${ep.poster}")` : undefined }} /> : null}
               {ep.hls && failedSrc !== ep.hls ? (
-                <EpisodePlayer key={ep.id} src={ep.hls} poster={ep.poster} controls autoPlay onEnded={() => setEndedIdx(ep.idx)} onError={() => setFailedSrc(ep.hls)} />
+                <EpisodePlayer key={ep.id} src={ep.hls} poster={ep.poster} controls autoPlay onEnded={() => {
+                    setEndedIdx(ep.idx);
+                    reportWatched(s.id);
+                  }} onError={() => setFailedSrc(ep.hls)} />
               ) : null}
               {ep.locked ? (
                 <UnlockPanel seriesId={s.id} pricing={s.pricing} idx={ep.idx} price={ep.price} onUnlocked={() => void q.refetch()} />

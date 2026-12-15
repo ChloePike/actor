@@ -4,6 +4,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { ConfigCache, DbSessions, Job, JobBus, Logger, MediaStore, PaymentProvider } from "@app/core";
 import { MIGRATION_DIRS } from "@app/db";
 import type { Ctx, RealtimePort } from "../context.ts";
+import { RecommendState, type RecommendStore } from "../recommend/index.ts";
 
 const migrations = new URL("../../../db/", import.meta.url).pathname;
 
@@ -63,8 +64,41 @@ export function testCtx(env: TestEnv, viewer: Ctx["viewer"], now: number): Ctx {
     jobs,
     realtime: {} as RealtimePort,
     payments: {} as PaymentProvider,
-    log: {} as Logger,
+    log: quiet,
     now,
     viewer,
+  };
+}
+
+const quiet: Logger = { debug() {}, info() {}, warn() {}, error() {}, child: () => quiet };
+
+/**
+ * The UserHub's recommendation state, one in-memory SQLite per account, as the API reaches it. `timelines` stands in
+ * for the UserHub's follow timeline (posts of followed accounts).
+ */
+export function testRecommendStore(timelines: Map<string, Array<{ id: string; authorId: string; createdAt: number }>> = new Map()): RecommendStore & { state(accountId: string): RecommendState } {
+  const states = new Map<string, RecommendState>();
+  const state = (id: string) => {
+    let s = states.get(id);
+    if (!s) {
+      const db = new DatabaseSync(":memory:");
+      s = new RecommendState((sql, ...p) => db.prepare(sql).all(...p) as Array<Record<string, unknown>>);
+      states.set(id, s);
+    }
+    return s;
+  };
+  return {
+    state,
+    async read(accountId, feed, req) {
+      const r = state(accountId).read(feed, req);
+      if ("miss" in r && feed === "post") r.miss.followed = (timelines.get(accountId) ?? []).filter((t) => t.createdAt >= req.since).map(({ id, authorId }) => ({ id, authorId }));
+      return r;
+    },
+    async write(accountId, feed, list) {
+      state(accountId).write(feed, list);
+    },
+    async signal(accountId, input) {
+      state(accountId).signal(input);
+    },
   };
 }

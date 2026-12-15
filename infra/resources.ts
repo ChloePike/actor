@@ -36,6 +36,19 @@ export const R2 = {
   episodes: "sp-episodes",
 } as const;
 
+/**
+ * Content embeddings for recommendations (posts and series, 1024-dim cosine for bge-m3). Created by hand with its
+ * metadata indexes before the first deploy; see packages/domain/src/recommend/README.md.
+ */
+export const VECTORIZE = {
+  content: "sp-content-vectors",
+} as const;
+
+/** Analytics Engine dataset of feed impressions and interactions (created on first write) */
+export const ANALYTICS = {
+  recommend: "sp_recommend",
+} as const;
+
 export const QUEUES = {
   jobs: "sp-jobs",
   jobsDlq: "sp-jobs-dlq",

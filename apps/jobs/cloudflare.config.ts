@@ -1,5 +1,5 @@
 import { bindings, defineConfig, defineContainer, defineWorker, exports, triggers } from "cf/config";
-import { COMPAT_DATE, COMPAT_FLAGS, D1, QUEUES, R2, SAMPLING, WORKERS } from "../../infra/resources.ts";
+import { ANALYTICS, COMPAT_DATE, COMPAT_FLAGS, D1, QUEUES, R2, SAMPLING, VECTORIZE, WORKERS } from "../../infra/resources.ts";
 import { worker as realtime } from "../realtime/cloudflare.config.ts";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
@@ -42,6 +42,9 @@ export const worker = defineWorker({
     EPISODES_BUCKET: bindings.text(R2.episodes),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     JOBS: bindings.queue<import("@app/core").Job>({ name: QUEUES.jobs }),
+    // Recommendations: content vectors and the impression/interaction log
+    VECTORS: bindings.vectorize({ name: VECTORIZE.content }),
+    RECOMMEND_EVENTS: bindings.analyticsEngineDataset({ name: ANALYTICS.recommend }),
     USER_HUB: bindings.durableObject({ worker: realtime, exportName: "UserHub" }),
     CONVERSATION: bindings.durableObject({ worker: realtime, exportName: "Conversation" }),
     AI: bindings.ai(),

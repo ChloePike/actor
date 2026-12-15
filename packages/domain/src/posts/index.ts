@@ -116,9 +116,12 @@ export async function afterPublish(ctx: Ctx, postId: string, authorId: string, r
   if (replyTo) {
     await ctx.realtime.bumpCounter(replyTo, "replies", 1);
     const parent = await one<{ author_id: string }>(ctx.db.get("content"), "SELECT author_id FROM posts WHERE id = ?", replyTo);
-    if (parent && parent.author_id !== authorId) jobs.push({ type: "notify", accountId: parent.author_id, kind: "reply", actorId: authorId, subjectId: postId });
+    if (parent && parent.author_id !== authorId) {
+      jobs.push({ type: "notify", accountId: parent.author_id, kind: "reply", actorId: authorId, subjectId: postId });
+      jobs.push({ type: "recommend.signal", accountId: authorId, signal: "reply", subject: "post", id: replyTo });
+    }
   } else {
-    jobs.push({ type: "fanout.post", postId, authorId });
+    jobs.push({ type: "fanout.post", postId, authorId }, { type: "recommend.index", subject: "post", id: postId });
   }
   await ctx.jobs.dispatchMany(jobs);
 }
@@ -129,6 +132,7 @@ export async function remove(ctx: Ctx, actorId: string, postId: string): Promise
   if (!p) throw new AppError("not_found");
   if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
   await run(db, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ?", ctx.now, postId);
+  await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
 }
 
 /**
@@ -147,6 +151,7 @@ export async function edit(ctx: Ctx, actorId: string, postId: string, text: stri
     await ctx.jobs.dispatchMany([
       { type: "search.index", postId },
       { type: "moderation.scan", subject: "post", id: postId },
+      { type: "recommend.index", subject: "post", id: postId },
     ]);
   }
 }
@@ -169,14 +174,20 @@ export async function like(ctx: Ctx, accountId: string, postId: string, on: bool
   if (!r?.meta.changes) return;
   // Counters are merged in CounterShard and flushed in batches, so a hot post cannot hammer D1
   await ctx.realtime.bumpCounter(postId, "likes", on ? 1 : -1);
-  if (post && post.author_id !== accountId) await ctx.jobs.dispatch({ type: "notify", accountId: post.author_id, kind: "like", actorId: accountId, subjectId: postId });
+  if (post && post.author_id !== accountId) {
+    await ctx.jobs.dispatchMany([
+      { type: "notify", accountId: post.author_id, kind: "like", actorId: accountId, subjectId: postId },
+      { type: "recommend.signal", accountId, signal: "like", subject: "post", id: postId },
+    ]);
+  }
 }
 
 export async function bookmark(ctx: Ctx, accountId: string, postId: string, on: boolean): Promise<void> {
   const db = ctx.db.get("content");
   if (on) {
-    await visiblePost(ctx, postId, accountId);
-    await run(db, "INSERT OR IGNORE INTO bookmarks (account_id, post_id, created_at) VALUES (?, ?, ?)", accountId, postId, ctx.now);
+    const post = await visiblePost(ctx, postId, accountId);
+    const r = await run(db, "INSERT OR IGNORE INTO bookmarks (account_id, post_id, created_at) VALUES (?, ?, ?)", accountId, postId, ctx.now);
+    if (r.meta.changes && post.author_id !== accountId) await ctx.jobs.dispatch({ type: "recommend.signal", accountId, signal: "bookmark", subject: "post", id: postId });
   } else await run(db, "DELETE FROM bookmarks WHERE account_id = ? AND post_id = ?", accountId, postId);
 }
 
@@ -271,12 +282,18 @@ export async function likedBy(ctx: Ctx, accountId: string, cursor: string | unde
   );
 }
 
-/** For You: score including boosts (recomputed by a cron job). Cursor = (score, id) */
+/**
+ * Trending by score (recomputed by a cron job), for anonymous viewers and as the recommender's fallback. Boosted
+ * posts are left out (bought reach is only shown in labeled promoted slots) and so is NSFW, since an anonymous viewer
+ * has no verified age. Cursor = (score, id)
+ */
 export async function trending(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
   const c = decodeCursor(cursor);
   const rows = await many<{ id: string; score: number }>(
     ctx.db.get("content"),
-    `SELECT id, score FROM posts INDEXED BY posts_trending WHERE status = 'published' AND kind IN ('post', 'quote') ${c ? "AND (score, id) < (?, ?)" : ""} ORDER BY score DESC, id DESC LIMIT ?`,
+    `SELECT id, score FROM posts INDEXED BY posts_trending WHERE status = 'published' AND kind IN ('post', 'quote')
+      AND nsfw = 0 AND (boost_until IS NULL OR boost_until <= ?) ${c ? "AND (score, id) < (?, ?)" : ""} ORDER BY score DESC, id DESC LIMIT ?`,
+    ctx.now,
     ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
   );
   const more = rows.length > limit;

@@ -1,4 +1,6 @@
-import { AppError, type ConfigCache, type DbSessions, type JobBus, type Logger, type MediaStore, type PaymentProvider } from "@app/core";
+import { AppError, type ConfigCache, type DbSessions, type EventLog, type JobBus, type Logger, type MediaStore, type PaymentProvider, type VectorIndex } from "@app/core";
+import type { ModelProvider } from "@app/model";
+import type { RecommendStore } from "./recommend/state.ts";
 
 /** Realtime port, implemented with Durable Objects by the Worker layer */
 export interface RealtimePort {
@@ -13,6 +15,18 @@ export type RealtimeEvent =
   | { kind: "feed_hint"; newItems: number }
   | { kind: "config_changed"; version: number };
 
+/**
+ * What the recommender runs on. Each part is optional: without the index or the model (local dev, tests) the feeds
+ * fall back to trending plus affinity, and without the store to plain trending.
+ */
+export interface RecommendPorts {
+  vectors?: VectorIndex;
+  store?: RecommendStore;
+  events?: EventLog;
+  /** Only the jobs Worker embeds (at write time); request paths never call the model. */
+  model?: Pick<ModelProvider, "embed">;
+}
+
 /** Per-request context. Domain functions depend on nothing else. */
 export interface Ctx {
   db: DbSessions;
@@ -22,6 +36,7 @@ export interface Ctx {
   media: MediaStore;
   payments: PaymentProvider;
   log: Logger;
+  recommend?: RecommendPorts;
   now: number;
   /** Signed-in account, or null */
   viewer: { id: string; tier: number; role?: "admin" | "moderator" } | null;

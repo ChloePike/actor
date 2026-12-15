@@ -9,6 +9,7 @@ import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
 import * as creator from "../creator/index.ts";
 import type { Ctx } from "../context.ts";
+import * as graph from "../graph/index.ts";
 
 export type Pricing = { mode: "free" } | { mode: "per_episode"; freeEpisodes: number; pricePerEpisode: number } | { mode: "series_only"; seriesPrice: number };
 
@@ -43,6 +44,7 @@ export async function upsertSeries(
     ...input.supportingCharacterIds.filter((c) => c !== input.leadCharacterId).map((c) => stmt(db, "INSERT OR IGNORE INTO series_cast (series_id, character_id, role) VALUES (?, ?, 'supporting')", id, c)),
   ];
   await batch(db, stmts);
+  await ctx.jobs.dispatch({ type: "recommend.index", subject: "series", id });
   return id;
 }
 
@@ -213,25 +215,38 @@ export async function series(ctx: Ctx, id: string): Promise<SeriesDetail | null>
   return { ...view!, episodeList };
 }
 
-/** "For you" feed: one card per series, opening on its first published episode, ordered like the shelf. */
+/** Anonymous "For you" feed (signed-in viewers get recommend.dramaForYou): ordered like the shelf. */
 export async function feed(ctx: Ctx, cursor: string | undefined, limit: number): Promise<{ items: DramaFeedItem[]; next: string | null }> {
-  const db = ctx.db.get("content");
   const c = decodeCursor(cursor);
   const rows = await many<SeriesRow>(
-    db,
+    ctx.db.get("content"),
     `SELECT ${SERIES_COLS} FROM series INDEXED BY series_rank
-      WHERE status IN ('ongoing', 'completed') AND episodes > 0 ${c ? "AND (score, id) < (?, ?)" : ""} ORDER BY score DESC, id DESC LIMIT ?`,
+      WHERE status IN ('ongoing', 'completed') AND episodes > 0 AND nsfw = 0 ${c ? "AND (score, id) < (?, ?)" : ""} ORDER BY score DESC, id DESC LIMIT ?`,
     ...(c ? [Number(c[0]), c[1], limit + 1] : [limit + 1]),
   );
   const more = rows.length > limit;
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
-  const next = more && last ? encodeCursor([last.score, last.id]) : null;
-  if (!page.length) return { items: [], next };
+  return { items: await feedItems(ctx, page), next: more && last ? encodeCursor([last.score, last.id]) : null };
+}
+
+/** Feed cards for series ids, in the given order; removed series, series without episodes and hidden leads are skipped. */
+export async function feedByIds(ctx: Ctx, ids: string[]): Promise<DramaFeedItem[]> {
+  if (!ids.length) return [];
+  const rows = await many<SeriesRow>(ctx.db.get("content"), `SELECT ${SERIES_COLS} FROM series WHERE id IN (${placeholders(ids.length)}) AND status IN ('ongoing', 'completed') AND episodes > 0`, ...ids);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const ordered = ids.map((id) => byId.get(id)).filter((r): r is SeriesRow => !!r);
+  const vis = await graph.visibility(ctx, ordered.map((r) => r.lead_id));
+  return feedItems(ctx, ordered.filter((r) => !vis.hidden.has(r.lead_id) && !vis.filtered.has(r.lead_id)));
+}
+
+/** One card per series, opening on its first published episode. */
+async function feedItems(ctx: Ctx, page: SeriesRow[]): Promise<DramaFeedItem[]> {
+  if (!page.length) return [];
   const firsts = await many<EpisodeRow & { series_id: string }>(
-    db,
+    ctx.db.get("content"),
     `SELECT e.id, e.series_id, e.idx, e.title, e.hls_key, e.poster_key FROM episodes e
-      WHERE e.series_id IN (${page.map(() => "?").join(",")}) AND e.status = 'published'
+      WHERE e.series_id IN (${placeholders(page.length)}) AND e.status = 'published'
         AND e.idx = (SELECT MIN(idx) FROM episodes WHERE series_id = e.series_id AND status = 'published')`,
     ...page.map((r) => r.id),
   );
@@ -246,5 +261,10 @@ export async function feed(ctx: Ctx, cursor: string | undefined, limit: number):
     const pricing = JSON.parse(row.pricing) as Pricing;
     items.push({ series: views[i]!, lead, episode: await episodeView(ctx, e, priceOf(pricing, e.idx).price, await viewerUnlocked(ctx, row.id, pricing, e.idx)) });
   }
-  return { items, next };
+  return items;
+}
+
+/** An episode played to the end: feeds the viewer's interests and affinity to the lead (recommend.signal). */
+export async function watched(ctx: Ctx, accountId: string, seriesId: string): Promise<void> {
+  await ctx.jobs.dispatch({ type: "recommend.signal", accountId, signal: "watched", subject: "series", id: seriesId });
 }

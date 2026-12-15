@@ -4,6 +4,7 @@ import * as accounts from "@app/domain/accounts";
 import * as commerce from "@app/domain/commerce";
 import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
+import * as recommend from "@app/domain/recommend";
 import * as stories from "@app/domain/stories";
 import { many } from "@app/db";
 import * as v from "valibot";
@@ -78,8 +79,9 @@ export const contentRoutes = router()
     await moderation.report(c.get("ctx"), me.id, input.subject, input.id, input.reason);
     return c.body(null, 204);
   })
-  // Home: "For you" is score-ranked from D1 replicas; "Following" is the UserHub timeline (one DO call) hydrated from replicas.
-  .get("/feed/for-you", async (c) => c.json(await posts.trending(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
+  // Home: "For you" is the viewer's ranked list cached in their UserHub (one DO call per page, D1 and Vectorize only on
+  // a refill); "Following" is the UserHub timeline (one DO call) hydrated from replicas.
+  .get("/feed/for-you", async (c) => c.json(await recommend.forYou(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
   .get("/feed/following", async (c) => {
     const me = viewerOf(c);
     const ctx = c.get("ctx");

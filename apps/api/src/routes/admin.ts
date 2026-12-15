@@ -3,6 +3,7 @@ import { deleteConfig, setConfig } from "@app/domain/config";
 import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as moderation from "@app/domain/moderation";
+import * as recommend from "@app/domain/recommend";
 import { many, run } from "@app/db";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
@@ -36,6 +37,11 @@ export const adminRoutes = router()
     c.get("ctx").config.invalidate();
     await audit(db, me.id, "config.delete", c.req.param("key"), null);
     return c.body(null, 204);
+  })
+  // Recommendation index backfill, a page per call; repeat with `next` until it is null.
+  .post("/recommend/reindex/:subject{post|series}", async (c) => {
+    adminOf(c);
+    return c.json(await recommend.reindexPage(c.get("ctx"), c.req.param("subject") as "post" | "series", c.req.query("cursor"), 500));
   })
   .put("/accounts/:id/verified", async (c) => {
     const me = adminOf(c);

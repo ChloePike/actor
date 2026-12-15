@@ -53,6 +53,9 @@ export const accountRoutes = router()
     const summary = summaries.get(a.id);
     // An account that blocked the viewer looks like a missing one.
     if (!summary || rel.blockedBy) throw new AppError("not_found");
+    // Each visit adds to the viewer's affinity with the account, so revisits count; sent after the response.
+    const viewer = ctx.viewer;
+    if (viewer && viewer.id !== a.id) c.executionCtx.waitUntil(ctx.jobs.dispatch({ type: "recommend.signal", accountId: viewer.id, signal: "visit", subject: "account", id: a.id }));
     return c.json({
       ...summary,
       bio: a.bio,

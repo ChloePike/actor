@@ -3,8 +3,13 @@ import { useT } from "@app/i18n/react";
 import { Button, Icon, Points, type IconName } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { api, ApiError } from "../lib/api.ts";
+import { api, ApiError, isSignedIn } from "../lib/api.ts";
 import { useHls } from "../lib/hls.ts";
+
+/** An episode played to the end feeds the viewer's recommendations; best effort, so failures are ignored. */
+export function reportWatched(seriesId: string): void {
+  if (isSignedIn()) api(`/drama/series/${seriesId}/watched`, { method: "POST" }).catch(() => {});
+}
 
 export function EpisodePlayer({ src, poster, controls, autoPlay, paused, onEnded, onError, onProgress, onPausedChange }: {
   src: string;

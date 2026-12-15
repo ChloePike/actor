@@ -14,6 +14,12 @@ cf r2 buckets create --name sp-media --location-hint "$LOCATION"
 cf r2 buckets create --name sp-episodes --location-hint "$LOCATION"
 cf queues create --queue-name sp-jobs
 cf queues create --queue-name sp-jobs-dlq
+# Recommendation vectors (bge-m3, 1024 dims). Metadata indexes must exist before vectors are inserted.
+cf vectorize create --name sp-content-vectors --index-config-dimensions 1024 --index-config-metric cosine
+cf vectorize metadata-indexes create sp-content-vectors --property-name kind --index-type string
+cf vectorize metadata-indexes create sp-content-vectors --property-name nsfw --index-type boolean
+cf vectorize metadata-indexes create sp-content-vectors --property-name created_at --index-type number
+cf vectorize metadata-indexes create sp-content-vectors --property-name lang --index-type string
 
 echo
 echo "Next: run scripts/migrate.sh, then set secrets (see README)."
