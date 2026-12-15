@@ -135,6 +135,12 @@ export const accountRoutes = router()
     const a = await resolve(ctx, c.req.param("username"));
     return c.json({ items: a.kind === "human" ? await accounts.ownedCharacters(ctx, a.id, OWNED_CHARACTERS) : [] } satisfies { items: AccountCard[] });
   })
+  // Character profiles' "similar Characters" rail
+  .get("/u/:username/similar", async (c) => {
+    const ctx = c.get("ctx");
+    const a = await resolve(ctx, c.req.param("username"));
+    return c.json({ items: a.kind === "character" ? await accounts.similarCharacters(ctx, a.id, limitOf(c, 3, 10)) : [] } satisfies { items: AccountCard[] });
+  })
   // Tip the account itself (profile "Tip"); the recipient must be in the creator program.
   .post("/:id/tips", async (c) => {
     const me = viewerOf(c);

@@ -204,6 +204,39 @@ export async function suggestions(ctx: Ctx, seeds: string[], limit: number): Pro
   return toCards(ctx, (await forViewer(ctx, ordered)).slice(0, limit));
 }
 
+const SIMILAR_FOLLOWERS = 200;
+const SIMILAR_ROWS = 4000;
+
+/**
+ * A Character profile's "similar Characters" rail: other public Characters followed by the Character's latest
+ * followers, most shared first, then the most followed Characters to fill up. Bounded reads (latest followers, then
+ * at most SIMILAR_ROWS of their follows).
+ */
+export async function similarCharacters(ctx: Ctx, characterId: string, limit: number): Promise<AccountCard[]> {
+  const core = ctx.db.get("core");
+  const viewer = ctx.viewer?.id ?? "";
+  const [shared, top] = await Promise.all([
+    many<{ id: string }>(
+      core,
+      `SELECT id FROM (
+         SELECT f2.followee_id AS id FROM (SELECT follower_id FROM follows INDEXED BY follows_followee WHERE followee_id = ?1 ORDER BY created_at DESC LIMIT ?2) fans
+           JOIN follows f2 ON f2.follower_id = fans.follower_id WHERE f2.followee_id <> ?1 LIMIT ?3)
+       GROUP BY id ORDER BY COUNT(*) DESC, id LIMIT ?4`,
+      characterId,
+      SIMILAR_FOLLOWERS,
+      SIMILAR_ROWS,
+      SUGGEST_POOL,
+    ),
+    many<{ id: string }>(core, "SELECT id FROM accounts INDEXED BY accounts_character_rank WHERE kind = 'character' AND status = 'active' AND is_private = 0 ORDER BY followers DESC, id DESC LIMIT ?", SUGGEST_POOL),
+  ]);
+  const candidates = [...new Set([...shared, ...top].map((r) => r.id))].filter((id) => id !== characterId && id !== viewer).slice(0, 90);
+  if (!candidates.length) return [];
+  const rows = await many<CardRow>(core, `SELECT ${CARD_COLS} FROM accounts a WHERE a.id IN (SELECT value FROM json_each(?)) AND a.kind = 'character' AND a.is_private = 0 AND ${LISTABLE}`, JSON.stringify(candidates));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const ordered = candidates.map((id) => byId.get(id)).filter((r): r is CardRow => !!r);
+  return toCards(ctx, (await forViewer(ctx, ordered)).slice(0, limit));
+}
+
 /** The profile's "Characters" list: public, approved Characters the account owns, most followed first */
 export async function ownedCharacters(ctx: Ctx, ownerId: string, limit: number): Promise<AccountCard[]> {
   const rows = await many<CardRow>(

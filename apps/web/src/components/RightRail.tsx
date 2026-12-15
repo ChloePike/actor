@@ -1,7 +1,7 @@
 import type { AccountCard, Page, TopicView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, NameLine, SearchField } from "@app/ui";
-import { Link, useNavigate } from "react-router";
+import { Link, useMatch, useNavigate } from "react-router";
 import { useState } from "react";
 import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
@@ -24,15 +24,21 @@ function RailAccount({ account }: { account: AccountCard }) {
   );
 }
 
-/** Desktop-only right column: search, suggested follows, trending topics and the legal links. */
+/**
+ * Desktop-only right column: search, suggested follows (on a Character's profile its similar Characters, board
+ * Profile), trending topics and the legal links.
+ */
 export function RightRail() {
   const t = useT();
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const topics = useApi<Page<TopicView>>(["explore", "topics", "rail"], "/explore/topics?limit=5");
   const items = topics.data?.items ?? [];
+  const username = useMatch("/u/:username/*")?.params.username;
+  const similar = useApi<{ items: AccountCard[] }>(["profile", username, "similar"], `/accounts/u/${username}/similar?limit=3`, !!username);
   const suggested = useApi<{ items: AccountCard[] }>(["explore", "suggested", "rail"], "/explore/suggested?limit=3");
-  const people = suggested.data?.items ?? [];
+  const alike = similar.data?.items ?? [];
+  const people = alike.length ? alike : (suggested.data?.items ?? []);
   return (
     <div>
       <form onSubmit={(e) => { e.preventDefault(); if (q.trim()) navigate(`/explore?q=${encodeURIComponent(q.trim())}`); }}>
@@ -40,7 +46,7 @@ export function RightRail() {
       </form>
       {people.length ? (
         <section>
-          <h2 className="rail-title">{t("rail.suggested")}</h2>
+          <h2 className="rail-title">{t(alike.length ? "rail.similar" : "rail.suggested")}</h2>
           {people.map((a) => <RailAccount key={a.id} account={a} />)}
           <div className="rail-sep" aria-hidden />
         </section>

@@ -2831,5 +2831,6 @@
   "compose.addSound": "添加音乐",
   "compose.soundRemove": "移除音乐",
   "post.replyPolicy.following": "@{username} 关注的人可以回复",
-  "post.replyPolicy.mentioned": "只有 @{username} 提到的人可以回复"
+  "post.replyPolicy.mentioned": "只有 @{username} 提到的人可以回复",
+  "rail.similar": "相似的 Character"
 }

@@ -2831,5 +2831,6 @@
   "compose.addSound": "Add music",
   "compose.soundRemove": "Remove music",
   "post.replyPolicy.following": "People @{username} follows can reply",
-  "post.replyPolicy.mentioned": "Only people @{username} mentioned can reply"
+  "post.replyPolicy.mentioned": "Only people @{username} mentioned can reply",
+  "rail.similar": "Similar Characters"
 }
