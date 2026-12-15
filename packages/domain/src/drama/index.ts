@@ -3,7 +3,7 @@
  * the external studio, authorized via OIDC (scope drama:write), delivers them through ingestEpisode.
  */
 import type { AccountSummary, DramaFeedItem, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesView } from "@app/contracts";
-import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
+import { AppError, decodeCursor, encodeCursor, episodeSourcePrefix, newId } from "@app/core";
 import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
@@ -46,8 +46,12 @@ export async function upsertSeries(
   return id;
 }
 
-/** External studio delivers an episode (source already in R2); transcoding is handed to the container */
+/**
+ * External studio delivers an episode; transcoding is handed to the container. The source must be one this account
+ * uploaded through /partner/uploads, i.e. a key in the private bucket (never a public media key).
+ */
 export async function ingestEpisode(ctx: Ctx, clientId: string, accountId: string, input: { seriesId: string; index: number; title: string; sourceKey: string; durationMs: number; publishAt?: number }): Promise<string> {
+  if (!input.sourceKey.startsWith(episodeSourcePrefix(accountId))) throw new AppError("forbidden");
   const db = ctx.db.get("content");
   const s = await one<{ owner_id: string; lead_id: string }>(db, "SELECT owner_id, lead_id FROM series WHERE id = ?", input.seriesId);
   if (!s) throw new AppError("not_found");

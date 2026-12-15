@@ -50,7 +50,8 @@ export interface Mailer {
 
 /** Media storage: issues direct-upload URLs so bytes never pass through a Worker */
 export interface MediaStore {
-  presignPut(input: { key: string; contentType: string; maxBytes: number }): Promise<{ url: string; headers: Record<string, string> }>;
+  /** bucket defaults to the public media bucket; "episodes" is the private one (studio sources) */
+  presignPut(input: { key: string; contentType: string; maxBytes: number; bucket?: "media" | "episodes" }): Promise<{ url: string; headers: Record<string, string> }>;
   publicUrl(key: string): string;
   /** Short-lived signed URL of an episode's HLS playlist; episodes live in a private bucket (see playback.ts) */
   episodePlaybackUrl(episodeId: string): Promise<string>;
