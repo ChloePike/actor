@@ -1,7 +1,9 @@
 import { CUT_CATEGORIES, STABLE_TOKENS, validPayoutNetworks, type PayoutNetworks, type CutOverrideView, type Page, type StableToken, type TierEntitlements } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, Switch, TextField } from "@app/ui";
+import { Button, Chip, DataTable, Switch, Tag, TextField } from "@app/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { CutSheet } from "../components/AccountStanding.tsx";
 import { tierKey } from "../components/AccountPanel.tsx";
 import { SavedMeta } from "../components/SavedMeta.tsx";
 import { PageHeader } from "../components/Shell.tsx";
@@ -235,7 +237,14 @@ function CutOverrides() {
   const t = useT();
   const short = useShortDate();
   const locale = useLocale();
+  const qc = useQueryClient();
   const list = usePaged(["cuts"], (cursor) => adminApi<Page<CutOverrideView>>("/cuts", { query: { cursor } }));
+  const remove = useMutation({
+    mutationFn: (r: CutOverrideView) => adminApi(`/accounts/${r.accountId}/cuts`, { method: "PUT", body: { category: r.category, pct: null } }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["cuts"] }),
+  });
+  const [adding, setAdding] = useState(false);
+  const [account, setAccount] = useState("");
   return (
     <section className="adm-section">
       <h2>{t("admin.pricing.cutOverrides")}</h2>
@@ -249,11 +258,29 @@ function CutOverrides() {
               { key: "c", header: t("admin.pricing.category"), render: (r) => t(`admin.cut.${r.category}`) },
               { key: "p", header: t("admin.cut.pct"), render: (r) => `${r.pct}%` },
               { key: "n", header: t("admin.note"), render: (r) => r.note ?? "—" },
+              { key: "e", header: t("admin.cut.expires"), render: (r) => (r.expiresAt ? (r.expiresAt <= Date.now() ? <Tag>{t("admin.cut.expired")}</Tag> : short(r.expiresAt)) : t("admin.cut.never")) },
               { key: "u", header: t("admin.config.updated"), render: (r) => short(r.updatedAt) },
+              { key: "x", header: t("admin.col.actions"), render: (r) => <Button size="sm" variant="secondary" disabled={remove.isPending} onClick={() => remove.mutate(r)}>{t("admin.cut.remove")}</Button> },
             ]}
           />
         )}
       </PagedView>
+      <ErrorLine error={remove.error} />
+      <div className="adm-inline">
+        <TextField label={t("admin.cut.accountId")} value={account} onChange={setAccount} />
+        <Button variant="secondary" disabled={!account.trim()} onClick={() => setAdding(true)}>{t("admin.cut.add")}</Button>
+      </div>
+      {adding ? (
+        <CutSheet
+          id={account.trim()}
+          onClose={() => setAdding(false)}
+          onDone={() => {
+            setAdding(false);
+            setAccount("");
+            void qc.invalidateQueries({ queryKey: ["cuts"] });
+          }}
+        />
+      ) : null}
     </section>
   );
 }

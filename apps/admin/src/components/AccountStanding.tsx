@@ -64,22 +64,34 @@ function PenaltySheet({ id, kind, onClose, onDone }: { id: string; kind: "warn" 
   );
 }
 
-/** Per-account cut override for one category; an empty rate removes the override. */
+/** The three earning categories at once (board AdminPayRates "all"); the payout fee stays its own */
+const ALL_EARNINGS: CutCategory[] = ["tip", "message", "drama"];
+
+/** Per-account cut override for one category (or all earning ones); an empty rate removes it, a date ends it. */
 export function CutSheet({ id, onClose, onDone }: { id: string; onClose: () => void; onDone: () => void }) {
   const t = useT();
-  const [category, setCategory] = useState<CutCategory>("tip");
+  const [category, setCategory] = useState<CutCategory | "all">("tip");
   const [pct, setPct] = useState("");
   const [note, setNote] = useState("");
+  const [until, setUntil] = useState("");
   const n = pct.trim() === "" ? null : Number(pct);
-  const valid = n === null || (Number.isFinite(n) && n >= 0 && n <= 100);
-  const save = useMutation({ mutationFn: () => adminApi(`/accounts/${id}/cuts`, { method: "PUT", body: { category, pct: n, note: note.trim() || undefined } }), onSuccess: onDone });
+  const expiresAt = until ? (/^\d{4}-\d{2}-\d{2}$/.test(until) ? Date.parse(`${until}T00:00:00Z`) : Number.NaN) : null;
+  const valid = (n === null || (Number.isFinite(n) && n >= 0 && n <= 100)) && (expiresAt === null || (Number.isFinite(expiresAt) && expiresAt > Date.now()));
+  const save = useMutation({
+    mutationFn: async () => {
+      for (const c of category === "all" ? ALL_EARNINGS : [category]) await adminApi(`/accounts/${id}/cuts`, { method: "PUT", body: { category: c, pct: n, note: note.trim() || undefined, expiresAt } });
+    },
+    onSuccess: onDone,
+  });
   return (
     <Sheet title={t("admin.cut.title")} onClose={onClose}>
       <div className="adm-form">
         <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+          <Chip selected={category === "all"} onClick={() => setCategory("all")}>{t("admin.cut.all")}</Chip>
           {CUT_CATEGORIES.map((c) => <Chip key={c} selected={category === c} onClick={() => setCategory(c)}>{t(`admin.cut.${c}`)}</Chip>)}
         </div>
         <TextField label={t("admin.cut.pct")} hint={t("admin.cut.pctHint")} inputMode="numeric" value={pct} onChange={setPct} />
+        <TextField label={t("admin.cut.until")} hint={t("admin.cut.untilHint")} value={until} onChange={(v) => setUntil(v.trim())} />
         <TextField label={t("admin.note")} value={note} onChange={setNote} multiline />
         <ErrorLine error={save.error} />
         <Button block disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>

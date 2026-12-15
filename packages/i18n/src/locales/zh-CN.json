@@ -3028,5 +3028,14 @@
   "admin.cost.hitRate": "聊天里发图的命中率",
   "admin.cost.hitRateNote": "{n} 次要图里最终发出的比例",
   "admin.nav.messages": "消息收费流水",
-  "admin.messages.empty": "这段时间没有收费消息"
+  "admin.messages.empty": "这段时间没有收费消息",
+  "admin.cut.all": "全部",
+  "admin.cut.until": "到期日",
+  "admin.cut.untilHint": "格式 2027-03-31（UTC），留空为长期有效",
+  "admin.cut.expires": "到期",
+  "admin.cut.expired": "已到期",
+  "admin.cut.never": "长期",
+  "admin.cut.remove": "移除",
+  "admin.cut.accountId": "账号 ID",
+  "admin.cut.add": "给某个账号单独设置"
 }

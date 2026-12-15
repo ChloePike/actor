@@ -3028,5 +3028,14 @@
   "admin.cost.hitRate": "Chat photo hit rate",
   "admin.cost.hitRateNote": "Share of {n} photo requests that got a photo",
   "admin.nav.messages": "Paid messages",
-  "admin.messages.empty": "No paid messages in this period"
+  "admin.messages.empty": "No paid messages in this period",
+  "admin.cut.all": "All",
+  "admin.cut.until": "Ends on",
+  "admin.cut.untilHint": "Format 2027-03-31 (UTC); empty keeps it until removed",
+  "admin.cut.expires": "Ends",
+  "admin.cut.expired": "Ended",
+  "admin.cut.never": "No end",
+  "admin.cut.remove": "Remove",
+  "admin.cut.accountId": "Account ID",
+  "admin.cut.add": "Set for an account"
 }

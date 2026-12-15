@@ -37,7 +37,7 @@ export const adminGrowthRoutes = router()
     const ctx = c.get("ctx");
     const id = c.req.param("id");
     if (!(await accounts.adminDetail(ctx, id))) throw new AppError("not_found");
-    await commerce.setCutOverride(ctx, me.id, id, input.category, input.pct, input.note ?? null);
+    await commerce.setCutOverride(ctx, me.id, id, input.category, input.pct, input.note ?? null, input.expiresAt ?? null);
     await audit(ctx.db.primary("core"), me.id, "account.cut", id, input);
     return c.body(null, 204);
   })

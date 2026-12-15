@@ -122,9 +122,15 @@ export interface CreatorAnalytics {
 
 export const CUT_CATEGORIES = ["tip", "message", "drama", "payout"] as const;
 export type CutCategory = (typeof CUT_CATEGORIES)[number];
-export interface CutOverrideView { accountId: string; category: CutCategory; pct: number; note: string | null; updatedBy: string; updatedAt: number }
+/** expiresAt: when the override stops applying (null = until removed) */
+export interface CutOverrideView { accountId: string; category: CutCategory; pct: number; note: string | null; updatedBy: string; updatedAt: number; expiresAt: number | null }
 /** pct null removes the override */
-export const SetCutOverride = v.object({ category: v.picklist(CUT_CATEGORIES), pct: v.nullable(v.pipe(v.number(), v.minValue(0), v.maxValue(100))), note: v.optional(v.pipe(v.string(), v.maxLength(200))) });
+export const SetCutOverride = v.object({
+  category: v.picklist(CUT_CATEGORIES),
+  pct: v.nullable(v.pipe(v.number(), v.minValue(0), v.maxValue(100))),
+  note: v.optional(v.pipe(v.string(), v.maxLength(200))),
+  expiresAt: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0)))),
+});
 
 // ---------- Referrals ----------
 

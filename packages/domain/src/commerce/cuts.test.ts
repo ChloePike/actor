@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { earningsSummary, ledgerCsv, messageLedger, payoutQuote, setCutOverride, tip, transfer } from "./index.ts";
+import { cutPct, earningsSummary, ledgerCsv, messageLedger, payoutQuote, setCutOverride, tip, transfer } from "./index.ts";
 
 let env: TestEnv;
 const ctx = (): Ctx => testCtx(env, null, 1_800_000_000_000);
@@ -31,6 +31,10 @@ describe("platform cuts", () => {
     // Other categories keep the gold rate
     const unlock = await transfer(ctx(), { payerId: "fan", payeeId: "gold", points: 100, paidReason: "unlock_paid", earnedReason: "unlock_earned", ref: { type: "series", id: "s" }, idemKey: "u1" });
     expect(unlock.fee).toBe(5);
+    // An override with an end date stops applying once it passes
+    await setCutOverride(ctx(), "admin", "plain", "drama", 0, null, 1_800_000_000_000 + 1000);
+    expect(await cutPct(ctx(), "plain", "drama")).toBe(0);
+    expect(await cutPct(testCtx(env, null, 1_800_000_000_000 + 1000), "plain", "drama")).toBe(25);
     await setCutOverride(ctx(), "admin", "gold", "tip", null, null);
     await tip(ctx(), "fan", "gold", 100, null, null, "t4");
     expect(earnings("gold")).toBe(195 + 95 + 95);
