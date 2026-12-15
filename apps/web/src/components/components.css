@@ -450,4 +450,4 @@ button.notice { border-width: 0 0 1px; background: none; color: inherit; font: i
 .legal-links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
 .legal-links a { color: var(--text-muted); text-decoration: none; }
 .legal-links a:hover { text-decoration: underline; }
-.rail-footer { padding: 16px 16px 24px; }
+.rail-footer { padding: 16px 0 24px; }
