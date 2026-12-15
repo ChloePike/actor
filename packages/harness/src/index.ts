@@ -4,7 +4,7 @@
 
 export { applyConfig, config, CONFIG_KEYS, HARNESS_DEFAULTS, type HarnessConfig } from "./config";
 export type { CharacterProfile, ChatLine, Memory, UserContext } from "./types";
-export { addDays, localDay, localHour, todayFor } from "./time";
+export { addDays, isTimeZone, localDay, localHour, nextLocalTime, todayFor } from "./time";
 
 export { buildReplyPrompt, buildCheckInPrompt, characterCard, countryName, mayDelay, type ReplyContextInput } from "./harness/context";
 export { baseLayer, PLATFORM_RULES, heavyTurn } from "./harness/rules";
@@ -24,7 +24,8 @@ export { recallPool } from "./memory/pool";
 export { noteRecall } from "./memory/recall";
 export { buildScrubPrompt, mentioning, parseScrub } from "./memory/scrub";
 export { buildSummaryPrompt, parseSummary } from "./memory/summary";
-export { consolidate, gistOf, guarded, nightPass, type Consolidation, type NightInput } from "./memory/night";
+export { consolidate, firstTextAt, gistOf, guarded, nightPass, type Consolidation, type NightInput, type NightResult } from "./memory/night";
+export { feelingOn, readFeeling, type Feeling, type FeelingNow } from "./memory/feeling";
 export { LocalVectorStore, within, type NoteVector, type VectorHit, type VectorStore } from "./memory/vectors";
 
 export { crisisCountry, type Whereabouts } from "./safety/crisisCountry";

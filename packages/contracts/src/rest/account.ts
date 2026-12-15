@@ -1,8 +1,9 @@
 import * as v from "valibot";
-import { Username, type AccountSummary, type Verified } from "./common.ts";
+import { TimeZone, Username, type AccountSummary, type Verified } from "./common.ts";
 import type { TierEntitlements } from "./commerce.ts";
 import type { PostView } from "./content.ts";
 import type { CharacterStyle } from "./studio.ts";
+import type { DramaPriceBounds } from "./drama.ts";
 
 /** How NSFW content shows: left out of feeds and search, blurred until tapped, or shown as is */
 export const NSFW_DISPLAYS = ["hide", "blur", "show"] as const;
@@ -33,6 +34,10 @@ export interface MeView {
   deleteAfter: string | null;
   /** Earliest time the username can change again; null = now */
   usernameChangeableAt: string | null;
+  /** IANA time zone; null until the first sign-in that sends one */
+  timeZone: string | null;
+  /** Characters may send the first text their night wrote */
+  textFirst: boolean;
 }
 
 /** Public part of a Character's persona on its profile */
@@ -107,6 +112,7 @@ export interface PublicConfig {
   extraSlotPoints: number;
   platformFeePct: number;
   minNsfwAge: number;
+  dramaPriceBounds: DramaPriceBounds;
   googleClientId: string;
   turnstileSiteKey: string;
 }
@@ -166,6 +172,18 @@ export interface ChatHistory {
   peer: AccountSummary | null;
 }
 
+/**
+ * GET /chat/conversations/:id/previously: the "previously on" card of a chat with a Character, shown when the viewer
+ * comes back after a while. `recap` is the newest night's bullets; `dream` what the Character dreamt since they last wrote.
+ */
+export interface PreviouslyView {
+  show: boolean;
+  /** Whole hours since the viewer last wrote */
+  awayHours: number;
+  recap: string[];
+  dream: string | null;
+}
+
 /** POST /oauth/authorize/validate */
 export interface ConsentInfo { clientName: string; scopes: string[]; firstParty: boolean }
 
@@ -182,6 +200,8 @@ export const ProfilePatch = v.partial(
     nsfwAccount: v.boolean(),
     likesPrivate: v.boolean(),
     locale: v.string(),
+    timeZone: TimeZone,
+    textFirst: v.boolean(),
   }),
 );
 

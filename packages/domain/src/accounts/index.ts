@@ -31,6 +31,8 @@ export interface AccountRow {
   posts: number;
   is_private: number;
   role: "admin" | "moderator" | null;
+  time_zone: string | null;
+  text_first: number;
   created_at: number;
 }
 
@@ -314,6 +316,11 @@ export async function byId(ctx: Ctx, id: string): Promise<AccountRow | null> {
   return one<AccountRow>(ctx.db.get("core"), "SELECT * FROM accounts WHERE id = ?", id);
 }
 
+/** The browser's time zone, kept on sign-in by an account that has none yet. */
+export async function adoptTimeZone(ctx: Ctx, accountId: string, timeZone: string): Promise<void> {
+  await run(ctx.db.get("core"), "UPDATE accounts SET time_zone = ? WHERE id = ? AND time_zone IS NULL", timeZone, accountId);
+}
+
 export async function usernameAvailable(ctx: Ctx, username: string): Promise<boolean> {
   const r = await one<{ id: string }>(ctx.db.get("core"), "SELECT id FROM accounts WHERE username = ?", username);
   return !r;
@@ -330,7 +337,13 @@ export interface ProfilePatch {
   nsfwAccount?: boolean;
   likesPrivate?: boolean;
   locale?: string;
+  /** Validated by the route (contracts `TimeZone`) */
+  timeZone?: string;
+  textFirst?: boolean;
 }
+
+/** Fields that are Character-chat settings only: changing them leaves search and post privacy alone. */
+const CHAT_SETTINGS: ReadonlySet<keyof ProfilePatch> = new Set(["timeZone", "textFirst"]);
 
 /**
  * How actor relates to target: itself, the Character's owner, or an accepted member of the owning agency.
@@ -382,6 +395,8 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
     ["nsfwAccount", "nsfw_account", (v) => (v ? 1 : 0)],
     ["likesPrivate", "likes_private", (v) => (v ? 1 : 0)],
     ["locale", "locale", (v) => v],
+    ["timeZone", "time_zone", (v) => v],
+    ["textFirst", "text_first", (v) => (v ? 1 : 0)],
   ];
   for (const [k, col, f] of map) {
     if (patch[k] !== undefined) {
@@ -394,6 +409,7 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
   vals.push(ctx.now, targetId);
   await run(ctx.db.get("core"), `UPDATE accounts SET ${sets.join(", ")} WHERE id = ?`, ...vals);
   if (patch.isPrivate === false) await graph.acceptAllFollowRequests(ctx, targetId);
+  if ((Object.keys(patch) as (keyof ProfilePatch)[]).every((k) => CHAT_SETTINGS.has(k) || patch[k] === undefined)) return;
   await ctx.jobs.dispatchMany([
     { type: "search.index", postId: `account:${targetId}` },
     ...(patch.isPrivate !== undefined ? [{ type: "posts.privacy" as const, authorId: targetId }] : []),

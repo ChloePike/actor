@@ -67,7 +67,6 @@ function defaultScript(req: CompletionRequest): string {
     case "post":
       return "long day, good coffee.";
     case "moderation":
-      return "safe";
     case "moderation_image":
       return JSON.stringify({ labels: [] });
   }

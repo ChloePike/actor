@@ -46,6 +46,8 @@ export const accountRoutes = router()
       likesPrivate: !!a.likes_private,
       deleteAfter: a.status === "deleting" && a.delete_after ? new Date(a.delete_after).toISOString() : null,
       usernameChangeableAt: changeAt && changeAt > ctx.now ? new Date(changeAt).toISOString() : null,
+      timeZone: a.time_zone,
+      textFirst: !!a.text_first,
     } satisfies MeView);
   })
   .put("/:id/username", async (c) => {

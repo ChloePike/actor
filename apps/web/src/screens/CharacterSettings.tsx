@@ -4,9 +4,8 @@ import { Avatar, Button, Chip, Dialog, Icon, Skeleton, Switch, TextField } from 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { ImagePicker, SaveError } from "../components/Forms.tsx";
 import { ListSkeleton, QueryView } from "../components/States.tsx";
-import { CharacterHeader, ChoiceRow, DisclosureNote, SettingRow } from "../components/Studio.tsx";
+import { CharacterHeader, ChoiceRow, DisclosureNote, ImagePicker, SaveError, SettingRow } from "../components/Studio.tsx";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";

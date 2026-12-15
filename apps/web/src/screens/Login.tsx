@@ -4,6 +4,7 @@ import { Button, TextField } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { deviceTimeZone } from "../lib/timezone.ts";
 import { api, ApiError, setAccessToken } from "../lib/api.ts";
 import { startGoogle } from "../lib/google.ts";
 import { useApi } from "../lib/hooks.ts";
@@ -53,7 +54,7 @@ export default function Login() {
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const start = useMutation({ mutationFn: () => api("/auth/email/start", { method: "POST", body: { email, turnstileToken: turnstile.token } }), onSuccess: () => setSent(true) });
-  const verify = useMutation({ mutationFn: () => api<TokenResponse>("/auth/email/verify", { method: "POST", body: { email, code } }), onSuccess: (r) => finishSignIn(r, navigate) });
+  const verify = useMutation({ mutationFn: () => api<TokenResponse>("/auth/email/verify", { method: "POST", body: { email, code, timeZone: deviceTimeZone() } }), onSuccess: (r) => finishSignIn(r, navigate) });
   const google = () => {
     if (!cfg.data) return;
     const next = new URLSearchParams(location.search).get("next");

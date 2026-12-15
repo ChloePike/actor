@@ -26,6 +26,7 @@ const AccountSearch = v.object({
   kind: v.optional(v.picklist(["human", "character"])),
 });
 
+/** A plain search box: series titles, topic prefixes */
 const TextSearch = v.object({ q: v.pipe(v.string(), v.maxLength(100)) });
 
 export const exploreRoutes = router()
@@ -85,7 +86,7 @@ export const exploreRoutes = router()
   })
   .get("/search/topics", async (c) => {
     const { q } = query(c, TextSearch);
-    const items = await topics.search(c.get("ctx"), q, limitOf(c));
+    const items = await topics.search(c.get("ctx"), q, limitOf(c, 8, 30));
     cacheFor(c, 30, false);
     return c.json({ items } satisfies { items: TopicView[] });
   })

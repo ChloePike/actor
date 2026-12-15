@@ -1,11 +1,11 @@
 import { HIDDEN_KINDS, MAX_MUTED_WORDS, NSFW_DISPLAYS, type ContentPrefs, type IdentityView, type MeView, type ProfileView, type PublicConfig } from "@app/contracts";
 import { LOCALES, type Locale, type MessageKey } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, Icon, MenuRow, Switch, TextField, type IconName } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, Icon, MenuRow, SearchField, Switch, TextField, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { ImagePicker, SaveError } from "../components/Forms.tsx";
+import { ImagePicker, SaveError } from "../components/Studio.tsx";
 import { ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
 import { isValidUsername, UsernameField } from "../components/UsernameField.tsx";
 import { api, ApiError, setAccessToken } from "../lib/api.ts";
@@ -13,6 +13,7 @@ import { shortDate } from "../lib/format.ts";
 import { startGoogle } from "../lib/google.ts";
 import { useApi } from "../lib/hooks.ts";
 import { saveLocale } from "../lib/locale.ts";
+import { deviceTimeZone } from "../lib/timezone.ts";
 import { useSession } from "../lib/session.tsx";
 import { getTheme, setTheme, type Theme } from "../lib/theme.ts";
 import { useLocaleSwitch } from "../app/LocaleSwitch.tsx";
@@ -25,6 +26,7 @@ const SECTIONS: Array<{ to: string; icon: IconName; label: MessageKey; hint?: Me
   { to: "/settings/content", icon: "eye-off", label: "settings.content", hint: "settings.contentHint" },
   { to: "/settings/display", icon: "settings", label: "settings.display" },
   { to: "/settings/language", icon: "language", label: "settings.language" },
+  { to: "/settings/character-chats", icon: "character", label: "settings.characterChats", hint: "settings.characterChatsHint" },
   { to: "/settings/messaging", icon: "cash", label: "settings.messaging" },
   { to: "/wallet", icon: "wallet", label: "wallet.title" },
   { to: "/invite", icon: "invite", label: "invite.title" },
@@ -83,6 +85,49 @@ export function LanguageSettings() {
       {(Object.entries(LOCALES) as Array<[Locale, (typeof LOCALES)[Locale]]>).map(([code, l]) => (
         <MenuRow key={code} onClick={() => { saveLocale(code); setLocale(code); }} trailing={current === code ? <Icon name="read" size={18} /> : null}>
           {l.flag} {l.name}
+        </MenuRow>
+      ))}
+    </>
+  );
+}
+
+/** Most zones listed at once; the search narrows the rest. */
+const ZONES_SHOWN = 30;
+
+/** Chats with Characters: the time zone their day and nights go by, and whether they may text first. */
+export function CharacterChatSettings() {
+  const t = useT();
+  const { me } = useSession();
+  const qc = useQueryClient();
+  const [query, setQuery] = useState("");
+  const save = useMutation({
+    mutationFn: (patch: { timeZone?: string; textFirst?: boolean }) => api(`/accounts/${me?.id}/profile`, { method: "PATCH", body: patch }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
+  });
+  const device = deviceTimeZone();
+  const zone = save.isPending && save.variables.timeZone ? save.variables.timeZone : me?.timeZone;
+  const textFirst = save.isPending && save.variables.textFirst !== undefined ? save.variables.textFirst : !!me?.textFirst;
+  const q = query.trim().toLowerCase().replace(/\s+/g, "_");
+  const zones = q ? Intl.supportedValuesOf("timeZone").filter((z) => z.toLowerCase().includes(q)).slice(0, ZONES_SHOWN) : [];
+  return (
+    <>
+      <PageHeader back title={t("settings.characterChats")} />
+      <MenuRow description={t("settings.textFirstHint")} trailing={<Switch checked={textFirst} disabled={save.isPending} onChange={(v) => save.mutate({ textFirst: v })} label={t("settings.textFirst")} />}>
+        <span className="row"><Icon name="message" size={20} />{t("settings.textFirst")}</span>
+      </MenuRow>
+      <MenuRow description={t("settings.timeZoneHint")} trailing={<span className="muted">{zone ?? t("settings.timeZoneNone")}</span>}>
+        <span className="row"><Icon name="calendar" size={20} />{t("settings.timeZone")}</span>
+      </MenuRow>
+      {device && device !== zone ? (
+        <MenuRow onClick={() => save.mutate({ timeZone: device })}>{t("settings.timeZoneDevice", { zone: device })}</MenuRow>
+      ) : null}
+      {save.error ? <div className="page-section" role="alert" style={{ color: "var(--unread)" }}>{t("error.bad_request")}</div> : null}
+      <div className="page-section">
+        <SearchField label={t("settings.timeZoneSearch")} placeholder={t("settings.timeZoneSearch")} value={query} onChange={setQuery} />
+      </div>
+      {zones.map((z) => (
+        <MenuRow key={z} onClick={() => { save.mutate({ timeZone: z }); setQuery(""); }} trailing={z === zone ? <Icon name="read" size={18} /> : null}>
+          {z}
         </MenuRow>
       ))}
     </>

@@ -23,6 +23,7 @@ export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.
     env.DB_CORE.prepare("DELETE FROM memories WHERE user_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("DELETE FROM forgotten WHERE user_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("DELETE FROM relationships WHERE user_id = ?").bind(job.accountId),
+    env.DB_CORE.prepare("DELETE FROM episodes WHERE user_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("DELETE FROM ai_user_signals WHERE user_id = ?").bind(job.accountId),
     env.DB_CORE.prepare("DELETE FROM account_interests WHERE account_id = ?").bind(job.accountId),
     env.DB_CORE.prepare(

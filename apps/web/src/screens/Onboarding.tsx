@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { AccountCardRow } from "../components/Explore.tsx";
-import { SaveError } from "../components/Forms.tsx";
+import { SaveError } from "../components/Studio.tsx";
 import { Empty, ErrorView, ListSkeleton } from "../components/States.tsx";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";

@@ -13,6 +13,7 @@ import { PagedList } from "./PagedList.tsx";
 import type { SharedAnswer } from "./StoryComposer.tsx";
 import { Empty, ListSkeleton } from "./States.tsx";
 import { StoryOverlays } from "./StoryOverlays.tsx";
+import { ReportSheet } from "./Report.tsx";
 import { TipSheet } from "./TipSheet.tsx";
 
 const IMAGE_MS = 5000;
@@ -106,6 +107,7 @@ export function StoryViewer({
   const [answering, setAnswering] = useState(false);
   const [answersOpen, setAnswersOpen] = useState(false);
   const [tipping, setTipping] = useState(false);
+  const [reporting, setReporting] = useState(false);
   // Local results of likes, votes, answers and reactions, so the reel does not refetch mid-play
   const [local, setLocal] = useState<Record<string, Partial<Local>>>({});
   const video = useRef<HTMLVideoElement>(null);
@@ -113,7 +115,7 @@ export function StoryViewer({
   const current = items[Math.min(index, items.length - 1)]!;
   const story = { ...current, ...local[current.id] };
   const masked = story.nsfw && !revealed.has(story.id);
-  const paused = held || masked || confirming || viewersOpen || menuOpen || saving || typing || answering || answersOpen || tipping || !ready;
+  const paused = held || masked || confirming || viewersOpen || menuOpen || saving || typing || answering || answersOpen || tipping || reporting || !ready;
   const question = story.overlays.some((o) => o.type === "question");
 
   const go = (step: 1 | -1) => {
@@ -249,6 +251,11 @@ export function StoryViewer({
           <NameLine name={account.displayName} verified={account.verified} ai={account.kind === "character"} />
         </Link>
         <span className="story__time">{highlight ? highlight.title : relativeTime(story.createdAt)}</span>
+        {reel.canManage ? null : (
+          <span style={{ marginInlineStart: "auto" }}>
+            <IconButton variant="plain" icon="more" label={t("report.action")} aria-haspopup="dialog" onClick={() => setReporting(true)} />
+          </span>
+        )}
       </div>
       {reel.canManage ? (
         <div className="story__foot">
@@ -278,6 +285,7 @@ export function StoryViewer({
       )}
       {answering ? <AnswerSheet storyId={story.id} prompt={questionPrompt(story)} onSent={() => patch(story.id, { answered: true })} onClose={() => setAnswering(false)} /> : null}
       {answersOpen ? <StoryAnswers authorId={account.id} storyId={story.id} prompt={questionPrompt(story)} count={story.answers ?? 0} onClose={() => setAnswersOpen(false)} /> : null}
+      {reporting ? <ReportSheet subject="story" id={story.id} onClose={() => setReporting(false)} /> : null}
       {tipping ? <TipSheet title={t("stories.tip.title", { name: account.displayName })} path={`/stories/${story.id}/tip`} onClose={() => setTipping(false)} /> : null}
       {menuOpen
         ? createPortal(

@@ -18,10 +18,14 @@ export type Job =
   | { type: "character.checkin"; characterId: string; userId: string; conversationId: string }
   /** Learn from one exchange: the person's messages and the Character's reply to them */
   | { type: "memory.extract"; characterId: string; userId: string; conversationId: string; messageIds: string[]; replies: string[] }
-  /** The nightly memory pass over relationships active in the last day, a page per run; `after` is the last pair's [last_user_message_at, user_id, character_id] */
-  | { type: "memory.night_scan"; since: number; after?: [number, string, string] }
-  /** One relationship's night: its story summary rewritten and its notes sorted (packages/harness memory/night.ts) */
+  /** The relationships whose night is due (relationships.night_due), a page per run */
+  | { type: "memory.night_scan" }
+  /** One relationship's night: recap, story, dream and the notes sorted (packages/harness memory/night.ts) */
   | { type: "memory.night"; userId: string; characterId: string }
+  /** The first text a night wrote, sent at `at` (ms); re-queued until then, since a queue delay is at most 12 hours */
+  | { type: "character.first_text"; characterId: string; userId: string; conversationId: string; at: number }
+  /** One-off backfill: relationships.conversation_id from the two account ids, a page per run (after = [user_id, character_id]) */
+  | { type: "memory.conversation_backfill"; after?: [string, string] }
   | { type: "email.otp"; email: string; code: string; locale: string }
   | { type: "search.index"; postId: string }
   /** One-off backfill: search.index for every active account, a page per run (after = accounts rowid) */
@@ -36,6 +40,10 @@ export type Job =
   | { type: "order.refund"; orderId: string }
   /** Refund unlocks after a takedown: of one episode, or of the whole series when episodeIdx is null */
   | { type: "drama.refund"; seriesId: string; episodeIdx: number | null }
+  /** The owner published an episode from the studio: series counts, last update and follower notifications */
+  | { type: "drama.published"; episodeId: string }
+  /** One-off backfill of series_grams (after migration content/0018), a page per run (after = series rowid) */
+  | { type: "drama.search_backfill"; after?: number }
   /** Embed a post or series into the recommendation index, or drop its vector when it is no longer published */
   | { type: "recommend.index"; subject: "post" | "series"; id: string }
   /** An interaction that feeds the account's interest vector and author affinity (kept in its UserHub) */

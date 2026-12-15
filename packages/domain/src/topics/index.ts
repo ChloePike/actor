@@ -115,7 +115,7 @@ export async function topic(ctx: Ctx, tag: string): Promise<TopicView> {
   return r ? { tag: r.tag, posts: r.posts } : { tag, posts: 0 };
 }
 
-/** Topic search: tags starting with the query (primary key range, case-insensitive), most posts first; blocked tags left out */
+/** Topic search (search page, composer picker): tags starting with the query (primary key range, case-insensitive), most posts first; blocked tags left out */
 export async function search(ctx: Ctx, q: string, limit: number): Promise<TopicView[]> {
   const prefix = q.trim().replace(/^#/, "").normalize("NFKC");
   if (!prefix) return [];

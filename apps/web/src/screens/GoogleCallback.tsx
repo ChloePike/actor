@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import { ListSkeleton } from "../components/States.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { takeGoogleRedirect } from "../lib/google.ts";
+import { deviceTimeZone } from "../lib/timezone.ts";
 import { finishSignIn } from "./Login.tsx";
 
 /** Google's redirect: signs in, or (started from Settings, Account) links Google to the signed-in account. */
@@ -19,7 +20,7 @@ export default function GoogleCallback() {
       return;
     }
     if (!body) return void navigate("/login", { replace: true });
-    void api<TokenResponse>("/auth/google", { method: "POST", body })
+    void api<TokenResponse>("/auth/google", { method: "POST", body: { ...body, timeZone: deviceTimeZone() } })
       .then((res) => finishSignIn(res, (to) => navigate(to, { replace: true })))
       .catch(() => navigate("/login", { replace: true }));
   }, [navigate]);

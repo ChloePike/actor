@@ -68,6 +68,11 @@ export async function sha256Hex(input: string): Promise<string> {
   return s;
 }
 
+/** The direct chat between two accounts: its id is derived from theirs, so opening it twice finds the same one. */
+export async function dmConversationId(a: string, b: string): Promise<string> {
+  return "dm-" + (await sha256Hex([a, b].sort().join(":"))).slice(0, 32);
+}
+
 /** Constant-time comparison of two equal-length strings */
 export function safeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;

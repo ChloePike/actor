@@ -17,11 +17,11 @@ changes without a deploy (`ConfigCache`).
 | `owncheck`   | reading the Character's own texts before they go (pressure, role ...)   |
 | `locate`     | which country's crisis line to give                                     |
 | `memory`     | memory extraction and scrubbing forgotten notes out of summaries        |
-| `night`      | nightly memory pass: the story so far, merging and fading notes         |
+| `night`      | nightly pass: recap, story, dream, first text, feeling (and its check), sorting the notes |
 | `comment`    | proactive comments                                                      |
 | `post`       | auto-posts                                                              |
-| `moderation` | text moderation of personas and posts (Llama Guard by default)          |
-| `moderation_image` | image moderation (a vision model; Llama 4 Scout by default)       |
+| `moderation` | text moderation of personas, posts, comments and answers (label vocabulary, JSON) |
+| `moderation_image` | image moderation (a vision model, same label vocabulary)           |
 
 A request may carry `images` (data: URLs, sent with the last user message as content parts) and `schema` (a JSON
 Schema for the answer). Both backends map them to the OpenAI-style `image_url` parts and `json_schema` response format.
@@ -32,9 +32,9 @@ Embeddings: `embed(texts, purpose)`; the only embed purpose is `memory` (recall 
 
 | Key               | Shape                                                        | Default                                   |
 |-------------------|--------------------------------------------------------------|-------------------------------------------|
-| `ai.models`       | `{ [purpose]: { provider: "workers-ai" \| "openai", model, hedge?, timeoutMs? } }` | Workers AI Llama 3.3 70B; `moderation` Llama Guard 3; `moderation_image` Llama 4 Scout |
+| `ai.models`       | `{ [purpose]: { provider: "workers-ai" \| "openai", model, hedge?, timeoutMs? } }` | every purpose: `openai` / `deepseek/deepseek-v4.1-flash-us` (reads images too) |
 | `ai.embed_models` | `{ memory: { provider, model } }`                            | Workers AI `@cf/baai/bge-m3` (1024 dims)  |
-| `ai.openai`       | `{ baseUrl, retries }`                                       | `{ baseUrl: "", retries: 1 }` (off)       |
+| `ai.openai`       | `{ baseUrl, retries }`                                       | `{ baseUrl: "https://api.hyperouter.app/v1", retries: 1 }` |
 | `ai.timeout_ms`   | number                                                       | 30000                                     |
 
 A stored value is merged over the defaults per purpose, so admin config only needs the purposes it changes.
@@ -43,8 +43,8 @@ Changing the embedding model means a new Vectorize index with matching dimension
 ## Backends
 
 - `workers-ai`: the app injects the `AI` binding as `{ run(model, input) }`.
-- `openai`: any OpenAI-compatible chat completions endpoint at `ai.openai.baseUrl`, keyed by the `LLM_API_KEY`
-  secret. With no base URL or no key the backend is off and routes to it fail.
+- `openai`: any OpenAI-compatible chat completions endpoint at `ai.openai.baseUrl` (Hyperouter by default), keyed by
+  the `LLM_API_KEY` secret. With no base URL or no key the backend is off and routes to it fail.
 - `ScriptedProvider`: deterministic, for tests.
 
 ## Reporting

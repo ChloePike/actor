@@ -19,6 +19,9 @@ export type ErrorCode =
   | "last_sign_in_method"
   | "identity_in_use"
   | "likes_private"
+  | "price_out_of_range"
+  | "episode_has_unlocks"
+  | "series_published"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -42,6 +45,9 @@ const STATUS: Record<ErrorCode, number> = {
   last_sign_in_method: 409,
   identity_in_use: 409,
   likes_private: 403,
+  price_out_of_range: 400,
+  episode_has_unlocks: 409,
+  series_published: 409,
   internal: 500,
 };
 

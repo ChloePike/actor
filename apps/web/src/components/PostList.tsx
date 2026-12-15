@@ -13,7 +13,7 @@ export function PostList({ queryKey, path, emptyTitle, emptyText, enabled = true
   return (
     <>
       {q.items.map((p) => (
-        <PostCard key={p.id} post={p} />
+        <PostCard key={`${p.repostedBy?.id ?? ""}:${p.id}`} post={p} />
       ))}
       <div ref={q.sentinel} />
       {q.isFetchingNextPage ? <PostSkeleton /> : null}
