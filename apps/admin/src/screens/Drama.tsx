@@ -5,17 +5,19 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { Confirm } from "../components/Confirm.tsx";
+import { DramaRules } from "../components/DramaRules.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { dateTime } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 
-const FILTERS = ["all", "ongoing", "completed", "draft", "removed"] as const;
+const FILTERS = ["all", "ongoing", "completed", "draft", "reported", "removed"] as const;
 
 /**
  * Series list with takedown and restore (board AdminDrama). Takedown refunds every unlock through the drama.refund
- * job; both actions are written to the audit log by the API.
+ * job; both actions are written to the audit log by the API. "Reported" lists series with open reports on their
+ * episodes or episode comments; the reports themselves are handled in the moderation queue.
  */
 export default function Drama() {
   const t = useT();
@@ -32,20 +34,25 @@ export default function Drama() {
       void qc.invalidateQueries({ queryKey: ["series"] });
     },
   });
+  const [rules, setRules] = useState(false);
   const pricing = (s: AdminSeriesView) => {
     const p = s.pricing;
     if (p.mode === "free") return t("drama.pricing.free");
-    return p.mode === "per_episode" ? t("drama.pricing.perEpisode", { n: p.freeEpisodes, price: p.pricePerEpisode }) : t("drama.pricing.seriesOnly", { price: p.seriesPrice });
+    if (p.mode === "series_only") return t("drama.pricing.seriesOnly", { price: p.seriesPrice });
+    const each = t("drama.pricing.perEpisode", { n: p.freeEpisodes, price: p.pricePerEpisode });
+    return p.seriesPrice === undefined ? each : `${each} · ${t("drama.pricing.wholeSeries", { price: p.seriesPrice })}`;
   };
   const removing = target?.status !== "removed";
 
   return (
     <>
-      <PageHeader title="admin.nav.drama" />
+      <PageHeader title="admin.nav.drama">
+        <Button size="sm" variant="secondary" onClick={() => setRules(true)}>{t("admin.drama.rules")}</Button>
+      </PageHeader>
       <div className="adm-toolbar">
         {FILTERS.map((f) => (
           <Chip key={f} selected={f === status} onClick={() => setParams(f === "all" ? {} : { status: f }, { replace: true })}>
-            {t(f === "all" ? "admin.drama.all" : `drama.status.${f}`)}
+            {t(f === "all" ? "admin.drama.all" : f === "reported" ? "admin.drama.reported" : `drama.status.${f}`)}
           </Chip>
         ))}
       </div>
@@ -62,6 +69,7 @@ export default function Drama() {
                 { key: "episodes", header: t("admin.col.episodes"), align: "end", render: (r) => r.episodes.toLocaleString(locale) },
                 { key: "status", header: t("admin.col.status"), render: (r) => <Tag strong={r.status === "removed"}>{t(`drama.status.${r.status}`)}</Tag> },
                 { key: "pricing", header: t("admin.col.pricing"), render: pricing },
+                ...(status === "reported" ? [{ key: "reports", header: t("admin.drama.openReports"), align: "end" as const, render: (r: AdminSeriesView) => (r.openReports ?? 0).toLocaleString(locale) }] : []),
                 { key: "created", header: t("admin.col.created"), render: (r) => dateTime(r.createdAt, locale) },
                 {
                   key: "actions",
@@ -78,6 +86,7 @@ export default function Drama() {
           </div>
         )}
       </PagedView>
+      {rules ? <DramaRules onClose={() => setRules(false)} /> : null}
       {target ? (
         <Confirm
           title={t(removing ? "admin.drama.takeDownTitle" : "admin.drama.restoreTitle", { title: target.title })}

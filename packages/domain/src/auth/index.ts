@@ -2,7 +2,7 @@
  * Sign-in: Google or email OTP; there are no passwords.
  * A new identity creates a pending account, which becomes active after birthday (age check) and username are set.
  */
-import type { Page, SessionView, StaffRole } from "@app/contracts";
+import type { IdentityView, Page, SessionView, StaffRole } from "@app/contracts";
 import { AppError, ageOn, decodeCursor, encodeCursor, newId, numericCode, randomToken, safeEqual, sha256Hex, signToken } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import { effectiveTier } from "../config/index.ts";
@@ -50,8 +50,15 @@ export async function verifyEmailOtp(ctx: Ctx, email: string, code: string, crea
   return linkIdentity(ctx, "email", email, email, create);
 }
 
-/** Google: exchange the authorization code from the client for an id_token and validate it */
-export async function signInWithGoogle(ctx: Ctx, input: { code: string; redirectUri: string; clientId: string; clientSecret: string }, create = true): Promise<string> {
+interface GoogleCode {
+  code: string;
+  redirectUri: string;
+  clientId: string;
+  clientSecret: string;
+}
+
+/** Exchange the authorization code from the client for an id_token and validate it */
+async function googleIdentity(ctx: Ctx, input: GoogleCode): Promise<{ subject: string; email: string | null }> {
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -63,7 +70,59 @@ export async function signInWithGoogle(ctx: Ctx, input: { code: string; redirect
   // The id_token comes straight from Google's TLS response, so only aud/iss/exp are checked
   const payload = JSON.parse(atob(tok.id_token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { sub: string; email?: string; aud: string; iss: string; exp: number; email_verified?: boolean };
   if (payload.aud !== input.clientId || !payload.iss.endsWith("accounts.google.com") || payload.exp * 1000 < ctx.now) throw new AppError("unauthorized");
-  return linkIdentity(ctx, "google", payload.sub, payload.email_verified ? payload.email ?? null : null, create);
+  return { subject: payload.sub, email: payload.email_verified ? payload.email ?? null : null };
+}
+
+export async function signInWithGoogle(ctx: Ctx, input: GoogleCode, create = true): Promise<string> {
+  const g = await googleIdentity(ctx, input);
+  return linkIdentity(ctx, "google", g.subject, g.email, create);
+}
+
+/** Settings "Account": the sign-in methods linked to the account */
+export async function identities(ctx: Ctx, accountId: string): Promise<IdentityView[]> {
+  const rows = await many<{ provider: IdentityView["provider"]; email: string | null; created_at: number }>(
+    ctx.db.get("core"),
+    "SELECT provider, email, created_at FROM identities INDEXED BY identities_account WHERE account_id = ? ORDER BY created_at",
+    accountId,
+  );
+  return rows.map((r) => ({ provider: r.provider, email: r.email, createdAt: new Date(r.created_at).toISOString() }));
+}
+
+/** Link a Google account to a signed-in account; one already linked to another account is refused. */
+export async function linkGoogle(ctx: Ctx, accountId: string, input: GoogleCode): Promise<void> {
+  const g = await googleIdentity(ctx, input);
+  await addIdentity(ctx, accountId, "google", g.subject, g.email);
+}
+
+/** Exported for tests: linkGoogle after the code exchange */
+export async function addIdentity(ctx: Ctx, accountId: string, provider: IdentityView["provider"], subject: string, email: string | null): Promise<void> {
+  const db = ctx.db.primary("core");
+  const owner = await one<{ account_id: string }>(db, "SELECT account_id FROM identities WHERE provider = ? AND subject = ?", provider, subject);
+  if (owner) {
+    if (owner.account_id !== accountId) throw new AppError("identity_in_use");
+    return;
+  }
+  // One Google account per account: linking another replaces it.
+  await batch(db, [
+    stmt(db, "DELETE FROM identities WHERE account_id = ? AND provider = ?", accountId, provider),
+    stmt(db, "INSERT INTO identities (provider, subject, account_id, email, created_at) VALUES (?, ?, ?, ?, ?)", provider, subject, accountId, email, ctx.now),
+  ]);
+}
+
+/** Unlink every identity of a provider; at least one sign-in method must remain. */
+export async function unlinkIdentity(ctx: Ctx, accountId: string, provider: IdentityView["provider"]): Promise<void> {
+  const db = ctx.db.primary("core");
+  // Conditional on another provider existing, in one statement, so two concurrent unlinks cannot remove both.
+  const r = await run(
+    db,
+    "DELETE FROM identities WHERE account_id = ?1 AND provider = ?2 AND EXISTS (SELECT 1 FROM identities o WHERE o.account_id = ?1 AND o.provider <> ?2)",
+    accountId,
+    provider,
+  );
+  if (!r.meta.changes) {
+    if (await one(db, "SELECT 1 FROM identities WHERE account_id = ? AND provider = ?", accountId, provider)) throw new AppError("last_sign_in_method");
+    throw new AppError("not_found");
+  }
 }
 
 async function linkIdentity(ctx: Ctx, provider: "google" | "email", subject: string, email: string | null, create: boolean): Promise<string> {

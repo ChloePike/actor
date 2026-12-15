@@ -4,21 +4,22 @@ import type { Route } from "./router.ts";
 // Admin config for the model layer (core.config, read through ConfigCache, so a change applies without a deploy).
 // The keys and what they mean are listed in README.md.
 
-const WORKERS_AI_TEXT = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+// Text, review and moderation calls go to Hyperouter (OpenAI-compatible); this model also reads images.
+const TEXT: Route = { provider: "openai", model: "deepseek/deepseek-v4.1-flash-us" };
 
 /** `ai.models`: per purpose, which backend ("openai" or "workers-ai") and which model id there. */
 export const DEFAULT_ROUTES: Record<Purpose, Route> = {
-  reply: { provider: "workers-ai", model: WORKERS_AI_TEXT },
-  classify: { provider: "workers-ai", model: WORKERS_AI_TEXT },
-  check: { provider: "workers-ai", model: WORKERS_AI_TEXT },
-  owncheck: { provider: "workers-ai", model: WORKERS_AI_TEXT },
-  locate: { provider: "workers-ai", model: WORKERS_AI_TEXT },
-  memory: { provider: "workers-ai", model: WORKERS_AI_TEXT },
-  night: { provider: "workers-ai", model: WORKERS_AI_TEXT },
-  comment: { provider: "workers-ai", model: WORKERS_AI_TEXT },
-  post: { provider: "workers-ai", model: WORKERS_AI_TEXT },
-  moderation: { provider: "workers-ai", model: "@cf/meta/llama-guard-3-8b" },
-  moderation_image: { provider: "workers-ai", model: "@cf/meta/llama-4-scout-17b-16e-instruct" },
+  reply: TEXT,
+  classify: TEXT,
+  check: TEXT,
+  owncheck: TEXT,
+  locate: TEXT,
+  memory: TEXT,
+  night: TEXT,
+  comment: TEXT,
+  post: TEXT,
+  moderation: TEXT,
+  moderation_image: TEXT,
 };
 
 /**
@@ -30,8 +31,8 @@ export const DEFAULT_EMBED_ROUTES: Record<EmbedPurpose, Route> = {
   recommend: { provider: "workers-ai", model: "@cf/baai/bge-m3" },
 };
 
-/** `ai.openai`: the OpenAI-compatible endpoint. Its key is the `LLM_API_KEY` secret; with no key the backend is off. */
-export const DEFAULT_OPENAI = { baseUrl: "", retries: 1 };
+/** `ai.openai`: the OpenAI-compatible endpoint (Hyperouter). Its key is the `LLM_API_KEY` secret; with no key the backend is off. */
+export const DEFAULT_OPENAI = { baseUrl: "https://api.hyperouter.app/v1", retries: 1 };
 
 /** `ai.timeout_ms`: a call's bound when its route names none. */
 export const DEFAULT_TIMEOUT_MS = 30_000;

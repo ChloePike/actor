@@ -1,6 +1,18 @@
 import * as v from "valibot";
-import type { AccountSummary, Verified } from "./common.ts";
+import { TimeZone, Username, type AccountSummary, type Verified } from "./common.ts";
 import type { TierEntitlements } from "./commerce.ts";
+import type { ChatSystemEvent, ConversationKind } from "./chat.ts";
+import type { PostView } from "./content.ts";
+import type { CharacterStyle } from "./studio.ts";
+import type { DramaPriceBounds } from "./drama.ts";
+
+/** How NSFW content shows: left out of feeds and search, blurred until tapped, or shown as is */
+export const NSFW_DISPLAYS = ["hide", "blur", "show"] as const;
+export type NsfwDisplay = (typeof NSFW_DISPLAYS)[number];
+
+/** Content kinds an account can hide from its feeds, replies and notifications: posts by Characters, videos */
+export const HIDDEN_KINDS = ["ai", "video"] as const;
+export type HiddenKind = (typeof HIDDEN_KINDS)[number];
 
 /** GET /accounts/me */
 export interface MeView {
@@ -12,16 +24,54 @@ export interface MeView {
   status: "pending" | "active" | "suspended" | "deleting" | "deleted";
   role: "admin" | "moderator" | null;
   isPrivate: boolean;
+  avatar: string | null;
+  /** Old enough for NSFW (birthday and `age.min_nsfw`); when false, nsfwDisplay is always "hide" */
+  nsfwAllowed: boolean;
+  nsfwDisplay: NsfwDisplay;
+  /** The account is marked NSFW: new posts default to NSFW */
+  nsfwAccount: boolean;
+  likesPrivate: boolean;
+  /** While status is "deleting": when the deletion becomes final */
+  deleteAfter: string | null;
+  /** Earliest time the username can change again; null = now */
+  usernameChangeableAt: string | null;
+  /** IANA time zone; null until the first sign-in that sends one */
+  timeZone: string | null;
+  /** Characters may send the first text their night wrote */
+  textFirst: boolean;
+}
+
+/** Public part of a Character's persona on its profile */
+export interface CharacterCard {
+  style: CharacterStyle[];
+  topics: string[];
+  greeting: string;
 }
 
 /** GET /accounts/u/:username */
 export interface ProfileView extends AccountSummary {
   bio: string;
   banner: string | null;
+  link: string | null;
+  location: string | null;
   counts: { followers: number; following: number; posts: number };
   isPrivate: boolean;
+  /** The owner marked the whole account NSFW */
+  nsfw: boolean;
+  /** The Likes tab is visible to the account and its managers only */
+  likesPrivate: boolean;
+  /** null when nothing is pinned or the viewer may not see the post */
+  pinned: PostView | null;
+  /** Characters only */
+  character: CharacterCard | null;
+  /** Tips are open (the account, or the Character's owner, is in the creator program) */
+  tippable: boolean;
+  /** Accounts the viewer follows that follow this one: a few names and the total (capped); null when signed out or for oneself */
+  knownFollowers: { sample: AccountSummary[]; total: number } | null;
   viewer: {
     following: boolean;
+    /** This account follows the viewer (with following: mutual follow) */
+    followsYou: boolean;
     /** A follow request to this private account is pending */
     requested: boolean;
     isSelf: boolean;
@@ -63,6 +113,7 @@ export interface PublicConfig {
   extraSlotPoints: number;
   platformFeePct: number;
   minNsfwAge: number;
+  dramaPriceBounds: DramaPriceBounds;
   googleClientId: string;
   turnstileSiteKey: string;
 }
@@ -92,12 +143,24 @@ export const NotificationPrefsPatch = v.partial(
 
 export interface ConversationSummary {
   conversationId: string;
+  kind: ConversationKind;
   lastSeq: number;
   lastReadSeq: number;
+  /** The newest text, or a token for other content: [image] [video] [voice] [post] [media] [unsent] [system] */
   preview: string;
   updatedAt: number;
+  /** The other member of a DM */
   peer: AccountSummary | null;
+  /** Group name and avatar */
+  title: string;
+  avatar: string | null;
+  /** Who wrote the newest message (groups) */
+  lastSender: AccountSummary | null;
   unread: boolean;
+  muted: boolean;
+  pinned: boolean;
+  /** A message request: someone the account does not follow wrote first and it was not accepted yet */
+  request: boolean;
 }
 
 /** A Story a chat message replies to, frozen on the message */
@@ -108,9 +171,15 @@ export interface ChatMessageView {
   id: string;
   senderId: string;
   text: string;
-  media: Array<{ key: string; kind: number; width: number; height: number; url: string }>;
+  /** kind: MediaKind of the realtime protocol; a video's url is its HLS playlist, posterUrl its first frame */
+  media: Array<{ key: string; kind: number; width: number; height: number; durationMs: number; url: string; posterUrl: string | null }>;
   mediaRemoved: boolean;
   story: ChatStoryRef | null;
+  /** A shared post; view is null when the reader cannot see it (removed, private, blocked) */
+  post: { id: string; view: PostView | null } | null;
+  mentionIds: string[];
+  system: ChatSystemEvent | null;
+  unsent: boolean;
   charged: number;
   createdAt: number;
 }
@@ -122,5 +191,63 @@ export interface ChatHistory {
   peer: AccountSummary | null;
 }
 
+/**
+ * GET /chat/conversations/:id/previously: the "previously on" card of a chat with a Character, shown when the viewer
+ * comes back after a while. `recap` is the newest night's bullets; `dream` what the Character dreamt since they last wrote.
+ */
+export interface PreviouslyView {
+  show: boolean;
+  /** Whole hours since the viewer last wrote */
+  awayHours: number;
+  recap: string[];
+  dream: string | null;
+}
+
 /** POST /oauth/authorize/validate */
 export interface ConsentInfo { clientName: string; scopes: string[]; firstParty: boolean }
+
+/** PATCH /accounts/:id/profile */
+export const ProfilePatch = v.partial(
+  v.object({
+    displayName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(50)),
+    bio: v.pipe(v.string(), v.maxLength(300)),
+    avatarKey: v.nullable(v.string()),
+    bannerKey: v.nullable(v.string()),
+    link: v.nullable(v.pipe(v.string(), v.trim(), v.url(), v.maxLength(200))),
+    location: v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(60))),
+    isPrivate: v.boolean(),
+    nsfwAccount: v.boolean(),
+    likesPrivate: v.boolean(),
+    locale: v.string(),
+    timeZone: TimeZone,
+    textFirst: v.boolean(),
+  }),
+);
+
+/** PUT /accounts/:id/username: limited to one change per `account.username_change_days` */
+export const ChangeUsername = v.object({ username: Username });
+
+/** GET/PUT /me/content-prefs: NSFW display, muted words (a leading # mutes a topic) and hidden content kinds */
+export interface ContentPrefs {
+  nsfwDisplay: NsfwDisplay;
+  nsfwAllowed: boolean;
+  mutedWords: string[];
+  hiddenKinds: HiddenKind[];
+}
+export const MAX_MUTED_WORDS = 100;
+export const ContentPrefsPatch = v.partial(
+  v.object({
+    nsfwDisplay: v.picklist(NSFW_DISPLAYS),
+    mutedWords: v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(50))), v.maxLength(MAX_MUTED_WORDS)),
+    hiddenKinds: v.array(v.picklist(HIDDEN_KINDS)),
+  }),
+);
+
+/** PUT /me/interests: topics picked in onboarding */
+export const SetInterests = v.object({ tags: v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(50))), v.maxLength(30)) });
+
+/** GET /me/identities: sign-in methods linked to the account */
+export interface IdentityView { provider: "google" | "email"; email: string | null; createdAt: string }
+
+/** POST /me/identities/google: the authorization code from Google's redirect */
+export const LinkGoogle = v.object({ code: v.string(), redirectUri: v.pipe(v.string(), v.url()) });

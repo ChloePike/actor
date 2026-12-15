@@ -1,11 +1,15 @@
-import type { MediaView, Page, PostView, QueueItem, QueueTab } from "@app/contracts";
+import type { DraftView, MediaView, Page, PostDetailView, PostView, PostVisibility, QueueItem, QueueTab } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import { entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
+import * as commerce from "../commerce/index.ts";
+import * as creator from "../creator/index.ts";
 import * as graph from "../graph/index.ts";
+import * as media from "../media/index.ts";
 import * as moderation from "../moderation/index.ts";
+import { notifyMentions } from "./mentions.ts";
 
 export interface PostRow {
   id: string;
@@ -17,6 +21,9 @@ export interface PostRow {
   reply_to: string | null;
   quote_of: string | null;
   repost_of: string | null;
+  root_id: string | null;
+  visibility: PostVisibility;
+  location: string | null;
   likes: number;
   replies: number;
   reposts: number;
@@ -26,7 +33,7 @@ export interface PostRow {
   edited_at: number | null;
 }
 
-const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, likes, replies, reposts, views, boost_until, created_at, edited_at";
+const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, root_id, visibility, location, likes, replies, reposts, views, boost_until, created_at, edited_at";
 
 interface StoredMedia {
   key: string;
@@ -44,47 +51,73 @@ export interface CreatePostInput {
   nsfw: boolean;
   replyTo?: string;
   quoteOf?: string;
+  visibility?: PostVisibility;
+  location?: string;
   scheduledAt?: number;
   /** Keep it in the content queue's drafts; scheduledAt is then only the plan */
   draft?: boolean;
 }
 
+/**
+ * Images are claimed for the post in the media registry (media.claimForPost), so an upload serves one post and its
+ * scan can take that post down. A reply takes its parent's audience; a quote needs a public post.
+ */
 export async function create(ctx: Ctx, actorId: string, input: CreatePostInput): Promise<string> {
   if (!input.text.trim() && !input.media.length) throw new AppError("bad_request", "empty post");
+  assertImages(actorId, input.media);
   if (!(await accounts.canManage(ctx, actorId, input.authorId))) throw new AppError("forbidden");
   const db = ctx.db.get("content");
   const id = newId(ctx.now);
   let rootId: string | null = null;
+  let visibility = input.visibility ?? "public";
   if (input.replyTo) {
     const parent = await visiblePost(ctx, input.replyTo, input.authorId);
     rootId = parent.root_id ?? parent.id;
+    visibility = parent.visibility;
   }
-  if (input.quoteOf) await visiblePost(ctx, input.quoteOf, input.authorId);
+  if (input.quoteOf && (await visiblePost(ctx, input.quoteOf, input.authorId)).visibility !== "public") throw new AppError("forbidden");
   const planned = input.scheduledAt && input.scheduledAt > ctx.now ? input.scheduledAt : null;
   const status = input.draft ? "draft" : planned ? "scheduled" : "published";
-  await run(
-    db,
-    `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, author_private, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    id,
-    input.authorId,
-    actorId === input.authorId ? null : actorId,
-    input.replyTo ? "reply" : input.quoteOf ? "quote" : "post",
-    input.text,
-    JSON.stringify(input.media),
-    input.nsfw ? 1 : 0,
-    input.replyTo ?? null,
-    rootId,
-    input.quoteOf ?? null,
-    status,
-    planned,
-    await authorPrivate(ctx, input.authorId),
-    ctx.now,
-    ctx.now,
-  );
+  await media.claimForPost(ctx, actorId, id, input.media.map((m) => m.key));
+  try {
+    await run(
+      db,
+      `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, visibility, location, author_private, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id,
+      input.authorId,
+      actorId === input.authorId ? null : actorId,
+      input.replyTo ? "reply" : input.quoteOf ? "quote" : "post",
+      input.text,
+      JSON.stringify(input.media.map(storedImage)),
+      input.nsfw ? 1 : 0,
+      input.replyTo ?? null,
+      rootId,
+      input.quoteOf ?? null,
+      status,
+      planned,
+      visibility,
+      input.location?.trim() || null,
+      await authorPrivate(ctx, input.authorId),
+      ctx.now,
+      ctx.now,
+    );
+  } catch (e) {
+    await media.releasePost(ctx, id);
+    throw e;
+  }
   if (status === "published") await afterPublish(ctx, id, input.authorId, input.replyTo ?? null);
   return id;
 }
+
+/** Posts carry images only (spec: image-and-text posts), each one the actor's own upload */
+function assertImages(actorId: string, items: StoredMedia[]): void {
+  if (items.some((m) => m.kind !== "image")) throw new AppError("bad_request", "images only");
+  // Upload keys are namespaced by uploader (see media.requestUpload).
+  if (items.some((m) => !m.key.startsWith(`u/${actorId}/`))) throw new AppError("forbidden");
+}
+
+const storedImage = (m: StoredMedia): StoredMedia => ({ key: m.key, kind: "image", width: m.width, height: m.height });
 
 /**
  * The author's privacy, copied onto the post. A replica may be a moment stale; the posts.privacy job rewrites the
@@ -189,6 +222,7 @@ export async function afterPublish(ctx: Ctx, postId: string, authorId: string, r
   await run(ctx.db.get("core"), "UPDATE accounts SET posts = posts + 1 WHERE id = ?", authorId);
   const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "search.index", postId }];
   if (!opts.scanned) jobs.push({ type: "moderation.scan", subject: "post", id: postId });
+  await notifyMentions(ctx, postId, authorId);
   if (replyTo) {
     await ctx.realtime.bumpCounter(replyTo, "replies", 1);
     const parent = await one<{ author_id: string }>(ctx.db.get("content"), "SELECT author_id FROM posts WHERE id = ?", replyTo);
@@ -211,7 +245,12 @@ export async function remove(ctx: Ctx, actorId: string, postId: string): Promise
   if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
   // Conditional on the status read, so only the delete that unpublishes a reply lowers its parent's count.
   const r = await run(db, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ? AND status = ?", ctx.now, postId, p.status);
-  if (r.meta.changes && p.status === "published" && p.reply_to) await ctx.realtime.bumpCounter(p.reply_to, "replies", -1);
+  if (r.meta.changes && p.status === "published") {
+    if (p.reply_to) await ctx.realtime.bumpCounter(p.reply_to, "replies", -1);
+    await run(ctx.db.get("core"), "UPDATE accounts SET posts = MAX(posts - 1, 0), pinned_post_id = NULLIF(pinned_post_id, ?) WHERE id = ?", postId, p.author_id);
+  }
+  // A deleted draft gives its images back for reuse; a published post keeps them in case staff restore it.
+  if (r.meta.changes && (p.status === "draft" || p.status === "scheduled")) await media.releasePost(ctx, postId);
   await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
 }
 
@@ -240,10 +279,39 @@ export async function edit(ctx: Ctx, actorId: string, postId: string, text: stri
   }
 }
 
-/** A published post the given account may see (private authors, blocks); not_found otherwise. */
-async function visiblePost(ctx: Ctx, postId: string, viewerId: string | null): Promise<{ id: string; author_id: string; root_id: string | null }> {
-  const p = await one<{ id: string; author_id: string; root_id: string | null }>(ctx.db.get("content"), "SELECT id, author_id, root_id FROM posts WHERE id = ? AND status = 'published'", postId);
-  if (!p || (await graph.visibility(ctx, [p.author_id], viewerId)).hidden.has(p.author_id)) throw new AppError("not_found");
+/**
+ * Whether the viewer is in a post's audience. The owner is the post's author, or for a reply the author of the post it
+ * answers (a reply copies that post's audience). Managers of the owner always are.
+ */
+function inAudience(visibility: PostVisibility, ownerId: string, vis: graph.Visibility): boolean {
+  if (visibility === "public" || vis.managed.has(ownerId)) return true;
+  return visibility === "followers" && vis.followed.has(ownerId);
+}
+
+/** Author of the root post, read only for replies with a limited audience (an indexed lookup per such row) */
+const ROOT_AUTHOR = "CASE WHEN p.visibility <> 'public' AND p.root_id IS NOT NULL THEN (SELECT r.author_id FROM posts r WHERE r.id = p.root_id) END AS root_author";
+
+interface VisibleRow {
+  id: string;
+  author_id: string;
+  kind: PostRow["kind"];
+  root_id: string | null;
+  visibility: PostVisibility;
+  author_private: number;
+  root_author: string | null;
+}
+
+/** A published post the given account may see (private authors, blocks, the post's audience); not_found otherwise. */
+async function visiblePost(ctx: Ctx, postId: string, viewerId: string | null): Promise<VisibleRow> {
+  const p = await one<VisibleRow>(
+    ctx.db.get("content"),
+    `SELECT p.id, p.author_id, p.kind, p.root_id, p.visibility, p.author_private, ${ROOT_AUTHOR} FROM posts p WHERE p.id = ? AND p.status = 'published'`,
+    postId,
+  );
+  if (!p) throw new AppError("not_found");
+  const owner = p.root_author ?? p.author_id;
+  const vis = await graph.visibility(ctx, [p.author_id, owner], viewerId);
+  if (vis.hidden.has(p.author_id) || vis.hidden.has(owner) || !inAudience(p.visibility, owner, vis)) throw new AppError("not_found");
   return p;
 }
 
@@ -275,44 +343,75 @@ export async function bookmark(ctx: Ctx, accountId: string, postId: string, on: 
   } else await run(db, "DELETE FROM bookmarks WHERE account_id = ? AND post_id = ?", accountId, postId);
 }
 
+type HydrateRow = PostRow & { root_author: string | null };
+
+const HYDRATE_SELECT = `SELECT ${COLS.split(", ").map((c) => `p.${c}`).join(", ")}, ${ROOT_AUTHOR} FROM posts p`;
+
 /**
- * Turn post IDs into views with at most 5 queries (posts, authors, visibility, my likes, my bookmarks), all replica-safe.
- * Input order is preserved; removed posts and posts the viewer may not see (graph.visibility) are skipped. Lists also
- * drop authors the viewer blocked or muted; `direct` (one post, or the author's own profile) keeps them. Lists exclude
- * most of these in SQL already (author_private, graph.excludedAuthors) and go through collect(), so this filter is a
- * safety net for followers of private accounts, stale privacy flags and capped exclusion sets.
+ * Turn post IDs into views with at most 8 queries (posts, reposted originals, authors, visibility, my likes, my
+ * bookmarks, my reposts, my content filter: NSFW display, muted words, hidden kinds), all replica-safe. Input order is
+ * preserved; removed posts and posts the viewer may not see (graph.visibility, the post's audience) are skipped. A
+ * repost entry becomes its original with `repostedBy` set; the content filter applies to the original.
+ * Lists also drop authors the viewer blocked or muted; `direct` (one post, or the author's own profile) keeps them.
+ * Lists exclude most of these in SQL already (author_private, visibility, graph.excludedAuthors) and go through
+ * collect(), so this filter is a safety net for followers of private accounts, stale privacy flags and capped
+ * exclusion sets.
  */
 export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean } = {}): Promise<PostView[]> {
   if (!ids.length) return [];
   const db = ctx.db.get("content");
-  const rows = await many<PostRow>(db, `SELECT ${COLS} FROM posts WHERE id IN (${placeholders(ids.length)}) AND status = 'published'`, ...ids);
+  const rows = await many<HydrateRow>(db, `${HYDRATE_SELECT} WHERE p.id IN (${placeholders(ids.length)}) AND p.status = 'published'`, ...ids);
   const byId = new Map(rows.map((r) => [r.id, r]));
+  const missing = [...new Set(rows.flatMap((r) => (r.kind === "repost" && r.repost_of && !byId.has(r.repost_of) ? [r.repost_of] : [])))];
+  if (missing.length) {
+    for (const r of await many<HydrateRow>(db, `${HYDRATE_SELECT} WHERE p.id IN (${placeholders(missing.length)}) AND p.status = 'published'`, ...missing)) byId.set(r.id, r);
+  }
+  const all = [...byId.values()];
+  const shown = all.filter((r) => r.kind !== "repost").map((r) => r.id);
+  const people = [...new Set(all.flatMap((r) => (r.root_author ? [r.author_id, r.root_author] : [r.author_id])))];
   const viewer = ctx.viewer?.id;
-  const [authors, vis, liked, saved] = await Promise.all([
-    accounts.summaries(ctx, rows.map((r) => r.author_id)),
-    graph.visibility(ctx, rows.map((r) => r.author_id)),
-    viewer ? many<{ post_id: string }>(db, `SELECT post_id FROM likes WHERE account_id = ? AND post_id IN (${placeholders(ids.length)})`, viewer, ...ids) : Promise.resolve([]),
-    viewer ? many<{ post_id: string }>(db, `SELECT post_id FROM bookmarks WHERE account_id = ? AND post_id IN (${placeholders(ids.length)})`, viewer, ...ids) : Promise.resolve([]),
+  const mine = (sql: string) => (viewer && shown.length ? many<{ post_id: string }>(db, sql.replace("$IDS", placeholders(shown.length)), viewer, ...shown) : Promise.resolve([]));
+  const [authors, vis, liked, saved, reposted, filter] = await Promise.all([
+    accounts.summaries(ctx, people),
+    graph.visibility(ctx, people),
+    mine("SELECT post_id FROM likes WHERE account_id = ? AND post_id IN ($IDS)"),
+    mine("SELECT post_id FROM bookmarks WHERE account_id = ? AND post_id IN ($IDS)"),
+    mine("SELECT repost_of AS post_id FROM posts INDEXED BY posts_repost_once WHERE author_id = ? AND kind = 'repost' AND status = 'published' AND repost_of IN ($IDS)"),
+    accounts.contentFilter(ctx),
   ]);
   const likedSet = new Set(liked.map((r) => r.post_id));
   const savedSet = new Set(saved.map((r) => r.post_id));
+  const repostedSet = new Set(reposted.map((r) => r.post_id));
+  const visible = (r: HydrateRow) => {
+    const owner = r.root_author ?? r.author_id;
+    return authors.has(r.author_id) && !vis.hidden.has(r.author_id) && !vis.hidden.has(owner) && (opts.direct || !vis.filtered.has(r.author_id)) && inAudience(r.visibility, owner, vis);
+  };
   const out: PostView[] = [];
   for (const id of ids) {
-    const r = byId.get(id);
-    const author = r && authors.get(r.author_id);
-    if (!r || !author || vis.hidden.has(r.author_id) || (!opts.direct && vis.filtered.has(r.author_id))) continue;
+    const entry = byId.get(id);
+    if (!entry || !visible(entry)) continue;
+    const r = entry.kind === "repost" ? (entry.repost_of ? byId.get(entry.repost_of) : undefined) : entry;
+    if (!r || r.kind === "repost" || !visible(r)) continue;
+    const author = authors.get(r.author_id)!;
+    const media = mediaViews(ctx, r.media);
+    // The viewer's own posts and their Characters' are never filtered; opened directly, only the NSFW age gate applies.
+    const own = !!viewer && (r.author_id === viewer || author.creator?.id === viewer);
+    if (!own && (opts.direct ? !!r.nsfw && filter.nsfw === "hide" : accounts.filteredPost(filter, { text: r.text, nsfw: !!r.nsfw, byCharacter: author.kind === "character", video: media.some((m) => m.kind === "video") }))) continue;
     out.push({
       id: r.id,
-      author,
+      author: authors.get(r.author_id)!,
       text: r.text,
-      media: mediaViews(ctx, r.media),
+      media,
       nsfw: !!r.nsfw,
       createdAt: new Date(r.created_at).toISOString(),
       counts: { likes: r.likes, replies: r.replies, reposts: r.reposts, views: r.views },
-      viewer: { liked: likedSet.has(r.id), reposted: false, bookmarked: savedSet.has(r.id) },
+      viewer: { liked: likedSet.has(r.id), reposted: repostedSet.has(r.id), bookmarked: savedSet.has(r.id) },
       replyTo: r.reply_to,
       boosted: !!r.boost_until && r.boost_until > ctx.now,
       editedAt: r.edited_at ? new Date(r.edited_at).toISOString() : null,
+      visibility: r.visibility,
+      location: r.location,
+      repostedBy: entry === r ? null : authors.get(entry.author_id)!,
     });
   }
   return out;
@@ -367,21 +466,26 @@ export async function collect(
 }
 
 /**
- * SQL filter of a public list on alias p: published, not by a private author, not by an author in the JSON array from
+ * SQL filter of a public list on alias p: published, public audience, not by a private author, not by an author in the JSON array from
  * graph.excludedAuthors (bound once, as the next parameter).
  */
-export const PUBLIC_POSTS = "p.status = 'published' AND p.author_private = 0 AND p.author_id NOT IN (SELECT value FROM json_each(?))";
+export const PUBLIC_POSTS = "p.status = 'published' AND p.visibility = 'public' AND p.author_private = 0 AND p.author_id NOT IN (SELECT value FROM json_each(?))";
 
-/** Profile "Posts" tab; private_account / not_found when the viewer may not see the author */
+/** Profile "Posts" tab, reposts included; private_account / not_found when the viewer may not see the author */
 export async function byAuthor(ctx: Ctx, authorId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
-  await graph.assertCanView(ctx, authorId);
+  const rel = await graph.assertCanView(ctx, authorId);
+  const audiences = JSON.stringify(rel.manages ? ["public", "followers", "private"] : rel.following ? ["public", "followers"] : ["public"]);
   const db = ctx.db.get("content");
   return collect(
     ctx,
     async (c, n) =>
-      (await many<{ id: string }>(db, `SELECT id FROM posts WHERE author_id = ? AND status = 'published' AND kind <> 'reply' ${c ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`, ...(c ? [authorId, c[0], n] : [authorId, n]))).map(
-        (r) => ({ id: r.id, key: [r.id] }),
-      ),
+      (
+        await many<{ id: string }>(
+          db,
+          `SELECT id FROM posts WHERE author_id = ? AND status = 'published' AND kind <> 'reply' AND visibility IN (SELECT value FROM json_each(?)) ${c ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
+          ...(c ? [authorId, audiences, c[0], n] : [authorId, audiences, n]),
+        )
+      ).map((r) => ({ id: r.id, key: [r.id] })),
     cursor,
     limit,
     { direct: true },
@@ -412,11 +516,12 @@ export async function replies(ctx: Ctx, postId: string, cursor: string | undefin
 }
 
 /**
- * Profile "Likes" tab: gated by the liker's privacy, then each post by its author's. Removed posts and blocked or
+ * Profile "Likes" tab: gated by the liker's privacy and their "private likes" setting, then each post by its author's. Removed posts and blocked or
  * muted authors are dropped in SQL; private authors are left to hydrate. Cursor = (liked at, post id)
  */
 export async function likedBy(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
-  await graph.assertCanView(ctx, accountId);
+  const rel = await graph.assertCanView(ctx, accountId);
+  if (!rel.manages && (await one<{ likes_private: number }>(ctx.db.get("core"), "SELECT likes_private FROM accounts WHERE id = ?", accountId))?.likes_private) throw new AppError("likes_private");
   const db = ctx.db.get("content");
   const ex = await graph.excludedAuthors(ctx);
   return collect(
@@ -434,6 +539,50 @@ export async function likedBy(ctx: Ctx, accountId: string, cursor: string | unde
     cursor,
     limit,
   );
+}
+
+/** Own profile "Bookmarks" tab, newest first. Cursor = (saved at, post id) */
+export async function bookmarks(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+  const db = ctx.db.get("content");
+  const ex = await graph.excludedAuthors(ctx, accountId);
+  return collect(
+    ctx,
+    async (c, n) =>
+      (
+        await many<{ id: string; created_at: number }>(
+          db,
+          `SELECT b.post_id AS id, b.created_at FROM bookmarks b INDEXED BY bookmarks_account_time JOIN posts p ON p.id = b.post_id
+            WHERE b.account_id = ? AND p.status = 'published' AND p.author_id NOT IN (SELECT value FROM json_each(?))
+              ${c ? "AND (b.created_at, b.post_id) < (?, ?)" : ""} ORDER BY b.created_at DESC, b.post_id DESC LIMIT ?`,
+          ...(c ? [accountId, ex, Number(c[0]), c[1], n] : [accountId, ex, n]),
+        )
+      ).map((r) => ({ id: r.id, key: [r.created_at, r.id] })),
+    cursor,
+    limit,
+  );
+}
+
+/** Pin a published top-level post to its author's profile (replacing the pinned one), or unpin it. */
+export async function pin(ctx: Ctx, actorId: string, postId: string, on: boolean): Promise<void> {
+  const p = await one<{ author_id: string; kind: PostRow["kind"]; status: string }>(ctx.db.get("content"), "SELECT author_id, kind, status FROM posts WHERE id = ?", postId);
+  if (!p || p.status !== "published" || p.kind === "reply") throw new AppError("not_found");
+  if (!(await accounts.canConfigure(ctx, actorId, p.author_id))) throw new AppError("forbidden");
+  const core = ctx.db.get("core");
+  if (on) await run(core, "UPDATE accounts SET pinned_post_id = ?, updated_at = ? WHERE id = ?", postId, ctx.now, p.author_id);
+  else await run(core, "UPDATE accounts SET pinned_post_id = NULL, updated_at = ? WHERE id = ? AND pinned_post_id = ?", ctx.now, p.author_id, postId);
+}
+
+/** Whether the recipient's content filter drops a reply notification (muted words, hidden kinds, NSFW). */
+export async function notificationFiltered(ctx: Ctx, recipientId: string, kind: string, actorId: string, subjectId: string): Promise<boolean> {
+  if (kind !== "reply") return false;
+  const filter = await accounts.contentFilter(ctx, recipientId);
+  if (!filter.words.length && !filter.kinds.size && filter.nsfw !== "hide") return false;
+  const [post, actor] = await Promise.all([
+    one<{ text: string; nsfw: number; media: string }>(ctx.db.get("content"), "SELECT text, nsfw, media FROM posts WHERE id = ?", subjectId),
+    one<{ kind: string }>(ctx.db.get("core"), "SELECT kind FROM accounts WHERE id = ?", actorId),
+  ]);
+  if (!post) return false;
+  return accounts.filteredPost(filter, { text: post.text, nsfw: !!post.nsfw, byCharacter: actor?.kind === "character", video: (JSON.parse(post.media) as StoredMedia[]).some((m) => m.kind === "video") });
 }
 
 /**
@@ -586,16 +735,31 @@ export interface QueuePatch {
   nsfw?: boolean;
   /** Planned time; null unschedules (a scheduled post goes back to drafts) */
   publishAt?: number | null;
+  /** Images, claimed like on create; ones left out are released */
+  media?: StoredMedia[];
+  visibility?: PostVisibility;
+  location?: string | null;
 }
 
 export async function updateQueued(ctx: Ctx, actorId: string, postId: string, patch: QueuePatch): Promise<void> {
   const p = await queued(ctx, actorId, postId);
-  if (patch.text !== undefined && !patch.text.trim() && p.media === "[]") throw new AppError("bad_request", "empty post");
+  const text = patch.text ?? p.text;
+  const images = patch.media ?? (JSON.parse(p.media) as StoredMedia[]);
+  if ((patch.text !== undefined || patch.media !== undefined) && !text.trim() && !images.length) throw new AppError("bad_request", "empty post");
   if (patch.publishAt != null && patch.publishAt <= ctx.now) throw new AppError("bad_request", "publish time is in the past");
+  // A reply keeps its parent's audience.
+  if (patch.visibility !== undefined && p.reply_to) throw new AppError("bad_request");
+  if (patch.media) {
+    assertImages(actorId, patch.media);
+    await media.claimForPost(ctx, actorId, postId, patch.media.map((m) => m.key));
+  }
   const sets: string[] = [];
   const vals: unknown[] = [];
   if (patch.text !== undefined) sets.push("text = ?"), vals.push(patch.text);
   if (patch.nsfw !== undefined) sets.push("nsfw = ?"), vals.push(patch.nsfw ? 1 : 0);
+  if (patch.media !== undefined) sets.push("media = ?"), vals.push(JSON.stringify(patch.media.map(storedImage)));
+  if (patch.visibility !== undefined) sets.push("visibility = ?"), vals.push(patch.visibility);
+  if (patch.location !== undefined) sets.push("location = ?"), vals.push(patch.location?.trim() || null);
   if (patch.publishAt !== undefined) {
     sets.push("publish_at = ?");
     vals.push(patch.publishAt);
@@ -718,4 +882,102 @@ export async function syncAuthorPrivacy(ctx: Ctx, authorId: string, chunk = PRIV
   );
   return r.meta.changes >= chunk;
 }
+
+/**
+ * Repost (on) or undo it (off). Only public posts by public accounts can be reposted, since a repost carries the post
+ * to the reposter's followers. A repost is a post row (kind 'repost') fanned out like a post; the original's count
+ * moves through CounterShard. The partial unique index keeps one live repost per account and post, so a repeated
+ * request changes nothing.
+ */
+export async function repost(ctx: Ctx, accountId: string, postId: string, on: boolean): Promise<void> {
+  const db = ctx.db.get("content");
+  if (!on) {
+    const r = await run(db, "UPDATE posts SET status = 'removed', updated_at = ? WHERE author_id = ? AND repost_of = ? AND kind = 'repost' AND status = 'published'", ctx.now, accountId, postId);
+    if (r.meta.changes) await ctx.realtime.bumpCounter(postId, "reposts", -1);
+    return;
+  }
+  const p = await visiblePost(ctx, postId, accountId);
+  if (p.kind === "repost") throw new AppError("not_found");
+  if (p.visibility !== "public" || p.author_private) throw new AppError("forbidden");
+  const id = newId(ctx.now);
+  const r = await run(
+    db,
+    "INSERT OR IGNORE INTO posts (id, author_id, kind, repost_of, status, author_private, created_at, updated_at) VALUES (?, ?, 'repost', ?, 'published', ?, ?, ?)",
+    id,
+    accountId,
+    postId,
+    await authorPrivate(ctx, accountId),
+    ctx.now,
+    ctx.now,
+  );
+  if (!r.meta.changes) return;
+  await ctx.realtime.bumpCounter(postId, "reposts", 1);
+  const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "fanout.post", postId: id, authorId: accountId, createdAt: ctx.now }];
+  if (p.author_id !== accountId) jobs.push({ type: "notify", accountId: p.author_id, kind: "repost", actorId: accountId, subjectId: postId });
+  await ctx.jobs.dispatchMany(jobs);
+}
+
+/** One post for its page, with whether the viewer can tip its author */
+export async function detail(ctx: Ctx, postId: string): Promise<PostDetailView> {
+  const [p] = await hydrate(ctx, [postId], { direct: true });
+  if (!p) throw new AppError("not_found");
+  const viewer = ctx.viewer?.id;
+  const tippable = !!viewer && !(await accounts.canManage(ctx, viewer, p.author.id)) && (await creator.status(ctx, p.author.id)) === "approved";
+  return { ...p, tippable };
+}
+
+/**
+ * Tip on a post, paid to its author, who must be in the creator program (the same rules as Story tips). Managers
+ * cannot tip the accounts they run. The idempotency key makes a retried request a no-op.
+ */
+export async function tip(ctx: Ctx, fromId: string, postId: string, points: number, note: string | null, idemKey: string): Promise<string> {
+  const p = await visiblePost(ctx, postId, fromId);
+  if (p.kind === "repost" || (await accounts.canManage(ctx, fromId, p.author_id))) throw new AppError("bad_request");
+  await creator.requireCreator(ctx, p.author_id);
+  return commerce.tip(ctx, fromId, p.author_id, points, { type: "post", id: postId }, note, idemKey);
+}
+
+/**
+ * Change the audience of a published top-level post. Its replies carry a copy of the audience and are rewritten with
+ * it (posts_root). The recommendation index drops or re-adds the post; search and topics read the column directly.
+ */
+export async function setVisibility(ctx: Ctx, actorId: string, postId: string, visibility: PostVisibility): Promise<void> {
+  const db = ctx.db.get("content");
+  const p = await one<{ author_id: string; kind: PostRow["kind"]; visibility: PostVisibility }>(db, "SELECT author_id, kind, visibility FROM posts WHERE id = ? AND status = 'published'", postId);
+  if (!p || p.kind === "reply" || p.kind === "repost") throw new AppError("not_found");
+  if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
+  if (p.visibility === visibility) return;
+  await batch(db, [
+    stmt(db, "UPDATE posts SET visibility = ?, updated_at = ? WHERE id = ?", visibility, ctx.now, postId),
+    stmt(db, "UPDATE posts SET visibility = ? WHERE root_id = ?", visibility, postId),
+  ]);
+  await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
+}
+
+/** A draft or scheduled post the actor manages, for the composer to resume (generated drafts stay in the content queue) */
+export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<DraftView> {
+  const p = await one<QueueRow & { visibility: PostVisibility; location: string | null; updated_at: number }>(
+    ctx.db.get("content"),
+    `SELECT ${QUEUE_COLS}, visibility, location, updated_at FROM posts WHERE id = ? AND status IN ('scheduled', 'draft') AND review = 0 AND ai_status IS NULL`,
+    postId,
+  );
+  if (!p || p.status === "published") throw new AppError("not_found");
+  if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
+  const author = (await accounts.summaries(ctx, [p.author_id])).get(p.author_id);
+  if (!author) throw new AppError("not_found");
+  const stored = JSON.parse(p.media) as StoredMedia[];
+  return {
+    id: p.id,
+    author,
+    text: p.text,
+    media: mediaViews(ctx, p.media).map((m, i) => ({ ...m, key: stored[i]!.key })),
+    nsfw: !!p.nsfw,
+    visibility: p.visibility,
+    location: p.location,
+    status: p.status,
+    publishAt: p.publish_at === null ? null : new Date(p.publish_at).toISOString(),
+    updatedAt: new Date(p.updated_at).toISOString(),
+  };
+}
+
 export { fanInThreshold, following } from "./following.ts";

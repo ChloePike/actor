@@ -1,8 +1,9 @@
-import { TopicTag, type SeriesView } from "@app/contracts";
+import { TopicTag, type AccountCard, type SeriesView, type TopicView } from "@app/contracts";
 import { AppError } from "@app/core";
 import type { Context } from "hono";
 import * as accounts from "@app/domain/accounts";
 import * as drama from "@app/domain/drama";
+import * as posts from "@app/domain/posts";
 import * as topics from "@app/domain/topics";
 import * as v from "valibot";
 import type { AppEnv } from "../lib/app.ts";
@@ -25,7 +26,8 @@ const AccountSearch = v.object({
   kind: v.optional(v.picklist(["human", "character"])),
 });
 
-const SeriesSearch = v.object({ q: v.pipe(v.string(), v.maxLength(100)) });
+/** A plain search box: series titles, topic prefixes */
+const TextSearch = v.object({ q: v.pipe(v.string(), v.maxLength(100)) });
 
 export const exploreRoutes = router()
   .get("/explore/characters", async (c) => {
@@ -43,6 +45,26 @@ export const exploreRoutes = router()
     cacheFor(c, 60, true);
     return c.json(page);
   })
+  .get("/explore/people/rising", async (c) => {
+    const page = await accounts.risingAccounts(c.get("ctx"), "human", c.req.query("cursor"), limitOf(c));
+    cacheFor(c, 60, true);
+    return c.json(page);
+  })
+  // Trending posts by score (the 10-minute cron); the same public list anonymous home feeds get.
+  .get("/explore/posts", async (c) => {
+    const page = await posts.trending(c.get("ctx"), c.req.query("cursor"), limitOf(c));
+    cacheFor(c, 60, true);
+    return c.json(page);
+  })
+  // Suggested follows (right rail, onboarding), seeded by the viewer's topics.
+  .get("/explore/suggested", async (c) => {
+    const ctx = c.get("ctx");
+    const viewer = ctx.viewer?.id;
+    const seeds = viewer ? await topics.topAuthors(ctx, await accounts.interests(ctx, viewer), 30) : [];
+    const items = await accounts.suggestions(ctx, seeds, limitOf(c, 5, 30));
+    cacheFor(c, 60, true);
+    return c.json({ items } satisfies { items: AccountCard[] });
+  })
   .get("/explore/drama", async (c) => {
     const page = await drama.ranking(c.get("ctx"), c.req.query("cursor"), limitOf(c));
     // Series whose lead blocked the viewer are left out, so a signed-in viewer's list is their own.
@@ -57,10 +79,16 @@ export const exploreRoutes = router()
   .get("/topics/:tag/posts", async (c) => c.json(await topics.latestPosts(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))
   .get("/topics/:tag/top", async (c) => c.json(await topics.topPosts(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))
   .get("/search/series", async (c) => {
-    const { q } = query(c, SeriesSearch);
+    const { q } = query(c, TextSearch);
     const items = await drama.search(c.get("ctx"), q, limitOf(c));
     cacheFor(c, 30, true);
     return c.json({ items } satisfies { items: SeriesView[] });
+  })
+  .get("/search/topics", async (c) => {
+    const { q } = query(c, TextSearch);
+    const items = await topics.search(c.get("ctx"), q, limitOf(c, 8, 30));
+    cacheFor(c, 30, false);
+    return c.json({ items } satisfies { items: TopicView[] });
   })
   .get("/search/accounts", async (c) => {
     const { q, kind } = query(c, AccountSearch);

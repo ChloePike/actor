@@ -1,6 +1,6 @@
-import type { BlockedAccountView, FollowRequestView } from "@app/contracts";
+import { DM_POLICIES, type BlockedAccountView, type FollowRequestView, type MessagingPrivacy } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Icon, MenuRow, Switch, Tabs } from "@app/ui";
+import { Button, Icon, MenuRow, Sheet, Switch, Tabs } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -8,6 +8,7 @@ import { AccountRow } from "../components/AccountRow.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { Empty, ListSkeleton } from "../components/States.tsx";
 import { api } from "../lib/api.ts";
+import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
@@ -17,16 +18,22 @@ export function PrivacySettings() {
   const { me } = useSession();
   const qc = useQueryClient();
   const toggle = useMutation({
-    mutationFn: (isPrivate: boolean) => api(`/accounts/${me?.id}/profile`, { method: "PATCH", body: { isPrivate } }),
+    mutationFn: (patch: { isPrivate: boolean } | { likesPrivate: boolean }) => api(`/accounts/${me?.id}/profile`, { method: "PATCH", body: patch }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["me"] }),
   });
-  const isPrivate = toggle.isPending ? !!toggle.variables : !!me?.isPrivate;
+  const pending = toggle.isPending ? toggle.variables : undefined;
+  const isPrivate = pending && "isPrivate" in pending ? pending.isPrivate : !!me?.isPrivate;
+  const likesPrivate = pending && "likesPrivate" in pending ? pending.likesPrivate : !!me?.likesPrivate;
   const go = (to: string) => () => navigate(to);
   return (
     <>
       <PageHeader back title={t("settings.privacy")} />
-      <MenuRow description={t("settings.privateHint")} trailing={<Switch checked={isPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate(v)} label={t("settings.private")} />}>
+      <MenuRow description={t("settings.privateHint")} trailing={<Switch checked={isPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate({ isPrivate: v })} label={t("settings.private")} />}>
         <span className="row"><Icon name="lock" size={20} />{t("settings.private")}</span>
+      </MenuRow>
+      <MessagingPrivacyRows />
+      <MenuRow description={t("settings.likesPrivateHint")} trailing={<Switch checked={likesPrivate} disabled={toggle.isPending} onChange={(v) => toggle.mutate({ likesPrivate: v })} label={t("settings.likesPrivate")} />}>
+        <span className="row"><Icon name="heart" size={20} />{t("settings.likesPrivate")}</span>
       </MenuRow>
       <MenuRow onClick={go("/settings/follow-requests")} trailing={<Icon name="back" size={18} className="flip" />}>
         <span className="row"><Icon name="people" size={20} />{t("follow.requests")}</span>
@@ -34,6 +41,41 @@ export function PrivacySettings() {
       <MenuRow onClick={go("/settings/blocked")} trailing={<Icon name="back" size={18} className="flip" />}>
         <span className="row"><Icon name="shield" size={20} />{t("settings.blockedList")}</span>
       </MenuRow>
+      <MenuRow onClick={go("/settings/content")} description={t("settings.mutedWords.hint")} trailing={<Icon name="back" size={18} className="flip" />}>
+        <span className="row"><Icon name="eye-off" size={20} />{t("settings.mutedWords")}</span>
+      </MenuRow>
+    </>
+  );
+}
+
+/** Who can message me (strangers land in message requests under "everyone") and whether others see me online. */
+function MessagingPrivacyRows() {
+  const t = useT();
+  const qc = useQueryClient();
+  const q = useApi<MessagingPrivacy>(["messaging-privacy"], "/me/messaging-privacy");
+  const [picking, setPicking] = useState(false);
+  const save = useMutation({
+    mutationFn: (patch: Partial<MessagingPrivacy>) => api<MessagingPrivacy>("/me/messaging-privacy", { method: "PUT", body: patch }),
+    onSuccess: (next) => qc.setQueryData(["messaging-privacy"], next),
+  });
+  const p = q.data;
+  return (
+    <>
+      <MenuRow onClick={() => setPicking(true)} description={p ? t(`privacy.dm.${p.dmPolicy}`) : undefined} trailing={<Icon name="back" size={18} className="flip" />}>
+        <span className="row"><Icon name="message" size={20} />{t("privacy.dm.title")}</span>
+      </MenuRow>
+      <MenuRow description={t("privacy.online.hint")} trailing={<Switch checked={p?.showOnline ?? true} disabled={!p || save.isPending} onChange={(v) => save.mutate({ showOnline: v })} label={t("privacy.online.title")} />}>
+        <span className="row"><Icon name="eye-off" size={20} />{t("privacy.online.title")}</span>
+      </MenuRow>
+      {picking ? (
+        <Sheet title={t("privacy.dm.title")} onClose={() => setPicking(false)}>
+          {DM_POLICIES.map((policy) => (
+            <MenuRow key={policy} description={t(`privacy.dm.${policy}Hint`)} trailing={<span className={p?.dmPolicy === policy ? "radio radio--on" : "radio"} />} onClick={() => { save.mutate({ dmPolicy: policy }); setPicking(false); }}>
+              {t(`privacy.dm.${policy}`)}
+            </MenuRow>
+          ))}
+        </Sheet>
+      ) : null}
     </>
   );
 }

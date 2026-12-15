@@ -15,6 +15,17 @@ export type ErrorCode =
   | "age_restricted"
   | "private_account"
   | "export_expired"
+  | "dm_closed"
+  | "group_full"
+  | "unsend_expired"
+  | "asset_none"
+  | "username_change_too_soon"
+  | "last_sign_in_method"
+  | "identity_in_use"
+  | "likes_private"
+  | "price_out_of_range"
+  | "episode_has_unlocks"
+  | "series_published"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -34,6 +45,17 @@ const STATUS: Record<ErrorCode, number> = {
   age_restricted: 403,
   private_account: 403,
   export_expired: 410,
+  dm_closed: 403,
+  group_full: 409,
+  unsend_expired: 410,
+  asset_none: 404,
+  username_change_too_soon: 409,
+  last_sign_in_method: 409,
+  identity_in_use: 409,
+  likes_private: 403,
+  price_out_of_range: 400,
+  episode_has_unlocks: 409,
+  series_published: 409,
   internal: 500,
 };
 

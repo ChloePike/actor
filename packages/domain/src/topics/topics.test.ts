@@ -2,7 +2,7 @@ import { newId } from "@app/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { adminList, extractHashtags, indexPost, latestPosts, refreshScores, setBlocked, topic, topPosts, trending } from "./index.ts";
+import { adminList, extractHashtags, indexPost, latestPosts, refreshScores, search, setBlocked, topAuthors, topic, topPosts, trending } from "./index.ts";
 
 describe("extractHashtags", () => {
   it("finds tags after whitespace or punctuation and keeps the first spelling", () => {
@@ -95,5 +95,34 @@ describe("indexPost", () => {
     await indexPost(ctx, "p1", "");
     expect(postTags()).toEqual([]);
     expect(topicRows()).toEqual([{ tag: "birds", posts: 0 }, { tag: "cats", posts: 1 }, { tag: "dogs", posts: 0 }]);
+  });
+});
+
+describe("topic search and authors", () => {
+  let env: TestEnv;
+  const ctx = (): Ctx => testCtx(env, null, 1_800_000_000_000);
+
+  beforeEach(() => {
+    env = testEnv();
+    const add = env.content.prepare("INSERT INTO topics (tag, posts, last_post_at, blocked_at) VALUES (?, ?, 0, ?)");
+    add.run("Film", 5, null);
+    add.run("filmdiary", 9, null);
+    add.run("films_banned", 50, 1);
+    add.run("food", 3, null);
+    const post = env.content.prepare("INSERT INTO posts (id, author_id, text, author_private, created_at, updated_at) VALUES (?, ?, '', ?, 0, 0)");
+    const tag = env.content.prepare("INSERT INTO hashtags (tag, post_id, score) VALUES (?, ?, ?)");
+    for (const [pid, author, priv, t, score] of [["p1", "a", 0, "Film", 3], ["p2", "b", 0, "Film", 2], ["p3", "b", 0, "food", 1], ["p4", "c", 1, "Film", 9]] as const) {
+      post.run(pid, author, priv);
+      tag.run(t, pid, score);
+    }
+  });
+
+  it("matches tag prefixes case-insensitively, most posts first, without blocked tags", async () => {
+    expect((await search(ctx(), "#fil", 10)).map((t) => t.tag)).toEqual(["filmdiary", "Film"]);
+    expect(await search(ctx(), "  ", 10)).toEqual([]);
+  });
+
+  it("ranks authors by how many of the topics' top posts they wrote, leaving out private ones", async () => {
+    expect(await topAuthors(ctx(), ["film", "food"], 10)).toEqual(["b", "a"]);
   });
 });

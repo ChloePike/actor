@@ -1,7 +1,9 @@
 import type { Job } from "@app/core";
-import { config, localHour } from "@app/harness";
+import { one } from "@app/db";
+import { config } from "@app/harness";
 import { harnessConfig, modelFor, vectorStore } from "../adapters/ai.ts";
-import { nightPage, runMemoryJob, runNight, syncNoteVectors } from "../adapters/memory.ts";
+import { backfillConversations, runMemoryJob, runNight, syncNoteVectors, takeDueNights } from "../adapters/memory.ts";
+import { dispatchFirstText } from "./character.ts";
 import { jobCtx } from "../ctx.ts";
 
 /** Learns from one exchange, after the reply has gone out (dispatched by character.reply). */
@@ -14,7 +16,8 @@ export async function extract(env: Env, job: Extract<Job, { type: "memory.extrac
   const theirs = lines.filter((l) => ids.has(l.id));
   if (!theirs.length) return;
   const first = lines.indexOf(theirs[0]!);
-  const said = (l: (typeof lines)[number]) => `${l.senderId === job.characterId ? "Character" : "Them"}: ${l.text}`;
+  // In a group, lines from other members are not about the person this memory is for.
+  const said = (l: (typeof lines)[number]) => `${l.senderId === job.characterId ? "Character" : l.senderId === job.userId ? "Them" : "Someone else"}: ${l.text}`;
   const context = lines.slice(Math.max(0, first - config.memory.contextMessages), first).map(said);
   await runMemoryJob(
     env.DB_CORE,
@@ -34,32 +37,39 @@ export async function syncVectors(env: Env): Promise<void> {
 }
 
 /**
- * From the 10-minute cron: once a day, in the run that falls in the first minutes of `config.memory.nightHour` (local
- * to `ai.default_timezone`), queues the scan. The cron only sends one message; the scan and each night are queue jobs.
+ * From the 10-minute cron: queues a scan when a night is due (`relationships.night_due`, the person's local
+ * `memory.nightHour`). One indexed row read when none is; the scan and each night are queue jobs.
  */
 export async function queueNight(env: Env): Promise<void> {
-  const ctx = jobCtx(env);
-  await harnessConfig(ctx.config);
-  const now = new Date();
-  if (now.getUTCMinutes() >= 10 || localHour(now, await ctx.config.get("ai.default_timezone", "UTC")) !== config.memory.nightHour) return;
-  await ctx.jobs.dispatch({ type: "memory.night_scan", since: now.getTime() - config.memory.nightActiveHours * 3_600_000 });
+  const due = await one(env.DB_CORE, "SELECT 1 AS x FROM relationships WHERE night_due <= ? LIMIT 1", Date.now());
+  if (due) await jobCtx(env).jobs.dispatch({ type: "memory.night_scan" });
 }
 
-/** A page of relationships due a night, one job each, and the next page. */
-export async function nightScan(env: Env, job: Extract<Job, { type: "memory.night_scan" }>): Promise<void> {
+/** A page of relationships due a night, one job each, and another scan while pages come back full. */
+export async function nightScan(env: Env): Promise<void> {
   const ctx = jobCtx(env);
   await harnessConfig(ctx.config);
-  const rows = await nightPage(env.DB_CORE, job.after ?? [job.since, "", ""], config.memory.nightPage);
-  const last = rows.at(-1);
+  const rows = await takeDueNights(env.DB_CORE, Date.now(), config.memory.nightPage);
   await ctx.jobs.dispatchMany([
     ...rows.map((r) => ({ type: "memory.night" as const, userId: r.user_id, characterId: r.character_id })),
-    ...(rows.length === config.memory.nightPage && last ? [{ type: "memory.night_scan" as const, since: job.since, after: [last.last_user_message_at, last.user_id, last.character_id] as [number, string, string] }] : []),
+    ...(rows.length === config.memory.nightPage ? [{ type: "memory.night_scan" as const }] : []),
   ]);
 }
 
-/** One relationship's night: the story so far and the notes sorted (packages/harness memory/night.ts). */
+/** One relationship's night (packages/harness memory/night.ts); the first text it wrote is queued for the morning. */
 export async function night(env: Env, job: Extract<Job, { type: "memory.night" }>): Promise<void> {
   const ctx = jobCtx(env);
   const model = await modelFor(env, ctx.config);
-  await runNight(env.DB_CORE, model, vectorStore(env), job, (id, limit) => env.CONVERSATION.getByName(id).chatLines(limit), await ctx.config.get("ai.default_timezone", "UTC"));
+  const out = await runNight(env.DB_CORE, model, vectorStore(env), job, (id, limit) => env.CONVERSATION.getByName(id).chatLines(limit), await ctx.config.get("ai.default_timezone", "UTC"));
+  if (out.firstText) await dispatchFirstText(ctx.jobs, { type: "character.first_text", characterId: job.characterId, userId: job.userId, conversationId: out.firstText.conversationId, at: out.firstText.at });
 }
+
+/** One-off backfill of relationships.conversation_id (admin maintenance), a page per run. */
+export async function conversationBackfill(env: Env, job: Extract<Job, { type: "memory.conversation_backfill" }>): Promise<void> {
+  const ctx = jobCtx(env);
+  await harnessConfig(ctx.config);
+  const next = await backfillConversations(env.DB_CORE, job.after ?? ["", ""], BACKFILL_PAGE, await ctx.config.get("ai.default_timezone", "UTC"));
+  if (next) await ctx.jobs.dispatch({ type: "memory.conversation_backfill", after: next });
+}
+
+const BACKFILL_PAGE = 100;

@@ -23,7 +23,7 @@
 .side-link:hover { background: var(--surface); }
 .side-link .sui-unread { position: absolute; left: 24px; top: 2px; box-shadow: 0 0 0 2px var(--bg); }
 .side-sep { height: 1px; margin: 8px 12px; background: var(--line); }
-.side-account { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 16px 4px 0; min-width: 0; }
+.side-account { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 16px 4px 0; min-width: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .side-account__text { min-width: 0; }
 .side-account__name { display: block; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
 .side-account__handle { display: block; font-size: 14px; line-height: 20px; color: var(--text-muted); }

@@ -1,4 +1,4 @@
-import { BLUE_TIER, effectiveTier, type TierEntitlements } from "@app/contracts";
+import { BLUE_TIER, effectiveTier, type DramaPriceBounds, type TierEntitlements } from "@app/contracts";
 import type { ConfigSource } from "@app/core";
 import { many, one, run, stmt, batch } from "@app/db";
 import { HARNESS_DEFAULTS } from "@app/harness/config";
@@ -20,6 +20,8 @@ export const CONFIG_DEFAULTS = {
     { sku: "p1200", points: 1200, priceMinor: 999, currency: "USD" },
     { sku: "p6500", points: 6500, priceMinor: 4999, currency: "USD" },
   ],
+  /** Bounds on creator drama pricing, in points (DramaPriceBounds); maxFreeEpisodes null = no limit */
+  "drama.pricing_bounds": { episodePrice: { min: 5, max: 200 }, seriesPrice: { min: 100, max: 1200 }, maxFreeEpisodes: null } satisfies DramaPriceBounds,
   /** Minimum payout, in points */
   "payout.min_points": 5000,
   /** Payout currency; amounts are points x points.usd_cents_per_point */
@@ -44,6 +46,10 @@ export const CONFIG_DEFAULTS = {
   /** Minimum ages for sign-up and for NSFW */
   "age.min_signup": 13,
   "age.min_nsfw": 18,
+  /** Days between username changes (the first one, at sign-up, is free) */
+  "account.username_change_days": 30,
+  /** Undo period of an account deletion: signing in within it restores the account */
+  "account.delete_undo_days": 30,
   /** Story lifetime in hours */
   "story.ttl_hours": 24,
   /** Longest Story video; enforced at creation and again after transcoding, when the real duration is known */
@@ -63,6 +69,17 @@ export const CONFIG_DEFAULTS = {
     indiscriminate_weapons: 0.8,
     hate: 0.8,
   } as Record<string, number>,
+  /** How long after sending a chat message can be unsent */
+  "chat.unsend_minutes": 1440,
+  /** Chats an account can pin to the top of its inbox */
+  "chat.max_pins": 5,
+  /** Group size, and how many of the members may be Characters (each one may answer, so this bounds model cost) */
+  "chat.group_max_members": 50,
+  "chat.group_max_characters": 5,
+  /** Characters that answer one message in a group when several are @-mentioned */
+  "chat.group_mention_replies": 3,
+  /** Points per asset a Character sends on request (photo, video); paid to the Character like a paid message. 0 = free */
+  "chat.asset_points": { image: 3, video: 60 },
   /** Upper bound on the probability of a Character commenting proactively (0-1) */
   "character.proactive_comment_rate": 0.15,
   /** Model routing per purpose, the OpenAI-compatible endpoint and timeouts (packages/model/README.md) */
@@ -75,12 +92,12 @@ export const CONFIG_DEFAULTS = {
   "ai.pacing": HARNESS_DEFAULTS.pacing,
   "ai.safety": HARNESS_DEFAULTS.safety,
   "memory.settings": HARNESS_DEFAULTS.memory,
-  /** Time zone for a person's local day and clock until accounts keep one */
+  /** Time zone for the local day and clock of an account that has none set (accounts.time_zone) */
   "ai.default_timezone": "UTC",
   /** Recommendation ranking weights; each feature is scaled to 0..1 (see recommend/README.md) */
   "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4 },
-  /** Signal weights added to the interest vector and to the author's affinity per interaction */
-  "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2, not_interested: 3 },
+  /** Signal weights added to the interest vector and to the author's affinity per interaction (interest: a topic picked in onboarding) */
+  "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2, not_interested: 3, interest: 3 },
   /** Items at least this similar to what the viewer marked "not interested" are ranked lower (weights.avoid) */
   "recommend.avoid_similarity": 0.6,
   /** Each further item from the same author in one list is multiplied by this; and capped per list */

@@ -87,13 +87,23 @@ transcoding and no direct uploads (they need real R2). The jobs build needs Dock
 ## Status / next work
 
 Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts (likes, bookmarks, boost, edits
-with an "edited" mark), feeds (Following = fan-out plus fan-in of large accounts, `posts.following`; For you =
+with an "edited" mark; up to 4 images claimed in the media registry as `post:<id>` so an image block takes the post
+down; image replies; free-text location; @mention and #topic pickers, mentions notify accounts in the post's audience;
+reposts as `kind = 'repost'` rows fanned out like posts, shown as the original with `repostedBy`; post tips, creator-gated;
+drafts and scheduled posts of one's own account at `/compose/drafts`, resumed in the composer via `/drafts/*`;
+per-post audience `posts.visibility` public / followers / only me, replies copy their parent's, enforced in hydrate,
+profile, public lists (`PUBLIC_POSTS`), fan-out, fan-in, recommend and link previews), feeds (Following = fan-out plus fan-in of large accounts, `posts.following`; For you =
 `domain/recommend`), follows and privacy (private accounts, follow requests, blocks, mutes, `graph.visibility`),
 chat over WS (paid messages: only the initiator, the first sender of a one-to-one DM, pays the other side's price
 (`apps/realtime/src/pricing.ts`); replies, the Character's model and its owner included, and group chats are free;
-read receipts, daily Character chat cap, image scanning), Character replies and memory
-(`packages/harness`, with the nightly pass: story summary, merged and faded notes), notifications and preferences,
-Stories (viewer, composer with album/library/camera, overlays, polls, Q&A sticker (answers pass the AI text check
+read receipts, daily Character chat cap, image scanning; see "Chat" below), Character replies and memory
+(`packages/harness`, with Emberlit's nightly pass at each person's local `memory.nightHour` via
+`relationships.night_due`: recap bullets and the "previously on" card in the web chat, story, dream, intentions, the
+Character's feeling, a note brought up in a morning first text (Settings "Chats with Characters": time zone, texting
+first), merged and faded notes with the folded notes' vectors deleted; moments and sleep shift left out, see
+`packages/harness/README.md`), per-account time zone (`accounts.time_zone`, from the browser on sign-in or Settings,
+else `ai.default_timezone`), notifications and preferences,
+Stories (report from the viewer, viewer, composer with album/library/camera, overlays, polls, Q&A sticker (answers pass the AI text check
 after the fact and a blocked one leaves the author's list; the author can share an answer to a new Story as an
 `answer` overlay holding the question and the text, never the answerer), likes, quick reactions (kept on the
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
@@ -119,8 +129,69 @@ payments (Stripe, see below), creator program, OIDC provider, admin console (sta
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log), account
 export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matching the R2 lifecycle rule in
 `scripts/provision.sh`), drama "free for tippers" pricing (any tip ever from the viewer to the series owner or lead
-Character), admin drama list with takedown/restore, short display-name search (prefix, plus 2-letter non-ASCII infix
-through `accounts_bigrams`), i18n zh-CN/en (plural forms "one|other").
+Character), admin drama list with takedown/restore and a "reported" filter (open reports on episodes and episode
+comments), drama studio (see below), short display-name search (prefix, plus 2-letter non-ASCII infix through
+`accounts_bigrams`), short series-title search (1-2 character terms through `series_grams`), i18n zh-CN/en (plural
+forms "one|other").
+
+### Chat
+
+- Conversations live in `Conversation` DOs (schema v2: member roles, `from_seq` for "delete chat for me", hidden
+  messages, unsent flag); each member's inbox row is in its `UserHub` (kind, title, avatar, last sender, request,
+  muted, pinned; filters humans / characters / groups / requests). Message ids `dm-<hash>` (`dmConversationId`) and
+  `grp-<id>`.
+- Message types: text, images, video (sent only once the transcoder is done: `/me/uploads/complete` with target
+  `chat`, the client polls `/me/uploads/status`), voice (audio upload, alone in its message, not scanned: reports
+  only), shared posts (`PostRef`, hydrated in the history), group system lines (`SystemEvent`), @mentions.
+- Groups (`POST /chat/groups`, `PATCH /chat/groups/:id`, members and roles): owner, admins, members; name, avatar,
+  announcement, "Characters speak on their own". Groups are free. Characters reply only to human messages (no
+  Character-to-Character loops): mentioned ones (at most `chat.group_mention_replies`), else one when speaking is on
+  (`apps/realtime/src/group-replies.ts`). The daily Character cap counts only messages a Character answers. Crisis
+  check-ins only come from DMs. Limits `chat.group_max_members`, `chat.group_max_characters`.
+- Who can message me (`accounts.dm_policy`: everyone / following / nobody, `chat.admit`); a human who does not follow
+  the sender gets a message request (no read receipts until accepted). Characters never get requests. Existing chats
+  stay open after a policy change. Online status from UserHub sockets, hidden with `accounts.show_online` (reciprocal),
+  polled by an open DM.
+- Management: search in a chat and across the newest 30, pin (`chat.max_pins`), mute (left out of unread counts),
+  unsend within `chat.unsend_minutes` (content kept in the DO for reports, deleted media objects), delete for me.
+- Paid DMs: `PaidGate` shows start price, per-message price and balance before the first message, then a price bar;
+  a shortfall links to top-up.
+- Character asset library (`character_assets`, `/studio/:id/assets`, `/characters/:id/assets`): owners upload tagged
+  images and videos; a fan asks in chat (`POST /chat/conversations/:id/asset-requests`), the best tag match the fan has
+  not seen yet is sent as the Character (`character_asset_sends`), priced by `chat.asset_points` and paid to the
+  Character like a paid message. A blocked asset leaves the library.
+
+### Drama studio
+
+`/studio/drama`: create a series (title, cover, synopsis, genre, lead and supporting Characters the owner runs,
+NSFW, planned episode count, cadence, draft or published) and edit it later (`POST`/`PUT /drama/series`; the lead is
+fixed once created; a series viewers can watch does not go back to draft; a takedown restore returns to the earlier
+status via `series.removed_from`). Pricing has its own screen. Episodes come only from the partner studio
+(`/api/v1/partner/episodes`, which may redeliver a number that failed); the owner manages them in
+`domain/drama/studio.ts` (`POST /drama/studio/episodes/:id`): schedule, publish now (`drama.published` job notifies
+followers), unpublish back to held (`ready` with no `publish_at`; refused while it has per-episode buyers), take down
+(refunds), discard a never-transcoded one, retry a failed transcode, rename. Price bounds are admin config
+`drama.pricing_bounds` (episode and series price ranges, max free episodes), checked whenever pricing changes,
+shown in the studio (`PublicConfig.dramaPriceBounds`) and editable from the admin drama page. Per-episode pricing may
+add `seriesPrice`: unlock episode 0 buys the whole series at full price.
+
+Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
+- Onboarding after signup: `/welcome/interests` (topics, stored in `account_interests`, each new one a `recommend.signal`
+  `interest` on subject `topic` that pulls the interest vector toward the tag's embedding) then `/welcome/follow`.
+- Suggested follows (`accounts.suggestions`): friends of friends, authors of the viewer's interest topics, top humans,
+  top Characters; `/explore/suggested`, used by onboarding and the right rail.
+- Settings: link/unlink Google (`/me/identities`, keeps one sign-in method), username change every
+  `account.username_change_days` (30), deletion with an undo period `account.delete_undo_days` (30): status `deleting`
+  plus `delete_after`; signing in or `POST /me/account/restore` cancels; the 10-minute cron sends `delete.account` when due
+  (owned Characters go with it). Content prefs: `nsfw_display` hide/blur/show (replaces `show_nsfw`; minors and signed-out
+  viewers always hide; explicit Character chat only on `show`), muted words and hidden kinds (`ai`, `video`) applied in
+  `posts.hydrate` lists and reply notifications (own and own Characters' posts are never filtered).
+- Profile: posts count, mutual / follows-you mark, followers you know, NSFW account mark and gate, pinned post (post
+  menu), Bookmarks tab (own), private Likes, Character card, the owner's Characters, Drama tab (series by owner, lead or
+  cast), tip / share / report; edit avatar, banner, location, link. Client-side account switcher (`lib/acting.ts`) for
+  Character owners and managers: compose, Stories and Messages act as the chosen Character.
+- Explore: topic results in search, trending posts, an Accounts tab (rising Characters, most followed, rising people;
+  `follow_days` now also counts humans).
 
 ### Recommendations
 
@@ -159,13 +230,19 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 Open items (roughly in priority order):
 1. Deploy setup (needs the Cloudflare account; do not do without being asked): `scripts/provision.sh` for the
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
-   admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, optional `LLM_API_KEY`;
+   admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, the `LLM_API_KEY` secret (Hyperouter key; every text, review and moderation call needs it);
    after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
-   (fills `accounts_bigrams`) and the recommend reindex once.
-2. Drama studio: no UI yet to create a series or manage episodes (only pricing and cadence of an existing series,
-   `/studio/drama`); the admin price bounds in the spec are not enforced; per-episode pricing has no whole-series option.
-3. Story music: needs a licensed music provider, which is the user's decision.
-4. Pinning a post to the profile (spec "Publishing management"; no board shows where a pinned post sits or its menu row).
+   (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
+   for pairs with no Character reply since core/0014, so their nights can read the chat),
+   `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
+2. Drama analytics (board DramaStats: plays, follows, unlock revenue, per-episode retention, revenue sources) and the
+   admin drama featured slots and categories.
+3. Story music: user-uploaded audio (user decision), not built yet; voice/TTS deferred by the user.
+4. Posts: location is a free-text label (a place search needs a geocoding service); quoted posts are stored
+   (`quoteOf`) but not rendered; mentions added by a later edit do not notify.
+5. Chat: generating a new Character photo or video when nothing in the asset library fits needs an image/video
+   generation service (none configured; the request answers `asset_none` and charges nothing). Not built: reactions,
+   forwarding, a read-receipts toggle, reporting a whole group. Chat video needs real R2 and the transcoder.
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see

@@ -36,6 +36,8 @@ message ServerFrame {
     FeedHint feed_hint = 11;
     ConfigChanged config_changed = 12;
     MessageAccepted message_accepted = 13;
+    MessageUnsent message_unsent = 14;
+    ConversationChanged conversation_changed = 15;
   }
 }
 
@@ -103,6 +105,25 @@ message MessageContent {
   StoryRef story = 5;
   // Set when moderation removed the message's media
   bool media_removed = 6;
+  // A post shared into the chat; the API adds the card for each reader (who may not see the post)
+  PostRef post = 7;
+  // Members @-mentioned in a group; in a group whose Characters only speak when mentioned, these are who answer
+  repeated string mention_ids = 8;
+  // Set by the server for group events (created, members added or removed, renamed...); ignored when a client sends it
+  SystemEvent system = 9;
+  // Set when the sender unsent the message; the rest of the content is gone
+  bool unsent = 10;
+}
+
+message PostRef { string post_id = 1; }
+
+// kind: created | added | removed | left | renamed | avatar | announcement | speak_on | speak_off | admin | member
+message SystemEvent {
+  string kind = 1;
+  string actor_id = 2;
+  repeated string target_ids = 3;
+  // The new name or announcement
+  string text = 4;
 }
 
 // The Story a message replies to. preview is a still image URL; it stops loading once the Story is gone.
@@ -139,6 +160,12 @@ message MessageAccepted {
   uint64 created_at_ms = 5;
   uint32 charged_points = 6;
 }
+
+// The sender unsent a message: clients drop its content
+message MessageUnsent { string conversation_id = 1; string message_id = 2; }
+
+// The chat's settings or members changed, or the account left it; clients refetch the conversation
+message ConversationChanged { string conversation_id = 1; }
 
 message ChatMessage {
   string conversation_id = 1;

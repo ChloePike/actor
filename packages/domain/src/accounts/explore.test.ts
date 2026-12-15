@@ -4,7 +4,7 @@ import * as drama from "../drama/index.ts";
 import * as graph from "../graph/index.ts";
 import * as stories from "../stories/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { displayBigrams, indexForSearch, popularCharacters, risingCharacters, search } from "./index.ts";
+import { displayBigrams, indexForSearch, popularCharacters, risingAccounts, risingCharacters, search } from "./index.ts";
 
 const DAY = 86_400_000;
 const NOW = 20_000 * DAY + 3_600_000;
@@ -41,13 +41,13 @@ describe("Characters growth ranking", () => {
     await graph.follow(ctx("h1"), "h1", "noa");
     await graph.follow(ctx("h2"), "h2", "noa");
     await graph.unfollow(ctx("h2"), "h2", "noa");
-    // Humans are not ranked and get no day rows.
     await graph.follow(ctx("h1"), "h1", "h2");
     await graph.refreshGrowth(ctx(null));
     const page = await risingCharacters(ctx(null), undefined, 10);
     expect(page.items.map((a) => [a.id, a.growth])).toEqual([["juno", 3], ["noa", 1]]);
     expect(env.core.prepare("SELECT COUNT(*) AS n FROM follow_days WHERE day <= ?").get(Math.floor(NOW / DAY) - graph.GROWTH_DAYS)).toEqual({ n: 0 });
-    expect(env.core.prepare("SELECT COUNT(*) AS n FROM follow_days WHERE account_id = 'h2'").get()).toEqual({ n: 0 });
+    // People are ranked separately.
+    expect((await risingAccounts(ctx(null), "human", undefined, 10)).items.map((a) => [a.id, a.growth])).toEqual([["h2", 1]]);
   });
 
   it("counts a block as a lost follower and pages with a cursor", async () => {

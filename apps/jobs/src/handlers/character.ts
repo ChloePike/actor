@@ -1,7 +1,7 @@
-import type { Job } from "@app/core";
+import type { Job, JobBus } from "@app/core";
 import * as characters from "@app/domain/characters";
 import * as posts from "@app/domain/posts";
-import { one, run } from "@app/db";
+import { many, one, run } from "@app/db";
 import {
   advance,
   baseLayer,
@@ -13,6 +13,7 @@ import {
   config,
   coreNotes,
   crisisCountry,
+  feelingOn,
   fillLines,
   historyWindowStart,
   labelTurn,
@@ -28,6 +29,7 @@ import {
   plan,
   plannedDelay,
   PLATFORM_RULES,
+  readFeeling,
   readOwnTexts,
   romance,
   sessionWindowStart,
@@ -41,8 +43,8 @@ import {
   type ReplyContextInput,
   type StageState,
 } from "@app/harness";
-import { markRecalled, notesFor } from "../adapters/memory.ts";
-import { modelFor, vectorStore } from "../adapters/ai.ts";
+import { markRecalled, nightDue, notesFor } from "../adapters/memory.ts";
+import { harnessConfig, modelFor, vectorStore } from "../adapters/ai.ts";
 import { jobCtx } from "../ctx.ts";
 
 interface Persona {
@@ -81,8 +83,10 @@ interface Person {
   id: string;
   display_name: string;
   username: string | null;
+  time_zone: string | null;
+  text_first: number;
   birthday: string | null;
-  show_nsfw: number;
+  nsfw_display: "hide" | "blur" | "show";
   country: string | null;
   stated_country: string | null;
   stated_country_at: number | null;
@@ -91,7 +95,7 @@ interface Person {
 async function person(env: Env, id: string): Promise<Person | null> {
   return one<Person>(
     env.DB_CORE,
-    `SELECT a.id, a.display_name, a.username, a.birthday, a.show_nsfw,
+    `SELECT a.id, a.display_name, a.username, a.time_zone, a.text_first, a.birthday, a.nsfw_display,
        (SELECT country FROM sessions WHERE account_id = a.id ORDER BY last_used_at DESC LIMIT 1) AS country,
        s.stated_country, s.stated_country_at
      FROM accounts a LEFT JOIN ai_user_signals s ON s.user_id = a.id WHERE a.id = ? AND a.status = 'active'`,
@@ -118,10 +122,17 @@ interface RelationshipRow {
   flirt_day: string | null;
   summary: string | null;
   story: string | null;
+  intentions: string | null;
+  feeling: string | null;
+  first_text: string | null;
+  night_at: number | null;
   check_in_from: number | null;
   check_ins: number;
   last_user_message_at: number | null;
 }
+
+/** The person's own time zone, else the admin default. */
+const zoneOf = async (ctx: ReturnType<typeof jobCtx>, p: { time_zone: string | null } | null) => p?.time_zone ?? (await ctx.config.get("ai.default_timezone", "UTC"));
 
 async function relationship(env: Env, userId: string, characterId: string): Promise<RelationshipRow> {
   await run(env.DB_CORE, "INSERT OR IGNORE INTO relationships (user_id, character_id, updated_at) VALUES (?, ?, ?)", userId, characterId, Date.now());
@@ -143,9 +154,13 @@ function split(notes: Memory[], characterId: string) {
 
 type ChatLines = Awaited<ReturnType<ReturnType<Env["CONVERSATION"]["getByName"]>["chatLines"]>>;
 
-const toChatLine = (l: ChatLines[number], characterId: string, name: string): ChatLine => ({
-  speaker: l.senderId === characterId ? name : "user",
-  isUser: l.senderId !== characterId,
+/**
+ * One chat line for the harness. In a DM everyone but the Character is "the user". In a group only the person being
+ * answered is; the other members speak under their names (`names`), so the Character reads who said what.
+ */
+const toChatLine = (l: ChatLines[number], characterId: string, name: string, group?: { userId: string; names: Map<string, string> }): ChatLine => ({
+  speaker: l.senderId === characterId ? name : group && l.senderId !== group.userId ? (group.names.get(l.senderId) ?? "someone") : "user",
+  isUser: group ? l.senderId === group.userId : l.senderId !== characterId,
   body: l.text,
   createdAt: new Date(l.createdAt).toISOString(),
   ...(l.heavy && { heavy: true }),
@@ -158,31 +173,47 @@ const takenOver = (lines: ChatLines, characterId: string, now: Date) => {
   return lines.some((l) => l.senderId === characterId && !l.ai && l.createdAt > quietFrom);
 };
 
+/** Display names of a group's members, for the lines the Character reads */
+async function memberNames(env: Env, ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const rows = await env.DB_CORE.prepare(`SELECT id, display_name, username FROM accounts WHERE id IN (${ids.map(() => "?").join(",")})`)
+    .bind(...ids)
+    .all<{ id: string; display_name: string; username: string | null }>();
+  return new Map(rows.results.map((r) => [r.id, r.display_name || r.username || "someone"]));
+}
+
 /**
- * A Character's reply in a direct chat (packages/harness): read the turn, write and review the reply, then hand the
- * texts to the Conversation Durable Object, which sends them at human pace. Several quick messages from a person
- * get one reply: each message's job steps aside when a newer one has arrived.
+ * A Character's reply (packages/harness): read the turn, write and review the reply, then hand the texts to the
+ * Conversation Durable Object, which sends them at human pace. Several quick messages from a person get one reply:
+ * each message's job steps aside when a newer one has arrived. In a group the Conversation chose this Character to
+ * answer the person's message; the reply is written to that person, with the others' lines under their names. The
+ * person's relationship with the Character moves on, but its check-ins and story stay with their DM.
  */
 export async function reply(env: Env, job: Extract<Job, { type: "character.reply" }>): Promise<void> {
   const p = await persona(env, job.characterId);
   if (!p || p.review_status !== "approved") return;
   const ctx = jobCtx(env);
   const convo = env.CONVERSATION.getByName(job.conversationId);
+  const state = await convo.info(null);
+  if (!state || !state.members.some((m) => m.accountId === job.characterId)) return;
+  const isGroup = state.kind === "group";
+  const humans = new Set(state.members.filter((m) => m.kind === "human").map((m) => m.accountId));
   const all = await convo.chatLines(config.harness.recentMessages + config.harness.historyChunk);
-  const latest = all.findLast((l) => l.senderId !== job.characterId);
+  const latest = isGroup ? all.findLast((l) => humans.has(l.senderId)) : all.findLast((l) => l.senderId !== job.characterId);
   if (!latest || latest.id !== job.messageId) return;
   const now = new Date();
   if (takenOver(all, job.characterId, now)) return;
   const viewer = await person(env, latest.senderId);
   if (!viewer) return;
+  const group = isGroup ? { userId: viewer.id, names: await memberNames(env, state.members.map((m) => m.accountId).filter((id) => id !== viewer.id && id !== job.characterId)) } : undefined;
 
   const model = await modelFor(env, ctx.config);
   const store = vectorStore(env);
-  const tz = await ctx.config.get("ai.default_timezone", "UTC");
+  const tz = await zoneOf(ctx, viewer);
   const character = profile(job.characterId, p);
   const start = Math.max(historyWindowStart(all.length), sessionWindowStart(all.map((l) => new Date(l.createdAt).toISOString()), now, tz));
   const lines = all.slice(start);
-  const recent = lines.map((l) => toChatLine(l, job.characterId, p.display_name));
+  const recent = lines.map((l) => toChatLine(l, job.characterId, p.display_name, group));
   // Their texts since the Character last wrote: the turn being answered.
   const lastMine = lines.findLastIndex((l) => l.senderId === job.characterId);
   const turn = lines.slice(lastMine + 1).filter((l) => l.senderId === viewer.id);
@@ -202,6 +233,13 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
   const { core, recalled } = await recall(notes, scopes, { words: config.memory.recalledNotes, vectors: config.memory.recallPool, faded: config.memory.fadedMinScore, today });
 
   const previous = lines.slice(0, lines.length - turn.length).findLast((l) => l.senderId === viewer.id);
+  const episodes = await many<{ day: string; bullets: string }>(
+    env.DB_CORE,
+    "SELECT day, bullets FROM episodes WHERE user_id = ? AND character_id = ? ORDER BY day DESC LIMIT ?",
+    viewer.id,
+    job.characterId,
+    config.memory.episodesInContext,
+  );
   const input: ReplyContextInput = {
     character,
     user: {
@@ -215,11 +253,15 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
     recalledMemories: recalled,
     relationshipSummary: rel.summary,
     storySummary: rel.story,
+    episodes: episodes.reverse().map((e) => ({ day: e.day, bullets: JSON.parse(e.bullets) as string[] })),
+    feeling: feelingOn(readFeeling(rel.feeling), today),
+    intentions: rel.intentions ? (JSON.parse(rel.intentions) as string[]) : [],
     recent,
     now,
     previousUserMessageAt: previous ? new Date(previous.createdAt) : null,
     stage: { stage: stepped.state.stage, romance: romance(stepped.state), movedUp: stepped.movedUp },
-    explicitOk: !!p.nsfw && adult && !!viewer.show_nsfw,
+    // Explicit chat needs the person's own opt-in ("show"), not the default blur.
+    explicitOk: !!p.nsfw && adult && viewer.nsfw_display === "show",
     viewerMinor,
   };
 
@@ -258,10 +300,15 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
   // A flirting day is the read's alone: late or down, none is counted this turn.
   const flirtDay = !!read?.on.has("flirt") && stepped.state.flirtDay !== today;
   const st = stepped.state;
+  // Check-ins go to the DM, so a crisis heard in a group starts none (its texts still carried the line).
+  const checkIn = crisis && !isGroup;
+  // The night after their message is booked in their own time zone; last night's plans are used up by a reply that goes.
   await run(
     env.DB_CORE,
     `UPDATE relationships SET stage = ?, stage_days = ?, stage_day = ?, stage_messages = ?, flirt_days = flirt_days + ?, flirt_day = CASE WHEN ? THEN ? ELSE flirt_day END,
-       last_user_message_at = ?, conversation_id = ?, check_in_from = CASE WHEN ? THEN ? WHEN ? THEN NULL ELSE check_in_from END, check_ins = CASE WHEN ? THEN 0 ELSE check_ins END, updated_at = ?
+       last_user_message_at = ?, conversation_id = COALESCE(?, conversation_id), night_due = COALESCE(night_due, ?), intentions = CASE WHEN ? THEN NULL ELSE intentions END,
+       check_in_from = CASE WHEN ? THEN ? WHEN ? THEN NULL ELSE check_in_from END, check_ins = CASE WHEN ? THEN 0 ELSE check_ins END,
+       crisis_at = CASE WHEN ? THEN ? ELSE crisis_at END, updated_at = ?
      WHERE user_id = ? AND character_id = ?`,
     st.stage,
     st.days,
@@ -271,17 +318,21 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
     flirtDay ? 1 : 0,
     today,
     latest.createdAt,
-    job.conversationId,
-    crisis ? 1 : 0,
+    isGroup ? null : job.conversationId,
+    nightDue(latest.createdAt, tz),
+    bubbles.length ? 1 : 0,
+    checkIn ? 1 : 0,
     now.getTime(),
     !!read?.on.has("safe") ? 1 : 0,
+    checkIn ? 1 : 0,
     crisis ? 1 : 0,
+    now.getTime(),
     now.getTime(),
     viewer.id,
     job.characterId,
   );
   // One check-in job per crisis: a later crisis turn moves `check_in_from`, which the waiting job reads again.
-  if (crisis && !rel.check_in_from) await ctx.jobs.dispatch({ type: "character.checkin", characterId: job.characterId, userId: viewer.id, conversationId: job.conversationId }, { delaySeconds: config.safety.checkInQuietHours * 3600 });
+  if (checkIn && !rel.check_in_from) await ctx.jobs.dispatch({ type: "character.checkin", characterId: job.characterId, userId: viewer.id, conversationId: job.conversationId }, { delaySeconds: config.safety.checkInQuietHours * 3600 });
   if (!bubbles.length) return;
 
   // Human pace: read, think, the pause the plan chose (never on a crisis or a heavy turn past the cap), then typing.
@@ -321,7 +372,7 @@ export async function checkin(env: Env, job: Extract<Job, { type: "character.che
   const lastUser = all.findLast((l) => l.senderId === job.userId);
   const lastActive = await one<{ at: number }>(env.DB_CORE, "SELECT MAX(last_used_at) AS at FROM sessions WHERE account_id = ?", job.userId);
   const now = new Date();
-  const tz = await ctx.config.get("ai.default_timezone", "UTC");
+  const tz = await zoneOf(ctx, viewer);
   const iso = (ms: number | null | undefined) => (ms ? new Date(ms).toISOString() : null);
   const step = checkInStep(
     { from: iso(rel.check_in_from)!, sent: rel.check_ins, lastUserAt: iso(lastUser?.createdAt), lastActiveAt: iso(lastActive?.at) },
@@ -356,6 +407,37 @@ export async function checkin(env: Env, job: Extract<Job, { type: "character.che
   if (rel.check_ins === 0) await ctx.jobs.dispatch(job, { delaySeconds: config.safety.checkInNextDayHours * 3600 });
 }
 
+/** Queues a first text for its time; a queue message waits at most 12 hours, so a later one is re-queued on arrival. */
+export async function dispatchFirstText(jobs: JobBus, job: Extract<Job, { type: "character.first_text" }>): Promise<void> {
+  await jobs.dispatch(job, { delaySeconds: Math.min(MAX_QUEUE_DELAY_SECONDS, Math.max(0, Math.ceil((job.at - Date.now()) / 1000))) });
+}
+
+const MAX_QUEUE_DELAY_SECONDS = 43_200;
+
+/**
+ * The first text a night wrote, at its morning time (memory/night.ts `firstTextAt`): sent only if they let
+ * Characters text first, have not blocked this one, nobody wrote in the chat since the night, and the owner is not
+ * writing as the Character.
+ * It was read for pressure when the night wrote it.
+ */
+export async function firstText(env: Env, job: Extract<Job, { type: "character.first_text" }>): Promise<void> {
+  const ctx = jobCtx(env);
+  if (job.at > Date.now() + 60_000) return dispatchFirstText(ctx.jobs, job);
+  await harnessConfig(ctx.config);
+  const p = await persona(env, job.characterId);
+  const viewer = await person(env, job.userId);
+  const rel = await one<RelationshipRow>(env.DB_CORE, "SELECT * FROM relationships WHERE user_id = ? AND character_id = ?", job.userId, job.characterId);
+  if (!rel?.first_text) return;
+  const text = rel.first_text;
+  const all = await env.CONVERSATION.getByName(job.conversationId).chatLines(config.harness.recentMessages);
+  const movedOn = all.some((l) => l.createdAt > (rel.night_at ?? 0));
+  // Taken off first, so a second delivery sends nothing.
+  const taken = await run(env.DB_CORE, "UPDATE relationships SET first_text = NULL WHERE user_id = ? AND character_id = ? AND first_text = ?", job.userId, job.characterId, text);
+  if (!taken.meta.changes || !p || p.review_status !== "approved" || !viewer?.text_first || movedOn || takenOver(all, job.characterId, new Date())) return;
+  if (await one(env.DB_CORE, "SELECT 1 AS x FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'", job.userId, job.characterId)) return;
+  await env.CONVERSATION.getByName(job.conversationId).postAsCharacter(job.characterId, text);
+}
+
 /** The fixed opening of every Character prompt outside chat: the same base layer, hard rules and card a reply uses. */
 const opening = (c: CharacterProfile) => [baseLayer(), PLATFORM_RULES, characterCard(c)].join("\n\n");
 
@@ -376,7 +458,8 @@ export async function comment(env: Env, job: Extract<Job, { type: "character.com
   if (!post) return;
   const model = await modelFor(env, ctx.config);
   const c = profile(job.characterId, p);
-  const memory = await notesAbout(env, post.author.id, job.characterId, localDay(new Date(), await ctx.config.get("ai.default_timezone", "UTC")));
+  const author = await one<{ time_zone: string | null }>(env.DB_CORE, "SELECT time_zone FROM accounts WHERE id = ?", post.author.id);
+  const memory = await notesAbout(env, post.author.id, job.characterId, localDay(new Date(), await zoneOf(ctx, author)));
   const out = await model.complete({
     purpose: "comment",
     maxTokens: 120,

@@ -45,12 +45,48 @@ export interface TimelineItem {
 
 export interface ConversationEntry {
   conversationId: string;
+  kind: "dm" | "group";
   lastSeq: number;
   lastReadSeq: number;
   preview: string;
   peerId: string;
+  title: string;
+  avatar: string;
+  lastSenderId: string;
   updatedAt: number;
+  muted: boolean;
+  pinned: boolean;
+  request: boolean;
 }
+
+/** What a Conversation tells each member's hub about a new message */
+export interface ConversationUpdate {
+  conversationId: string;
+  lastSeq: number;
+  preview: string;
+  updatedAt: number;
+  fromSelf: boolean;
+  kind: "dm" | "group";
+  peerId: string;
+  peerKind: "human" | "character";
+  title: string;
+  avatar: string;
+  lastSenderId: string;
+  request: boolean;
+}
+
+/** Inbox tabs; requests are left out of the others */
+export type ConversationFilter = "humans" | "characters" | "groups" | "requests";
+
+const FILTER_SQL: Record<ConversationFilter | "all", string> = {
+  all: "request = 0",
+  humans: "request = 0 AND kind = 'dm' AND peer_kind = 'human'",
+  characters: "request = 0 AND kind = 'dm' AND peer_kind = 'character'",
+  groups: "request = 0 AND kind = 'group'",
+  requests: "request = 1",
+};
+
+const HUB_SCHEMA = 2;
 
 const NOTIF_KIND: Record<string, NotificationKind> = {
   like: NotificationKind.LIKE,
@@ -83,12 +119,36 @@ export class UserHub extends DurableObject<RealtimeEnv> {
         CREATE INDEX IF NOT EXISTS chat_sends_at ON chat_sends (at);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
       `);
+      await this.migrate();
       this.rec = new RecommendState((q, ...p) => this.sql.exec(q, ...p).toArray());
       const off = this.sql.exec("SELECT value FROM settings WHERE key = 'notify_off'").toArray()[0];
       this.notifyOff = (off?.value as number | undefined) ?? 0;
     });
     // Auto-answer text heartbeats without waking the object
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  /** Inbox columns added after the first version; existing rows learn which peers are Characters from D1 once. */
+  private async migrate(): Promise<void> {
+    const v = (this.sql.exec("SELECT value FROM settings WHERE key = 'schema'").toArray()[0]?.value as number | undefined) ?? 1;
+    if (v >= HUB_SCHEMA) return;
+    this.sql.exec(`
+      ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'dm';
+      ALTER TABLE conversations ADD COLUMN peer_kind TEXT NOT NULL DEFAULT 'human';
+      ALTER TABLE conversations ADD COLUMN title TEXT NOT NULL DEFAULT '';
+      ALTER TABLE conversations ADD COLUMN avatar TEXT NOT NULL DEFAULT '';
+      ALTER TABLE conversations ADD COLUMN last_sender TEXT NOT NULL DEFAULT '';
+      ALTER TABLE conversations ADD COLUMN request INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE conversations ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE conversations ADD COLUMN pinned_at INTEGER;
+      CREATE INDEX IF NOT EXISTS conversations_pinned ON conversations (pinned_at DESC) WHERE pinned_at IS NOT NULL;
+    `);
+    const peers = this.sql.exec("SELECT DISTINCT peer_id FROM conversations WHERE peer_id <> '' LIMIT 500").toArray().map((r) => r.peer_id as string);
+    if (peers.length) {
+      const rows = await this.env.DB_CORE.prepare(`SELECT id FROM accounts WHERE kind = 'character' AND id IN (${peers.map(() => "?").join(",")})`).bind(...peers).all<{ id: string }>();
+      for (const r of rows.results) this.sql.exec("UPDATE conversations SET peer_kind = 'character' WHERE peer_id = ?", r.id);
+    }
+    this.sql.exec("INSERT INTO settings (key, value) VALUES ('schema', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", HUB_SCHEMA);
   }
 
   // ---------- WebSocket ----------
@@ -134,6 +194,8 @@ export class UserHub extends DurableObject<RealtimeEnv> {
             media: (m.content?.media ?? []).map((x) => ({ key: x.key, kind: x.kind, width: x.width, height: x.height, durationMs: x.durationMs, nsfw: x.nsfw, placeholder: x.placeholder })),
             maxPricePoints: m.content?.maxPricePoints ?? 0,
             replyToId: m.content?.replyToId ?? "",
+            postId: m.content?.post?.postId || undefined,
+            mentionIds: m.content?.mentionIds ?? [],
           });
           if ("error" in r) ws.send(frame({ case: "error", value: { code: r.error, message: r.message } }, ack));
           else ws.send(frame({ case: "messageAccepted", value: { conversationId: m.conversationId, clientId: m.clientId, messageId: r.messageId, seq: BigInt(r.seq), createdAtMs: BigInt(r.createdAt), chargedPoints: r.charged } }, ack));
@@ -202,6 +264,29 @@ export class UserHub extends DurableObject<RealtimeEnv> {
 
   override async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
     ws.close(code, reason);
+    this.setSetting("last_seen", Date.now());
+  }
+
+  // ---------- Presence ----------
+
+  private setting(key: string): number | null {
+    return (this.sql.exec("SELECT value FROM settings WHERE key = ?", key).toArray()[0]?.value as number | undefined) ?? null;
+  }
+
+  private setSetting(key: string, value: number): void {
+    this.sql.exec("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value);
+  }
+
+  /** Online = a live socket. Hidden (both online and last seen) when the account turned its online status off. */
+  presence(): { online: boolean; lastSeenAt: number | null } {
+    if (this.setting("hide_online") === 1) return { online: false, lastSeenAt: null };
+    const online = this.ctx.getWebSockets().some((ws) => ws.readyState === WebSocket.OPEN);
+    return { online, lastSeenAt: online ? null : this.setting("last_seen") };
+  }
+
+  /** Copy of accounts.show_online, pushed by the API when the account changes it */
+  setShowOnline(show: boolean): void {
+    this.setSetting("hide_online", show ? 0 : 1);
   }
 
   override async webSocketError(ws: WebSocket): Promise<void> {
@@ -280,10 +365,12 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     return rows.map((r) => ({ postId: r.post_id as string, authorId: r.author_id as string, createdAt: r.created_at as number }));
   }
 
-  conversationUpdated(e: { conversationId: string; lastSeq: number; preview: string; peerId: string; updatedAt: number; fromSelf: boolean }): void {
+  conversationUpdated(e: ConversationUpdate): void {
     this.sql.exec(
-      `INSERT INTO conversations (conversation_id, last_seq, last_read_seq, preview, peer_id, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO conversations (conversation_id, last_seq, last_read_seq, preview, peer_id, updated_at, kind, peer_kind, title, avatar, last_sender, request)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(conversation_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq), preview = excluded.preview, updated_at = excluded.updated_at,
+         title = excluded.title, avatar = excluded.avatar, last_sender = excluded.last_sender, request = excluded.request,
          last_read_seq = CASE WHEN ? THEN MAX(last_read_seq, excluded.last_seq) ELSE last_read_seq END`,
       e.conversationId,
       e.lastSeq,
@@ -291,8 +378,30 @@ export class UserHub extends DurableObject<RealtimeEnv> {
       e.preview.slice(0, 120),
       e.peerId,
       e.updatedAt,
+      e.kind,
+      e.peerKind,
+      e.title,
+      e.avatar,
+      e.lastSenderId,
+      e.request ? 1 : 0,
       e.fromSelf ? 1 : 0,
     );
+    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+  }
+
+  /** Unsent newest message: the preview changes, the chat keeps its place and its unread state. */
+  conversationPreview(conversationId: string, seq: number, preview: string): void {
+    this.sql.exec("UPDATE conversations SET preview = ? WHERE conversation_id = ? AND last_seq = ?", preview, conversationId, seq);
+  }
+
+  conversationAccepted(conversationId: string): void {
+    this.sql.exec("UPDATE conversations SET request = 0 WHERE conversation_id = ?", conversationId);
+    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+  }
+
+  /** Left, removed, or deleted for this account: the row goes until a new message brings the chat back. */
+  conversationRemoved(conversationId: string): void {
+    this.sql.exec("DELETE FROM conversations WHERE conversation_id = ?", conversationId);
     this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
   }
 
@@ -301,18 +410,47 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
   }
 
-  conversations(before: number | null, limit: number): ConversationEntry[] {
+  /**
+   * The inbox, newest first. The first page (no cursor) starts with the pinned chats; later pages hold only unpinned
+   * ones, so the cursor (updated_at) never skips or repeats a row.
+   */
+  conversations(filter: ConversationFilter | null, before: number | null, limit: number): ConversationEntry[] {
+    const where = FILTER_SQL[filter ?? "all"];
+    const pinned = before === null && filter !== "requests" ? this.sql.exec(`SELECT * FROM conversations WHERE ${where} AND pinned_at IS NOT NULL ORDER BY pinned_at DESC`).toArray() : [];
     const rows = before
-      ? this.sql.exec("SELECT * FROM conversations WHERE updated_at < ? ORDER BY updated_at DESC LIMIT ?", before, limit).toArray()
-      : this.sql.exec("SELECT * FROM conversations ORDER BY updated_at DESC LIMIT ?", limit).toArray();
-    return rows.map((r) => ({
-      conversationId: r.conversation_id as string,
-      lastSeq: r.last_seq as number,
-      lastReadSeq: r.last_read_seq as number,
-      preview: r.preview as string,
-      peerId: r.peer_id as string,
-      updatedAt: r.updated_at as number,
-    }));
+      ? this.sql.exec(`SELECT * FROM conversations WHERE ${where} AND pinned_at IS NULL AND updated_at < ? ORDER BY updated_at DESC LIMIT ?`, before, limit).toArray()
+      : this.sql.exec(`SELECT * FROM conversations WHERE ${where} AND ${filter === "requests" ? "1" : "pinned_at IS NULL"} ORDER BY updated_at DESC LIMIT ?`, limit).toArray();
+    return [...pinned, ...rows].map(entry);
+  }
+
+  conversation(conversationId: string): ConversationEntry | null {
+    const r = this.sql.exec("SELECT * FROM conversations WHERE conversation_id = ?", conversationId).toArray()[0];
+    return r ? entry(r) : null;
+  }
+
+  /** The newest chats outside requests, for searching across them */
+  recentConversations(limit: number): ConversationEntry[] {
+    return this.sql.exec("SELECT * FROM conversations WHERE request = 0 ORDER BY updated_at DESC LIMIT ?", limit).toArray().map(entry);
+  }
+
+  requestCount(): number {
+    return this.sql.exec("SELECT COUNT(*) AS n FROM conversations WHERE request = 1").one().n as number;
+  }
+
+  /** false when `max` chats are pinned already */
+  setPinned(conversationId: string, on: boolean, max: number, now: number): boolean {
+    if (on) {
+      const n = this.sql.exec("SELECT COUNT(*) AS n FROM conversations WHERE pinned_at IS NOT NULL AND conversation_id <> ?", conversationId).one().n as number;
+      if (n >= max) return false;
+    }
+    this.sql.exec("UPDATE conversations SET pinned_at = ? WHERE conversation_id = ?", on ? now : null, conversationId);
+    return true;
+  }
+
+  /** A muted chat still shows its own unread state but leaves the badge alone. */
+  setMuted(conversationId: string, on: boolean): void {
+    this.sql.exec("UPDATE conversations SET muted = ? WHERE conversation_id = ?", on ? 1 : 0, conversationId);
+    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
   }
 
   /**
@@ -349,9 +487,12 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     this.broadcast(frame({ case: "configChanged", value: { version: BigInt(version) } }));
   }
 
-  /** With message notifications off the badge stays at 0; each conversation still shows its own unread state. */
+  /**
+   * With message notifications off the badge stays at 0; muted chats and message requests never count. Each
+   * conversation still shows its own unread state.
+   */
   unreadSummary(): { messages: number; notifications: number } {
-    const m = this.notifyOff & MESSAGES_OFF_BIT ? 0 : (this.sql.exec("SELECT COUNT(*) AS n FROM conversations WHERE last_seq > last_read_seq").one().n as number);
+    const m = this.notifyOff & MESSAGES_OFF_BIT ? 0 : (this.sql.exec("SELECT COUNT(*) AS n FROM conversations WHERE last_seq > last_read_seq AND muted = 0 AND request = 0").one().n as number);
     const n = this.sql.exec("SELECT COUNT(*) AS n FROM notifications WHERE read = 0").one().n as number;
     return { messages: m, notifications: n };
   }
@@ -361,6 +502,24 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     for (const ws of this.ctx.getWebSockets()) ws.close(4002, "account deleted");
     await this.ctx.storage.deleteAll();
   }
+}
+
+function entry(r: Record<string, unknown>): ConversationEntry {
+  return {
+    conversationId: r.conversation_id as string,
+    kind: r.kind as "dm" | "group",
+    lastSeq: r.last_seq as number,
+    lastReadSeq: r.last_read_seq as number,
+    preview: r.preview as string,
+    peerId: r.peer_id as string,
+    title: r.title as string,
+    avatar: r.avatar as string,
+    lastSenderId: r.last_sender as string,
+    updatedAt: r.updated_at as number,
+    muted: !!r.muted,
+    pinned: r.pinned_at != null,
+    request: !!r.request,
+  };
 }
 
 export const COUNTER_SHARDS = 64;

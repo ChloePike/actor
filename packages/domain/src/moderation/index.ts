@@ -2,6 +2,7 @@ import type { ModeratedKind, ModerationTarget, Page, ReportSubject, ReportView }
 import { AppError, decodeCursor, encodeCursor, episodeCounterKey, newId } from "@app/core";
 import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
+import * as chat from "../chat/index.ts";
 import type { Ctx } from "../context.ts";
 import * as stories from "../stories/index.ts";
 
@@ -166,8 +167,15 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
   if (kind === "series") {
     const s = await one(db, "SELECT 1 FROM series WHERE id = ?", id);
     if (!s) throw new AppError("not_found");
-    // Series are created ongoing and nothing marks them completed yet, so restore returns to ongoing.
-    await run(db, `UPDATE series SET status = ?, updated_at = ? WHERE id = ? AND status ${removed ? "<> 'removed'" : "= 'removed'"}`, removed ? "removed" : "ongoing", ctx.now, id);
+    // Restore returns to the status the series had before its takedown.
+    await run(
+      db,
+      removed
+        ? "UPDATE series SET removed_from = status, status = 'removed', updated_at = ? WHERE id = ? AND status <> 'removed'"
+        : "UPDATE series SET status = COALESCE(removed_from, 'ongoing'), removed_from = NULL, updated_at = ? WHERE id = ? AND status = 'removed'",
+      ctx.now,
+      id,
+    );
     if (removed) await ctx.jobs.dispatch({ type: "drama.refund", seriesId: id, episodeIdx: null });
     return;
   }
@@ -239,7 +247,8 @@ export async function markMediaClean(ctx: Ctx, key: string): Promise<void> {
 
 /**
  * Take down a blocked upload: the Story that claimed it; or the chat message that claimed it (the caller strips the
- * media from the message, which lives in its conversation's Durable Object); or else the uploader's (and their
+ * media from the message, which lives in its conversation's Durable Object); or the Character asset library; or the
+ * post that claimed it; or else the uploader's (and their
  * Characters') published posts, Stories that reused it from the library, and avatars or banners that use it. The
  * objects are deleted by a media.delete job and the uploader is notified.
  */
@@ -256,7 +265,31 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
     const [, conversationId = "", messageId = ""] = m.ref.split(":");
     message = { conversationId, messageId };
     await run(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key);
-    await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: [] });
+    await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [stories.hlsPrefix(key)] : [] });
+  } else if (m.ref?.startsWith("asset:")) {
+    // A Character's library asset: it leaves the library; chats it was already sent to lose the object.
+    await run(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key);
+    await chat.dropBlockedAsset(ctx, key);
+    await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [stories.hlsPrefix(key)] : [] });
+  } else if (m.ref?.startsWith("post:")) {
+    // A post image (claimed by the post, whatever its status). The jobs Worker cannot reach CounterShard, so a reply's
+    // parent count is corrected in D1, only when this takedown unpublished it.
+    const postId = m.ref.slice("post:".length);
+    const p = await one<{ status: string; reply_to: string | null }>(content, "SELECT status, reply_to FROM posts WHERE id = ?", postId);
+    await batch(content, [
+      stmt(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key),
+      ...(p && p.status !== "removed"
+        ? [
+            stmt(content, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ? AND status = ?", ctx.now, postId, p.status),
+            ...(p.status === "published" && p.reply_to ? [stmt(content, "UPDATE posts SET replies = MAX(replies - 1, 0) WHERE id = ? AND changes() = 1", p.reply_to)] : []),
+          ]
+        : []),
+    ]);
+    await ctx.jobs.dispatchMany([
+      { type: "media.delete", keys: [key], prefixes: [] },
+      { type: "recommend.index", subject: "post", id: postId },
+      { type: "search.index", postId },
+    ]);
   } else {
     const core = ctx.db.get("core");
     const owned = await many<{ id: string }>(core, "SELECT id FROM accounts WHERE id = ? UNION ALL SELECT id FROM accounts WHERE owner_id = ? LIMIT 90", m.owner_id, m.owner_id);

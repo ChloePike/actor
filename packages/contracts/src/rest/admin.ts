@@ -113,8 +113,9 @@ export const ContentAction = v.object({ action: v.picklist(["remove", "restore"]
 
 // ---------- Drama ----------
 
+/** "reported": series with open reports on their episodes or episode comments */
 export const AdminSeriesQuery = v.object({
-  status: v.optional(v.picklist(["all", "ongoing", "completed", "draft", "removed"]), "all"),
+  status: v.optional(v.picklist(["all", "ongoing", "completed", "draft", "reported", "removed"]), "all"),
   cursor: v.optional(v.string()),
 });
 
@@ -127,6 +128,8 @@ export interface AdminSeriesView {
   episodes: number;
   pricing: DramaPricing;
   createdAt: number;
+  /** Open reports on its episodes and episode comments; only counted by the "reported" filter, null otherwise */
+  openReports: number | null;
 }
 
 // ---------- Topics ----------

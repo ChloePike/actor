@@ -17,9 +17,11 @@
     "./oidc": "./src/oidc/index.ts",
     "./moderation": "./src/moderation/index.ts",
     "./media": "./src/media/index.ts",
+    "./chat": "./src/chat/index.ts",
     "./recommend": "./src/recommend/index.ts",
     "./recommend/state": "./src/recommend/state.ts",
-    "./context": "./src/context.ts"
+    "./context": "./src/context.ts",
+    "./testing": "./src/testing/index.ts"
   },
   "scripts": { "typecheck": "tsc -p .", "test": "vitest run" },
   "dependencies": { "@app/core": "workspace:*", "@app/db": "workspace:*", "@app/contracts": "workspace:*", "@app/harness": "workspace:*", "@app/model": "workspace:*", "valibot": "^1.6.0" },

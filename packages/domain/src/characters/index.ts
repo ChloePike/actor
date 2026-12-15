@@ -6,6 +6,7 @@ import type {
   AgencyInvite,
   AgencyMember,
   AgencyRole,
+  CharacterCard,
   CharacterSettings,
   CharacterStyle,
   CommentLevel,
@@ -206,6 +207,12 @@ async function managed(ctx: Ctx, actorId: string): Promise<ManagedRow[]> {
 
 export async function managedIds(ctx: Ctx, actorId: string): Promise<string[]> {
   return (await managed(ctx, actorId)).map((r) => r.id);
+}
+
+/** The public persona summary on an approved Character's profile; the persona prompt itself stays private. */
+export async function card(ctx: Ctx, accountId: string): Promise<CharacterCard | null> {
+  const r = await one<{ style: string; topics: string; greeting: string }>(ctx.db.get("core"), "SELECT style, topics, greeting FROM characters WHERE account_id = ? AND review_status = 'approved'", accountId);
+  return r ? { style: JSON.parse(r.style) as CharacterStyle[], topics: JSON.parse(r.topics) as string[], greeting: r.greeting } : null;
 }
 
 export async function studio(ctx: Ctx, actorId: string): Promise<StudioCharacter[]> {

@@ -10,10 +10,23 @@ export const MediaInput = v.object({
   durationMs: v.optional(v.number()),
 });
 
+/** Who can see a post: anyone, approved followers, or only the author (and the accounts that manage it) */
+export const POST_VISIBILITIES = ["public", "followers", "private"] as const;
+export type PostVisibility = (typeof POST_VISIBILITIES)[number];
+
+/** Images per post */
+export const POST_MEDIA_MAX = 4;
+const PostImages = v.pipe(v.array(MediaInput), v.maxLength(POST_MEDIA_MAX));
+/** Place label picked in the composer; free text, no coordinates */
+const PostLocation = v.pipe(v.string(), v.trim(), v.maxLength(60));
+
 export const CreatePost = v.object({
   text: v.pipe(v.string(), v.maxLength(2000)),
-  media: v.optional(v.pipe(v.array(MediaInput), v.maxLength(10)), []),
+  media: v.optional(PostImages, []),
   nsfw: v.optional(v.boolean(), false),
+  /** Replies take their parent's audience and ignore this */
+  visibility: v.optional(v.picklist(POST_VISIBILITIES), "public"),
+  location: v.optional(PostLocation),
   replyTo: v.optional(v.string()),
   quoteOf: v.optional(v.string()),
   /** Publish as: yourself or a Character you manage */
@@ -25,6 +38,24 @@ export const CreatePost = v.object({
 
 /** PATCH /posts/:id: only the text can change */
 export const EditPost = v.object({ text: v.pipe(v.string(), v.maxLength(2000)) });
+
+/** PUT /posts/:id/visibility: the author changes a published post's audience */
+export const SetPostVisibility = v.object({ visibility: v.picklist(POST_VISIBILITIES) });
+
+/** PATCH /drafts/:id: every field of a draft or scheduled post can change; scheduledAt null unschedules */
+export const UpdateDraft = v.partial(
+  v.object({
+    text: v.pipe(v.string(), v.maxLength(2000)),
+    media: PostImages,
+    nsfw: v.boolean(),
+    visibility: v.picklist(POST_VISIBILITIES),
+    location: v.nullable(PostLocation),
+    scheduledAt: v.nullable(v.pipe(v.string(), v.isoTimestamp())),
+  }),
+);
+
+/** Tips on posts go to the author, who must be in the creator program */
+export const PostTip = EpisodeTip;
 
 /** Overlay colors offered by the composer */
 export const OVERLAY_COLORS = ["#ffffff", "#000000", "#f91880", "#ffd400", "#00ba7c", "#1d9bf0"] as const;
@@ -147,6 +178,32 @@ export interface PostView {
   boosted: boolean;
   /** Last text edit after publishing; null if never edited */
   editedAt: string | null;
+  visibility: PostVisibility;
+  location: string | null;
+  /** Set when this list entry is a repost: the post shown is the original, reposted by this account */
+  repostedBy: AccountSummary | null;
+}
+
+/** GET /posts/:id */
+export interface PostDetailView extends PostView {
+  /** The author is in the creator program and the viewer does not manage it, so the viewer can tip */
+  tippable: boolean;
+}
+
+/** A draft or scheduled post of the viewer's own account, as the composer resumes it */
+export interface DraftView {
+  id: string;
+  author: AccountSummary;
+  text: string;
+  /** Media as sent back on save: the upload key plus where to show it */
+  media: Array<MediaView & { key: string }>;
+  nsfw: boolean;
+  visibility: PostVisibility;
+  location: string | null;
+  status: "draft" | "scheduled";
+  /** Planned publish time; null for an unscheduled draft */
+  publishAt: string | null;
+  updatedAt: string;
 }
 
 export interface StoryRingView {

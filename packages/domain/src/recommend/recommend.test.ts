@@ -62,12 +62,12 @@ beforeEach(() => {
   timelines = new Map();
   store = testRecommendStore(timelines);
   impressions = [];
-  const add = env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, birthday, show_nsfw, locale, is_private, tier, created_at, updated_at) VALUES (?, 'human', ?, ?, ?, ?, ?, ?, ?, 0, 0)");
+  const add = env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, birthday, nsfw_display, locale, is_private, tier, created_at, updated_at) VALUES (?, 'human', ?, ?, ?, ?, ?, ?, ?, 0, 0)");
   // viewer: adult with NSFW off; adult: NSFW on; teen: NSFW on but under age
-  add.run("viewer", "viewer", "Viewer", "1990-01-01", 0, "en", 0, 0);
-  add.run("adult", "adult", "Adult", "1990-01-01", 1, "en", 0, 0);
-  add.run("teen", "teen", "Teen", "2015-01-01", 1, "en", 0, 0);
-  for (const a of ["cats", "dogs", "news", "spam", "blocker", "muted", "hidden", "blue"]) add.run(a, a, a, null, 0, "en", a === "hidden" ? 1 : 0, a === "blue" ? 2 : 0);
+  add.run("viewer", "viewer", "Viewer", "1990-01-01", "hide", "en", 0, 0);
+  add.run("adult", "adult", "Adult", "1990-01-01", "blur", "en", 0, 0);
+  add.run("teen", "teen", "Teen", "2015-01-01", "show", "en", 0, 0);
+  for (const a of ["cats", "dogs", "news", "spam", "blocker", "muted", "hidden", "blue"]) add.run(a, a, a, null, "hide", "en", a === "hidden" ? 1 : 0, a === "blue" ? 2 : 0);
 });
 
 type Ports = { vectors?: boolean; model?: boolean; store?: boolean };
