@@ -2,7 +2,7 @@
 
 The one model layer of the repo. Every model call (Character replies, the reply harness's utility calls, memory
 extraction, comments, auto-posts, text moderation, embeddings) goes through a `ModelProvider` built by
-`createModel()`. Nothing else talks to a model vendor.
+`createModel()`. Nothing else talks to a model vendor; the only `AI.run` call is in the Workers AI backend.
 
 ## Purposes
 
@@ -20,6 +20,10 @@ changes without a deploy (`ConfigCache`).
 | `comment`    | proactive comments                                                      |
 | `post`       | auto-posts                                                              |
 | `moderation` | text moderation of personas and posts (Llama Guard by default)          |
+| `moderation_image` | image moderation (a vision model; Llama 4 Scout by default)       |
+
+A request may carry `images` (data: URLs, sent with the last user message as content parts) and `schema` (a JSON
+Schema for the answer). Both backends map them to the OpenAI-style `image_url` parts and `json_schema` response format.
 
 Embeddings: `embed(texts, purpose)`; the only embed purpose is `memory` (recall by meaning).
 
@@ -27,7 +31,7 @@ Embeddings: `embed(texts, purpose)`; the only embed purpose is `memory` (recall 
 
 | Key               | Shape                                                        | Default                                   |
 |-------------------|--------------------------------------------------------------|-------------------------------------------|
-| `ai.models`       | `{ [purpose]: { provider: "workers-ai" \| "openai", model, hedge?, timeoutMs? } }` | Workers AI Llama 3.3 70B; `moderation` Llama Guard 3 |
+| `ai.models`       | `{ [purpose]: { provider: "workers-ai" \| "openai", model, hedge?, timeoutMs? } }` | Workers AI Llama 3.3 70B; `moderation` Llama Guard 3; `moderation_image` Llama 4 Scout |
 | `ai.embed_models` | `{ memory: { provider, model } }`                            | Workers AI `@cf/baai/bge-m3` (1024 dims)  |
 | `ai.openai`       | `{ baseUrl, retries }`                                       | `{ baseUrl: "", retries: 1 }` (off)       |
 | `ai.timeout_ms`   | number                                                       | 30000                                     |

@@ -15,6 +15,7 @@ import { entitlementsOf } from "@app/domain/config";
 import type { RealtimePort } from "@app/domain/context";
 import { domainCtx } from "./ctx.ts";
 import { frame } from "./frames.ts";
+import { REPLY_QUEUE_SCHEMA, ReplyQueue, type ReplyStep } from "./reply-queue.ts";
 import { shardOf } from "./user-hub.ts";
 
 export interface OutgoingMessage {
@@ -35,10 +36,12 @@ interface Member {
 
 export class Conversation extends DurableObject<RealtimeEnv> {
   private sql: SqlStorage;
+  private readonly replies: ReplyQueue;
 
   constructor(ctx: DurableObjectState, env: RealtimeEnv) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
+    this.replies = new ReplyQueue(this.sql, (seq) => this.newerHumanThan(seq));
     ctx.blockConcurrencyWhile(async () => {
       this.sql.exec(`
         CREATE TABLE IF NOT EXISTS members (account_id TEXT PRIMARY KEY, kind TEXT NOT NULL, last_read_seq INTEGER NOT NULL DEFAULT 0, paid_start INTEGER NOT NULL DEFAULT 0);
@@ -56,7 +59,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
         -- What the Character reply harness keeps with a message: written by a model (ai), read as heavy, a language asked for
         CREATE TABLE IF NOT EXISTS message_marks (id TEXT PRIMARY KEY, ai INTEGER NOT NULL DEFAULT 0, heavy INTEGER NOT NULL DEFAULT 0, asks_language TEXT);
         -- A Character reply waiting for its time (scheduleReply): typing shown, then each text, at human pace
-        CREATE TABLE IF NOT EXISTS pending_replies (id INTEGER PRIMARY KEY AUTOINCREMENT, character_id TEXT NOT NULL, answers_seq INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL DEFAULT '');
+        ${REPLY_QUEUE_SCHEMA}
       `);
     });
   }
@@ -137,7 +140,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     const seq = this.sql.exec("SELECT last_insert_rowid() AS s").one().s as number;
     this.sql.exec("UPDATE members SET last_read_seq = ? WHERE account_id = ?", seq, senderId);
     // A newer message from a person replaces any reply still waiting: its own reply job answers both.
-    if (members.find((m) => m.account_id === senderId)?.kind === "human") this.sql.exec("DELETE FROM pending_replies");
+    if (members.find((m) => m.account_id === senderId)?.kind === "human") this.replies.clear();
 
     const conversationId = this.conversationId();
     const bytes = frame({
@@ -290,24 +293,14 @@ export class Conversation extends DurableObject<RealtimeEnv> {
    * operation, a Worker invocation and an RPC back here). Refused (false) when a person wrote after `answersSeq`: the
    * reply job of that newer message answers instead.
    */
-  async scheduleReply(characterId: string, answersSeq: number, steps: Array<{ at: number; kind: "typing" | "text"; text?: string }>): Promise<boolean> {
-    if (this.newerHumanThan(answersSeq)) return false;
-    this.sql.exec("DELETE FROM pending_replies WHERE character_id = ?", characterId);
-    for (const s of steps) this.sql.exec("INSERT INTO pending_replies (character_id, answers_seq, at, kind, text) VALUES (?, ?, ?, ?, ?)", characterId, answersSeq, s.at, s.kind, s.text ?? "");
+  async scheduleReply(characterId: string, answersSeq: number, steps: ReplyStep[]): Promise<boolean> {
+    if (!this.replies.schedule(characterId, answersSeq, steps)) return false;
     await this.armAlarm();
     return true;
   }
 
   override async alarm(): Promise<void> {
-    const due = this.sql.exec("SELECT id, character_id, answers_seq, kind, text FROM pending_replies WHERE at <= ? ORDER BY at, id", Date.now()).toArray();
-    for (const row of due) {
-      // Read again each step: a send() during an await below may have cleared the queue.
-      if (!this.sql.exec("SELECT 1 FROM pending_replies WHERE id = ?", row.id).toArray().length) continue;
-      this.sql.exec("DELETE FROM pending_replies WHERE id = ?", row.id);
-      if (this.newerHumanThan(row.answers_seq as number)) continue;
-      if (row.kind === "typing") await this.typing(row.character_id as string);
-      else await this.postAsCharacter(row.character_id as string, row.text as string);
-    }
+    await this.replies.runDue(Date.now(), (characterId, step) => (step.kind === "typing" ? this.typing(characterId) : this.postAsCharacter(characterId, step.text ?? "").then(() => {})));
     await this.armAlarm();
   }
 
@@ -318,7 +311,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   }
 
   private async armAlarm(): Promise<void> {
-    const next = this.sql.exec("SELECT MIN(at) AS at FROM pending_replies").one().at as number | null;
+    const next = this.replies.nextAt();
     if (next != null) await this.ctx.storage.setAlarm(Math.max(next, Date.now()));
   }
 }
