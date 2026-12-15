@@ -30,9 +30,10 @@ export interface DashboardDay {
   /** Share of this day's human sign-ups active the next day / 7 days later; null until that day has passed */
   retainedD1: number | null;
   retainedD7: number | null;
-  posts: { human: number; character: number };
-  replies: { human: number; character: number };
-  stories: { human: number; character: number };
+  /** character counts all of a Character's items; operator is the part an owner or manager wrote as it */
+  posts: { human: number; character: number; operator: number };
+  replies: { human: number; character: number; operator: number };
+  stories: { human: number; character: number; operator: number };
   episodes: number;
   messages: { human: number; character: number };
   revenue: { subscriptions: number; points: number; cuts: number; boost: number };

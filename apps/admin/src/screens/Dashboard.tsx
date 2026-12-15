@@ -14,6 +14,21 @@ import { money } from "../lib/format.ts";
 import { useCan } from "../lib/session.tsx";
 
 const sum = (days: DashboardDay[], f: (d: DashboardDay) => number) => days.reduce((n, d) => n + f(d), 0);
+/**
+ * Board AdminDashboard "content volume": people, Characters on their own, and what owners or managers wrote as a
+ * Character. Episodes come from the partner studio on an owner's behalf; takeover chat messages are not told apart.
+ */
+interface VolumeRow { k: "human" | "auto" | "operator"; posts: number; stories: number; episodes: number | null; replies: number; messages: number | null }
+
+function volumeRows(days: DashboardDay[]): VolumeRow[] {
+  const total = (f: (d: DashboardDay) => number) => days.reduce((a, d) => a + f(d), 0);
+  return [
+    { k: "human", posts: total((d) => d.posts.human), stories: total((d) => d.stories.human), episodes: null, replies: total((d) => d.replies.human), messages: total((d) => d.messages.human) },
+    { k: "auto", posts: total((d) => d.posts.character - d.posts.operator), stories: total((d) => d.stories.character - d.stories.operator), episodes: null, replies: total((d) => d.replies.character - d.replies.operator), messages: total((d) => d.messages.character) },
+    { k: "operator", posts: total((d) => d.posts.operator), stories: total((d) => d.stories.operator), episodes: total((d) => d.episodes), replies: total((d) => d.replies.operator), messages: null },
+  ];
+}
+
 const revenueOf = (d: DashboardDay) => d.revenue.subscriptions + d.revenue.points + d.revenue.cuts + d.revenue.boost;
 const pct = (n: number | null, locale: string) => (n === null ? "—" : new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(n));
 
@@ -39,6 +54,8 @@ export default function Dashboard() {
         {({ days, alerts }) => {
           const last = days[days.length - 1]!;
           const retained = [...days].reverse().find((d) => d.retainedD1 !== null)?.retainedD1 ?? null;
+          const retained7 = [...days].reverse().find((d) => d.retainedD7 !== null)?.retainedD7 ?? null;
+          const revenue = sum(days, revenueOf);
           const points = new Map<string, number>();
           for (const d of days) for (const [k, v] of Object.entries(d.points)) points.set(k, (points.get(k) ?? 0) + v);
           const other = sum(days, (d) => d.otherCurrencyOrders);
@@ -48,9 +65,10 @@ export default function Dashboard() {
               <div className="adm-stats">
                 <Stat label={t("admin.dash.signups")} value={n(sum(days, (d) => d.signups))} />
                 <Stat label={t("admin.dash.dau")} value={n(last.dau)} note={t("admin.dash.wau", { n: n(last.wau) })} />
-                <Stat label={t("admin.dash.retainedD1")} value={pct(retained, locale)} />
+                <Stat label={t("admin.dash.retainedD1")} value={pct(retained, locale)} note={`${t("admin.dash.retainedD7")} ${pct(retained7, locale)}`} />
                 <Stat label={t("admin.dash.revenue")} value={usd(sum(days, revenueOf))} note={other ? t("admin.dash.otherCurrency", { n: other }) : undefined} />
                 <Stat label={t("admin.dash.cost")} value={usd(sum(days, (d) => d.cost))} />
+                <Stat label={t("admin.dash.margin")} value={revenue ? pct((revenue - sum(days, (d) => d.cost)) / revenue, locale) : "\u2014"} />
                 <Stat label={t("admin.dash.messages")} value={n(sum(days, (d) => d.messages.human + d.messages.character))} />
               </div>
               {days.length > 1 ? (
@@ -89,7 +107,7 @@ export default function Dashboard() {
                     rowKey={(r) => r.k}
                     columns={[
                       { key: "k", header: t("admin.dash.source"), render: (r) => t(`admin.dash.rev.${r.k}`) },
-                      { key: "v", header: t("admin.col.amount"), render: (r) => usd(r.v) },
+                      { key: "v", header: t("admin.col.amount"), render: (r) => { const total = sum(days, revenueOf); return total ? `${usd(r.v)} \u00b7 ${pct(r.v / total, locale)}` : usd(r.v); } },
                     ]}
                   />
                 </section>
@@ -107,6 +125,22 @@ export default function Dashboard() {
                   ) : <p className="muted">{t("admin.dash.noPoints")}</p>}
                 </section>
               </div>
+              <section className="adm-section">
+                <h2>{t("admin.dash.volume")}</h2>
+                <DataTable
+                  rows={volumeRows(days)}
+                  rowKey={(r) => r.k}
+                  columns={[
+                    { key: "k", header: t("admin.dash.author"), render: (r) => t(`admin.dash.author.${r.k}`) },
+                    { key: "posts", header: t("admin.dash.posts"), render: (r) => n(r.posts) },
+                    { key: "stories", header: t("admin.dash.stories"), render: (r) => n(r.stories) },
+                    { key: "episodes", header: t("admin.dash.episodes"), render: (r) => (r.episodes === null ? "\u2014" : n(r.episodes)) },
+                    { key: "replies", header: t("admin.dash.replies"), render: (r) => n(r.replies) },
+                    { key: "messages", header: t("admin.dash.messages"), render: (r) => (r.messages === null ? "\u2014" : n(r.messages)) },
+                  ]}
+                />
+                <p className="muted" style={{ margin: "12px 0 0", fontSize: 13, lineHeight: "18px" }}>{t("admin.dash.volumeNote")}</p>
+              </section>
             </>
           );
         }}

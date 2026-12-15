@@ -46,11 +46,18 @@ async function characterIds(ctx: Ctx, ids: string[]): Promise<Set<string>> {
   return out;
 }
 
-function split(rows: Array<{ author_id: string; n: number }>, characters: Set<string>): { human: number; character: number } {
+function split(rows: Array<{ author_id: string; op: number; n: number }>, characters: Set<string>): { human: number; character: number; operator: number } {
   let human = 0;
   let character = 0;
-  for (const r of rows) characters.has(r.author_id) ? (character += r.n) : (human += r.n);
-  return { human, character };
+  let operator = 0;
+  for (const r of rows) {
+    if (!characters.has(r.author_id)) human += r.n;
+    else {
+      character += r.n;
+      if (r.op) operator += r.n;
+    }
+  }
+  return { human, character, operator };
 }
 
 /** Ledger reasons that move points from one account to another; their sum is what the platform kept. */
@@ -83,13 +90,13 @@ export async function rollup(ctx: Ctx, day: string): Promise<void> {
     one<{ n: number }>(core, "SELECT COUNT(DISTINCT account_id) AS n FROM daily_active WHERE day > ? AND day <= ?", addDays(day, -7), day),
     cohort(addDays(day, -1)),
     cohort(addDays(day, -7)),
-    many<{ author_id: string; reply: number; n: number }>(
+    many<{ author_id: string; reply: number; op: number; n: number }>(
       content,
-      "SELECT author_id, kind = 'reply' AS reply, COUNT(*) AS n FROM posts WHERE id >= ? AND id < ? AND status IN ('published', 'removed') AND kind <> 'repost' GROUP BY author_id, reply",
+      "SELECT author_id, kind = 'reply' AS reply, posted_by IS NOT NULL AS op, COUNT(*) AS n FROM posts WHERE id >= ? AND id < ? AND status IN ('published', 'removed') AND kind <> 'repost' GROUP BY author_id, reply, op",
       lo,
       hi,
     ),
-    many<{ author_id: string; n: number }>(content, "SELECT author_id, COUNT(*) AS n FROM stories WHERE id >= ? AND id < ? GROUP BY author_id", lo, hi),
+    many<{ author_id: string; op: number; n: number }>(content, "SELECT author_id, posted_by IS NOT NULL AS op, COUNT(*) AS n FROM stories WHERE id >= ? AND id < ? GROUP BY author_id, op", lo, hi),
     one<{ n: number }>(content, "SELECT COUNT(*) AS n FROM episodes WHERE id >= ? AND id < ?", lo, hi),
     many<{ kind: string; currency: string; amount: number; n: number }>(
       commerce,
@@ -115,10 +122,13 @@ export async function rollup(ctx: Ctx, day: string): Promise<void> {
     wau: wau?.n ?? 0,
     posts_human: p.human,
     posts_character: p.character,
+    posts_operator: p.operator,
     replies_human: r.human,
     replies_character: r.character,
+    replies_operator: r.operator,
     stories_human: s.human,
     stories_character: s.character,
+    stories_operator: s.operator,
     episodes: episodes?.n ?? 0,
     revenue_subscriptions: usd("subscription"),
     revenue_points: usd("points"),
@@ -181,9 +191,9 @@ export async function dashboard(ctx: Ctx, from: string, to: string): Promise<Das
       wau: g("wau"),
       retainedD1: retention("retained_d1", 1),
       retainedD7: retention("retained_d7", 7),
-      posts: { human: g("posts_human"), character: g("posts_character") },
-      replies: { human: g("replies_human"), character: g("replies_character") },
-      stories: { human: g("stories_human"), character: g("stories_character") },
+      posts: { human: g("posts_human"), character: g("posts_character"), operator: g("posts_operator") },
+      replies: { human: g("replies_human"), character: g("replies_character"), operator: g("replies_operator") },
+      stories: { human: g("stories_human"), character: g("stories_character"), operator: g("stories_operator") },
       episodes: g("episodes"),
       messages: { human: g("messages_human"), character: g("messages_character") },
       revenue: { subscriptions: g("revenue_subscriptions"), points: g("revenue_points"), cuts: g("revenue_cuts"), boost: g("revenue_boost") },

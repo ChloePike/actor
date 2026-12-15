@@ -44,6 +44,12 @@ describe("daily rollup", () => {
     await recordActive(testCtx(env, null, T0), "h1");
     await recordActive(testCtx(env, null, T0), "h2");
     await recordActive(testCtx(env, null, T0 + DAY), "h1");
+    const post = env.content.prepare("INSERT INTO posts (id, author_id, posted_by, kind, text, status, created_at, updated_at) VALUES (?, ?, ?, ?, 'x', 'published', 0, 0)");
+    const id = (n: number) => T0.toString(36).padStart(10, "0") + String(n).padStart(10, "0");
+    post.run(id(1), "h1", null, "post");
+    post.run(id(2), "c1", null, "post");
+    post.run(id(3), "c1", "h2", "post");
+    post.run(id(4), "c1", "h2", "reply");
     const ctx = testCtx(env, null, T0 + DAY);
     await rollup(ctx, "2026-12-10");
     await rollup(ctx, "2026-12-11");
@@ -51,7 +57,7 @@ describe("daily rollup", () => {
     expect((await dashboard(ctx, "2026-12-10", "2026-12-10")).days[0]!.retainedD1).toBeNull();
     const view = await dashboard(testCtx(env, null, T0 + 2 * DAY), "2026-12-10", "2026-12-11");
     const [d0, d1] = view.days;
-    expect(d0).toMatchObject({ day: "2026-12-10", signups: 2, dau: 2, wau: 2, retainedD1: 0.5 });
+    expect(d0).toMatchObject({ day: "2026-12-10", signups: 2, dau: 2, wau: 2, retainedD1: 0.5, posts: { human: 1, character: 2, operator: 1 }, replies: { human: 0, character: 1, operator: 1 } });
     expect(d1).toMatchObject({ day: "2026-12-11", signups: 0, dau: 1, wau: 2 });
     expect(dayStart("2026-12-10")).toBe(Date.parse("2026-12-10T00:00:00Z"));
   });
