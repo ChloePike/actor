@@ -433,7 +433,8 @@ Open items (roughly in priority order):
    `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
 2. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
 3. Chat: video needs real R2 and the transcoder (generated asset videos need R2 for their public first frame).
-4. Growth gaps: the Creator Agreement text itself (legal copy; only its version string is accepted).
+4. Legal: the Creator Agreement, paid-services terms and drama partner terms in `packages/i18n/src/legal/<locale>/`
+   are drafts for legal review; `creator.agreement_version` must equal the agreement's front-matter `version`.
 5. AI creation tools: voiceover is deferred.
 
 Known issues:

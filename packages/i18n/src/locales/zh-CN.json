@@ -1984,5 +1984,8 @@
   "analytics.generation.chatItems": "{n} 次",
   "analytics.generation.reused": "其中 {n} 次复用素材",
   "analytics.generation.total": "{n} 天消耗",
-  "admin.boost.goal": "目标"
+  "admin.boost.goal": "目标",
+  "legal.link.creatorAgreement": "阅读创作者协议",
+  "legal.link.paidServices": "积分、会员与购买条款",
+  "legal.link.dramaPartnerTerms": "短剧合作方条款"
 }

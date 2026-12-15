@@ -1984,5 +1984,8 @@
   "analytics.generation.chatItems": "{n} time|{n} times",
   "analytics.generation.reused": "{n} from the library",
   "analytics.generation.total": "Spent in {n} day|Spent in {n} days",
-  "admin.boost.goal": "Goal"
+  "admin.boost.goal": "Goal",
+  "legal.link.creatorAgreement": "Read the Creator Agreement",
+  "legal.link.paidServices": "Points, subscriptions and purchases terms",
+  "legal.link.dramaPartnerTerms": "Drama partner terms for studios"
 }

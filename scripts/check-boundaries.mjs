@@ -22,7 +22,7 @@ const MODEL_DATA = "packages/harness/src/data/";
 // design/ boards (*.dc.html) carry the original copy; only its Markdown docs are checked
 for (const file of walk(root, [])) {
   const rel = relative(root, file);
-  if (rel.startsWith(MODEL_DATA)) continue;
+  if (rel.startsWith(MODEL_DATA) || rel.startsWith("packages/i18n/src/legal/zh-CN/")) continue;
   if (rel.endsWith(".md") && CJK.test(readFileSync(file, "utf8"))) errors.push(`${rel}: CJK text in docs (docs are English)`);
 }
 for (const file of walk(root)) {
