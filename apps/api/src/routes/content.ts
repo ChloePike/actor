@@ -1,4 +1,4 @@
-import { CreateHighlight, CreatePost, CreateReport, CreateSound, SoundListQuery, type Page, type SoundView, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
+import { CreateHighlight, CreatePost, CreateShort, ShortsQuery, type ShortView, CreateReport, CreateSound, SoundListQuery, type Page, type SoundView, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
 import { ErrorCode } from "@app/contracts/realtime";
 import { AppError, decodeCursor, encodeCursor, photonGeocoder } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -150,6 +150,23 @@ export const contentRoutes = router()
     const hub = c.env.USER_HUB.getByName(me.id);
     // The timeline holds IDs only; posts that are gone or now hidden (block, mute) are topped up by collect().
     return c.json(await posts.following(c.get("ctx"), me.id, (before, n) => hub.timeline(before, n), c.req.query("cursor"), limitOf(c)));
+  })
+  // Shorts: a Character's vertical videos (posts with short = 1); likes, replies, tips and reports use the post routes.
+  .post("/shorts", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, CreateShort);
+    await moderation.checkRate(c.get("ctx"), me.id, "post");
+    const { asAccountId, scheduledAt, ...rest } = input;
+    const id = await posts.createShort(c.get("ctx"), me.id, { ...rest, authorId: asAccountId, scheduledAt: scheduledAt ? Date.parse(scheduledAt) : undefined });
+    return c.json({ id }, 201);
+  })
+  .get("/shorts", async (c) => {
+    const me = viewerOf(c);
+    const { feed, cursor } = query(c, ShortsQuery);
+    const ctx = c.get("ctx");
+    const page = feed === "following" ? await posts.shortsFollowing(ctx, me.id, cursor, limitOf(c, 6, 20)) : await recommend.shortsForYou(ctx, cursor, limitOf(c, 6, 20));
+    return c.json((await posts.shortViews(ctx, page)) satisfies Page<ShortView>);
   })
   .get("/search/posts", async (c) => c.json({ items: await posts.search(c.get("ctx"), (c.req.query("q") ?? "").slice(0, 100), limitOf(c)) }))
   .post("/stories", async (c) => {

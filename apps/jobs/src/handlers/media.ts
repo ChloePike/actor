@@ -127,6 +127,13 @@ export async function transcode(env: Env, job: Extract<Job, { type: "media.trans
   if (job.target === "story") {
     stmts.push(env.DB_CONTENT.prepare("UPDATE stories SET media = json_set(media, '$.hls', ?, '$.poster', ?) WHERE id = ?").bind(r.playlistKey!, r.posterKey ?? null, job.refId));
   }
+  // A Short may have taken a generated video before its transcode was done; it gets the playlist and poster now.
+  stmts.push(
+    env.DB_CONTENT.prepare(
+      `UPDATE posts SET media = (SELECT json_group_array(CASE WHEN json_extract(value, '$.key') = ?1 THEN (CASE WHEN ?3 IS NULL THEN json_set(value, '$.hls', ?2) ELSE json_set(value, '$.hls', ?2, '$.poster', ?3) END) ELSE json(value) END) FROM json_each(posts.media))
+        WHERE id = (SELECT substr(ref, 6) FROM media WHERE key = ?1 AND ref LIKE 'post:%') AND short = 1`,
+    ).bind(job.key, r.playlistKey!, r.posterKey ?? null),
+  );
   await env.DB_CONTENT.batch(stmts);
   const ctx = jobCtx(env);
   if (job.target === "episode") {

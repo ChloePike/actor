@@ -1,4 +1,4 @@
-import { ChangeUsername, ProfilePatch, Username, type AccountCard, type ActingInView, type FollowState, type MeView, type Page, type ProfileView } from "@app/contracts";
+import { ChangeUsername, ProfilePatch, Username, type AccountCard, type ActingInView, type FollowState, type MeView, type Page, type ProfileView, type ShortView } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as characters from "@app/domain/characters";
@@ -114,6 +114,11 @@ export const accountRoutes = router()
     const ctx = c.get("ctx");
     const a = await resolve(ctx, c.req.param("username"));
     return c.json(await posts.byAuthor(ctx, a.id, c.req.query("cursor"), limitOf(c)));
+  })
+  .get("/u/:username/shorts", async (c) => {
+    const ctx = c.get("ctx");
+    const a = await resolve(ctx, c.req.param("username"));
+    return c.json((await posts.shortViews(ctx, await posts.shortsByAuthor(ctx, a.id, c.req.query("cursor"), limitOf(c)))) satisfies Page<ShortView>);
   })
   .get("/u/:username/likes", async (c) => {
     const ctx = c.get("ctx");

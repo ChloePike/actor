@@ -1,4 +1,4 @@
-import type { DraftView, MediaView, Page, PlaceRef, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab } from "@app/contracts";
+import type { DraftView, MediaView, Page, PlaceRef, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab, ShortAudio, ShortInfo, SoundView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, idFloor, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -9,6 +9,7 @@ import * as creator from "../creator/index.ts";
 import * as graph from "../graph/index.ts";
 import * as media from "../media/index.ts";
 import * as moderation from "../moderation/index.ts";
+import * as stories from "../stories/index.ts";
 import { notifyMentions } from "./mentions.ts";
 
 export interface PostRow {
@@ -34,9 +35,13 @@ export interface PostRow {
   boost_until: number | null;
   created_at: number;
   edited_at: number | null;
+  short: number;
+  audio: ShortAudio | null;
+  sound_id: string | null;
+  sound_start: number | null;
 }
 
-const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, root_id, visibility, location, place_id, lat, lng, likes, replies, reposts, views, boost_until, created_at, edited_at";
+const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, root_id, visibility, location, place_id, lat, lng, likes, replies, reposts, views, boost_until, created_at, edited_at, short, audio, sound_id, sound_start";
 
 interface StoredMedia {
   key: string;
@@ -45,6 +50,9 @@ interface StoredMedia {
   height: number;
   hls?: string;
   poster?: string;
+  /** A Short's video: its length and cover picture */
+  durationMs?: number;
+  cover?: string;
 }
 
 /** A picture a Character generated: stored under its own upload prefix and scanned before it is attached */
@@ -69,6 +77,8 @@ export interface CreatePostInput {
   scheduledAt?: number;
   /** Keep it in the content queue's drafts; scheduledAt is then only the plan */
   draft?: boolean;
+  /** A Short (posts/shorts.ts checks the rest): media is its one video */
+  short?: { audio: ShortAudio; sound?: { id: string; startMs: number }; cover?: { key: string; claim: boolean } };
 }
 
 /**
@@ -77,7 +87,7 @@ export interface CreatePostInput {
  */
 export async function create(ctx: Ctx, actorId: string, input: CreatePostInput): Promise<string> {
   if (!input.text.trim() && !input.media.length) throw new AppError("bad_request", "empty post");
-  assertMedia(actorId, input.media);
+  assertMedia(actorId, input.media, !!input.short);
   if (!(await accounts.canManage(ctx, actorId, input.authorId))) throw new AppError("forbidden");
   const db = ctx.db.get("content");
   const id = newId(ctx.now);
@@ -91,19 +101,24 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
   if (input.quoteOf && (await visiblePost(ctx, input.quoteOf, input.authorId)).visibility !== "public") throw new AppError("forbidden");
   const planned = input.scheduledAt && input.scheduledAt > ctx.now ? input.scheduledAt : null;
   const status = input.draft ? "draft" : planned ? "scheduled" : "published";
-  await media.claimForPost(ctx, actorId, id, input.media);
+  const short = input.short;
+  // The sound is checked before anything is claimed; its use is counted with the insert.
+  const soundUse = short?.audio === "sound" && short.sound ? await stories.useSound(ctx, actorId, short.sound.id, short.sound.startMs) : null;
+  const claimed = short?.cover?.claim ? [...input.media, { key: short.cover.key, kind: "image" as const }] : input.media;
+  await media.claimForPost(ctx, actorId, id, claimed, { untranscoded: !!short });
   let stored: StoredMedia[];
   try {
-    stored = await storedMedia(ctx, input.media);
+    stored = await storedMedia(ctx, input.media, !!short);
+    if (short?.cover) stored[0]!.cover = short.cover.key;
   } catch (e) {
     await media.releasePost(ctx, id);
     throw e;
   }
   try {
-    await run(
+    const insert = stmt(
       db,
-      `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, visibility, location, place_id, lat, lng, author_private, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, visibility, location, place_id, lat, lng, author_private, short, audio, sound_id, sound_start, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       input.authorId,
       actorId === input.authorId ? null : actorId,
@@ -120,9 +135,14 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
       input.location?.trim() || null,
       ...placeCols(input.location, input.place),
       await authorPrivate(ctx, input.authorId),
+      short ? 1 : 0,
+      short?.audio ?? null,
+      soundUse ? short!.sound!.id : null,
+      soundUse ? short!.sound!.startMs : null,
       ctx.now,
       ctx.now,
     );
+    await batch(db, soundUse ? [insert, soundUse] : [insert]);
   } catch (e) {
     await media.releasePost(ctx, id);
     throw e;
@@ -144,21 +164,34 @@ function placeOf(r: { place_id: string | null; lat: number | null; lng: number |
  * Posts carry images (spec: image-and-text posts), or one video made with the AI tool (domain/creation stores those
  * as `u/<id>/gen-*`) and nothing else; each one the actor's own upload.
  */
-function assertMedia(actorId: string, items: StoredMedia[]): void {
+function assertMedia(actorId: string, items: StoredMedia[], short: boolean): void {
   const videos = items.filter((m) => m.kind === "video");
-  if (videos.length && (items.length > 1 || !videos[0]!.key.startsWith(`u/${actorId}/gen-`))) throw new AppError("bad_request", "images or one generated video");
+  // A Short is one video: generated, or an upload transcoded first (claimForPost checks which)
+  if (short ? items.length !== 1 || !videos.length : videos.length && (items.length > 1 || !videos[0]!.key.startsWith(`u/${actorId}/gen-`))) {
+    throw new AppError("bad_request", short ? "one video" : "images or one generated video");
+  }
   // Upload keys are namespaced by uploader (see media.requestUpload).
   if (items.some((m) => !m.key.startsWith(`u/${actorId}/`))) throw new AppError("forbidden");
 }
 
-/** What the post row keeps: an image as given, a video with its HLS playlist and poster (claimed, so transcoded) */
-async function storedMedia(ctx: Ctx, items: StoredMedia[]): Promise<StoredMedia[]> {
+/**
+ * What the post row keeps: an image as given, a video with its HLS playlist and poster (claimed, so transcoded). A
+ * Short's generated video may still be transcoding: the transcode job adds the playlist and poster to the row later.
+ */
+async function storedMedia(ctx: Ctx, items: StoredMedia[], short = false): Promise<StoredMedia[]> {
   return Promise.all(
     items.map(async (m): Promise<StoredMedia> => {
       if (m.kind === "image") return { key: m.key, kind: "image", width: m.width, height: m.height };
-      const v = await media.videoOf(ctx, m.key);
-      if (!v) throw new AppError("bad_request", "video not transcoded");
-      return { key: m.key, kind: "video", width: v.width || m.width, height: v.height || m.height, hls: v.hls, poster: v.poster };
+      const v = await media.videoMeta(ctx, m.key);
+      if (!v || (!v.hls && !short)) throw new AppError("bad_request", "video not transcoded");
+      return {
+        key: m.key,
+        kind: "video",
+        width: v.width || m.width,
+        height: v.height || m.height,
+        ...(v.hls ? { hls: v.hls, poster: v.poster! } : {}),
+        ...(short && v.durationMs ? { durationMs: v.durationMs } : {}),
+      };
     }),
   );
 }
@@ -433,13 +466,15 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
   const people = [...new Set([...all, ...quotes.values()].flatMap((r) => (r.root_author ? [r.author_id, r.root_author] : [r.author_id])))];
   const viewer = ctx.viewer?.id;
   const mine = (sql: string) => (viewer && shown.length ? many<{ post_id: string }>(db, sql.replace("$IDS", placeholders(shown.length)), viewer, ...shown) : Promise.resolve([]));
-  const [authors, vis, liked, saved, reposted, filter] = await Promise.all([
+  const soundIds = all.flatMap((r) => (r.short && r.sound_id ? [r.sound_id] : []));
+  const [authors, vis, liked, saved, reposted, filter, sounds] = await Promise.all([
     accounts.summaries(ctx, people),
     graph.visibility(ctx, people),
     mine("SELECT post_id FROM likes WHERE account_id = ? AND post_id IN ($IDS)"),
     mine("SELECT post_id FROM bookmarks WHERE account_id = ? AND post_id IN ($IDS)"),
     mine("SELECT repost_of AS post_id FROM posts INDEXED BY posts_repost_once WHERE author_id = ? AND kind = 'repost' AND status = 'published' AND repost_of IN ($IDS)"),
     accounts.contentFilter(ctx),
+    soundIds.length ? stories.soundCards(ctx, soundIds) : Promise.resolve(new Map<string, SoundView>()),
   ]);
   const likedSet = new Set(liked.map((r) => r.post_id));
   const savedSet = new Set(saved.map((r) => r.post_id));
@@ -481,9 +516,22 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
       place: placeOf(r),
       repostedBy: entry === r ? null : authors.get(entry.author_id)!,
       quote: r.quote_of ? quoteView(r.quote_of) : null,
+      ...(r.short ? { short: shortInfo(ctx, r, sounds, vis.followed.has(r.author_id)) } : {}),
     });
   }
   return out;
+}
+
+function shortInfo(ctx: Ctx, r: PostRow, sounds: Map<string, SoundView>, following: boolean): ShortInfo {
+  const video = (JSON.parse(r.media) as StoredMedia[])[0];
+  const s = r.sound_id ? sounds.get(r.sound_id) : undefined;
+  const cover = video?.cover ?? video?.poster;
+  return {
+    audio: r.audio ?? "original",
+    sound: s ? { id: s.id, title: s.title, owner: s.owner, official: s.official, artist: s.artist, url: s.url, startMs: r.sound_start ?? 0 } : null,
+    cover: cover ? ctx.media.publicUrl(cover) : null,
+    following,
+  };
 }
 
 function mediaViews(ctx: Ctx, json: string): MediaView[] {
@@ -906,7 +954,9 @@ export async function updateQueued(ctx: Ctx, actorId: string, postId: string, in
   let stored: StoredMedia[] | null = null;
   if (patch.media) {
     // The media are the author's own: a Character's queue is edited by the people who run it.
-    assertMedia(p.author_id, patch.media);
+    // A Short keeps its video
+    if ((await one<{ short: number }>(ctx.db.get("content"), "SELECT short FROM posts WHERE id = ?", postId))?.short) throw new AppError("bad_request", "a Short keeps its video");
+    assertMedia(p.author_id, patch.media, false);
     await media.claimForPost(ctx, p.author_id, postId, patch.media);
     stored = await storedMedia(ctx, patch.media);
   }
@@ -1199,3 +1249,4 @@ export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<
 }
 
 export { fanInThreshold, following } from "./following.ts";
+export { createShort, shortsByAuthor, shortsFollowing, shortViews, trendingShorts, type CreateShortInput } from "./shorts.ts";

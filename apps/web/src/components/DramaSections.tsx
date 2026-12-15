@@ -40,6 +40,8 @@ export function DramaTabs({ active, onChange }: { active: number; onChange: (i: 
           <button key={label} type="button" role="tab" aria-selected={i === active} className="drama-tabs__tab" onClick={() => onChange(i)}>{label}</button>
         ))}
       </div>
+      {/* Phones have no side nav: Shorts open from here */}
+      <IconButton variant="plain" icon="video" label={t("nav.shorts")} className="drama-tabs__shorts" onClick={() => navigate("/shorts")} />
       <IconButton variant="plain" icon="search" label={t("explore.search")} className="drama-tabs__search" onClick={() => navigate("/explore")} />
     </div>
   );

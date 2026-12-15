@@ -112,7 +112,7 @@ export async function video(env: Env, job: Extract<Job, { type: "creation.video"
   const info = thumb ? await env.IMAGES.info(new Response(thumb).body!).catch(() => null) : null;
   const frame = !(info && "width" in info) && g.frame_key ? await one<{ width: number; height: number }>(env.DB_CONTENT, "SELECT width, height FROM media WHERE key = ?", g.frame_key) : null;
   const dims = info && "width" in info ? { width: info.width, height: info.height } : frame ? { width: frame.width, height: frame.height } : { width: 0, height: 0 };
-  const durationMs = (await videoOptions(ctx)).seconds * 1000;
+  const durationMs = (g.seconds ?? (await videoOptions(ctx)).seconds) * 1000;
   const key = await storeMedia(env, ctx, g.account_id, bytes, "video", file.contentType || "video/mp4", { ...dims, durationMs });
   await ctx.jobs.dispatch({ type: "media.transcode", key, ownerId: g.account_id, target: "chat", refId: key });
   await creation.finish(ctx, g.id, [{ key, kind: "video", ...dims, durationMs }]);
@@ -130,7 +130,7 @@ async function startVideo(env: Env, ctx: Ctx, id: string): Promise<void> {
     const opts = await videoOptions(ctx);
     const media = await mediaFor(env, ctx.config, g.character_id ?? undefined);
     const scene = sceneOf(g);
-    const v = await media.startVideo({ prompt: look ? lookPrompt(look, scene) : scene, seconds: opts.seconds, resolution: opts.resolution, firstFrame: ctx.media.publicUrl(frameKey), idempotencyKey: `ai:${g.id}` });
+    const v = await media.startVideo({ prompt: look ? lookPrompt(look, scene) : scene, seconds: g.seconds ?? opts.seconds, resolution: opts.resolution, firstFrame: ctx.media.publicUrl(frameKey), idempotencyKey: `ai:${g.id}` });
     await creation.videoStarted(ctx, g.id, v.id, frameKey);
     await ctx.jobs.dispatch({ type: "creation.video", id: g.id, attempt: 1 }, { delaySeconds: 30 });
   } catch (e) {
