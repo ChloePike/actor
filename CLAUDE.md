@@ -192,7 +192,7 @@ Open items (roughly in priority order):
    `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
 2. Drama analytics (board DramaStats: plays, follows, unlock revenue, per-episode retention, revenue sources) and the
    admin drama featured slots and categories.
-3. Story music: needs a licensed music provider, which is the user's decision.
+3. Story music: user-uploaded audio (user decision), not built yet; voice/TTS deferred by the user.
 4. Pinning a post to the profile (spec "Publishing management"; no board shows where a pinned post sits or its menu row).
 5. Posts: location is a free-text label (a place search needs a geocoding service); quoted posts are stored
    (`quoteOf`) but not rendered; mentions added by a later edit do not notify.
