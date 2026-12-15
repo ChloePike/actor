@@ -2,23 +2,33 @@
  * CounterShard merges like/reply/repost/view deltas.
  * Each bump is a local SQLite write; every 5 s one D1 batch flushes the shard,
  * so even a viral post costs one D1 write per shard per interval.
- * Keys are post ids, or "e:<episodeId>" (episodeCounterKey) for episodes, whose comment count is the replies field.
+ * Keys are post ids, "e:<episodeId>" (episodeCounterKey) for episodes, whose comment count is the replies field, or
+ * "c:<commentId>" (commentCounterKey) for episode comments, which only count likes.
  */
 import type { RealtimeEnv } from "./env.ts";
 import { DurableObject } from "cloudflare:workers";
-import { createLogger, episodeCounterKey } from "@app/core";
+import { commentCounterKey, createLogger, episodeCounterKey } from "@app/core";
 
 const FLUSH_MS = 5_000;
 const log = createLogger({ do: "CounterShard" });
 type Field = "likes" | "replies" | "reposts" | "views";
 const FIELDS: Field[] = ["likes", "replies", "reposts", "views"];
 const EPISODE = episodeCounterKey("");
+const COMMENT = commentCounterKey("");
 
-/** D1 statement for a key: posts by id, episodes by the id after the prefix */
+/** D1 statement for a key: posts by id, episodes and episode comments by the id after the prefix */
 function target(key: string): { sql: string; id: string } {
-  return key.startsWith(EPISODE)
-    ? { sql: "SELECT likes, comments AS replies, 0 AS reposts, views FROM episodes WHERE id = ?", id: key.slice(EPISODE.length) }
-    : { sql: "SELECT likes, replies, reposts, views FROM posts WHERE id = ?", id: key };
+  if (key.startsWith(EPISODE)) return { sql: "SELECT likes, comments AS replies, 0 AS reposts, views FROM episodes WHERE id = ?", id: key.slice(EPISODE.length) };
+  if (key.startsWith(COMMENT)) return { sql: "SELECT likes, 0 AS replies, 0 AS reposts, 0 AS views FROM episode_comments WHERE id = ?", id: key.slice(COMMENT.length) };
+  return { sql: "SELECT likes, replies, reposts, views FROM posts WHERE id = ?", id: key };
+}
+
+function flush(db: D1Database, r: { post_id: string } & Record<Field, number>): D1PreparedStatement {
+  if (r.post_id.startsWith(EPISODE)) {
+    return db.prepare("UPDATE episodes SET likes = MAX(likes + ?, 0), comments = MAX(comments + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.views, r.post_id.slice(EPISODE.length));
+  }
+  if (r.post_id.startsWith(COMMENT)) return db.prepare("UPDATE episode_comments SET likes = MAX(likes + ?, 0) WHERE id = ?").bind(r.likes, r.post_id.slice(COMMENT.length));
+  return db.prepare("UPDATE posts SET likes = MAX(likes + ?, 0), replies = MAX(replies + ?, 0), reposts = MAX(reposts + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.reposts, r.views, r.post_id);
 }
 
 export class CounterShard extends DurableObject<RealtimeEnv> {
@@ -52,13 +62,7 @@ export class CounterShard extends DurableObject<RealtimeEnv> {
     const rows = this.sql.exec("SELECT post_id, likes, replies, reposts, views FROM pending LIMIT 500").toArray() as Array<{ post_id: string } & Record<Field, number>>;
     if (!rows.length) return;
     const db = this.env.DB_CONTENT;
-    const stmts = rows.map((r) =>
-      r.post_id.startsWith(EPISODE)
-        ? db.prepare("UPDATE episodes SET likes = MAX(likes + ?, 0), comments = MAX(comments + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.views, r.post_id.slice(EPISODE.length))
-        : db
-            .prepare("UPDATE posts SET likes = MAX(likes + ?, 0), replies = MAX(replies + ?, 0), reposts = MAX(reposts + ?, 0), views = MAX(views + ?, 0) WHERE id = ?")
-            .bind(r.likes, r.replies, r.reposts, r.views, r.post_id),
-    );
+    const stmts = rows.map((r) => flush(db, r));
     try {
       await db.batch(stmts);
       // Subtract only what was flushed (new deltas may have arrived meanwhile)

@@ -17,6 +17,11 @@ export function episodeCounterKey(episodeId: string): string {
   return `e:${episodeId}`;
 }
 
+/** CounterShard key of an episode comment; only its likes field is stored */
+export function commentCounterKey(commentId: string): string {
+  return `c:${commentId}`;
+}
+
 export function idTime(id: string): number {
   return parseInt(id.slice(0, 10), 36);
 }

@@ -9,8 +9,8 @@ export type Job =
   | { type: "media.image"; key: string; ownerId: string }
   /** R2 objects of removed content: exact keys, and prefixes (HLS output) to list and delete */
   | { type: "media.delete"; keys: string[]; prefixes: string[] }
-  /** "episode" scans the episode's poster frame */
-  | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode"; id: string }
+  /** "episode" scans the episode's poster frame; "comment" is an episode comment */
+  | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode" | "comment"; id: string }
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }
   | { type: "character.comment"; characterId: string; postId: string }
   | { type: "character.autopost"; characterId: string; kind: "post" | "story" }

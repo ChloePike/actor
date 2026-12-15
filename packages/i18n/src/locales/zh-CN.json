@@ -762,5 +762,21 @@
   "stories.tabs.library": "素材库",
   "stories.unlike": "取消喜欢",
   "stories.viewerLiked": "喜欢了",
-  "stories.viewerReplied": "回复了你"
+  "stories.viewerReplied": "回复了你",
+  "notifications.kind.comment_like": "{name} 喜欢了你的评论",
+  "notifications.kind.episode_comment_like": "{name} 喜欢了你的评论",
+  "notifications.kind.episode_comment": "{name} 评论了你的短剧",
+  "notifications.kind.comment_flagged": "你的评论违反了社区规则，已被移除",
+  "report.action": "举报",
+  "report.title": "举报 · 选择原因",
+  "report.reason.spam": "垃圾信息或诈骗",
+  "report.reason.harassment": "骚扰或仇恨",
+  "report.reason.unmarked_nsfw": "未标记的 NSFW 内容",
+  "report.reason.impersonation": "冒充他人",
+  "report.reason.minors": "未成年人相关",
+  "report.reason.other": "其他",
+  "report.submit": "提交举报",
+  "report.done": "感谢举报，我们会尽快处理",
+  "admin.subject.comment": "短剧评论",
+  "report.selected": "已选择"
 }

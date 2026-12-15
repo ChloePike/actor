@@ -1,4 +1,5 @@
 import type { Job } from "@app/core";
+import { applyCommentScan } from "@app/domain/drama";
 import { applyScan } from "@app/domain/posts";
 import { one } from "@app/db";
 import { blockingLabels, episodeScanSource, logBlock, markEpisodeClean, markMediaClean, scanSource, takeDownEpisode, takeDownMedia } from "@app/domain/moderation";
@@ -57,6 +58,13 @@ export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan"
     if (!p) return;
     const blocked = p.text ? await blockingLabels(ctx, await mod.check({ kind: "text", content: p.text })) : [];
     await applyScan(ctx, job.id, blocked);
+    return;
+  }
+  if (job.subject === "comment") {
+    const c = await one<{ text: string }>(env.DB_CONTENT, "SELECT text FROM episode_comments WHERE id = ? AND removed_at IS NULL", job.id);
+    if (!c) return;
+    await applyCommentScan(ctx, job.id, await blockingLabels(ctx, await mod.check({ kind: "text", content: c.text })));
+    return;
   }
   // Message scanning plugs in here.
 }

@@ -1,4 +1,4 @@
-import { EpisodeComment, EpisodeTip, UpsertSeries, type EpisodeCommentView, type Page, type SeriesDetail } from "@app/contracts";
+import { EpisodeComment, EpisodeTip, UpsertSeries, type EpisodeCommentTarget, type EpisodeCommentView, type Page, type SeriesDetail } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as drama from "@app/domain/drama";
 import * as recommend from "@app/domain/recommend";
@@ -65,6 +65,15 @@ export const dramaRoutes = router()
     await drama.deleteComment(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.body(null, 204);
   })
+  .put("/comments/:id/like", async (c) => {
+    await drama.likeComment(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
+    return c.body(null, 204);
+  })
+  .delete("/comments/:id/like", async (c) => {
+    await drama.likeComment(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
+    return c.body(null, 204);
+  })
+  .get("/comments/:id/target", async (c) => c.json((await drama.commentTarget(c.get("ctx"), c.req.param("id"))) satisfies EpisodeCommentTarget))
   .post("/episodes/:id/tip", async (c) => {
     const me = viewerOf(c);
     const input = await body(c, EpisodeTip);

@@ -93,7 +93,8 @@ chat over WS (paid messages, read receipts, daily Character chat cap, image scan
 (`packages/harness`), notifications and preferences, Stories (viewer, composer with album/library/camera, overlays,
 polls, likes, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap), drama (shelf, series, unlock,
 playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
-takedown refunds), explore (rankings incl. rising Characters, topics with Top/Latest, admin topic blocking),
+takedown refunds), comments (post replies are posts; episode comments have likes via CounterShard key `c:<id>`,
+owner and like notifications, the AI check after the fact, reports and staff takedown as subject `comment`), explore (rankings incl. rising Characters, topics with Top/Latest, admin topic blocking),
 Character studio (settings, content queue, publish modes, agency members, AI gate for generated posts and comments),
 payments (Stripe, see below), creator program, OIDC provider, admin console (staff sign-in, accounts, moderation
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log), account
@@ -141,7 +142,7 @@ Open items (roughly in priority order):
 2. Character owner takeover: detection exists (`takeoverQuietMinutes`), but owners have no way to write as their
    Character in chat yet; such a path must go through `Conversation.send(characterId, ...)`.
 3. Memory: Emberlit's nightly pass (faded notes, story summary) is not ported; the relationship summary is.
-4. Comments: likes, notifications, AI check and reports on comments; Story Q&A sticker, reactions and tips; music.
+4. Story Q&A sticker, reactions and tips; music.
 5. Drama: "tipped the creator watches free" pricing; admin series takedown button; studio cadence UI.
 6. Explore: display-name search needs 3+ characters (trigram), so 2-character CJK names only match by username.
 7. R2 lifecycle rule for `exports/` in `sp-episodes`; a "report message" button in chat.

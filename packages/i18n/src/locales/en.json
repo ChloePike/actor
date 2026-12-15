@@ -762,5 +762,21 @@
   "stories.tabs.library": "Library",
   "stories.unlike": "Unlike",
   "stories.viewerLiked": "Liked",
-  "stories.viewerReplied": "Replied"
+  "stories.viewerReplied": "Replied",
+  "notifications.kind.comment_like": "{name} liked your comment",
+  "notifications.kind.episode_comment_like": "{name} liked your comment",
+  "notifications.kind.episode_comment": "{name} commented on your episode",
+  "notifications.kind.comment_flagged": "Your comment broke the community rules and was removed",
+  "report.action": "Report",
+  "report.title": "Report · choose a reason",
+  "report.reason.spam": "Spam or scam",
+  "report.reason.harassment": "Harassment or hate",
+  "report.reason.unmarked_nsfw": "Unmarked NSFW content",
+  "report.reason.impersonation": "Impersonation",
+  "report.reason.minors": "Involves minors",
+  "report.reason.other": "Other",
+  "report.submit": "Submit report",
+  "report.done": "Thanks for the report. We'll review it.",
+  "admin.subject.comment": "Episode comment",
+  "report.selected": "Selected"
 }

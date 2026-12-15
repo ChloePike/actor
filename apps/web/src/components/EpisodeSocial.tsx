@@ -8,6 +8,9 @@ import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { compactNumber, relativeTime } from "../lib/format.ts";
 import { useApi, usePaged } from "../lib/hooks.ts";
+import { useSession } from "../lib/session.tsx";
+import { LikeButton } from "./Like.tsx";
+import { ReportMenu } from "./Report.tsx";
 import { Empty, ErrorView, ListSkeleton } from "./States.tsx";
 
 /** Like, comment and tip buttons of the player rail. Likes are optimistic; counts merge through CounterShard. */
@@ -65,6 +68,7 @@ export function EpisodeTip({ episode }: { episode: EpisodeView }) {
 /** Comments of one episode in a bottom sheet, rendered into <body> so it keeps the app theme. */
 function CommentsSheet({ episode, count, onCount, onClose }: { episode: EpisodeView; count: number; onCount: (delta: number) => void; onClose: () => void }) {
   const t = useT();
+  const { me } = useSession();
   const qc = useQueryClient();
   const key = ["episode", episode.id, "comments"];
   const list = usePaged<EpisodeCommentView>(key, `/drama/episodes/${episode.id}/comments`);
@@ -112,7 +116,12 @@ function CommentsSheet({ episode, count, onCount, onClose }: { episode: EpisodeV
                   </div>
                   <div dir="auto">{c.text}</div>
                 </div>
-                {c.mine ? <IconButton icon="delete" variant="plain" label={t("drama.comments.delete")} disabled={remove.isPending} onClick={() => remove.mutate(c.id)} /> : null}
+                <LikeButton path={`/drama/comments/${c.id}/like`} liked={c.liked} count={c.likes} size={18} />
+                {c.mine ? (
+                  <IconButton icon="delete" variant="plain" label={t("drama.comments.delete")} disabled={remove.isPending} onClick={() => remove.mutate(c.id)} />
+                ) : me ? (
+                  <ReportMenu subject="comment" id={c.id} />
+                ) : null}
               </div>
             ))}
             <div ref={list.sentinel} />

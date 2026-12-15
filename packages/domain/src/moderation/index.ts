@@ -1,5 +1,5 @@
 import type { ModeratedKind, ModerationTarget, Page, ReportSubject, ReportView } from "@app/contracts";
-import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
+import { AppError, decodeCursor, encodeCursor, episodeCounterKey, newId } from "@app/core";
 import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
@@ -50,7 +50,8 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
   const storyIds = ids(rows, "story");
   const episodeIds = ids(rows, "episode");
   const accountIds = ids(rows, "account");
-  const [posts, stories, episodes] = await Promise.all([
+  const commentIds = ids(rows, "comment");
+  const [posts, stories, episodes, comments] = await Promise.all([
     postIds.length ? many<{ id: string; author_id: string; text: string; media: string; status: string }>(db, `SELECT id, author_id, text, media, status FROM posts WHERE id IN (${placeholders(postIds.length)})`, ...postIds) : [],
     storyIds.length ? many<{ id: string; author_id: string; media: string; removed_at: number | null }>(db, `SELECT id, author_id, media, removed_at FROM stories WHERE id IN (${placeholders(storyIds.length)})`, ...storyIds) : [],
     episodeIds.length
@@ -60,6 +61,9 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
           ...episodeIds,
         )
       : [],
+    commentIds.length
+      ? many<{ id: string; author_id: string; text: string; removed_at: number | null }>(db, `SELECT id, author_id, text, removed_at FROM episode_comments WHERE id IN (${placeholders(commentIds.length)})`, ...commentIds)
+      : [],
   ]);
   const accts = accountIds.length
     ? await many<{ id: string; username: string | null; display_name: string; avatar_key: string | null; status: string }>(
@@ -68,7 +72,7 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
         ...accountIds,
       )
     : [];
-  const handles = await accounts.usernames(ctx, [...posts.map((p) => p.author_id), ...stories.map((s) => s.author_id), ...episodes.map((e) => e.owner_id)]);
+  const handles = await accounts.usernames(ctx, [...posts.map((p) => p.author_id), ...stories.map((s) => s.author_id), ...episodes.map((e) => e.owner_id), ...comments.map((x) => x.author_id)]);
   const author = (id: string) => ({ id, username: handles.get(id) ?? null });
   const preview = (m: Media | undefined) => (!m ? null : m.kind === "image" ? ctx.media.publicUrl(m.key) : m.poster ? ctx.media.publicUrl(m.poster) : null);
 
@@ -81,6 +85,9 @@ async function loadTargets(ctx: Ctx, rows: ReportRow[]): Promise<Map<string, Mod
   }
   for (const e of episodes) {
     out.set(`episode:${e.id}`, { kind: "episode", id: e.id, author: author(e.owner_id), text: e.title, mediaUrl: e.poster_key ? ctx.media.episodePosterUrl(e.id) : null, removed: e.status === "removed" });
+  }
+  for (const x of comments) {
+    out.set(`comment:${x.id}`, { kind: "comment", id: x.id, author: author(x.author_id), text: x.text, mediaUrl: null, removed: x.removed_at !== null });
   }
   for (const a of accts) {
     out.set(`account:${a.id}`, { kind: "account", id: a.id, author: { id: a.id, username: a.username }, text: a.display_name, mediaUrl: a.avatar_key ? ctx.media.publicUrl(a.avatar_key) : null, removed: a.status === "suspended" });
@@ -122,6 +129,17 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
     if (!s) throw new AppError("not_found");
     const set = stmt(db, "UPDATE stories SET removed_at = ? WHERE id = ?", removed ? ctx.now : null, id);
     await batch(db, removed ? [set, closeReports] : [set]);
+    return;
+  }
+  if (kind === "comment") {
+    const x = await one<{ episode_id: string }>(db, "SELECT episode_id FROM episode_comments WHERE id = ?", id);
+    if (!x) throw new AppError("not_found");
+    const set = removed
+      ? stmt(db, "UPDATE episode_comments SET removed_at = ? WHERE id = ? AND removed_at IS NULL", ctx.now, id)
+      : stmt(db, "UPDATE episode_comments SET removed_at = NULL WHERE id = ? AND removed_at IS NOT NULL", id);
+    const [r] = await batch(db, removed ? [set, closeReports] : [set]);
+    // The episode's comment count only covers visible comments.
+    if (r?.meta.changes) await ctx.realtime.bumpCounter(episodeCounterKey(x.episode_id), "replies", removed ? -1 : 1);
     return;
   }
   if (kind === "series") {
@@ -169,7 +187,7 @@ export async function blockingLabels(ctx: Ctx, verdict: { labels: string[]; scor
 }
 
 /** AI moderation block log entry, for the admin console */
-export async function logBlock(ctx: Ctx, subject: "post" | "character" | "media", subjectId: string, ownerId: string | null, labels: string[]): Promise<void> {
+export async function logBlock(ctx: Ctx, subject: "post" | "character" | "media" | "comment", subjectId: string, ownerId: string | null, labels: string[]): Promise<void> {
   await run(ctx.db.get("content"), "INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(ctx.now), subject, subjectId, ownerId, JSON.stringify(labels), ctx.now);
 }
 
