@@ -48,7 +48,8 @@ test.describe("post actions", () => {
 
   test("menu on someone else's post: report, not interested, mute and block", async ({ as, user, uniq }) => {
     const me = await user("reader");
-    const author = await user("noisy");
+    // A new author each run: the four posts would otherwise use up a shared account's hourly post limit
+    const author = await user(uniq("noisy"));
     const posts = await Promise.all([1, 2, 3, 4].map((i) => author.api<{ id: string }>("POST", "/posts", { text: `menu ${i} ${uniq("m")}` })));
     const page = await as(me);
     try {
