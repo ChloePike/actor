@@ -1,4 +1,4 @@
-import { AdminSeriesQuery, ContentAction, ModeratedKind, PageQuery, ResolveReport, parseMessageReportId, type AdminSeriesView, type DramaPriceBounds, type Page, type ReportView } from "@app/contracts";
+import { AdminSeriesQuery, ContentAction, ModeratedKind, PageQuery, ResolveReport, parseMessageReportId, type AdminSeriesView, type DramaPriceBounds, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
 import { MediaKind } from "@app/contracts/realtime";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -66,7 +66,7 @@ export const adminModerationRoutes = router()
   .get("/moderation/blocks", async (c) => {
     staffOf(c);
     const { cursor, limit } = query(c, PageQuery);
-    return c.json(await moderation.blocks(c.get("ctx"), cursor, limit));
+    return c.json((await moderation.blocks(c.get("ctx"), cursor, limit)) satisfies Page<ModerationBlockView>);
   })
   .post("/reports/:id", async (c) => {
     const me = staffOf(c);

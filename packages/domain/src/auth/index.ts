@@ -143,7 +143,7 @@ async function linkIdentity(ctx: Ctx, provider: "google" | "email", subject: str
 export async function completeSignup(
   ctx: Ctx,
   accountId: string,
-  input: { username: string; displayName: string; birthday: string; locale: string; inviteCode?: string },
+  input: { username: string; displayName: string; birthday: string; locale: string; inviteCode?: string; termsVersion?: string | null },
 ): Promise<boolean> {
   const minAge = await ctx.config.get<number>("age.min_signup", 13);
   if (ageOn(input.birthday, new Date(ctx.now)) < minAge) throw new AppError("age_restricted", "below minimum sign-up age");
@@ -158,11 +158,13 @@ export async function completeSignup(
     throw new AppError("invite_required");
   const done = await run(
     db,
-    "UPDATE accounts SET username = ?, display_name = ?, birthday = ?, locale = ?, status = 'active', updated_at = ? WHERE id = ? AND status = 'pending'",
+    "UPDATE accounts SET username = ?, display_name = ?, birthday = ?, locale = ?, terms_version = ?, terms_accepted_at = ?, status = 'active', updated_at = ? WHERE id = ? AND status = 'pending'",
     input.username,
     input.displayName,
     input.birthday,
     input.locale,
+    input.termsVersion ?? null,
+    input.termsVersion ? ctx.now : null,
     ctx.now,
     accountId,
   );

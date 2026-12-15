@@ -23,7 +23,7 @@ describe("core/0025 staff roles", () => {
     const indexes = () => (db.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'accounts' ORDER BY name").all() as unknown[]);
     const [cols, idx] = [columns(), indexes()];
 
-    for (const f of files.slice(at)) db.exec(readFileSync(`${dir}/${f}`, "utf8"));
+    for (const f of files.slice(at, at + 1)) db.exec(readFileSync(`${dir}/${f}`, "utf8"));
     expect(columns()).toEqual(cols);
     expect(indexes()).toEqual(idx);
     expect(db.prepare("SELECT id, role, owner_id FROM accounts ORDER BY id").all().map((r) => ({ ...r }))).toEqual([

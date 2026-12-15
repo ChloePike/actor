@@ -30,7 +30,7 @@ export default function Audit() {
 
   return (
     <>
-      <PageHeader title="admin.nav.audit" />
+      <PageHeader />
       <div className="adm-toolbar">
         <SearchField placeholder={t("admin.audit.actor")} value={actorInput} onChange={(v) => setFilter("actor", v)} />
         <SearchField placeholder={t("admin.audit.action")} value={actionInput} onChange={(v) => setFilter("action", v)} />

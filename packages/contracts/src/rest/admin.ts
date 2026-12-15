@@ -158,6 +158,9 @@ export interface ReportView {
   target: ModerationTarget | null;
 }
 
+/** GET /admin/moderation/blocks: uploads the AI scan blocked, newest first */
+export interface ModerationBlockView { id: string; subject: string; subject_id: string; owner_id: string | null; labels: string[]; created_at: number }
+
 export const ResolveReport = v.object({ action: v.picklist(["actioned", "dismissed"]) });
 export const ContentAction = v.object({ action: v.picklist(["remove", "restore"]) });
 

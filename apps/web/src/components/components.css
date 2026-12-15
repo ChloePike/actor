@@ -272,3 +272,10 @@ span.story-ov__option { cursor: default; }
 .forward__list { max-height: 50dvh; overflow-y: auto; }
 .ai-library__item[aria-pressed="true"] { outline: 2px solid var(--text); outline-offset: -2px; }
 .ai-source { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; }
+.legal { display: flex; flex-direction: column; gap: 16px; padding-bottom: 48px; }
+.legal__title { margin: 0; font: 700 22px/28px var(--font-sans); }
+.legal__version { margin-top: -12px; font-size: 14px; }
+.legal-links { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; }
+.legal-links a { color: var(--text-muted); text-decoration: none; }
+.legal-links a:hover { text-decoration: underline; }
+.rail-footer { padding: 16px 16px 24px; }

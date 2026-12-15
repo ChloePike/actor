@@ -165,6 +165,16 @@ export const CONFIG_DEFAULTS = {
   "account.username_change_days": 30,
   /** Undo period of an account deletion: signing in within it restores the account */
   "account.delete_undo_days": 30,
+  /**
+   * Operator details filled into the legal documents (packages/i18n/src/legal); empty until the operator sets them,
+   * shown as [name] in the documents. effective_date is free text, written as it should appear.
+   */
+  "legal.service_name": "",
+  "legal.company": "",
+  "legal.address": "",
+  "legal.jurisdiction": "",
+  "legal.contact_email": "",
+  "legal.effective_date": "",
   /** Story lifetime in hours */
   "story.ttl_hours": 24,
   /** Longest Story video; enforced at creation and again after transcoding, when the real duration is known */
