@@ -5,7 +5,7 @@
 export type Job =
   | { type: "fanout.post"; postId: string; authorId: string; createdAt?: number; after?: string }
   | { type: "notify"; accountId: string; kind: string; actorId: string; subjectId: string }
-  | { type: "media.transcode"; key: string; ownerId: string; target: "post" | "story" | "episode"; refId: string }
+  | { type: "media.transcode"; key: string; ownerId: string; target: "post" | "story" | "episode" | "chat"; refId: string }
   | { type: "media.image"; key: string; ownerId: string }
   /** R2 objects of removed content: exact keys, and prefixes (HLS output) to list and delete */
   | { type: "media.delete"; keys: string[]; prefixes: string[] }

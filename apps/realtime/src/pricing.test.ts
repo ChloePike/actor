@@ -10,7 +10,7 @@ function lookup(prices: Record<string, MessagePricing>, follows: Array<[string, 
 
 // Mira (a Character) charges 200 to start and 5 per message; Ann is a person who writes to her.
 const mira: MessagePricing = { startPrice: 200, perMessage: 5, exemptFollowed: true };
-const dm = { memberIds: ["ann", "mira"], initiatorId: null as string | null, senderStarted: false };
+const dm = { group: false, memberIds: ["ann", "mira"], initiatorId: null as string | null, senderStarted: false };
 
 describe("message pricing", () => {
   it("charges the initiator the start price first, then the per-message price", async () => {
@@ -40,6 +40,8 @@ describe("message pricing", () => {
 
   it("is free in group chats and without prices", async () => {
     expect(await messagePrice({ ...dm, memberIds: ["ann", "mira", "noa"] }, "ann", lookup({ mira }))).toBeNull();
+    // A group down to two members is still a group.
+    expect(await messagePrice({ ...dm, group: true }, "ann", lookup({ mira }))).toBeNull();
     expect(await messagePrice(dm, "ann", lookup({}))).toBeNull();
     expect(await messagePrice(dm, "ann", lookup({ mira: { startPrice: 0, perMessage: 0, exemptFollowed: false } }))).toBeNull();
   });

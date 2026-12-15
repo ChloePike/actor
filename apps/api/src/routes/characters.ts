@@ -1,7 +1,8 @@
-import { CharacterChatMessage, type CharacterChatSent, CharacterUpload, CreateCharacter, QUEUE_TABS, UpdateCharacter, UpdateQueuedPost } from "@app/contracts";
+import { AddCharacterAsset, CharacterChatMessage, type CharacterChatSent, CharacterUpload, CreateCharacter, QUEUE_TABS, UpdateCharacter, UpdateQueuedPost } from "@app/contracts";
 import { AppError } from "@app/core";
 import { MediaKind } from "@app/contracts/realtime";
 import * as characters from "@app/domain/characters";
+import * as chat from "@app/domain/chat";
 import * as media from "@app/domain/media";
 import * as posts from "@app/domain/posts";
 import * as v from "valibot";
@@ -61,7 +62,7 @@ export const characterRoutes = router()
     const id = c.req.param("id");
     await characters.assertCanChatAs(c.get("ctx"), viewerOf(c).id, id);
     const before = c.req.query("before");
-    return c.json({ items: await conversationList(c, id, before ? Number(before) : null, limitOf(c, 30, 100)) });
+    return c.json({ items: await conversationList(c, id, null, before ? Number(before) : null, limitOf(c, 30, 100)) });
   })
   .get("/:id/conversations/:conversationId/messages", async (c) => {
     const id = c.req.param("id");
@@ -84,14 +85,24 @@ export const characterRoutes = router()
     if ("error" in r) throw sendRefused(r);
     return c.json({ messageId: r.messageId, seq: r.seq, createdAt: r.createdAt } satisfies CharacterChatSent, 201);
   })
-  // Chat images are owned by the Character, so the message claims them as its sender like any chat image.
+  // Chat images (and library videos) are owned by the Character, so a message claims them as its sender like any chat image.
   .post("/:id/uploads", async (c) => {
     const id = c.req.param("id");
     const ctx = c.get("ctx");
     await characters.assertCanChatAs(ctx, viewerOf(c).id, id);
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CharacterUpload);
-    return c.json(await media.requestUpload(ctx, id, "image", input.contentType, input.bytes));
+    return c.json(await media.requestUpload(ctx, id, input.kind, input.contentType, input.bytes));
+  })
+  // The Character's asset library: photos and videos its chats send on request instead of generating new ones
+  .get("/:id/assets", async (c) => c.json(await chat.assets(c.get("ctx"), viewerOf(c).id, c.req.param("id"), c.req.query("cursor"), limitOf(c, 30, 60))))
+  .post("/:id/assets", async (c) => {
+    const input = await body(c, AddCharacterAsset);
+    return c.json(await chat.addAsset(c.get("ctx"), viewerOf(c).id, c.req.param("id"), { ...input, durationMs: input.durationMs ?? 0 }), 201);
+  })
+  .delete("/:id/assets/:assetId", async (c) => {
+    await chat.removeAsset(c.get("ctx"), viewerOf(c).id, c.req.param("id"), c.req.param("assetId"));
+    return c.body(null, 204);
   })
   .get("/:id", async (c) => c.json(await characters.settings(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
   .patch("/:id", async (c) => {

@@ -5,6 +5,7 @@
 import { AppError, episodeSourcePrefix, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
+import { hlsPrefix } from "../stories/index.ts";
 import type { Ctx } from "../context.ts";
 
 const LIMITS = {
@@ -42,8 +43,13 @@ export function requestEpisodeSourceUpload(ctx: Ctx, ownerId: string, contentTyp
  * The transcode result is written over the target's media, so the target must already reference this key and be
  * manageable by the uploader. Episodes are attached only through partner ingest, never here.
  */
-export async function complete(ctx: Ctx, ownerId: string, key: string, kind: "image" | "video" | "audio", target: { type: "post" | "story"; id: string } | null) {
+export async function complete(ctx: Ctx, ownerId: string, key: string, kind: "image" | "video" | "audio", target: { type: "post" | "story"; id: string } | { type: "chat" } | null) {
   if (!key.startsWith(`u/${ownerId}/`)) throw new AppError("forbidden");
+  // A chat video (or a Character's library video) is transcoded before it is sent; the sender polls uploadStatus.
+  if (target?.type === "chat") {
+    if (kind === "video") await ctx.jobs.dispatch({ type: "media.transcode", key, ownerId, target: "chat", refId: key });
+    return;
+  }
   if (target) {
     const row =
       target.type === "story"
@@ -68,29 +74,53 @@ export async function recordImage(ctx: Ctx, key: string, info: { width: number; 
 /** Registry ref of a chat message's media; conversation ids never contain ':' */
 export const messageRef = (conversationId: string, messageId: string) => `message:${conversationId}:${messageId}`;
 
+/** Processing state of one of the account's uploads (a chat video is sent once it is ready). */
+export async function uploadStatus(ctx: Ctx, ownerId: string, key: string): Promise<"uploaded" | "processing" | "ready" | "failed"> {
+  const m = await one<{ status: "uploaded" | "processing" | "ready" | "failed"; moderation: string | null }>(ctx.db.get("content"), "SELECT status, moderation FROM media WHERE key = ? AND owner_id = ?", key, ownerId);
+  if (!m) throw new AppError("not_found");
+  return m.moderation === "blocked" ? "failed" : m.status;
+}
+
 /**
- * Chat images. Each must be the sender's own image upload, not used elsewhere and not blocked. It is claimed for the
- * message, so a moderation block can find the message, and queued for the image scan like a Story upload unless it
- * already passed. On a refusal nothing stays claimed.
+ * Chat media: images, transcoded videos and voice messages. Each must be the sender's own upload of the stated kind,
+ * not used elsewhere and not blocked. It is claimed for the message, so a moderation block can find the message, and
+ * an image is queued for the scan like a Story upload unless it already passed (a video was queued by its transcode).
+ * Voice messages cannot be scanned as images; they are covered by reports. On a refusal nothing stays claimed.
  */
-export async function claimForMessage(ctx: Ctx, senderId: string, ref: string, keys: string[]): Promise<void> {
-  if (!keys.length) return;
+export async function claimForMessage(ctx: Ctx, senderId: string, ref: string, items: Array<{ key: string; kind: "image" | "video" | "audio" }>): Promise<void> {
+  if (!items.length) return;
   const db = ctx.db.get("content");
   const results = await batch(
     db,
-    keys.map((key) => stmt(db, "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = 'image' AND ref IS NULL AND (moderation IS NULL OR moderation = 'ok')", ref, key, senderId)),
+    items.map((m) =>
+      stmt(
+        db,
+        "UPDATE media SET ref = ? WHERE key = ? AND owner_id = ? AND kind = ? AND ref IS NULL AND (moderation IS NULL OR moderation = 'ok') AND (kind <> 'video' OR status = 'ready')",
+        ref,
+        m.key,
+        senderId,
+        m.kind,
+      ),
+    ),
   );
   if (results.some((r) => r.meta.changes !== 1)) {
     await releaseMessage(ctx, ref);
     throw new AppError("media_in_use");
   }
-  const unscanned = await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ? AND moderation IS NULL", ref);
+  const unscanned = await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ? AND kind = 'image' AND moderation IS NULL", ref);
   if (unscanned.length) await ctx.jobs.dispatchMany(unscanned.map((m) => ({ type: "moderation.scan" as const, subject: "media" as const, id: m.key })));
 }
 
 /** Undo claimForMessage when the message is not stored after all */
 export async function releaseMessage(ctx: Ctx, ref: string): Promise<void> {
   await run(ctx.db.get("content"), "UPDATE media SET ref = NULL WHERE ref = ?", ref);
+}
+
+/** An unsent message: its media objects are deleted (the registry rows stay claimed, so the keys are never reused). */
+export async function deleteForMessage(ctx: Ctx, ref: string): Promise<void> {
+  const rows = await many<{ key: string; kind: string }>(ctx.db.get("content"), "SELECT key, kind FROM media WHERE ref = ?", ref);
+  if (!rows.length) return;
+  await ctx.jobs.dispatch({ type: "media.delete", keys: rows.map((r) => r.key), prefixes: rows.filter((r) => r.kind === "video").map((r) => hlsPrefix(r.key)) });
 }
 
 /** Registry ref of a post's images */

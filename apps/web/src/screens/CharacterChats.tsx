@@ -119,7 +119,7 @@ export function CharacterChat() {
     try {
       const meta = await probe(file);
       const up = await upload(file, meta, undefined, `/characters/${id}/uploads`);
-      await send("", [{ url: preview, width: meta.width, height: meta.height }], [{ key: up.key, width: meta.width, height: meta.height }]);
+      await send("", [{ url: preview, width: meta.width, height: meta.height, kind: "image" }], [{ key: up.key, width: meta.width, height: meta.height }]);
     } catch (e) {
       if (e instanceof ApiError) setError(e);
     }

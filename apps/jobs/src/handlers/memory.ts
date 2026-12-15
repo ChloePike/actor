@@ -16,7 +16,8 @@ export async function extract(env: Env, job: Extract<Job, { type: "memory.extrac
   const theirs = lines.filter((l) => ids.has(l.id));
   if (!theirs.length) return;
   const first = lines.indexOf(theirs[0]!);
-  const said = (l: (typeof lines)[number]) => `${l.senderId === job.characterId ? "Character" : "Them"}: ${l.text}`;
+  // In a group, lines from other members are not about the person this memory is for.
+  const said = (l: (typeof lines)[number]) => `${l.senderId === job.characterId ? "Character" : l.senderId === job.userId ? "Them" : "Someone else"}: ${l.text}`;
   const context = lines.slice(Math.max(0, first - config.memory.contextMessages), first).map(said);
   await runMemoryJob(
     env.DB_CORE,

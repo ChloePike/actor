@@ -1,9 +1,10 @@
-import { ContentPrefsPatch, CreateOrder, InviteMember, LinkGoogle, NotificationPrefsPatch, SetInterests, type ExportDownloadView, type LedgerEntry, type NotificationView, type PayoutList, type TipTarget } from "@app/contracts";
+import { ContentPrefsPatch, CreateOrder, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, SetInterests, type ExportDownloadView, type LedgerEntry, type MessagingPrivacy, type NotificationView, type PayoutList, type TipTarget } from "@app/contracts";
 import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
 import * as auth from "@app/domain/auth";
 import * as characters from "@app/domain/characters";
+import * as chat from "@app/domain/chat";
 import * as graph from "@app/domain/graph";
 import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
@@ -162,9 +163,43 @@ export const meRoutes = router()
   })
   .post("/uploads/complete", async (c) => {
     const me = viewerOf(c);
-    const input = await body(c, v.object({ key: v.string(), kind: v.picklist(["image", "video", "audio"]), target: v.optional(v.object({ type: v.picklist(["post", "story"]), id: v.string() })) }));
-    await media.complete(c.get("ctx"), me.id, input.key, input.kind, input.target ?? null);
+    const input = await body(
+      c,
+      v.object({
+        key: v.string(),
+        kind: v.picklist(["image", "video", "audio"]),
+        target: v.optional(v.union([v.object({ type: v.picklist(["post", "story"]), id: v.string() }), v.object({ type: v.literal("chat") })])),
+        // A Character's upload (its asset library), completed by someone who manages it
+        as: v.optional(v.string()),
+      }),
+    );
+    const ctx = c.get("ctx");
+    const owner = input.as ?? me.id;
+    if (owner !== me.id && !(await accounts.canManage(ctx, me.id, owner))) throw new AppError("forbidden");
+    await media.complete(ctx, owner, input.key, input.kind, input.target ?? null);
     return c.body(null, 204);
+  })
+  // A chat or library video is sent once transcoded; the composer polls this.
+  .get("/uploads/status", async (c) => {
+    const me = viewerOf(c);
+    const ctx = c.get("ctx");
+    const owner = c.req.query("as") ?? me.id;
+    if (owner !== me.id && !(await accounts.canManage(ctx, me.id, owner))) throw new AppError("forbidden");
+    return c.json({ status: await media.uploadStatus(ctx, owner, c.req.query("key") ?? "") });
+  })
+  .get("/messaging-privacy", async (c) => {
+    const me = viewerOf(c);
+    const accountId = c.req.query("account") ?? me.id;
+    if (accountId !== me.id && !(await accounts.canConfigure(c.get("ctx"), me.id, accountId))) throw new AppError("forbidden");
+    return c.json(await chat.privacy(c.get("ctx"), accountId) satisfies MessagingPrivacy);
+  })
+  // Who can message me and online status; the UserHub keeps a copy of the online setting for presence reads.
+  .put("/messaging-privacy", async (c) => {
+    const me = viewerOf(c);
+    const accountId = c.req.query("account") ?? me.id;
+    const next = await chat.setPrivacy(c.get("ctx"), me.id, accountId, await body(c, MessagingPrivacyPatch));
+    await c.env.USER_HUB.getByName(accountId).setShowOnline(next.showOnline);
+    return c.json(next satisfies MessagingPrivacy);
   })
   .get("/characters", async (c) => c.json({ items: await characters.studio(c.get("ctx"), viewerOf(c).id) }))
   .get("/agency/members", async (c) => c.json({ items: await characters.members(c.get("ctx"), viewerOf(c).id) }))

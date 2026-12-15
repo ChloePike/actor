@@ -7,3 +7,4 @@ export * from "./account.ts";
 export * from "./commerce.ts";
 export * from "./studio.ts";
 export * from "./admin.ts";
+export * from "./chat.ts";

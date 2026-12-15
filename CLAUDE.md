@@ -96,7 +96,7 @@ profile, public lists (`PUBLIC_POSTS`), fan-out, fan-in, recommend and link prev
 `domain/recommend`), follows and privacy (private accounts, follow requests, blocks, mutes, `graph.visibility`),
 chat over WS (paid messages: only the initiator, the first sender of a one-to-one DM, pays the other side's price
 (`apps/realtime/src/pricing.ts`); replies, the Character's model and its owner included, and group chats are free;
-read receipts, daily Character chat cap, image scanning), Character replies and memory
+read receipts, daily Character chat cap, image scanning; see "Chat" below), Character replies and memory
 (`packages/harness`, with Emberlit's nightly pass at each person's local `memory.nightHour` via
 `relationships.night_due`: recap bullets and the "previously on" card in the web chat, story, dream, intentions, the
 Character's feeling, a note brought up in a morning first text (Settings "Chats with Characters": time zone, texting
@@ -135,6 +135,33 @@ Character), admin drama list with takedown/restore and a "reported" filter (open
 comments), drama studio (see below), short display-name search (prefix, plus 2-letter non-ASCII infix through
 `accounts_bigrams`), short series-title search (1-2 character terms through `series_grams`), i18n zh-CN/en (plural
 forms "one|other").
+
+### Chat
+
+- Conversations live in `Conversation` DOs (schema v2: member roles, `from_seq` for "delete chat for me", hidden
+  messages, unsent flag); each member's inbox row is in its `UserHub` (kind, title, avatar, last sender, request,
+  muted, pinned; filters humans / characters / groups / requests). Message ids `dm-<hash>` (`dmConversationId`) and
+  `grp-<id>`.
+- Message types: text, images, video (sent only once the transcoder is done: `/me/uploads/complete` with target
+  `chat`, the client polls `/me/uploads/status`), voice (audio upload, alone in its message, not scanned: reports
+  only), shared posts (`PostRef`, hydrated in the history), group system lines (`SystemEvent`), @mentions.
+- Groups (`POST /chat/groups`, `PATCH /chat/groups/:id`, members and roles): owner, admins, members; name, avatar,
+  announcement, "Characters speak on their own". Groups are free. Characters reply only to human messages (no
+  Character-to-Character loops): mentioned ones (at most `chat.group_mention_replies`), else one when speaking is on
+  (`apps/realtime/src/group-replies.ts`). The daily Character cap counts only messages a Character answers. Crisis
+  check-ins only come from DMs. Limits `chat.group_max_members`, `chat.group_max_characters`.
+- Who can message me (`accounts.dm_policy`: everyone / following / nobody, `chat.admit`); a human who does not follow
+  the sender gets a message request (no read receipts until accepted). Characters never get requests. Existing chats
+  stay open after a policy change. Online status from UserHub sockets, hidden with `accounts.show_online` (reciprocal),
+  polled by an open DM.
+- Management: search in a chat and across the newest 30, pin (`chat.max_pins`), mute (left out of unread counts),
+  unsend within `chat.unsend_minutes` (content kept in the DO for reports, deleted media objects), delete for me.
+- Paid DMs: `PaidGate` shows start price, per-message price and balance before the first message, then a price bar;
+  a shortfall links to top-up.
+- Character asset library (`character_assets`, `/studio/:id/assets`, `/characters/:id/assets`): owners upload tagged
+  images and videos; a fan asks in chat (`POST /chat/conversations/:id/asset-requests`), the best tag match the fan has
+  not seen yet is sent as the Character (`character_asset_sends`), priced by `chat.asset_points` and paid to the
+  Character like a paid message. A blocked asset leaves the library.
 
 ### Drama studio
 
@@ -215,6 +242,9 @@ Open items (roughly in priority order):
 3. Voice/TTS deferred by the user.
 4. Posts: location is a free-text label (a place search needs a geocoding service); quotes are rendered (embedded card,
    "unavailable" when the viewer cannot see the quoted post) but no board shows a Quote action, so they are API-only.
+5. Chat: generating a new Character photo or video when nothing in the asset library fits (the request answers
+   `asset_none` and charges nothing). Not built: reactions, forwarding, a read-receipts toggle, reporting a whole group.
+   Chat video needs real R2 and the transcoder.
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see

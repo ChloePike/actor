@@ -1,6 +1,7 @@
 import * as v from "valibot";
 import { TimeZone, Username, type AccountSummary, type Verified } from "./common.ts";
 import type { TierEntitlements } from "./commerce.ts";
+import type { ChatSystemEvent, ConversationKind } from "./chat.ts";
 import type { PostView } from "./content.ts";
 import type { CharacterStyle } from "./studio.ts";
 import type { DramaPriceBounds } from "./drama.ts";
@@ -144,12 +145,24 @@ export const NotificationPrefsPatch = v.partial(
 
 export interface ConversationSummary {
   conversationId: string;
+  kind: ConversationKind;
   lastSeq: number;
   lastReadSeq: number;
+  /** The newest text, or a token for other content: [image] [video] [voice] [post] [media] [unsent] [system] */
   preview: string;
   updatedAt: number;
+  /** The other member of a DM */
   peer: AccountSummary | null;
+  /** Group name and avatar */
+  title: string;
+  avatar: string | null;
+  /** Who wrote the newest message (groups) */
+  lastSender: AccountSummary | null;
   unread: boolean;
+  muted: boolean;
+  pinned: boolean;
+  /** A message request: someone the account does not follow wrote first and it was not accepted yet */
+  request: boolean;
 }
 
 /** A Story a chat message replies to, frozen on the message */
@@ -160,9 +173,15 @@ export interface ChatMessageView {
   id: string;
   senderId: string;
   text: string;
-  media: Array<{ key: string; kind: number; width: number; height: number; url: string }>;
+  /** kind: MediaKind of the realtime protocol; a video's url is its HLS playlist, posterUrl its first frame */
+  media: Array<{ key: string; kind: number; width: number; height: number; durationMs: number; url: string; posterUrl: string | null }>;
   mediaRemoved: boolean;
   story: ChatStoryRef | null;
+  /** A shared post; view is null when the reader cannot see it (removed, private, blocked) */
+  post: { id: string; view: PostView | null } | null;
+  mentionIds: string[];
+  system: ChatSystemEvent | null;
+  unsent: boolean;
   charged: number;
   createdAt: number;
 }

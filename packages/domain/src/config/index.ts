@@ -72,6 +72,17 @@ export const CONFIG_DEFAULTS = {
     indiscriminate_weapons: 0.8,
     hate: 0.8,
   } as Record<string, number>,
+  /** How long after sending a chat message can be unsent */
+  "chat.unsend_minutes": 1440,
+  /** Chats an account can pin to the top of its inbox */
+  "chat.max_pins": 5,
+  /** Group size, and how many of the members may be Characters (each one may answer, so this bounds model cost) */
+  "chat.group_max_members": 50,
+  "chat.group_max_characters": 5,
+  /** Characters that answer one message in a group when several are @-mentioned */
+  "chat.group_mention_replies": 3,
+  /** Points per asset a Character sends on request (photo, video); paid to the Character like a paid message. 0 = free */
+  "chat.asset_points": { image: 3, video: 60 },
   /** Upper bound on the probability of a Character commenting proactively (0-1) */
   "character.proactive_comment_rate": 0.15,
   /** Model routing per purpose, the OpenAI-compatible endpoint and timeouts (packages/model/README.md) */

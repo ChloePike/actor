@@ -83,11 +83,11 @@ describe("media moderation", () => {
     upload("u/bob/theirs.jpg", "image", "bob");
     await markMediaClean(ctx(), "u/alice/clean.jpg");
     const ref = media.messageRef("dm-1", "m1");
-    await media.claimForMessage(ctx(), "alice", ref, ["u/alice/chat.jpg", "u/alice/clean.jpg"]);
+    await media.claimForMessage(ctx(), "alice", ref, [{ key: "u/alice/chat.jpg", kind: "image" }, { key: "u/alice/clean.jpg", kind: "image" }]);
     expect(env.jobs).toEqual([{ type: "moderation.scan", subject: "media", id: "u/alice/chat.jpg" }]);
     // Someone else's upload, or one already sent, is refused and nothing stays claimed.
-    await expect(media.claimForMessage(ctx(), "alice", media.messageRef("dm-1", "m2"), ["u/alice/chat.jpg"])).rejects.toMatchObject({ code: "media_in_use" });
-    await expect(media.claimForMessage(ctx(), "alice", media.messageRef("dm-1", "m3"), ["u/bob/theirs.jpg"])).rejects.toMatchObject({ code: "media_in_use" });
+    await expect(media.claimForMessage(ctx(), "alice", media.messageRef("dm-1", "m2"), [{ key: "u/alice/chat.jpg", kind: "image" }])).rejects.toMatchObject({ code: "media_in_use" });
+    await expect(media.claimForMessage(ctx(), "alice", media.messageRef("dm-1", "m3"), [{ key: "u/bob/theirs.jpg", kind: "image" }])).rejects.toMatchObject({ code: "media_in_use" });
     expect(env.content.prepare("SELECT key FROM media WHERE ref IS NOT NULL ORDER BY key").all()).toEqual([{ key: "u/alice/chat.jpg" }, { key: "u/alice/clean.jpg" }]);
 
     env.jobs.length = 0;
@@ -99,7 +99,7 @@ describe("media moderation", () => {
     ]);
     // Blocked uploads cannot be sent again
     await media.releaseMessage(ctx(), ref);
-    await expect(media.claimForMessage(ctx(), "alice", ref, ["u/alice/chat.jpg"])).rejects.toMatchObject({ code: "media_in_use" });
+    await expect(media.claimForMessage(ctx(), "alice", ref, [{ key: "u/alice/chat.jpg", kind: "image" }])).rejects.toMatchObject({ code: "media_in_use" });
   });
 
   it("removes Stories that reused a blocked upload from the library", async () => {

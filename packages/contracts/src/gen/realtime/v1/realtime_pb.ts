@@ -13,7 +13,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file realtime/v1/realtime.proto.
  */
 export const file_realtime_v1_realtime: GenFile = /*@__PURE__*/
-  fileDesc("ChpyZWFsdGltZS92MS9yZWFsdGltZS5wcm90bxILcmVhbHRpbWUudjEizwIKC0NsaWVudEZyYW1lEgsKA3NlcRgBIAEoDRIhCgRwaW5nGAIgASgLMhEucmVhbHRpbWUudjEuUGluZ0gAEisKCXN1YnNjcmliZRgDIAEoCzIWLnJlYWx0aW1lLnYxLlN1YnNjcmliZUgAEi8KC3Vuc3Vic2NyaWJlGAQgASgLMhgucmVhbHRpbWUudjEuVW5zdWJzY3JpYmVIABIwCgxzZW5kX21lc3NhZ2UYBSABKAsyGC5yZWFsdGltZS52MS5TZW5kTWVzc2FnZUgAEioKCW1hcmtfcmVhZBgGIAEoCzIVLnJlYWx0aW1lLnYxLk1hcmtSZWFkSAASJQoGdHlwaW5nGAcgASgLMhMucmVhbHRpbWUudjEuVHlwaW5nSAASJQoGcmVzdW1lGAggASgLMhMucmVhbHRpbWUudjEuUmVzdW1lSABCBgoEYm9keSLLBAoLU2VydmVyRnJhbWUSCwoDYWNrGAEgASgNEiEKBHBvbmcYAiABKAsyES5yZWFsdGltZS52MS5Qb25nSAASIwoFZXJyb3IYAyABKAsyEi5yZWFsdGltZS52MS5FcnJvckgAEiMKBWhlbGxvGAQgASgLMhIucmVhbHRpbWUudjEuSGVsbG9IABIwCgxjaGF0X21lc3NhZ2UYBSABKAsyGC5yZWFsdGltZS52MS5DaGF0TWVzc2FnZUgAEjAKDHJlYWRfcmVjZWlwdBgGIAEoCzIYLnJlYWx0aW1lLnYxLlJlYWRSZWNlaXB0SAASKgoGdHlwaW5nGAcgASgLMhgucmVhbHRpbWUudjEuVHlwaW5nRXZlbnRIABIxCgxub3RpZmljYXRpb24YCCABKAsyGS5yZWFsdGltZS52MS5Ob3RpZmljYXRpb25IABItCgdjb3VudGVyGAkgASgLMhoucmVhbHRpbWUudjEuQ291bnRlclVwZGF0ZUgAEiwKBnVucmVhZBgKIAEoCzIaLnJlYWx0aW1lLnYxLlVucmVhZFN1bW1hcnlIABIqCglmZWVkX2hpbnQYCyABKAsyFS5yZWFsdGltZS52MS5GZWVkSGludEgAEjQKDmNvbmZpZ19jaGFuZ2VkGAwgASgLMhoucmVhbHRpbWUudjEuQ29uZmlnQ2hhbmdlZEgAEjgKEG1lc3NhZ2VfYWNjZXB0ZWQYDSABKAsyHC5yZWFsdGltZS52MS5NZXNzYWdlQWNjZXB0ZWRIAEIGCgRib2R5Ih4KBFBpbmcSFgoOY2xpZW50X3RpbWVfbXMYASABKAQiNgoEUG9uZxIWCg5jbGllbnRfdGltZV9tcxgBIAEoBBIWCg5zZXJ2ZXJfdGltZV9tcxgCIAEoBCI+CgVFcnJvchIkCgRjb2RlGAEgASgOMhYucmVhbHRpbWUudjEuRXJyb3JDb2RlEg8KB21lc3NhZ2UYAiABKAkidgoFSGVsbG8SEgoKYWNjb3VudF9pZBgBIAEoCRIWCg5zZXJ2ZXJfdGltZV9tcxgCIAEoBBIVCg1oZWFydGJlYXRfc2VjGAMgASgNEioKBnVucmVhZBgEIAEoCzIaLnJlYWx0aW1lLnYxLlVucmVhZFN1bW1hcnkiRQoJU3Vic2NyaWJlEiEKBXRvcGljGAEgASgLMhIucmVhbHRpbWUudjEuVG9waWMSFQoNYXNfYWNjb3VudF9pZBgCIAEoCSJHCgtVbnN1YnNjcmliZRIhCgV0b3BpYxgBIAEoCzISLnJlYWx0aW1lLnYxLlRvcGljEhUKDWFzX2FjY291bnRfaWQYAiABKAkiPQoFVG9waWMSGQoPY29udmVyc2F0aW9uX2lkGAEgASgJSAASEQoHcG9zdF9pZBgCIAEoCUgAQgYKBGtpbmQiLgoGUmVzdW1lEiQKB2N1cnNvcnMYASADKAsyEy5yZWFsdGltZS52MS5DdXJzb3IiMwoGQ3Vyc29yEhcKD2NvbnZlcnNhdGlvbl9pZBgBIAEoCRIQCghsYXN0X3NlcRgCIAEoBCJnCgtTZW5kTWVzc2FnZRIXCg9jb252ZXJzYXRpb25faWQYASABKAkSEQoJY2xpZW50X2lkGAIgASgJEiwKB2NvbnRlbnQYAyABKAsyGy5yZWFsdGltZS52MS5NZXNzYWdlQ29udGVudCKwAQoOTWVzc2FnZUNvbnRlbnQSDAoEdGV4dBgBIAEoCRIkCgVtZWRpYRgCIAMoCzIVLnJlYWx0aW1lLnYxLk1lZGlhUmVmEhgKEG1heF9wcmljZV9wb2ludHMYAyABKA0SEwoLcmVwbHlfdG9faWQYBCABKAkSJAoFc3RvcnkYBSABKAsyFS5yZWFsdGltZS52MS5TdG9yeVJlZhIVCg1tZWRpYV9yZW1vdmVkGAYgASgIIlIKCFN0b3J5UmVmEhAKCHN0b3J5X2lkGAEgASgJEhEKCWF1dGhvcl9pZBgCIAEoCRITCgtwcmV2aWV3X3VybBgDIAEoCRIMCgRuc2Z3GAQgASgIIpQBCghNZWRpYVJlZhILCgNrZXkYASABKAkSJAoEa2luZBgCIAEoDjIWLnJlYWx0aW1lLnYxLk1lZGlhS2luZBINCgV3aWR0aBgDIAEoDRIOCgZoZWlnaHQYBCABKA0SEwoLZHVyYXRpb25fbXMYBSABKA0SDAoEbnNmdxgGIAEoCBITCgtwbGFjZWhvbGRlchgHIAEoCSKNAQoPTWVzc2FnZUFjY2VwdGVkEhcKD2NvbnZlcnNhdGlvbl9pZBgBIAEoCRIRCgljbGllbnRfaWQYAiABKAkSEgoKbWVzc2FnZV9pZBgDIAEoCRILCgNzZXEYBCABKAQSFQoNY3JlYXRlZF9hdF9tcxgFIAEoBBIWCg5jaGFyZ2VkX3BvaW50cxgGIAEoDSKyAQoLQ2hhdE1lc3NhZ2USFwoPY29udmVyc2F0aW9uX2lkGAEgASgJEhIKCm1lc3NhZ2VfaWQYAiABKAkSCwoDc2VxGAMgASgEEhEKCXNlbmRlcl9pZBgEIAEoCRIsCgdjb250ZW50GAUgASgLMhsucmVhbHRpbWUudjEuTWVzc2FnZUNvbnRlbnQSFQoNY3JlYXRlZF9hdF9tcxgGIAEoBBIRCgljbGllbnRfaWQYByABKAkiTQoITWFya1JlYWQSFwoPY29udmVyc2F0aW9uX2lkGAEgASgJEhEKCXVwX3RvX3NlcRgCIAEoBBIVCg1hc19hY2NvdW50X2lkGAMgASgJIkwKC1JlYWRSZWNlaXB0EhcKD2NvbnZlcnNhdGlvbl9pZBgBIAEoCRIRCglyZWFkZXJfaWQYAiABKAkSEQoJdXBfdG9fc2VxGAMgASgEIjgKBlR5cGluZxIXCg9jb252ZXJzYXRpb25faWQYASABKAkSFQoNYXNfYWNjb3VudF9pZBgCIAEoCSI6CgtUeXBpbmdFdmVudBIXCg9jb252ZXJzYXRpb25faWQYASABKAkSEgoKYWNjb3VudF9pZBgCIAEoCSKTAQoMTm90aWZpY2F0aW9uEgoKAmlkGAEgASgJEisKBGtpbmQYAiABKA4yHS5yZWFsdGltZS52MS5Ob3RpZmljYXRpb25LaW5kEhAKCGFjdG9yX2lkGAMgASgJEhIKCnN1YmplY3RfaWQYBCABKAkSFQoNY3JlYXRlZF9hdF9tcxgFIAEoBBINCgVjb3VudBgGIAEoDSJgCg1Db3VudGVyVXBkYXRlEg8KB3Bvc3RfaWQYASABKAkSDQoFbGlrZXMYAiABKAQSDwoHcmVwbGllcxgDIAEoBBIPCgdyZXBvc3RzGAQgASgEEg0KBXZpZXdzGAUgASgEIjgKDVVucmVhZFN1bW1hcnkSEAoIbWVzc2FnZXMYASABKA0SFQoNbm90aWZpY2F0aW9ucxgCIAEoDSIdCghGZWVkSGludBIRCgluZXdfaXRlbXMYASABKA0iIAoNQ29uZmlnQ2hhbmdlZBIPCgd2ZXJzaW9uGAEgASgEKoQCCglFcnJvckNvZGUSGgoWRVJST1JfQ09ERV9VTlNQRUNJRklFRBAAEhsKF0VSUk9SX0NPREVfVU5BVVRIT1JJWkVEEAESGAoURVJST1JfQ09ERV9GT1JCSURERU4QAhIbChdFUlJPUl9DT0RFX1JBVEVfTElNSVRFRBADEhgKFEVSUk9SX0NPREVfQkFEX0ZSQU1FEAQSHwobRVJST1JfQ09ERV9QQVlNRU5UX1JFUVVJUkVEEAUSGAoURVJST1JfQ09ERV9OT1RfRk9VTkQQBhIXChNFUlJPUl9DT0RFX0lOVEVSTkFMEAcSGQoVRVJST1JfQ09ERV9DSEFUX0xJTUlUEAgqaQoJTWVkaWFLaW5kEhoKFk1FRElBX0tJTkRfVU5TUEVDSUZJRUQQABIUChBNRURJQV9LSU5EX0lNQUdFEAESFAoQTUVESUFfS0lORF9WSURFTxACEhQKEE1FRElBX0tJTkRfQVVESU8QAyqhAgoQTm90aWZpY2F0aW9uS2luZBIhCh1OT1RJRklDQVRJT05fS0lORF9VTlNQRUNJRklFRBAAEhoKFk5PVElGSUNBVElPTl9LSU5EX0xJS0UQARIbChdOT1RJRklDQVRJT05fS0lORF9SRVBMWRACEhwKGE5PVElGSUNBVElPTl9LSU5EX1JFUE9TVBADEhwKGE5PVElGSUNBVElPTl9LSU5EX0ZPTExPVxAEEh0KGU5PVElGSUNBVElPTl9LSU5EX01FTlRJT04QBRIZChVOT1RJRklDQVRJT05fS0lORF9USVAQBhIdChlOT1RJRklDQVRJT05fS0lORF9FUElTT0RFEAcSHAoYTk9USUZJQ0FUSU9OX0tJTkRfU1lTVEVNEAhiBnByb3RvMw");
+  fileDesc("ChpyZWFsdGltZS92MS9yZWFsdGltZS5wcm90bxILcmVhbHRpbWUudjEizwIKC0NsaWVudEZyYW1lEgsKA3NlcRgBIAEoDRIhCgRwaW5nGAIgASgLMhEucmVhbHRpbWUudjEuUGluZ0gAEisKCXN1YnNjcmliZRgDIAEoCzIWLnJlYWx0aW1lLnYxLlN1YnNjcmliZUgAEi8KC3Vuc3Vic2NyaWJlGAQgASgLMhgucmVhbHRpbWUudjEuVW5zdWJzY3JpYmVIABIwCgxzZW5kX21lc3NhZ2UYBSABKAsyGC5yZWFsdGltZS52MS5TZW5kTWVzc2FnZUgAEioKCW1hcmtfcmVhZBgGIAEoCzIVLnJlYWx0aW1lLnYxLk1hcmtSZWFkSAASJQoGdHlwaW5nGAcgASgLMhMucmVhbHRpbWUudjEuVHlwaW5nSAASJQoGcmVzdW1lGAggASgLMhMucmVhbHRpbWUudjEuUmVzdW1lSABCBgoEYm9keSLDBQoLU2VydmVyRnJhbWUSCwoDYWNrGAEgASgNEiEKBHBvbmcYAiABKAsyES5yZWFsdGltZS52MS5Qb25nSAASIwoFZXJyb3IYAyABKAsyEi5yZWFsdGltZS52MS5FcnJvckgAEiMKBWhlbGxvGAQgASgLMhIucmVhbHRpbWUudjEuSGVsbG9IABIwCgxjaGF0X21lc3NhZ2UYBSABKAsyGC5yZWFsdGltZS52MS5DaGF0TWVzc2FnZUgAEjAKDHJlYWRfcmVjZWlwdBgGIAEoCzIYLnJlYWx0aW1lLnYxLlJlYWRSZWNlaXB0SAASKgoGdHlwaW5nGAcgASgLMhgucmVhbHRpbWUudjEuVHlwaW5nRXZlbnRIABIxCgxub3RpZmljYXRpb24YCCABKAsyGS5yZWFsdGltZS52MS5Ob3RpZmljYXRpb25IABItCgdjb3VudGVyGAkgASgLMhoucmVhbHRpbWUudjEuQ291bnRlclVwZGF0ZUgAEiwKBnVucmVhZBgKIAEoCzIaLnJlYWx0aW1lLnYxLlVucmVhZFN1bW1hcnlIABIqCglmZWVkX2hpbnQYCyABKAsyFS5yZWFsdGltZS52MS5GZWVkSGludEgAEjQKDmNvbmZpZ19jaGFuZ2VkGAwgASgLMhoucmVhbHRpbWUudjEuQ29uZmlnQ2hhbmdlZEgAEjgKEG1lc3NhZ2VfYWNjZXB0ZWQYDSABKAsyHC5yZWFsdGltZS52MS5NZXNzYWdlQWNjZXB0ZWRIABI0Cg5tZXNzYWdlX3Vuc2VudBgOIAEoCzIaLnJlYWx0aW1lLnYxLk1lc3NhZ2VVbnNlbnRIABJAChRjb252ZXJzYXRpb25fY2hhbmdlZBgPIAEoCzIgLnJlYWx0aW1lLnYxLkNvbnZlcnNhdGlvbkNoYW5nZWRIAEIGCgRib2R5Ih4KBFBpbmcSFgoOY2xpZW50X3RpbWVfbXMYASABKAQiNgoEUG9uZxIWCg5jbGllbnRfdGltZV9tcxgBIAEoBBIWCg5zZXJ2ZXJfdGltZV9tcxgCIAEoBCI+CgVFcnJvchIkCgRjb2RlGAEgASgOMhYucmVhbHRpbWUudjEuRXJyb3JDb2RlEg8KB21lc3NhZ2UYAiABKAkidgoFSGVsbG8SEgoKYWNjb3VudF9pZBgBIAEoCRIWCg5zZXJ2ZXJfdGltZV9tcxgCIAEoBBIVCg1oZWFydGJlYXRfc2VjGAMgASgNEioKBnVucmVhZBgEIAEoCzIaLnJlYWx0aW1lLnYxLlVucmVhZFN1bW1hcnkiRQoJU3Vic2NyaWJlEiEKBXRvcGljGAEgASgLMhIucmVhbHRpbWUudjEuVG9waWMSFQoNYXNfYWNjb3VudF9pZBgCIAEoCSJHCgtVbnN1YnNjcmliZRIhCgV0b3BpYxgBIAEoCzISLnJlYWx0aW1lLnYxLlRvcGljEhUKDWFzX2FjY291bnRfaWQYAiABKAkiPQoFVG9waWMSGQoPY29udmVyc2F0aW9uX2lkGAEgASgJSAASEQoHcG9zdF9pZBgCIAEoCUgAQgYKBGtpbmQiLgoGUmVzdW1lEiQKB2N1cnNvcnMYASADKAsyEy5yZWFsdGltZS52MS5DdXJzb3IiMwoGQ3Vyc29yEhcKD2NvbnZlcnNhdGlvbl9pZBgBIAEoCRIQCghsYXN0X3NlcRgCIAEoBCJnCgtTZW5kTWVzc2FnZRIXCg9jb252ZXJzYXRpb25faWQYASABKAkSEQoJY2xpZW50X2lkGAIgASgJEiwKB2NvbnRlbnQYAyABKAsyGy5yZWFsdGltZS52MS5NZXNzYWdlQ29udGVudCKjAgoOTWVzc2FnZUNvbnRlbnQSDAoEdGV4dBgBIAEoCRIkCgVtZWRpYRgCIAMoCzIVLnJlYWx0aW1lLnYxLk1lZGlhUmVmEhgKEG1heF9wcmljZV9wb2ludHMYAyABKA0SEwoLcmVwbHlfdG9faWQYBCABKAkSJAoFc3RvcnkYBSABKAsyFS5yZWFsdGltZS52MS5TdG9yeVJlZhIVCg1tZWRpYV9yZW1vdmVkGAYgASgIEiIKBHBvc3QYByABKAsyFC5yZWFsdGltZS52MS5Qb3N0UmVmEhMKC21lbnRpb25faWRzGAggAygJEigKBnN5c3RlbRgJIAEoCzIYLnJlYWx0aW1lLnYxLlN5c3RlbUV2ZW50Eg4KBnVuc2VudBgKIAEoCCIaCgdQb3N0UmVmEg8KB3Bvc3RfaWQYASABKAkiTwoLU3lzdGVtRXZlbnQSDAoEa2luZBgBIAEoCRIQCghhY3Rvcl9pZBgCIAEoCRISCgp0YXJnZXRfaWRzGAMgAygJEgwKBHRleHQYBCABKAkiUgoIU3RvcnlSZWYSEAoIc3RvcnlfaWQYASABKAkSEQoJYXV0aG9yX2lkGAIgASgJEhMKC3ByZXZpZXdfdXJsGAMgASgJEgwKBG5zZncYBCABKAgilAEKCE1lZGlhUmVmEgsKA2tleRgBIAEoCRIkCgRraW5kGAIgASgOMhYucmVhbHRpbWUudjEuTWVkaWFLaW5kEg0KBXdpZHRoGAMgASgNEg4KBmhlaWdodBgEIAEoDRITCgtkdXJhdGlvbl9tcxgFIAEoDRIMCgRuc2Z3GAYgASgIEhMKC3BsYWNlaG9sZGVyGAcgASgJIo0BCg9NZXNzYWdlQWNjZXB0ZWQSFwoPY29udmVyc2F0aW9uX2lkGAEgASgJEhEKCWNsaWVudF9pZBgCIAEoCRISCgptZXNzYWdlX2lkGAMgASgJEgsKA3NlcRgEIAEoBBIVCg1jcmVhdGVkX2F0X21zGAUgASgEEhYKDmNoYXJnZWRfcG9pbnRzGAYgASgNIjwKDU1lc3NhZ2VVbnNlbnQSFwoPY29udmVyc2F0aW9uX2lkGAEgASgJEhIKCm1lc3NhZ2VfaWQYAiABKAkiLgoTQ29udmVyc2F0aW9uQ2hhbmdlZBIXCg9jb252ZXJzYXRpb25faWQYASABKAkisgEKC0NoYXRNZXNzYWdlEhcKD2NvbnZlcnNhdGlvbl9pZBgBIAEoCRISCgptZXNzYWdlX2lkGAIgASgJEgsKA3NlcRgDIAEoBBIRCglzZW5kZXJfaWQYBCABKAkSLAoHY29udGVudBgFIAEoCzIbLnJlYWx0aW1lLnYxLk1lc3NhZ2VDb250ZW50EhUKDWNyZWF0ZWRfYXRfbXMYBiABKAQSEQoJY2xpZW50X2lkGAcgASgJIk0KCE1hcmtSZWFkEhcKD2NvbnZlcnNhdGlvbl9pZBgBIAEoCRIRCgl1cF90b19zZXEYAiABKAQSFQoNYXNfYWNjb3VudF9pZBgDIAEoCSJMCgtSZWFkUmVjZWlwdBIXCg9jb252ZXJzYXRpb25faWQYASABKAkSEQoJcmVhZGVyX2lkGAIgASgJEhEKCXVwX3RvX3NlcRgDIAEoBCI4CgZUeXBpbmcSFwoPY29udmVyc2F0aW9uX2lkGAEgASgJEhUKDWFzX2FjY291bnRfaWQYAiABKAkiOgoLVHlwaW5nRXZlbnQSFwoPY29udmVyc2F0aW9uX2lkGAEgASgJEhIKCmFjY291bnRfaWQYAiABKAkikwEKDE5vdGlmaWNhdGlvbhIKCgJpZBgBIAEoCRIrCgRraW5kGAIgASgOMh0ucmVhbHRpbWUudjEuTm90aWZpY2F0aW9uS2luZBIQCghhY3Rvcl9pZBgDIAEoCRISCgpzdWJqZWN0X2lkGAQgASgJEhUKDWNyZWF0ZWRfYXRfbXMYBSABKAQSDQoFY291bnQYBiABKA0iYAoNQ291bnRlclVwZGF0ZRIPCgdwb3N0X2lkGAEgASgJEg0KBWxpa2VzGAIgASgEEg8KB3JlcGxpZXMYAyABKAQSDwoHcmVwb3N0cxgEIAEoBBINCgV2aWV3cxgFIAEoBCI4Cg1VbnJlYWRTdW1tYXJ5EhAKCG1lc3NhZ2VzGAEgASgNEhUKDW5vdGlmaWNhdGlvbnMYAiABKA0iHQoIRmVlZEhpbnQSEQoJbmV3X2l0ZW1zGAEgASgNIiAKDUNvbmZpZ0NoYW5nZWQSDwoHdmVyc2lvbhgBIAEoBCqEAgoJRXJyb3JDb2RlEhoKFkVSUk9SX0NPREVfVU5TUEVDSUZJRUQQABIbChdFUlJPUl9DT0RFX1VOQVVUSE9SSVpFRBABEhgKFEVSUk9SX0NPREVfRk9SQklEREVOEAISGwoXRVJST1JfQ09ERV9SQVRFX0xJTUlURUQQAxIYChRFUlJPUl9DT0RFX0JBRF9GUkFNRRAEEh8KG0VSUk9SX0NPREVfUEFZTUVOVF9SRVFVSVJFRBAFEhgKFEVSUk9SX0NPREVfTk9UX0ZPVU5EEAYSFwoTRVJST1JfQ09ERV9JTlRFUk5BTBAHEhkKFUVSUk9SX0NPREVfQ0hBVF9MSU1JVBAIKmkKCU1lZGlhS2luZBIaChZNRURJQV9LSU5EX1VOU1BFQ0lGSUVEEAASFAoQTUVESUFfS0lORF9JTUFHRRABEhQKEE1FRElBX0tJTkRfVklERU8QAhIUChBNRURJQV9LSU5EX0FVRElPEAMqoQIKEE5vdGlmaWNhdGlvbktpbmQSIQodTk9USUZJQ0FUSU9OX0tJTkRfVU5TUEVDSUZJRUQQABIaChZOT1RJRklDQVRJT05fS0lORF9MSUtFEAESGwoXTk9USUZJQ0FUSU9OX0tJTkRfUkVQTFkQAhIcChhOT1RJRklDQVRJT05fS0lORF9SRVBPU1QQAxIcChhOT1RJRklDQVRJT05fS0lORF9GT0xMT1cQBBIdChlOT1RJRklDQVRJT05fS0lORF9NRU5USU9OEAUSGQoVTk9USUZJQ0FUSU9OX0tJTkRfVElQEAYSHQoZTk9USUZJQ0FUSU9OX0tJTkRfRVBJU09ERRAHEhwKGE5PVElGSUNBVElPTl9LSU5EX1NZU1RFTRAIYgZwcm90bzM");
 
 /**
  * Client -> server
@@ -171,6 +171,18 @@ export type ServerFrame = Message<"realtime.v1.ServerFrame"> & {
      */
     value: MessageAccepted;
     case: "messageAccepted";
+  } | {
+    /**
+     * @generated from field: realtime.v1.MessageUnsent message_unsent = 14;
+     */
+    value: MessageUnsent;
+    case: "messageUnsent";
+  } | {
+    /**
+     * @generated from field: realtime.v1.ConversationChanged conversation_changed = 15;
+     */
+    value: ConversationChanged;
+    case: "conversationChanged";
   } | { case: undefined; value?: undefined };
 };
 
@@ -464,6 +476,34 @@ export type MessageContent = Message<"realtime.v1.MessageContent"> & {
    * @generated from field: bool media_removed = 6;
    */
   mediaRemoved: boolean;
+
+  /**
+   * A post shared into the chat; the API adds the card for each reader (who may not see the post)
+   *
+   * @generated from field: realtime.v1.PostRef post = 7;
+   */
+  post?: PostRef | undefined;
+
+  /**
+   * Members @-mentioned in a group; in a group whose Characters only speak when mentioned, these are who answer
+   *
+   * @generated from field: repeated string mention_ids = 8;
+   */
+  mentionIds: string[];
+
+  /**
+   * Set by the server for group events (created, members added or removed, renamed...); ignored when a client sends it
+   *
+   * @generated from field: realtime.v1.SystemEvent system = 9;
+   */
+  system?: SystemEvent | undefined;
+
+  /**
+   * Set when the sender unsent the message; the rest of the content is gone
+   *
+   * @generated from field: bool unsent = 10;
+   */
+  unsent: boolean;
 };
 
 /**
@@ -472,6 +512,59 @@ export type MessageContent = Message<"realtime.v1.MessageContent"> & {
  */
 export const MessageContentSchema: GenMessage<MessageContent> = /*@__PURE__*/
   messageDesc(file_realtime_v1_realtime, 12);
+
+/**
+ * @generated from message realtime.v1.PostRef
+ */
+export type PostRef = Message<"realtime.v1.PostRef"> & {
+  /**
+   * @generated from field: string post_id = 1;
+   */
+  postId: string;
+};
+
+/**
+ * Describes the message realtime.v1.PostRef.
+ * Use `create(PostRefSchema)` to create a new message.
+ */
+export const PostRefSchema: GenMessage<PostRef> = /*@__PURE__*/
+  messageDesc(file_realtime_v1_realtime, 13);
+
+/**
+ * kind: created | added | removed | left | renamed | avatar | announcement | speak_on | speak_off | admin | member
+ *
+ * @generated from message realtime.v1.SystemEvent
+ */
+export type SystemEvent = Message<"realtime.v1.SystemEvent"> & {
+  /**
+   * @generated from field: string kind = 1;
+   */
+  kind: string;
+
+  /**
+   * @generated from field: string actor_id = 2;
+   */
+  actorId: string;
+
+  /**
+   * @generated from field: repeated string target_ids = 3;
+   */
+  targetIds: string[];
+
+  /**
+   * The new name or announcement
+   *
+   * @generated from field: string text = 4;
+   */
+  text: string;
+};
+
+/**
+ * Describes the message realtime.v1.SystemEvent.
+ * Use `create(SystemEventSchema)` to create a new message.
+ */
+export const SystemEventSchema: GenMessage<SystemEvent> = /*@__PURE__*/
+  messageDesc(file_realtime_v1_realtime, 14);
 
 /**
  * The Story a message replies to. preview is a still image URL; it stops loading once the Story is gone.
@@ -505,7 +598,7 @@ export type StoryRef = Message<"realtime.v1.StoryRef"> & {
  * Use `create(StoryRefSchema)` to create a new message.
  */
 export const StoryRefSchema: GenMessage<StoryRef> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 13);
+  messageDesc(file_realtime_v1_realtime, 15);
 
 /**
  * @generated from message realtime.v1.MediaRef
@@ -554,7 +647,7 @@ export type MediaRef = Message<"realtime.v1.MediaRef"> & {
  * Use `create(MediaRefSchema)` to create a new message.
  */
 export const MediaRefSchema: GenMessage<MediaRef> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 14);
+  messageDesc(file_realtime_v1_realtime, 16);
 
 /**
  * @generated from message realtime.v1.MessageAccepted
@@ -596,7 +689,50 @@ export type MessageAccepted = Message<"realtime.v1.MessageAccepted"> & {
  * Use `create(MessageAcceptedSchema)` to create a new message.
  */
 export const MessageAcceptedSchema: GenMessage<MessageAccepted> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 15);
+  messageDesc(file_realtime_v1_realtime, 17);
+
+/**
+ * The sender unsent a message: clients drop its content
+ *
+ * @generated from message realtime.v1.MessageUnsent
+ */
+export type MessageUnsent = Message<"realtime.v1.MessageUnsent"> & {
+  /**
+   * @generated from field: string conversation_id = 1;
+   */
+  conversationId: string;
+
+  /**
+   * @generated from field: string message_id = 2;
+   */
+  messageId: string;
+};
+
+/**
+ * Describes the message realtime.v1.MessageUnsent.
+ * Use `create(MessageUnsentSchema)` to create a new message.
+ */
+export const MessageUnsentSchema: GenMessage<MessageUnsent> = /*@__PURE__*/
+  messageDesc(file_realtime_v1_realtime, 18);
+
+/**
+ * The chat's settings or members changed, or the account left it; clients refetch the conversation
+ *
+ * @generated from message realtime.v1.ConversationChanged
+ */
+export type ConversationChanged = Message<"realtime.v1.ConversationChanged"> & {
+  /**
+   * @generated from field: string conversation_id = 1;
+   */
+  conversationId: string;
+};
+
+/**
+ * Describes the message realtime.v1.ConversationChanged.
+ * Use `create(ConversationChangedSchema)` to create a new message.
+ */
+export const ConversationChangedSchema: GenMessage<ConversationChanged> = /*@__PURE__*/
+  messageDesc(file_realtime_v1_realtime, 19);
 
 /**
  * @generated from message realtime.v1.ChatMessage
@@ -643,7 +779,7 @@ export type ChatMessage = Message<"realtime.v1.ChatMessage"> & {
  * Use `create(ChatMessageSchema)` to create a new message.
  */
 export const ChatMessageSchema: GenMessage<ChatMessage> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 16);
+  messageDesc(file_realtime_v1_realtime, 20);
 
 /**
  * as_account_id: read or type as a Character being watched (see Subscribe); empty = as the account itself
@@ -672,7 +808,7 @@ export type MarkRead = Message<"realtime.v1.MarkRead"> & {
  * Use `create(MarkReadSchema)` to create a new message.
  */
 export const MarkReadSchema: GenMessage<MarkRead> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 17);
+  messageDesc(file_realtime_v1_realtime, 21);
 
 /**
  * @generated from message realtime.v1.ReadReceipt
@@ -699,7 +835,7 @@ export type ReadReceipt = Message<"realtime.v1.ReadReceipt"> & {
  * Use `create(ReadReceiptSchema)` to create a new message.
  */
 export const ReadReceiptSchema: GenMessage<ReadReceipt> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 18);
+  messageDesc(file_realtime_v1_realtime, 22);
 
 /**
  * @generated from message realtime.v1.Typing
@@ -721,7 +857,7 @@ export type Typing = Message<"realtime.v1.Typing"> & {
  * Use `create(TypingSchema)` to create a new message.
  */
 export const TypingSchema: GenMessage<Typing> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 19);
+  messageDesc(file_realtime_v1_realtime, 23);
 
 /**
  * @generated from message realtime.v1.TypingEvent
@@ -743,7 +879,7 @@ export type TypingEvent = Message<"realtime.v1.TypingEvent"> & {
  * Use `create(TypingEventSchema)` to create a new message.
  */
 export const TypingEventSchema: GenMessage<TypingEvent> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 20);
+  messageDesc(file_realtime_v1_realtime, 24);
 
 /**
  * @generated from message realtime.v1.Notification
@@ -787,7 +923,7 @@ export type Notification = Message<"realtime.v1.Notification"> & {
  * Use `create(NotificationSchema)` to create a new message.
  */
 export const NotificationSchema: GenMessage<Notification> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 21);
+  messageDesc(file_realtime_v1_realtime, 25);
 
 /**
  * @generated from message realtime.v1.CounterUpdate
@@ -824,7 +960,7 @@ export type CounterUpdate = Message<"realtime.v1.CounterUpdate"> & {
  * Use `create(CounterUpdateSchema)` to create a new message.
  */
 export const CounterUpdateSchema: GenMessage<CounterUpdate> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 22);
+  messageDesc(file_realtime_v1_realtime, 26);
 
 /**
  * @generated from message realtime.v1.UnreadSummary
@@ -846,7 +982,7 @@ export type UnreadSummary = Message<"realtime.v1.UnreadSummary"> & {
  * Use `create(UnreadSummarySchema)` to create a new message.
  */
 export const UnreadSummarySchema: GenMessage<UnreadSummary> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 23);
+  messageDesc(file_realtime_v1_realtime, 27);
 
 /**
  * New items in the home timeline; the client decides whether to fetch (hint only, saves bandwidth)
@@ -865,7 +1001,7 @@ export type FeedHint = Message<"realtime.v1.FeedHint"> & {
  * Use `create(FeedHintSchema)` to create a new message.
  */
 export const FeedHintSchema: GenMessage<FeedHint> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 24);
+  messageDesc(file_realtime_v1_realtime, 28);
 
 /**
  * Admin config changed; clients refetch /api/v1/config
@@ -884,7 +1020,7 @@ export type ConfigChanged = Message<"realtime.v1.ConfigChanged"> & {
  * Use `create(ConfigChangedSchema)` to create a new message.
  */
 export const ConfigChangedSchema: GenMessage<ConfigChanged> = /*@__PURE__*/
-  messageDesc(file_realtime_v1_realtime, 25);
+  messageDesc(file_realtime_v1_realtime, 29);
 
 /**
  * @generated from enum realtime.v1.ErrorCode

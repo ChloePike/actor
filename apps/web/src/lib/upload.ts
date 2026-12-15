@@ -40,7 +40,7 @@ export function probe(file: File): Promise<{ width: number; height: number; dura
   });
 }
 
-/** `path` = "/characters/:id/uploads" uploads a chat image as that Character (takeover). */
+/** `path` = "/characters/:id/uploads" uploads as that Character (takeover chat images, its asset library). */
 export async function upload(file: File, meta: { width: number; height: number; durationMs?: number }, signal?: AbortSignal, path = "/me/uploads"): Promise<UploadedMedia> {
   const kind = mediaKind(file);
   if (!kind) throw new ApiError(400, "bad_request", "unsupported file type");
@@ -54,7 +54,27 @@ export async function upload(file: File, meta: { width: number; height: number; 
   return { key: put.key, kind, ...meta };
 }
 
-/** Without a target (avatars, banners) the image is only processed and scanned. */
-export function completeUpload(media: UploadedMedia, target?: { type: "post" | "story"; id: string }): Promise<void> {
-  return api("/me/uploads/complete", { method: "POST", body: { key: media.key, kind: media.kind, target } });
+/** Without a target (avatars, banners) the image is only processed and scanned. `as`: a Character's upload. */
+export function completeUpload(media: UploadedMedia, target?: { type: "post" | "story"; id: string } | { type: "chat" }, as?: string): Promise<void> {
+  return api("/me/uploads/complete", { method: "POST", body: { key: media.key, kind: media.kind, target, as } });
+}
+
+const POLL_MS = 3000;
+const POLL_LIMIT_MS = 10 * 60_000;
+
+/**
+ * A chat or library video is sent once transcoded: completes the upload for chat, then waits until the transcode
+ * is ready. Rejects when it failed (or was blocked) or takes too long.
+ */
+export async function transcoded(media: UploadedMedia, as?: string, signal?: AbortSignal): Promise<void> {
+  await completeUpload(media, { type: "chat" }, as);
+  const started = Date.now();
+  const q = `/me/uploads/status?key=${encodeURIComponent(media.key)}${as ? `&as=${encodeURIComponent(as)}` : ""}`;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, POLL_MS));
+    signal?.throwIfAborted();
+    const { status } = await api<{ status: string }>(q, { signal });
+    if (status === "ready") return;
+    if (status === "failed" || Date.now() - started > POLL_LIMIT_MS) throw new ApiError(422, "upload_failed", status);
+  }
 }

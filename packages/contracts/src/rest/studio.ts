@@ -160,7 +160,10 @@ export const CharacterChatMessage = v.pipe(
   v.check((m) => m.text.length > 0 || m.media.length > 0, "text or media"),
 );
 
-/** POST /characters/:id/uploads: an image for the Character's chats, uploaded straight to storage like /me/uploads */
-export const CharacterUpload = v.object({ contentType: v.string(), bytes: v.pipe(v.number(), v.integer(), v.minValue(1)) });
+/**
+ * POST /characters/:id/uploads: an image for the Character's chats, or a video for its asset library, uploaded
+ * straight to storage like /me/uploads
+ */
+export const CharacterUpload = v.object({ contentType: v.string(), bytes: v.pipe(v.number(), v.integer(), v.minValue(1)), kind: v.optional(v.picklist(["image", "video"]), "image") });
 
 export interface CharacterChatSent { messageId: string; seq: number; createdAt: number }

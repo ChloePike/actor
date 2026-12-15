@@ -154,9 +154,13 @@ function split(notes: Memory[], characterId: string) {
 
 type ChatLines = Awaited<ReturnType<ReturnType<Env["CONVERSATION"]["getByName"]>["chatLines"]>>;
 
-const toChatLine = (l: ChatLines[number], characterId: string, name: string): ChatLine => ({
-  speaker: l.senderId === characterId ? name : "user",
-  isUser: l.senderId !== characterId,
+/**
+ * One chat line for the harness. In a DM everyone but the Character is "the user". In a group only the person being
+ * answered is; the other members speak under their names (`names`), so the Character reads who said what.
+ */
+const toChatLine = (l: ChatLines[number], characterId: string, name: string, group?: { userId: string; names: Map<string, string> }): ChatLine => ({
+  speaker: l.senderId === characterId ? name : group && l.senderId !== group.userId ? (group.names.get(l.senderId) ?? "someone") : "user",
+  isUser: group ? l.senderId === group.userId : l.senderId !== characterId,
   body: l.text,
   createdAt: new Date(l.createdAt).toISOString(),
   ...(l.heavy && { heavy: true }),
@@ -169,23 +173,39 @@ const takenOver = (lines: ChatLines, characterId: string, now: Date) => {
   return lines.some((l) => l.senderId === characterId && !l.ai && l.createdAt > quietFrom);
 };
 
+/** Display names of a group's members, for the lines the Character reads */
+async function memberNames(env: Env, ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const rows = await env.DB_CORE.prepare(`SELECT id, display_name, username FROM accounts WHERE id IN (${ids.map(() => "?").join(",")})`)
+    .bind(...ids)
+    .all<{ id: string; display_name: string; username: string | null }>();
+  return new Map(rows.results.map((r) => [r.id, r.display_name || r.username || "someone"]));
+}
+
 /**
- * A Character's reply in a direct chat (packages/harness): read the turn, write and review the reply, then hand the
- * texts to the Conversation Durable Object, which sends them at human pace. Several quick messages from a person
- * get one reply: each message's job steps aside when a newer one has arrived.
+ * A Character's reply (packages/harness): read the turn, write and review the reply, then hand the texts to the
+ * Conversation Durable Object, which sends them at human pace. Several quick messages from a person get one reply:
+ * each message's job steps aside when a newer one has arrived. In a group the Conversation chose this Character to
+ * answer the person's message; the reply is written to that person, with the others' lines under their names. The
+ * person's relationship with the Character moves on, but its check-ins and story stay with their DM.
  */
 export async function reply(env: Env, job: Extract<Job, { type: "character.reply" }>): Promise<void> {
   const p = await persona(env, job.characterId);
   if (!p || p.review_status !== "approved") return;
   const ctx = jobCtx(env);
   const convo = env.CONVERSATION.getByName(job.conversationId);
+  const state = await convo.info(null);
+  if (!state || !state.members.some((m) => m.accountId === job.characterId)) return;
+  const isGroup = state.kind === "group";
+  const humans = new Set(state.members.filter((m) => m.kind === "human").map((m) => m.accountId));
   const all = await convo.chatLines(config.harness.recentMessages + config.harness.historyChunk);
-  const latest = all.findLast((l) => l.senderId !== job.characterId);
+  const latest = isGroup ? all.findLast((l) => humans.has(l.senderId)) : all.findLast((l) => l.senderId !== job.characterId);
   if (!latest || latest.id !== job.messageId) return;
   const now = new Date();
   if (takenOver(all, job.characterId, now)) return;
   const viewer = await person(env, latest.senderId);
   if (!viewer) return;
+  const group = isGroup ? { userId: viewer.id, names: await memberNames(env, state.members.map((m) => m.accountId).filter((id) => id !== viewer.id && id !== job.characterId)) } : undefined;
 
   const model = await modelFor(env, ctx.config);
   const store = vectorStore(env);
@@ -193,7 +213,7 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
   const character = profile(job.characterId, p);
   const start = Math.max(historyWindowStart(all.length), sessionWindowStart(all.map((l) => new Date(l.createdAt).toISOString()), now, tz));
   const lines = all.slice(start);
-  const recent = lines.map((l) => toChatLine(l, job.characterId, p.display_name));
+  const recent = lines.map((l) => toChatLine(l, job.characterId, p.display_name, group));
   // Their texts since the Character last wrote: the turn being answered.
   const lastMine = lines.findLastIndex((l) => l.senderId === job.characterId);
   const turn = lines.slice(lastMine + 1).filter((l) => l.senderId === viewer.id);
@@ -280,11 +300,13 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
   // A flirting day is the read's alone: late or down, none is counted this turn.
   const flirtDay = !!read?.on.has("flirt") && stepped.state.flirtDay !== today;
   const st = stepped.state;
+  // Check-ins go to the DM, so a crisis heard in a group starts none (its texts still carried the line).
+  const checkIn = crisis && !isGroup;
   // The night after their message is booked in their own time zone; last night's plans are used up by a reply that goes.
   await run(
     env.DB_CORE,
     `UPDATE relationships SET stage = ?, stage_days = ?, stage_day = ?, stage_messages = ?, flirt_days = flirt_days + ?, flirt_day = CASE WHEN ? THEN ? ELSE flirt_day END,
-       last_user_message_at = ?, conversation_id = ?, night_due = COALESCE(night_due, ?), intentions = CASE WHEN ? THEN NULL ELSE intentions END,
+       last_user_message_at = ?, conversation_id = COALESCE(?, conversation_id), night_due = COALESCE(night_due, ?), intentions = CASE WHEN ? THEN NULL ELSE intentions END,
        check_in_from = CASE WHEN ? THEN ? WHEN ? THEN NULL ELSE check_in_from END, check_ins = CASE WHEN ? THEN 0 ELSE check_ins END,
        crisis_at = CASE WHEN ? THEN ? ELSE crisis_at END, updated_at = ?
      WHERE user_id = ? AND character_id = ?`,
@@ -296,13 +318,13 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
     flirtDay ? 1 : 0,
     today,
     latest.createdAt,
-    job.conversationId,
+    isGroup ? null : job.conversationId,
     nightDue(latest.createdAt, tz),
     bubbles.length ? 1 : 0,
-    crisis ? 1 : 0,
+    checkIn ? 1 : 0,
     now.getTime(),
     !!read?.on.has("safe") ? 1 : 0,
-    crisis ? 1 : 0,
+    checkIn ? 1 : 0,
     crisis ? 1 : 0,
     now.getTime(),
     now.getTime(),
@@ -310,7 +332,7 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
     job.characterId,
   );
   // One check-in job per crisis: a later crisis turn moves `check_in_from`, which the waiting job reads again.
-  if (crisis && !rel.check_in_from) await ctx.jobs.dispatch({ type: "character.checkin", characterId: job.characterId, userId: viewer.id, conversationId: job.conversationId }, { delaySeconds: config.safety.checkInQuietHours * 3600 });
+  if (checkIn && !rel.check_in_from) await ctx.jobs.dispatch({ type: "character.checkin", characterId: job.characterId, userId: viewer.id, conversationId: job.conversationId }, { delaySeconds: config.safety.checkInQuietHours * 3600 });
   if (!bubbles.length) return;
 
   // Human pace: read, think, the pause the plan chose (never on a crisis or a heavy turn past the cap), then typing.

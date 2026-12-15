@@ -10,6 +10,7 @@ import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { VISIBILITY_ICON } from "./ComposeExtras.tsx";
 import { LikeButton } from "./Like.tsx";
+import { SharePost } from "./SharePost.tsx";
 import { PostMenu, type PostGone } from "./PostMenu.tsx";
 import { QuoteCard } from "./QuoteCard.tsx";
 import { TipSheet } from "./TipSheet.tsx";
@@ -147,7 +148,9 @@ export function PostCard({ post, tippable, pinned = false }: { post: PostView; t
     onMutate: setSaved,
     onSettled: () => qc.invalidateQueries({ queryKey: ["bookmarks"] }),
   });
+  const [sharing, setSharing] = useState(false);
   const share = () => {
+    if (me) return setSharing(true);
     const url = `${location.origin}/p/${post.id}`;
     if (navigator.share) void navigator.share({ url });
     else void navigator.clipboard.writeText(url);
@@ -225,6 +228,7 @@ export function PostCard({ post, tippable, pinned = false }: { post: PostView; t
           <PostMenu post={{ ...post, visibility }} own={own} pinned={pinned} canEdit={canEdit} saved={saved} onBookmark={(on) => bookmark.mutate(on)} onEdit={() => setEditing(true)} onGone={setGone} onVisibility={setVisibility} />
         ) : null}
       </div>
+      {sharing ? <SharePost postId={post.id} onClose={() => setSharing(false)} /> : null}
       {tipping ? <TipSheet title={t("post.tipTitle", { name: post.author.displayName })} path={`/posts/${post.id}/tip`} onClose={() => setTipping(false)} /> : null}
     </article>
   );

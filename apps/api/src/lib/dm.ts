@@ -1,26 +1,42 @@
-import type { ChatHistory, ConversationSummary, PreviouslyView } from "@app/contracts";
-import { ErrorCode } from "@app/contracts/realtime";
-import { AppError, dmConversationId } from "@app/core";
-import { many, one, placeholders } from "@app/db";
+import type { ChatHistory, ChatSearchHit, ConversationFilter, ConversationInfo, ConversationSummary, PreviouslyView } from "@app/contracts";
+import { ErrorCode, MediaKind } from "@app/contracts/realtime";
+import { AppError, dmConversationId, type ErrorCode as ApiErrorCode } from "@app/core";
+import { one } from "@app/db";
 import { CONFIG_DEFAULTS } from "@app/domain/config";
 import * as accounts from "@app/domain/accounts";
+import * as chat from "@app/domain/chat";
+import * as posts from "@app/domain/posts";
 import type { Context } from "hono";
 import type { AppEnv } from "./app.ts";
 
+/** Chats searched at once by GET /chat/search: the newest ones, each searched in its own Durable Object */
+const SEARCH_FAN_OUT = 30;
+
 /**
  * Open (or reopen) the DM between two accounts. Its conversation ID is derived from the two account IDs, so opening
- * it twice returns the same object. Refused when either account is inactive or the other one blocked the actor.
+ * it twice returns the same object. Refused when the other account is inactive, blocked the actor, or does not take
+ * messages from it (who can message me); someone it does not follow reaches it as a message request.
  */
 export async function openDm(c: Context<AppEnv>, meId: string, otherId: string): Promise<string> {
   if (otherId === meId) throw new AppError("bad_request");
   const ctx = c.get("ctx");
-  const rows = await many<{ id: string; kind: "human" | "character" }>(ctx.db.get("core"), `SELECT id, kind FROM accounts WHERE id IN (${placeholders(2)}) AND status = 'active'`, meId, otherId);
-  if (rows.length !== 2) throw new AppError("not_found");
-  const blocked = await ctx.db.get("core").prepare("SELECT 1 FROM blocks WHERE account_id = ? AND target_id = ? AND kind = 'block'").bind(otherId, meId).first();
-  if (blocked) throw new AppError("forbidden");
+  const me = await accounts.byId(ctx, meId);
+  if (!me || me.status !== "active") throw new AppError("not_found");
   const id = await dmConversationId(meId, otherId);
-  await c.env.CONVERSATION.getByName(id).init(id, rows.map((r) => ({ accountId: r.id, kind: r.kind })));
+  // An existing chat stays open whatever the setting says now; only a new one is checked.
+  const existing = await c.env.USER_HUB.getByName(meId).conversation(id);
+  const [other] = existing ? await existingPeer(c, otherId) : await chat.admit(ctx, meId, [otherId]);
+  if (!other) throw new AppError("not_found");
+  await c.env.CONVERSATION.getByName(id).init(id, [
+    { accountId: meId, kind: me.kind },
+    { accountId: other.id, kind: other.kind, request: other.request },
+  ]);
   return id;
+}
+
+async function existingPeer(c: Context<AppEnv>, otherId: string): Promise<chat.Admitted[]> {
+  const other = await accounts.byId(c.get("ctx"), otherId);
+  return other && other.status === "active" ? [{ id: other.id, kind: other.kind, request: false }] : [];
 }
 
 /** The API error for a refused `Conversation.send`: the price or the daily cap travel in the details. */
@@ -31,21 +47,127 @@ export function sendRefused(r: { error: ErrorCode; message: string }): AppError 
   return new AppError(r.error === ErrorCode.FORBIDDEN ? "forbidden" : "bad_request");
 }
 
-/** An account's chats, newest first, read from its UserHub. A Character's are read by its owner (takeover). */
-export async function conversationList(c: Context<AppEnv>, accountId: string, before: number | null, limit: number): Promise<ConversationSummary[]> {
-  const list = await c.env.USER_HUB.getByName(accountId).conversations(before, limit);
-  const peers = await accounts.summaries(c.get("ctx"), list.map((l) => l.peerId).filter(Boolean));
-  return list.map((l) => ({ conversationId: l.conversationId, lastSeq: l.lastSeq, lastReadSeq: l.lastReadSeq, preview: l.preview, updatedAt: l.updatedAt, peer: peers.get(l.peerId) ?? null, unread: l.lastSeq > l.lastReadSeq }));
+/** A Conversation group operation's refusal, as an API error */
+export function refused(code: ApiErrorCode | null): void {
+  if (code) throw new AppError(code);
 }
 
-/** A page of one chat as member `accountId` sees it (empty for a non-member); the peer is the other member of the DM. */
+/** An inbox row as the UserHub keeps it */
+interface HubEntry {
+  conversationId: string;
+  kind: "dm" | "group";
+  lastSeq: number;
+  lastReadSeq: number;
+  preview: string;
+  peerId: string;
+  title: string;
+  avatar: string;
+  lastSenderId: string;
+  updatedAt: number;
+  muted: boolean;
+  pinned: boolean;
+  request: boolean;
+}
+
+async function summarize(c: Context<AppEnv>, list: HubEntry[]): Promise<ConversationSummary[]> {
+  const ctx = c.get("ctx");
+  const people = await accounts.summaries(ctx, list.flatMap((l) => [l.peerId, l.kind === "group" ? l.lastSenderId : ""]).filter(Boolean));
+  return list.map((l) => ({
+    conversationId: l.conversationId,
+    kind: l.kind,
+    lastSeq: l.lastSeq,
+    lastReadSeq: l.lastReadSeq,
+    preview: l.preview,
+    updatedAt: l.updatedAt,
+    peer: people.get(l.peerId) ?? null,
+    title: l.title,
+    avatar: l.avatar ? ctx.media.publicUrl(l.avatar) : null,
+    lastSender: l.kind === "group" ? (people.get(l.lastSenderId) ?? null) : null,
+    unread: l.lastSeq > l.lastReadSeq,
+    muted: l.muted,
+    pinned: l.pinned,
+    request: l.request,
+  }));
+}
+
+/** An account's chats, newest first (pinned on top), read from its UserHub. A Character's are read by its owner (takeover). */
+export async function conversationList(c: Context<AppEnv>, accountId: string, filter: ConversationFilter | null, before: number | null, limit: number): Promise<ConversationSummary[]> {
+  return summarize(c, await c.env.USER_HUB.getByName(accountId).conversations(filter, before, limit));
+}
+
+/**
+ * A page of one chat as member `accountId` sees it (empty for a non-member); the peer is the other member of the DM.
+ * Shared posts come as cards the reader may see, videos with their HLS playlist and poster.
+ */
 export async function chatHistory(c: Context<AppEnv>, accountId: string, conversationId: string, before: number | null, limit: number): Promise<ChatHistory> {
   const page = await c.env.CONVERSATION.getByName(conversationId).page(accountId, before, limit);
-  const peerId = Object.keys(page.readUpTo).find((id) => id !== accountId);
+  const memberIds = Object.keys(page.readUpTo);
+  const peerId = memberIds.length === 2 ? memberIds.find((id) => id !== accountId) : undefined;
   const ctx = c.get("ctx");
-  const peer = peerId ? ((await accounts.summaries(ctx, [peerId])).get(peerId) ?? null) : null;
-  const messages = page.messages.map((m) => ({ ...m, media: m.media.map((x) => ({ ...x, url: ctx.media.publicUrl(x.key) })) }));
-  return { ...page, messages, peer };
+  const postIds = [...new Set(page.messages.map((m) => m.postId).filter((id): id is string => !!id))];
+  const videoKeys = page.messages.flatMap((m) => m.media.filter((x) => x.kind === MediaKind.VIDEO).map((x) => x.key));
+  const [peer, cards, videos] = await Promise.all([
+    peerId ? accounts.summaries(ctx, [peerId]).then((s) => s.get(peerId) ?? null) : null,
+    posts.hydrate(ctx, postIds, { direct: true }),
+    chat.videoUrls(ctx, videoKeys),
+  ]);
+  const byPost = new Map(cards.map((p) => [p.id, p]));
+  const messages = page.messages.map(({ postId, ...m }) => ({
+    ...m,
+    post: postId ? { id: postId, view: byPost.get(postId) ?? null } : null,
+    media: m.media.map((x) => {
+      const v = x.kind === MediaKind.VIDEO ? videos.get(x.key) : undefined;
+      return { ...x, url: v?.url ?? ctx.media.publicUrl(x.key), posterUrl: v?.posterUrl ?? null };
+    }),
+  }));
+  return { messages, readUpTo: page.readUpTo, peer };
+}
+
+/** The chat itself as the member sees it: members, settings, and for a DM the price of the next message and presence. */
+export async function conversationInfo(c: Context<AppEnv>, accountId: string, conversationId: string): Promise<ConversationInfo> {
+  const ctx = c.get("ctx");
+  const convo = c.env.CONVERSATION.getByName(conversationId);
+  const [state, entry] = await Promise.all([convo.info(accountId), c.env.USER_HUB.getByName(accountId).conversation(conversationId)]);
+  if (!state) throw new AppError("not_found");
+  const people = await accounts.summaries(ctx, state.members.map((m) => m.accountId));
+  const peerId = state.kind === "dm" ? state.members.find((m) => m.accountId !== accountId)?.accountId : undefined;
+  const [price, presence] = peerId ? await Promise.all([convo.quote(accountId), peerPresence(c, peerId)]) : [null, null];
+  return {
+    id: conversationId,
+    kind: state.kind,
+    name: state.name,
+    avatar: state.avatarKey ? ctx.media.publicUrl(state.avatarKey) : null,
+    announcement: state.announcement,
+    charactersSpeak: state.charactersSpeak,
+    members: state.members.flatMap((m) => {
+      const account = people.get(m.accountId);
+      return account ? [{ account, role: m.role }] : [];
+    }),
+    myRole: state.myRole,
+    muted: entry?.muted ?? false,
+    pinned: entry?.pinned ?? false,
+    request: state.request,
+    peer: peerId ? (people.get(peerId) ?? null) : null,
+    price,
+    presence,
+    unsendWindowMs: (await ctx.config.get("chat.unsend_minutes", 1440)) * 60_000,
+  };
+}
+
+/** A person's presence as others see it; Characters have no sockets of their own and show none. */
+export async function peerPresence(c: Context<AppEnv>, peerId: string) {
+  const [peer] = (await accounts.summaries(c.get("ctx"), [peerId])).values();
+  if (!peer || peer.kind === "character") return null;
+  return c.env.USER_HUB.getByName(peerId).presence();
+}
+
+/** Messages containing `q` across the account's newest chats, newest chat first, a few per chat. */
+export async function searchAll(c: Context<AppEnv>, accountId: string, q: string): Promise<ChatSearchHit[]> {
+  const recent = await c.env.USER_HUB.getByName(accountId).recentConversations(SEARCH_FAN_OUT);
+  const found = await Promise.all(recent.map((r) => c.env.CONVERSATION.getByName(r.conversationId).search(accountId, q, 3)));
+  const hits = recent.map((r, i) => ({ entry: r, messages: found[i]! })).filter((h) => h.messages.length);
+  const summaries = await summarize(c, hits.map((h) => h.entry));
+  return hits.map((h, i) => ({ conversation: summaries[i]!, messages: h.messages }));
 }
 
 /**

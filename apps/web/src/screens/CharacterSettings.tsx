@@ -81,6 +81,7 @@ export function CharacterSettingsIndex() {
                 </div>
                 <SettingRow icon="comment" label={t("character.comments")} value={t(`character.comments.${s.comments}`)} onClick={() => navigate(`/studio/${id}/comments`)} />
                 <SettingRow icon="message" label={t("studio.chats.title")} onClick={() => navigate(`/studio/${id}/chats`)} />
+                <SettingRow icon="images" label={t("assets.title")} onClick={() => navigate(`/studio/${id}/assets`)} />
               </>
             ) : (
               <p className="page-section muted" style={{ margin: 0, fontSize: 13 }}>{t("character.editorNote")}</p>
