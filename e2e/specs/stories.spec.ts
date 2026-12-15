@@ -15,7 +15,7 @@ test.describe("Stories", () => {
 
     const page = await as(teller);
     await page.goto("/compose/story");
-    await page.getByRole("tab", { name: t("stories.tabs.library") }).or(page.getByRole("button", { name: t("stories.tabs.library"), exact: true })).click();
+    await page.getByRole("tab", { name: t("stories.tabs.library") }).click();
     await page.getByRole("button", { name: t("stories.libraryImage") }).first().click();
 
     const caption = uniq("caption");
@@ -43,7 +43,7 @@ test.describe("Stories", () => {
     await expect(viewer.getByText(t("stories.views", { n: 0 }))).toBeVisible();
   });
 
-  test("viewer: tap navigation, Q&A answer, reaction, like and reply", async ({ as, user, uniq }) => {
+  test("viewer: tap navigation, like, reaction, Q&A answer and reply", async ({ as, user, uniq }) => {
     const teller = await user("teller");
     const fan = await user("storyfan");
     await ensureTier(teller, 1);
@@ -52,7 +52,7 @@ test.describe("Stories", () => {
     const prompt = `What now ${uniq("q")}`;
     const second = `second ${uniq("s")}`;
     // Created in this order, shown in this order
-    await story(teller, key, [{ type: "question", prompt, ...CENTER }]);
+    const asked = await story(teller, key, [{ type: "question", prompt, ...CENTER }]);
     await story(teller, key, [{ type: "text", text: second, ...CENTER }]);
 
     const page = await as(fan);
@@ -72,6 +72,9 @@ test.describe("Stories", () => {
     await expect(viewer.getByText(second)).toBeVisible();
     await tap.click({ position: { x: box.width * 0.1, y: box.height / 2 } });
     await expect(question).toBeVisible();
+    // Like at once, before the 5 s timer moves on to the next Story
+    await viewer.getByRole("button", { name: exact("stories.like") }).click();
+    await expect(viewer.getByRole("button", { name: exact("stories.unlike") })).toHaveAttribute("aria-pressed", "true");
 
     // Quick reaction: focusing the reply field shows the row (and pauses)
     const reply = viewer.getByRole("textbox", { name: t("stories.replyTo", { name: teller.username }) });
@@ -91,21 +94,19 @@ test.describe("Stories", () => {
     await reply.fill(`nice ${uniq("r")}`);
     await reply.press("Enter");
     await expect(viewer.getByRole("status").filter({ hasText: t("stories.replySent") })).toBeVisible();
-    await viewer.getByRole("button", { name: exact("stories.like") }).click();
-    await expect(viewer.getByRole("button", { name: exact("stories.unlike") })).toHaveAttribute("aria-pressed", "true");
 
-    // The author reads the answer and sees the viewer with the like and the reaction
+    // The author opens the question Story itself each time (the reel moves on after 5 s; sheets pause it)
     const own = await as(teller);
-    await own.goto(`/stories/${teller.username}`);
     const ownViewer = own.getByRole("dialog", { name: t("stories.title") });
-    await ownViewer.getByRole("button", { name: t("stories.answers", { n: 1 }) }).click();
-    await expect(own.getByRole("dialog").filter({ hasText: answer })).toBeVisible();
-    await own.keyboard.press("Escape");
+    await own.goto(`/stories/${teller.username}?story=${asked.id}`);
     await ownViewer.getByRole("button", { name: new RegExp(t("stories.views", { n: 1 })) }).click();
-    const viewers = sheet(own, t("stories.viewers"));
-    const row = viewers.locator(".account-row").filter({ hasText: `@${fan.username}` });
+    const row = sheet(own, t("stories.viewers")).locator(".account-row").filter({ hasText: `@${fan.username}` });
     await expect(row.getByRole("img", { name: t("stories.viewerLiked") })).toBeVisible();
     await expect(row.getByRole("img", { name: /^Reacted / })).toBeVisible();
+
+    await own.goto(`/stories/${teller.username}?story=${asked.id}`);
+    await ownViewer.getByRole("button", { name: t("stories.answers", { n: 1 }) }).click();
+    await expect(own.getByRole("dialog").filter({ hasText: answer })).toBeVisible();
   });
 
   test("owner deletes a Story from the manage menu", async ({ as, user }) => {

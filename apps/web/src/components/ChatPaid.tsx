@@ -11,10 +11,11 @@ export function PaidGate({ peer, quote, balance, onStart, onBack }: { peer: Acco
   const t = useT();
   const navigate = useNavigate();
   const short = quote.price - balance;
+  const title = t("chat.paid.title", { name: peer?.displayName ?? "" });
   return (
-    <div className="paid-gate" role="region" aria-label={t("chat.paid.title")}>
+    <div className="paid-gate" role="region" aria-label={title}>
       {peer ? <Avatar src={peer.avatar} size={56} alt={peer.displayName} /> : null}
-      <b>{t("chat.paid.title", { name: peer?.displayName ?? "" })}</b>
+      <b>{title}</b>
       <dl className="paid-gate__prices">
         <dt>{t("chat.paid.startPrice")}</dt>
         <dd><Points value={quote.startPrice} /></dd>

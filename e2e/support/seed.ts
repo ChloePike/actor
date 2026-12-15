@@ -101,8 +101,9 @@ export interface CharacterRef {
   displayName: string;
 }
 
-/** A Character owned by `owner`, created on first use. */
-export async function ensureCharacter(owner: Session, username: string, displayName = username): Promise<CharacterRef> {
+/** A Character owned by `owner`, username `<owner>_<key>`, created on first use. */
+export async function ensureCharacter(owner: Session, key: string, displayName = key): Promise<CharacterRef> {
+  const username = `${owner.username}_${key}`.slice(0, 30);
   const mine = await owner.api<{ items: { account: CharacterRef }[] }>("GET", "/me/characters");
   const hit = mine.items.find((c) => c.account.username === username);
   if (hit) return hit.account;

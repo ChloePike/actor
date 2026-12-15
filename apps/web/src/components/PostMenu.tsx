@@ -54,7 +54,8 @@ export function PostMenu({
   const remove = useMutation({
     mutationFn: () => api(`/posts/${post.id}`, { method: "DELETE" }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["post", post.id] });
+      // Not refetched now: on the post's own page that would swap the "deleted" notice for a not-found error
+      void qc.invalidateQueries({ queryKey: ["post", post.id], refetchType: "none" });
       onGone("deleted");
     },
   });

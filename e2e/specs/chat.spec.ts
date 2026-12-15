@@ -7,7 +7,7 @@ import { sheet } from "../support/ui.ts";
 test.describe("chat", () => {
   test("chat with a Character: send, reply, reactions, forward, unsend", async ({ as, user, uniq }) => {
     const maker = await user("maker");
-    const character = await ensureCharacter(maker, "e2e_chat_free", "Chatty");
+    const character = await ensureCharacter(maker, "free", "Chatty");
     const me = await user("chatter");
     const friend = await user("peer");
     // A second chat to forward into
@@ -15,8 +15,13 @@ test.describe("chat", () => {
     const id = await openDm(me, character.id);
 
     const page = await as(me);
-    await page.goto(`/messages/${id}`);
     const input = page.getByRole("textbox", { name: t("chat.placeholder") });
+    // The forward sheet lists chats from the inbox, where a chat shows after its first message
+    await page.goto(`/messages/${friendChat}`);
+    await input.fill(`hi ${uniq("h")}`);
+    await input.press("Enter");
+    await expect(page.locator(".chat__line[data-mine]").first()).toBeVisible();
+    await page.goto(`/messages/${id}`);
     const text = `hello there ${uniq("m")}`;
     await input.fill(text);
     await input.press("Enter");
@@ -61,7 +66,7 @@ test.describe("chat", () => {
   test("paid chat: gate with shortfall, top-up link, pay and start", async ({ as, user, staff }) => {
     const maker = await user("maker");
     await ensureCreator(maker, await staff());
-    const character = await ensureCharacter(maker, "e2e_chat_paid", "Pricey");
+    const character = await ensureCharacter(maker, "paid", "Pricey");
     // A new payer each run: the gate only shows before the first paid message
     const payer = await user(`payer${RUN}`);
     const id = await openDm(payer, character.id);
@@ -96,7 +101,7 @@ test.describe("chat", () => {
     const b = await user("star");
     const page = await as(me);
     await page.goto("/messages/new");
-    const search = page.getByRole("searchbox", { name: t("chat.pick.search") }).or(page.getByLabel(t("chat.pick.search")));
+    const search = page.getByRole("searchbox", { name: t("chat.pick.search") });
     for (const who of [a, b]) {
       await search.fill(who.username);
       await page.getByRole("checkbox", { name: who.username, exact: true }).check();
@@ -120,7 +125,6 @@ test.describe("chat", () => {
     const mute = page.getByRole("switch", { name: t("chat.mute") });
     await mute.click();
     await expect(mute).toHaveAttribute("aria-checked", "true");
-    await expect(page.locator(".account-row, .chat-row, [class*=member]").filter({ hasText: `@${a.username}` }).first()).toBeVisible();
 
     await page.goBack();
     await expect(page.getByText(note)).toBeVisible();

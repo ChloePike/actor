@@ -36,10 +36,10 @@ const logSize = () => (existsSync(JOBS_LOG) ? statSync(JOBS_LOG).size : 0);
 /** Wait for the sign-in code mailed to `email` after byte offset `from` of the jobs log. */
 export async function otpFor(email: string, from: number): Promise<string> {
   const re = new RegExp(`To: ${email.replace(/[.+]/g, "\\$&")}\\s+Subject: (\\d{6})`);
-  // The queue is shared with every other user of the stack, so delivery can take a while
-  for (let i = 0; i < 180; i++) {
+  for (let i = 0; i < 120; i++) {
     if (existsSync(JOBS_LOG)) {
-      const m = readFileSync(JOBS_LOG, "utf8").slice(from).match(re);
+      // `from` counts bytes and the log holds multi-byte text: slice the buffer, not the decoded string
+      const m = readFileSync(JOBS_LOG).subarray(from).toString("utf8").match(re);
       if (m) return m[1]!;
     }
     await sleep(500);

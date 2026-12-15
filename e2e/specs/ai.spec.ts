@@ -33,6 +33,10 @@ test.describe("AI creation tools", () => {
     await generate.click();
     const pick = page.locator(".ai-grid__item").first();
     await expect(pick).toBeVisible({ timeout: 60_000 });
+    // The first usable picture starts selected; a tap toggles it
+    await expect(pick).toHaveAttribute("aria-pressed", "true");
+    await pick.click();
+    await expect(pick).toHaveAttribute("aria-pressed", "false");
     await pick.click();
     await expect(pick).toHaveAttribute("aria-pressed", "true");
     await page.getByRole("button", { name: exact("ai.usePost") }).click();

@@ -86,6 +86,41 @@ realtime, `PLAYBACK_SECRET` between api and web. The examples already do.
   the full list of local explorer routes).
 - Payments: `PAYMENT_PROVIDER=sandbox` settles orders instantly; Stripe needs real keys and a webhook tunnel.
 
+## End-to-end tests
+
+`e2e/` holds a Playwright suite that drives the web app and the admin console against a running local stack. It
+does not start anything: run the five servers first (see "First run"), with the jobs output written to a file so the
+suite can read sign-in codes from it, and with one account made admin (see "Signing in").
+
+```bash
+pnpm dev:jobs 2>&1 | tee /tmp/jobs.log          # instead of plain pnpm dev:jobs
+E2E_ADMIN_EMAIL=<admin email> pnpm e2e           # whole suite
+pnpm e2e stories --trace on                      # one spec file, with a trace for debugging
+```
+
+Settings (environment variables):
+
+- `E2E_BASE_URL` (default `http://localhost:5173`) and `E2E_ADMIN_URL` (default `http://localhost:5174`).
+- `E2E_JOBS_LOG` (default `/tmp/jobs.log`): the jobs output with the sign-in mails.
+- `E2E_ADMIN_EMAIL` (default `carol@example.test`): a staff account with role `admin`.
+- `E2E_PREFIX` (default `e2e`): accounts are `<prefix>.<key>@example.test` with username `<prefix>_<key>`.
+- `E2E_CHROMIUM`: path of a Chromium binary when Playwright's own browsers are not installed.
+
+How it behaves:
+
+- Each spec seeds what it needs through the API under its own accounts and unique names. Accounts are kept between
+  runs: their refresh tokens are cached in `e2e/.auth/sessions.json` (gitignored) because sign-in is limited to 10
+  per minute per IP. Delete the file after a reset of `.cloudflare/state`. Refresh tokens rotate, so the suite runs
+  on one worker.
+- Turnstile is stubbed in the browser (the dev keys accept any token).
+- Payments go through the sandbox provider (`PAYMENT_PROVIDER=sandbox`); tiers and points are bought that way.
+- Creator-gated specs make an account a creator: the seed lowers `creator.min_followers` and
+  `creator.min_posts_30d` to 0 for the moment of the application and puts the previous values back.
+- Stories use an AI-generated picture from the library (direct uploads need real R2); one is generated only when the
+  account has none. The AI picture test generates one picture. Both are real provider calls when jobs runs with a
+  model key instead of `MODEL_PROVIDER=scripted`; leave the test out with `--grep-invert "picture tool"`.
+- Skipped: watching and unlocking a single drama episode (episodes need real R2 and the transcoder).
+
 ## Resetting
 
 Stop the servers, `rm -rf .cloudflare/state`, run `scripts/migrate.sh --local` again.

@@ -75,7 +75,7 @@ test.describe("settings", () => {
     await me.api("PUT", `/accounts/${other.id}/mute`);
     const page = await as(me);
     await page.goto("/settings/blocked");
-    await page.getByRole("tab", { name: t("settings.muted") }).or(page.getByRole("button", { name: t("settings.muted"), exact: true })).click();
+    await page.getByRole("tab", { name: t("settings.muted") }).click();
     const row = page.locator(".account-row").filter({ hasText: `@${other.username}` });
     await row.getByRole("button").last().click();
     await expect(row).toHaveCount(0);

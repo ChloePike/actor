@@ -83,6 +83,8 @@ export function GroupSettings() {
       setError(null);
       void info.refetch();
       void qc.invalidateQueries({ queryKey: ["conversations"] });
+      // Changes add system lines to the history, which the chat screen does not receive while it is closed
+      void qc.invalidateQueries({ queryKey: ["chat", id], exact: true });
     },
     onError: (e) => setError(e instanceof ApiError ? e : null),
   });

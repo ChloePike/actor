@@ -1,7 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { expect, type Page } from "@playwright/test";
 import { otpFor } from "./auth.ts";
-import { JOBS_LOG } from "./env.ts";
+import { JOBS_LOG, WEB } from "./env.ts";
 import { t } from "./i18n.ts";
 import { statSync, existsSync } from "node:fs";
 
@@ -68,3 +68,10 @@ export async function uiSignIn(page: Page, email: string, loginUrl = "/login") {
 
 /** The open bottom sheet or dialog with this accessible name. */
 export const sheet = (page: Page, name: string) => page.getByRole("dialog", { name });
+
+/** Checkout returns to the site origin the API is configured with; carry on at the origin under test if it differs. */
+export async function backFromCheckout(page: Page, url: RegExp) {
+  await expect(page).toHaveURL(url);
+  const at = new URL(page.url());
+  if (at.origin !== new URL(WEB).origin) await page.goto(at.pathname + at.search);
+}

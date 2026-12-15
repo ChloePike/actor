@@ -104,6 +104,8 @@ export async function request<T>(url: string, opts: RequestOptions = {}, retried
     }
     throw new ApiError(res.status, err.code, err.message, err.details);
   }
-  if (res.status === 204 || res.status === 202) return undefined as T;
-  return (await res.json()) as T;
+  if (res.status === 204) return undefined as T;
+  // 202 comes both bare (job queued) and with a body (an AI generation that started)
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }

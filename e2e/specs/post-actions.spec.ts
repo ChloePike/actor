@@ -31,7 +31,7 @@ test.describe("post actions", () => {
     // The repost shows on the reader's profile, the bookmark under the Bookmarks tab
     await page.goto(`/u/${me.username}`);
     await expect(page.getByText(t("post.reposted", { name: me.username })).first()).toBeVisible();
-    await page.getByRole("tab", { name: t("profile.tabs.bookmarks") }).or(page.getByRole("button", { name: t("profile.tabs.bookmarks") })).click();
+    await page.getByRole("tab", { name: t("profile.tabs.bookmarks") }).click();
     await expect(page.locator("article.post").filter({ hasText: text })).toBeVisible();
 
     // Undo all three from the post menu and the buttons

@@ -33,19 +33,19 @@ test("notifications: like, follow and mention arrive, tabs filter them, a row op
   await expect(followed.first()).toBeVisible();
   await expect(mentioned.first()).toBeVisible();
 
-  await page.getByRole("tab", { name: t("notifications.tabs.mentions") }).or(page.getByRole("button", { name: t("notifications.tabs.mentions"), exact: true })).click();
+  await page.getByRole("tab", { name: t("notifications.tabs.mentions") }).click();
   await expect(mentioned.first()).toBeVisible();
   await expect(liked).toHaveCount(0);
   await expect(followed).toHaveCount(0);
 
-  await page.getByRole("tab", { name: t("notifications.tabs.follows") }).or(page.getByRole("button", { name: t("notifications.tabs.follows"), exact: true })).click();
+  await page.getByRole("tab", { name: t("notifications.tabs.follows") }).click();
   await expect(followed.first()).toBeVisible();
   await expect(mentioned).toHaveCount(0);
 
   // Opening the page marks everything read
   await until("read", async () => (await me.api<{ items: Notice[] }>("GET", "/me/notifications")).items.every((i) => i.read));
 
-  await page.getByRole("tab", { name: t("notifications.tabs.all") }).or(page.getByRole("button", { name: t("notifications.tabs.all"), exact: true })).click();
+  await page.getByRole("tab", { name: t("notifications.tabs.all") }).click();
   await liked.first().click();
   await expect(page).toHaveURL(new RegExp(`/p/${postId}$`));
 });

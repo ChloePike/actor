@@ -10,7 +10,8 @@ export default defineConfig({
   outputDir: "./test-results",
   workers: 1,
   fullyParallel: false,
-  timeout: 90_000,
+  // A first run signs every account up, and sign-in waits out the auth rate limit shared with everything on the machine
+  timeout: 180_000,
   expect: { timeout: 10_000 },
   retries: 0,
   reporter: [["list"]],

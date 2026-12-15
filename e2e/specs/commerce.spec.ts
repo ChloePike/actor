@@ -1,6 +1,7 @@
 import { expect, test } from "../support/fixtures.ts";
 import { exact, t } from "../support/i18n.ts";
 import { ensureCharacter, ensureCreator } from "../support/seed.ts";
+import { backFromCheckout } from "../support/ui.ts";
 
 test.describe("commerce and creator tools", () => {
   test("points top-up through the sandbox checkout", async ({ as, user }) => {
@@ -16,7 +17,7 @@ test.describe("commerce and creator tools", () => {
     await page.getByRole("button", { name: t("points.topupFor", { price: "$4.99" }) }).click();
 
     // The sandbox settles at once and sends the browser back with ?order=
-    await expect(page).toHaveURL(/\/points\?order=/);
+    await backFromCheckout(page, /\/points\?order=/);
     await expect(page.getByRole("status").filter({ hasText: t("order.paid") })).toBeVisible();
     await expect.poll(async () => (await me.api<{ balance: number }>("GET", "/me/points")).balance).toBe(balance + 500);
     await expect(page.getByText((balance + 500).toLocaleString("en-US")).first()).toBeVisible();
@@ -27,12 +28,12 @@ test.describe("commerce and creator tools", () => {
     const before = (await me.api<{ items: unknown[] }>("GET", "/me/subscriptions")).items.length;
     const page = await as(me);
     await page.goto("/membership");
-    await page.getByRole("tab", { name: t("membership.yearly") }).or(page.getByRole("button", { name: t("membership.yearly"), exact: true })).click();
+    await page.getByRole("tab", { name: t("membership.yearly") }).click();
     await expect(page.getByRole("button", { name: t("membership.subscribe", { price: "$29.99" }) })).toBeVisible();
-    await page.getByRole("tab", { name: t("membership.monthly") }).or(page.getByRole("button", { name: t("membership.monthly"), exact: true })).click();
+    await page.getByRole("tab", { name: t("membership.monthly") }).click();
     await page.getByRole("button", { name: t("membership.subscribe", { price: "$2.99" }) }).click();
 
-    await expect(page).toHaveURL(/\/membership\?order=/);
+    await backFromCheckout(page, /\/membership\?order=/);
     await expect(page.getByRole("status").filter({ hasText: t("order.paid") })).toBeVisible();
     await expect(page.getByText(exact("membership.current"))).toBeVisible();
     expect((await me.api<{ items: unknown[] }>("GET", "/me/subscriptions")).items.length).toBe(before + 1);
@@ -50,7 +51,10 @@ test.describe("commerce and creator tools", () => {
 
     const maker = await user("maker");
     await ensureCreator(maker, await staff());
-    const character = await ensureCharacter(maker, "e2e_chat_free", "Chatty");
+    const character = await ensureCharacter(maker, "free", "Chatty");
+    // A follower each, so the dashboards have numbers instead of their empty state
+    await outsider.api("PUT", `/accounts/${maker.id}/follow`);
+    await outsider.api("PUT", `/accounts/${character.id}/follow`);
     page = await as(maker);
     await page.goto("/creator");
     await expect(page.getByText(t("creator.joined.title"))).toBeVisible();
@@ -59,7 +63,7 @@ test.describe("commerce and creator tools", () => {
     for (const key of ["analytics.followers", "analytics.interactions", "analytics.revenue", "analytics.spent"] as const) {
       await expect(page.locator(".stat__label").filter({ hasText: exact(key) })).toBeVisible();
     }
-    await page.getByRole("tab", { name: t("analytics.days", { n: 30 }) }).or(page.getByRole("button", { name: t("analytics.days", { n: 30 }), exact: true })).click();
+    await page.getByRole("tab", { name: t("analytics.days", { n: 30 }) }).click();
     await expect(page.getByText(t("analytics.daily"))).toBeVisible();
 
     // A Character's dashboard adds its chats

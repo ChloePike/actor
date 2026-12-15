@@ -7,17 +7,17 @@ test.describe("drama", () => {
     const maker = await user("maker");
     // Paid pricing is creator-gated
     await ensureCreator(maker, await staff());
-    await ensureCharacter(maker, "e2e_chat_free", "Chatty");
+    await ensureCharacter(maker, "free", "Chatty");
     const page = await as(maker);
     await page.goto("/studio/drama/new");
     const title = `Series ${uniq("s")}`;
     const publish = page.getByRole("button", { name: exact("studio.drama.form.publish") });
     await expect(publish).toBeDisabled();
-    await page.getByLabel(t("studio.drama.form.title")).fill(title);
+    await page.getByRole("textbox", { name: t("studio.drama.form.title") }).fill(title);
     await page.getByLabel(t("studio.drama.form.synopsis")).fill("A test series made by the end-to-end suite.");
     await page.getByRole("button", { name: t("drama.genre.suspense"), exact: true }).click();
     await publish.click();
-    await expect(page).toHaveURL(/\/studio\/drama\/[^/]+$/);
+    await expect(page).toHaveURL(/\/studio\/drama\/(?!new$)[^/]+$/);
     const seriesId = page.url().split("/").pop()!;
     await expect(page.getByRole("main").getByText(t("drama.status.ongoing")).first()).toBeVisible();
 
