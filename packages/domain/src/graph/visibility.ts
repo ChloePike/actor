@@ -110,3 +110,22 @@ export async function assertCanView(ctx: Ctx, accountId: string): Promise<Relati
   if (!rel.canView) throw new AppError("private_account");
   return rel;
 }
+
+/** Beyond this many, the rest of the set is left to the read-side filter (graph.visibility) */
+const EXCLUDED_CAP = 1000;
+
+/**
+ * Authors to drop from the viewer's post lists in SQL, as a JSON array for `author_id NOT IN (SELECT value FROM
+ * json_each(?))` (one bound parameter whatever the size): accounts the viewer blocked or muted, and accounts that
+ * blocked the viewer. Two indexed range reads on core. Anonymous viewers get "[]".
+ */
+export async function excludedAuthors(ctx: Ctx, viewerId: string | null = ctx.viewer?.id ?? null): Promise<string> {
+  if (!viewerId) return "[]";
+  const rows = await many<{ id: string }>(
+    ctx.db.get("core"),
+    "SELECT target_id AS id FROM blocks WHERE account_id = ?1 UNION SELECT account_id FROM blocks INDEXED BY blocks_target WHERE target_id = ?1 AND kind = 'block' LIMIT ?2",
+    viewerId,
+    EXCLUDED_CAP,
+  );
+  return JSON.stringify(rows.map((r) => r.id));
+}

@@ -211,7 +211,7 @@ export async function studio(ctx: Ctx, actorId: string): Promise<StudioCharacter
 
 /**
  * Text a Character wrote on its own schedule. Nothing is posted while an operator publishes by hand
- * (publish mode "agency"); with review on, the post waits in the queue.
+ * (publish mode "agency"). It goes live only after the AI check; with review on, it first waits in the queue.
  */
 export async function publishGenerated(ctx: Ctx, characterId: string, text: string): Promise<string | null> {
   const r = await one<{ publish_mode: PublishMode | null; review: number; nsfw: number }>(
@@ -245,17 +245,17 @@ export async function dueAutoposts(ctx: Ctx): Promise<string[]> {
       return perDay > 0 && (hash(r.account_id) + slot) % Math.floor(144 / perDay) === 0;
     })
     .map((r) => r.account_id);
-  // Generation costs money: stop writing while an unreviewed backlog sits in the queue.
+  // Generation costs money: stop writing while a backlog (unreviewed, in the AI check or flagged) sits in the queue.
   const out: string[] = [];
   for (let i = 0; i < due.length; i += 100) {
     const chunk = due.slice(i, i + 100);
-    const pending = await posts.pendingCounts(ctx, chunk);
+    const pending = await posts.backlogCounts(ctx, chunk);
     out.push(...chunk.filter((id) => (pending.get(id) ?? 0) < MAX_PENDING));
   }
   return out;
 }
 
-/** Unreviewed generated drafts after which a Character stops auto-posting */
+/** Generated drafts not yet live after which a Character stops auto-posting */
 export const MAX_PENDING = 20;
 
 function hash(id: string): number {

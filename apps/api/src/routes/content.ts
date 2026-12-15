@@ -1,5 +1,5 @@
 import { CreatePost, CreateStory, EditPost } from "@app/contracts";
-import { AppError, decodeCursor, encodeCursor } from "@app/core";
+import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as commerce from "@app/domain/commerce";
 import * as moderation from "@app/domain/moderation";
@@ -81,14 +81,11 @@ export const contentRoutes = router()
   // Home: "For you" is score-ranked from D1 replicas; "Following" is the UserHub timeline (one DO call) hydrated from replicas.
   .get("/feed/for-you", async (c) => c.json(await posts.trending(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
   .get("/feed/following", async (c) => {
-    const me = viewerOf(c);
-    const ctx = c.get("ctx");
-    const n = limitOf(c);
-    const cur = decodeCursor(c.req.query("cursor"));
-    const items = await c.env.USER_HUB.getByName(me.id).timeline(cur ? { createdAt: Number(cur[0]), postId: cur[1]! } : null, n + 1);
-    const page = items.slice(0, n);
-    const last = page[page.length - 1];
-    return c.json({ items: await posts.hydrate(ctx, page.map((i) => i.postId)), next: items.length > n && last ? encodeCursor([last.createdAt, last.postId]) : null });
+    const hub = c.env.USER_HUB.getByName(viewerOf(c).id);
+    // The timeline holds IDs only; posts that are gone or now hidden (block, mute) are topped up by collect().
+    const read = async (after: string[] | null, n: number) =>
+      (await hub.timeline(after ? { createdAt: Number(after[0]), postId: after[1] ?? "" } : null, n)).map((i) => ({ id: i.postId, key: [i.createdAt, i.postId] }));
+    return c.json(await posts.collect(c.get("ctx"), read, c.req.query("cursor"), limitOf(c)));
   })
   .get("/search/posts", async (c) => c.json({ items: await posts.search(c.get("ctx"), (c.req.query("q") ?? "").slice(0, 100), limitOf(c)) }))
   .post("/stories", async (c) => {

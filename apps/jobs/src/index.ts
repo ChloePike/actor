@@ -1,5 +1,5 @@
 import { createLogger, type Job } from "@app/core";
-import { deleteAccount, exportAccount } from "./handlers/account.ts";
+import { deleteAccount, exportAccount, postPrivacy, postPrivacyBackfill } from "./handlers/account.ts";
 import * as character from "./handlers/character.ts";
 import { sendOtp } from "./handlers/email.ts";
 import { fanoutPost } from "./handlers/fanout.ts";
@@ -31,6 +31,8 @@ const handlers: Handlers = {
   "character.autopost": character.autopost,
   "export.account": exportAccount,
   "delete.account": deleteAccount,
+  "posts.privacy": postPrivacy,
+  "posts.privacy_backfill": postPrivacyBackfill,
   "payout.process": (env, job) => processPayout(jobCtx(env), job.payoutId),
   "order.refund": (env, job) => processRefund(jobCtx(env), job.orderId),
 };

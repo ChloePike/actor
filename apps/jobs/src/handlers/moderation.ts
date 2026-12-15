@@ -1,5 +1,5 @@
-import { newId, type Job } from "@app/core";
-import { SYSTEM_REPORTER } from "@app/domain/moderation";
+import type { Job } from "@app/core";
+import { applyScan } from "@app/domain/posts";
 import { one } from "@app/db";
 import { blockingLabels, logBlock, markMediaClean, scanSource, takeDownMedia } from "@app/domain/moderation";
 import { workersAiImageModerator, workersAiModerator } from "../adapters/ai.ts";
@@ -46,17 +46,11 @@ export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan"
     return;
   }
   if (job.subject === "post") {
-    const p = await one<{ text: string; author_id: string }>(env.DB_CONTENT, "SELECT text, author_id FROM posts WHERE id = ?", job.id);
-    if (!p?.text) return;
-    const blocked = await blockingLabels(ctx, await mod.check({ kind: "text", content: p.text }));
-    if (!blocked.length) return;
-    // The block is also filed as a report so staff can review it in the moderation queue and restore false positives.
-    const now = Date.now();
-    await env.DB_CONTENT.batch([
-      env.DB_CONTENT.prepare("UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ?").bind(now, job.id),
-      env.DB_CONTENT.prepare("INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, 'post', ?, ?, ?)").bind(newId(now), SYSTEM_REPORTER, job.id, `ai: ${blocked.join(", ")}`.slice(0, 500), now),
-    ]);
-    await logBlock(ctx, "post", job.id, p.author_id, blocked);
+    // Published posts are checked after the fact; generated drafts in the AI gate wait for this verdict to go live.
+    const p = await one<{ text: string }>(env.DB_CONTENT, "SELECT text FROM posts WHERE id = ? AND (status = 'published' OR ai_status = 'pending')", job.id);
+    if (!p) return;
+    const blocked = p.text ? await blockingLabels(ctx, await mod.check({ kind: "text", content: p.text })) : [];
+    await applyScan(ctx, job.id, blocked);
   }
   // Message scanning plugs in here.
 }

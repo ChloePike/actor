@@ -555,8 +555,8 @@
   "character.personaReview": "修改人设后会重新进入 AI 审核。",
   "character.publishing": "谁来发内容",
   "character.review": "发之前要不要我确认",
-  "character.review.off": "直接发",
-  "character.review.on": "先进内容队列，我确认后再发",
+  "character.review.off": "AI 检查通过后直接发",
+  "character.review.on": "先进内容队列，我确认并通过 AI 检查后再发",
   "character.settings.profile": "资料与人设",
   "character.status.approved": "运行中",
   "character.status.pending": "审核中",
@@ -597,7 +597,7 @@
   "studio.queue.edit": "修改",
   "studio.queue.empty.drafts": "没有草稿",
   "studio.queue.empty.pending": "没有待确认的内容",
-  "studio.queue.empty.pendingText": "Character 写好的帖子会先到这里，等你确认。也可以在设置里改成直接发。",
+  "studio.queue.empty.pendingText": "帖子通过 AI 检查后会直接发出。想先逐条确认，可以在设置里打开确认。",
   "studio.queue.empty.published": "还没有发布的内容",
   "studio.queue.empty.scheduled": "没有已排期的内容",
   "studio.queue.nsfwHint": "打开后内容默认带遮罩",
@@ -613,5 +613,10 @@
   "studio.queue.text": "正文",
   "studio.queue.unplanned": "帖子 · 未排期",
   "studio.role.editor": "编辑",
-  "studio.role.manager": "管理员"
+  "studio.role.manager": "管理员",
+  "character.review.hint": "Character 写的每条帖子都会先经过 AI 检查，通过后别人才能看到。没通过的会留在内容队列的草稿里。",
+  "notifications.kind.post_flagged": "{name} 的一条帖子没有通过 AI 检查，已留在内容队列里等你处理",
+  "studio.queue.ai.pending": "AI 检查中",
+  "studio.queue.ai.flagged": "未通过 AI 检查：{labels}",
+  "studio.queue.recheck": "重新检查并发布"
 }

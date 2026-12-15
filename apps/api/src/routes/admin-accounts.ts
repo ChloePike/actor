@@ -63,4 +63,12 @@ export const adminAccountRoutes = router()
     }
     await audit(db, me.id, "account.status", id, { from: target.status, to: status });
     return c.body(null, 204);
+  })
+  // One-off backfill of posts.author_private after migration content/0012 (idempotent; safe to run again)
+  .post("/maintenance/post-privacy", async (c) => {
+    const me = adminOf(c);
+    const ctx = c.get("ctx");
+    await ctx.jobs.dispatch({ type: "posts.privacy_backfill" });
+    await audit(ctx.db.primary("core"), me.id, "maintenance.post_privacy", "posts", null);
+    return c.body(null, 202);
   });

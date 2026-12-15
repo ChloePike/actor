@@ -5,7 +5,7 @@ import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import { assertCanView } from "./visibility.ts";
 
-export { assertCanView, relationship, visibility, type Relationship, type Visibility } from "./visibility.ts";
+export { assertCanView, excludedAuthors, relationship, visibility, type Relationship, type Visibility } from "./visibility.ts";
 
 /** Inserts the edge and bumps both counters; false when it already existed. */
 async function addFollow(ctx: Ctx, followerId: string, followeeId: string): Promise<boolean> {

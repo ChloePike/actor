@@ -127,6 +127,16 @@ export async function byUsername(ctx: Ctx, username: string): Promise<AccountRow
   return one<AccountRow>(ctx.db.get("core"), "SELECT * FROM accounts WHERE username = ? AND status = 'active'", username);
 }
 
+/** Private accounts after the given id, for the posts.privacy backfill (one ordered pass over the primary key) */
+export async function privateIdsPage(ctx: Ctx, after: string | null, limit: number): Promise<string[]> {
+  const rows = await many<{ id: string }>(
+    ctx.db.get("core"),
+    `SELECT id FROM accounts WHERE is_private = 1 ${after ? "AND id > ?" : ""} ORDER BY id LIMIT ?`,
+    ...(after ? [after, limit] : [limit]),
+  );
+  return rows.map((r) => r.id);
+}
+
 export async function byId(ctx: Ctx, id: string): Promise<AccountRow | null> {
   return one<AccountRow>(ctx.db.get("core"), "SELECT * FROM accounts WHERE id = ?", id);
 }
@@ -209,6 +219,9 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
   vals.push(ctx.now, targetId);
   await run(ctx.db.get("core"), `UPDATE accounts SET ${sets.join(", ")} WHERE id = ?`, ...vals);
   if (patch.isPrivate === false) await graph.acceptAllFollowRequests(ctx, targetId);
-  await ctx.jobs.dispatch({ type: "search.index", postId: `account:${targetId}` });
+  await ctx.jobs.dispatchMany([
+    { type: "search.index", postId: `account:${targetId}` },
+    ...(patch.isPrivate !== undefined ? [{ type: "posts.privacy" as const, authorId: targetId }] : []),
+  ]);
 }
 export * from "./admin.ts";

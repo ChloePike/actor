@@ -6,6 +6,7 @@ import type { Page, PostView, TopicView } from "@app/contracts";
 import { decodeCursor, encodeCursor } from "@app/core";
 import { batch, many, one, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
+import * as graph from "../graph/index.ts";
 import * as posts from "../posts/index.ts";
 
 const HOUR = 3600_000;
@@ -90,14 +91,22 @@ export async function topic(ctx: Ctx, tag: string): Promise<TopicView> {
   return r ?? { tag, posts: 0 };
 }
 
-/** Latest posts of a topic. Cursor = post ID (time-ordered) */
+/** Latest posts of a topic, a public list (see posts.PUBLIC_POSTS). Cursor = post ID (time-ordered) */
 export async function latestPosts(ctx: Ctx, tag: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
-  const c = decodeCursor(cursor);
-  const rows = await many<{ post_id: string }>(
-    ctx.db.get("content"),
-    `SELECT post_id FROM hashtags WHERE tag = ? ${c ? "AND post_id < ?" : ""} ORDER BY post_id DESC LIMIT ?`,
-    ...(c ? [tag, c[0], limit + 1] : [tag, limit + 1]),
+  const db = ctx.db.get("content");
+  const ex = await graph.excludedAuthors(ctx);
+  return posts.collect(
+    ctx,
+    async (c, n) =>
+      (
+        await many<{ id: string }>(
+          db,
+          `SELECT h.post_id AS id FROM hashtags h JOIN posts p ON p.id = h.post_id
+            WHERE h.tag = ? AND ${posts.PUBLIC_POSTS} ${c ? "AND h.post_id < ?" : ""} ORDER BY h.post_id DESC LIMIT ?`,
+          ...(c ? [tag, ex, c[0], n] : [tag, ex, n]),
+        )
+      ).map((r) => ({ id: r.id, key: [r.id] })),
+    cursor,
+    limit,
   );
-  const ids = rows.slice(0, limit).map((r) => r.post_id);
-  return { items: await posts.hydrate(ctx, ids), next: rows.length > limit ? encodeCursor([ids[ids.length - 1]!]) : null };
 }

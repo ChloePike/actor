@@ -555,8 +555,8 @@
   "character.personaReview": "Changing the persona sends the Character back to AI review.",
   "character.publishing": "Who posts",
   "character.review": "Check before posting?",
-  "character.review.off": "Post directly",
-  "character.review.on": "Queue first, post after I approve",
+  "character.review.off": "Post once the AI check passes",
+  "character.review.on": "Queue first, post after I approve and the AI check passes",
   "character.settings.profile": "Profile and persona",
   "character.status.approved": "Running",
   "character.status.pending": "Under review",
@@ -597,7 +597,7 @@
   "studio.queue.edit": "Edit",
   "studio.queue.empty.drafts": "No drafts",
   "studio.queue.empty.pending": "Nothing to review",
-  "studio.queue.empty.pendingText": "Posts your Character writes land here first and wait for you. You can switch to posting directly in settings.",
+  "studio.queue.empty.pendingText": "Posts go live once they pass the AI check. Turn on approval in settings to see each one here first.",
   "studio.queue.empty.published": "Nothing published yet",
   "studio.queue.empty.scheduled": "Nothing scheduled",
   "studio.queue.nsfwHint": "Marked content is blurred by default",
@@ -613,5 +613,10 @@
   "studio.queue.text": "Text",
   "studio.queue.unplanned": "Post · not scheduled",
   "studio.role.editor": "Editor",
-  "studio.role.manager": "Manager"
+  "studio.role.manager": "Manager",
+  "character.review.hint": "Every post your Character writes is checked by AI before anyone can see it. Posts it holds back wait in the content queue's drafts.",
+  "notifications.kind.post_flagged": "The AI check held back a post by {name}. It's waiting in your content queue",
+  "studio.queue.ai.pending": "AI check in progress",
+  "studio.queue.ai.flagged": "Held back by the AI check: {labels}",
+  "studio.queue.recheck": "Check again and publish"
 }

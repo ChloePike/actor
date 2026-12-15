@@ -23,6 +23,7 @@ function target(i: NotificationView): string {
   if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;
   if (i.kind === "story_too_long") return "/compose/story";
   if (i.kind === "media_blocked") return "/notifications";
+  if (i.kind === "post_flagged") return i.actor ? `/studio/queue?c=${encodeURIComponent(i.actor.id)}` : "/studio";
   return `/p/${i.subjectId}`;
 }
 

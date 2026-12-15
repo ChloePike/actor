@@ -15,6 +15,10 @@ export type Job =
   | { type: "character.autopost"; characterId: string; kind: "post" | "story" }
   | { type: "email.otp"; email: string; code: string; locale: string }
   | { type: "search.index"; postId: string }
+  /** Copy the author's current privacy onto their posts (posts.author_private); re-enqueued while rows remain */
+  | { type: "posts.privacy"; authorId: string }
+  /** One-off backfill: posts.privacy for every private account, a page per run */
+  | { type: "posts.privacy_backfill"; after?: string }
   | { type: "export.account"; accountId: string }
   | { type: "delete.account"; accountId: string }
   | { type: "payout.process"; payoutId: string }
