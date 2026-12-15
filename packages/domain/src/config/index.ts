@@ -82,8 +82,14 @@ export const CONFIG_DEFAULTS = {
     tron: { name: "Tron", family: "tron", tokens: ["USDT"], minPoints: 5000, feeMinor: 200, explorer: "https://tronscan.org/#/transaction/{tx}" },
     solana: { name: "Solana", family: "solana", tokens: ["USDC", "USDT"], minPoints: 5000, feeMinor: 10, explorer: "https://solscan.io/tx/{tx}" },
   } as PayoutNetworks,
-  /** Days an earnings credit is held before it can be withdrawn (refund and dispute window) */
+  /**
+   * Days an earnings credit is held before it can be withdrawn (refund and dispute window): hold_days for established
+   * payees, new_hold_days for a payee (a Character's owner) younger than new_account_days or never paid out yet.
+   * Stablecoin payouts cannot be reversed.
+   */
   "payout.hold_days": 14,
+  "payout.new_hold_days": 30,
+  "payout.new_account_days": 90,
   /** Hours before a changed payout address can be used */
   "payout.address_change_hold_hours": 48,
   /**

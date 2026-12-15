@@ -56,10 +56,12 @@ export interface OrderView {
 export interface SubscriptionView { id: string; planId: string; tier: number; start: number; end: number }
 
 /**
- * Earnings of one account. available can be withdrawn; pending is still in the holding period (payout.hold_days) and
- * nextRelease is the earliest date some of it becomes available. available is negative after a clawback that took
+ * Earnings of one account. available can be withdrawn; pending is still in the holding period and
+ * nextRelease is the earliest date some of it becomes available (see HoldView). available is negative after a clawback that took
  * more than the account had; payouts stay blocked until later earnings cover it.
  */
+/** The holding period new earnings of an account get, and why: established payee, young account, or no payout yet */
+export interface HoldView { days: number; reason: "established" | "new_account" | "first_payout" }
 export interface EarningsView { available: number; pending: number; nextRelease: { points: number; at: number } | null }
 
 /**
@@ -124,6 +126,7 @@ export const PayoutNetwork = v.object({
 export type PayoutNetwork = v.InferOutput<typeof PayoutNetwork>;
 export const PayoutNetworks = v.record(v.pipe(v.string(), v.regex(/^[a-z0-9_-]{1,32}$/)), PayoutNetwork);
 export type PayoutNetworks = v.InferOutput<typeof PayoutNetworks>;
+export const validPayoutNetworks = (x: unknown): x is PayoutNetworks => v.safeParse(PayoutNetworks, x).success;
 export interface PayoutNetworkView extends Omit<PayoutNetwork, "explorer"> { id: string }
 
 /** requested -> approved (staff) -> sent (tx hash recorded) | failed, or requested -> rejected */
@@ -158,7 +161,7 @@ export const SetPayoutMethod = v.object({
 });
 export interface PayoutQuote { amountMinor: number; feeMinor: number; networkFeeMinor: number; currency: string; minPoints: number }
 /** GET /me/payouts: payouts of the account (the viewer, or ?account= one of the viewer's Characters) */
-export interface PayoutList { items: PayoutView[]; earnings: EarningsView; networks: PayoutNetworkView[]; holdDays: number }
+export interface PayoutList { items: PayoutView[]; earnings: EarningsView; networks: PayoutNetworkView[]; hold: HoldView }
 /** GET /me/payouts/sources: the viewer and the Characters they own, with their earnings */
 export interface PayoutSource { accountId: string; username: string; displayName: string; character: boolean; earnings: EarningsView }
 /** accountId: one of the requester's own Characters; default the requester */

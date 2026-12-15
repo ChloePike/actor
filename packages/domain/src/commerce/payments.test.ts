@@ -4,7 +4,7 @@ import { manualStablecoinPayouts, sandboxPaymentProvider, type Job } from "@app/
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_DEFAULTS, entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
-import { applyPaymentEvent, balance, createOrder, earningsOf, failPayout, grantFreeMonthly, markSent, payoutsOf, processPayout, processRefund, requestPayout, requestRefund, reviewPayout, setPayoutMethod, spend, subscriptionTick, subscriptionsOf, transfer, tip } from "./index.ts";
+import { applyPaymentEvent, balance, createOrder, earningsOf, failPayout, holdFor, grantFreeMonthly, markSent, payoutsOf, processPayout, processRefund, requestPayout, requestRefund, reviewPayout, setPayoutMethod, spend, subscriptionTick, subscriptionsOf, transfer, tip } from "./index.ts";
 
 const DAY = 86_400_000;
 const opts = { returnUrl: (id: string) => `https://app.test/points?order=${id}`, describe: () => "item" };
@@ -257,13 +257,35 @@ describe("payouts", () => {
 });
 
 describe("earnings hold", () => {
+  const established = (id: string) => {
+    core.raw.exec(`INSERT INTO accounts (id, kind, username, display_name, created_at, updated_at) VALUES ('${id}', 'human', '${id}', '${id}', 0, 0)`);
+    commerce.raw.exec(`INSERT INTO payouts (id, account_id, requested_by, points, amount_minor, currency, status, created_at, updated_at) VALUES ('old-${id}', '${id}', '${id}', 5000, 5000, 'USD', 'sent', 0, 0)`);
+  };
+
   it("keeps every credit pending for payout.hold_days, then makes it withdrawable", async () => {
+    established("u2");
     commerce.raw.exec("INSERT INTO points_balance (account_id, balance, earnings, updated_at) VALUES ('u1', 1000, 0, 0), ('u2', 0, 100, 0)");
     await tip(ctx, "u1", "u2", 500, null, null, "t1");
     await tip(at(ctx.now + DAY), "u1", "u2", 250, null, null, "t2");
     expect(await earningsOf(ctx, "u2")).toEqual({ available: 100, pending: 600, nextRelease: { points: 400, at: ctx.now + 14 * DAY } });
     expect(await earningsOf(at(ctx.now + 14 * DAY), "u2")).toEqual({ available: 500, pending: 200, nextRelease: { points: 200, at: ctx.now + 15 * DAY } });
     expect((await earningsOf(at(ctx.now + 15 * DAY), "u2")).available).toBe(700);
+  });
+
+  it("holds longer for young accounts and payees never paid out, a Character by its owner", async () => {
+    expect(await holdFor(ctx, "nobody")).toEqual({ days: 30, reason: "new_account" });
+    // u1 was created at 0, 1000 days ago, but has no completed payout yet
+    expect(await holdFor(ctx, "u1")).toEqual({ days: 30, reason: "first_payout" });
+    core.raw.exec("INSERT INTO accounts (id, kind, username, display_name, owner_id, created_at, updated_at) VALUES ('young', 'human', 'young', 'Y', NULL, 990 * 86400000, 0), ('c1', 'character', 'c1', 'C1', 'young', 0, 0)");
+    expect(await holdFor(ctx, "c1")).toEqual({ days: 30, reason: "new_account" });
+    commerce.raw.exec("INSERT INTO payouts (id, account_id, requested_by, points, amount_minor, currency, status, created_at, updated_at) VALUES ('p1', 'u1', 'u1', 5000, 5000, 'USD', 'sent', 0, 0)");
+    expect(await holdFor(ctx, "u1")).toEqual({ days: 14, reason: "established" });
+    core.raw.exec("UPDATE accounts SET owner_id = 'u1' WHERE id = 'c1'");
+    expect(await holdFor(ctx, "c1")).toEqual({ days: 14, reason: "established" });
+
+    commerce.raw.exec("INSERT INTO points_balance (account_id, balance, earnings, updated_at) VALUES ('u1', 1000, 0, 0)");
+    await tip(ctx, "u1", "young", 500, null, null, "t1");
+    expect((await earningsOf(ctx, "young")).nextRelease).toEqual({ points: 400, at: ctx.now + 30 * DAY });
   });
 });
 
@@ -284,15 +306,15 @@ describe("clawbacks", () => {
     commerce.raw.exec("INSERT INTO points_balance (account_id, balance, earnings, updated_at) VALUES ('u3', 0, 1000, 0)");
     const order = await topUp();
     await tip(ctx, "u1", "u2", 100, null, null, "t1");
-    // u3's earlier earnings are withdrawable; the new tip is held
-    await tip(at(ctx.now + 15 * DAY), "u1", "u3", 300, null, null, "t2");
-    await applyPaymentEvent(at(ctx.now + 16 * DAY), "sandbox", event(order, "refunded"));
-    await applyPaymentEvent(at(ctx.now + 16 * DAY), "sandbox", event(order, "refunded", "again"));
+    // u3's earlier earnings are withdrawable; the new tip is held (30 days: neither payee was ever paid out)
+    await tip(at(ctx.now + 31 * DAY), "u1", "u3", 300, null, null, "t2");
+    await applyPaymentEvent(at(ctx.now + 32 * DAY), "sandbox", event(order, "refunded"));
+    await applyPaymentEvent(at(ctx.now + 32 * DAY), "sandbox", event(order, "refunded", "again"));
     // 100 unspent points come back from u1; the other 400 from the payees: u3's 300 tip (240 net), then u2's 100 tip (80 net)
     expect((await balance(ctx, "u1")).balance).toBe(0);
     expect(ledgerOf("u3", "clawback")).toEqual([-240]);
     expect(ledgerOf("u2", "clawback")).toEqual([-80]);
-    const later = at(ctx.now + 16 * DAY);
+    const later = at(ctx.now + 32 * DAY);
     expect(await earningsOf(later, "u3")).toMatchObject({ available: 1000, pending: 0 });
     // u2's tip was released already: it comes out of withdrawable earnings
     expect(await earningsOf(later, "u2")).toMatchObject({ available: 0, pending: 0 });
@@ -303,7 +325,7 @@ describe("clawbacks", () => {
   it("leaves a negative balance that blocks payouts until covered", async () => {
     const order = await topUp();
     await tip(ctx, "u1", "u2", 500, null, null, "t1");
-    const later = at(ctx.now + 20 * DAY);
+    const later = at(ctx.now + 40 * DAY);
     commerce.raw.exec("UPDATE points_balance SET earnings = earnings - 300 WHERE account_id = 'u2'"); // 300 already withdrawn
     await applyPaymentEvent(later, "sandbox", event(order, "refunded"));
     expect(await earningsOf(later, "u2")).toMatchObject({ available: -300, pending: 0 });
@@ -311,7 +333,7 @@ describe("clawbacks", () => {
     // Later earnings cover the debt first: 4800 net minus 300 leaves 4500 withdrawable
     commerce.raw.exec("INSERT INTO points_balance (account_id, balance, earnings, updated_at) VALUES ('u3', 6000, 0, 0)");
     await tip(later, "u3", "u2", 6000, null, null, "t2");
-    const released = at(later.now + 15 * DAY);
+    const released = at(later.now + 30 * DAY);
     expect((await earningsOf(released, "u2")).available).toBe(4500);
     await expect(requestPayout(released, "u2", "u2", 5000, "p")).rejects.toMatchObject({ code: "payment_required" });
   });

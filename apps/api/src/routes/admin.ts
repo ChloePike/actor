@@ -1,4 +1,4 @@
-import { DecideCreator, PayoutAction, PayoutNetworks, PlanInput, SetConfig, SuspendCreator, type AdminOrderView, type AdminPayoutView, type ConfigEntry, type CreatorApplication, type CreatorMember, type Page } from "@app/contracts";
+import { DecideCreator, PayoutAction, PlanInput, validPayoutNetworks, SetConfig, SuspendCreator, type AdminOrderView, type AdminPayoutView, type ConfigEntry, type CreatorApplication, type CreatorMember, type Page } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import { deleteConfig, setConfig } from "@app/domain/config";
@@ -33,7 +33,7 @@ export const adminRoutes = router()
   .put("/config/:key", async (c) => {
     const me = staffOf(c);
     const { value } = await body(c, SetConfig);
-    if (c.req.param("key") === "payout.crypto.networks" && !v.safeParse(PayoutNetworks, value).success) throw new AppError("bad_request");
+    if (c.req.param("key") === "payout.crypto.networks" && !validPayoutNetworks(value)) throw new AppError("bad_request");
     const ctx = c.get("ctx");
     const db = ctx.db.primary("core");
     const before = await one<{ value: string }>(db, "SELECT value FROM config WHERE key = ?", c.req.param("key"));

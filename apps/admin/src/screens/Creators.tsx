@@ -1,15 +1,36 @@
-import type { CreatorApplication } from "@app/contracts";
+import type { CreatorApplication, CreatorMember, Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, DataTable } from "@app/ui";
+import { Button, Chip, DataTable } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { Confirm } from "../components/Confirm.tsx";
 import { PageHeader } from "../components/Shell.tsx";
-import { Empty, ErrorLine, QueryView, TableSkeleton } from "../components/States.tsx";
+import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { dateTime } from "../lib/format.ts";
+import { usePaged } from "../lib/paged.ts";
 
-/** Creator program applications awaiting review, oldest first. */
+const TABS = ["applications", "approved", "suspended"] as const;
+type Tab = (typeof TABS)[number];
+
+/** Creator program: applications awaiting review (oldest first), members, and members removed from the program. */
 export default function Creators() {
+  const t = useT();
+  const [params, setParams] = useSearchParams();
+  const tab: Tab = TABS.find((x) => x === params.get("tab")) ?? "applications";
+  return (
+    <>
+      <PageHeader />
+      <div className="adm-toolbar">
+        {TABS.map((x) => <Chip key={x} selected={tab === x} onClick={() => setParams({ tab: x }, { replace: true })}>{t(`admin.creators.tab.${x}`)}</Chip>)}
+      </div>
+      {tab === "applications" ? <Applications /> : <Members status={tab} />}
+    </>
+  );
+}
+
+function Applications() {
   const t = useT();
   const locale = useLocale();
   const qc = useQueryClient();
@@ -20,7 +41,6 @@ export default function Creators() {
   });
   return (
     <>
-      <PageHeader />
       <ErrorLine error={decide.error} />
       <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={3} />} isEmpty={(d) => !d.items.length} empty={<Empty icon="sparkle" title="admin.creators.empty" />}>
         {(d) => (
@@ -46,6 +66,63 @@ export default function Creators() {
           </div>
         )}
       </QueryView>
+    </>
+  );
+}
+
+/** Approved members can be removed, removed ones reinstated; both need a reason (audit log). */
+function Members({ status }: { status: "approved" | "suspended" }) {
+  const t = useT();
+  const locale = useLocale();
+  const qc = useQueryClient();
+  const list = usePaged(["creator-members", status], (cursor) => adminApi<Page<CreatorMember>>("/creators", { query: { status, cursor } }));
+  const [target, setTarget] = useState<CreatorMember | null>(null);
+  const action = status === "approved" ? "suspend" : "reinstate";
+  const act = useMutation({
+    mutationFn: (v: { id: string; reason: string }) => adminApi(`/creators/${v.id}/${action}`, { method: "POST", body: { reason: v.reason } }),
+    onSuccess: () => {
+      setTarget(null);
+      void qc.invalidateQueries({ queryKey: ["creator-members"] });
+    },
+  });
+  return (
+    <>
+      <PagedView query={list} skeleton={<TableSkeleton rows={4} cols={4} />} empty={<Empty icon="sparkle" title={`admin.creators.empty.${status}`} />}>
+        {(rows) => (
+          <div className="adm-table-pad">
+            <DataTable
+              rows={rows}
+              rowKey={(m) => m.accountId}
+              columns={[
+                { key: "account", header: t("admin.col.account"), render: (m) => <Link to={`/accounts?id=${m.accountId}`}>{m.username ? `@${m.username}` : m.accountId}</Link> },
+                { key: "decided", header: t("admin.creators.decided"), render: (m) => (m.decidedAt ? dateTime(m.decidedAt, locale) : "") },
+                { key: "note", header: t("admin.creators.reason"), render: (m) => m.note ?? "" },
+                {
+                  key: "actions",
+                  header: t("admin.col.actions"),
+                  render: (m) => (
+                    <Button size="sm" className="adm-btn" variant={action === "suspend" ? "secondary" : "primary"} onClick={() => { act.reset(); setTarget(m); }}>
+                      {t(`admin.creators.${action}`)}
+                    </Button>
+                  ),
+                },
+              ]}
+            />
+          </div>
+        )}
+      </PagedView>
+      {target ? (
+        <Confirm
+          title={t(`admin.creators.${action}`)}
+          text={t(`admin.creators.${action}.text`)}
+          confirmLabel={t(`admin.creators.${action}`)}
+          field={{ label: t("admin.creators.reason") }}
+          pending={act.isPending}
+          error={act.error}
+          onConfirm={(_, reason) => act.mutate({ id: target.accountId, reason })}
+          onClose={() => setTarget(null)}
+        />
+      ) : null}
     </>
   );
 }

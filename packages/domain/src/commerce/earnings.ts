@@ -9,10 +9,34 @@
  * A clawback takes earnings back from held earnings first (the holds released last first), then from withdrawable
  * earnings, and may leave the balance negative; payouts stay blocked until later earnings cover it.
  */
-import type { EarningsView } from "@app/contracts";
+import type { EarningsView, HoldView } from "@app/contracts";
 import { idFloor, newId } from "@app/core";
 import { batch, many, one, stmt, type Db } from "@app/db";
+import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
+
+const DAY = 86_400_000;
+
+/**
+ * The holding period for new earnings of an account. Stablecoin payouts cannot be reversed, so a payee (for a
+ * Character, its owner) whose account is younger than payout.new_account_days or who has never been paid out yet gets
+ * the longer payout.new_hold_days; established payees get payout.hold_days.
+ */
+export async function holdFor(ctx: Ctx, accountId: string): Promise<HoldView> {
+  const [a, days, newDays, newAccountDays] = await Promise.all([
+    one<{ id: string; created_at: number }>(
+      ctx.db.get("core"),
+      "SELECT COALESCE(o.id, a.id) AS id, COALESCE(o.created_at, a.created_at) AS created_at FROM accounts a LEFT JOIN accounts o ON o.id = a.owner_id WHERE a.id = ?",
+      accountId,
+    ),
+    ctx.config.get<number>("payout.hold_days", CONFIG_DEFAULTS["payout.hold_days"]),
+    ctx.config.get<number>("payout.new_hold_days", CONFIG_DEFAULTS["payout.new_hold_days"]),
+    ctx.config.get<number>("payout.new_account_days", CONFIG_DEFAULTS["payout.new_account_days"]),
+  ]);
+  if (!a || a.created_at > ctx.now - newAccountDays * DAY) return { days: newDays, reason: "new_account" };
+  const paid = await one(ctx.db.get("commerce"), "SELECT 1 AS x FROM payouts INDEXED BY payouts_requester WHERE requested_by = ? AND status = 'sent' LIMIT 1", a.id);
+  return paid ? { days, reason: "established" } : { days: newDays, reason: "first_payout" };
+}
 
 /** Held earnings of account ?1 at time ?2 */
 export const HELD_SQL = "(SELECT COALESCE(SUM(remaining), 0) FROM earning_holds WHERE account_id = ?1 AND available_at > ?2 AND remaining > 0)";

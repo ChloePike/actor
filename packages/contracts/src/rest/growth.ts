@@ -1,7 +1,7 @@
 /** Boost, creator program and analytics, platform cuts, referrals, Web Push, quiet hours, account penalties. */
 import * as v from "valibot";
 import type { AccountSummary } from "./common.ts";
-import type { CreatorStatus, PayoutNetworkView } from "./commerce.ts";
+import type { CreatorStatus, HoldView, PayoutNetworkView } from "./commerce.ts";
 import type { PostView } from "./content.ts";
 
 const Int = v.pipe(v.number(), v.integer());
@@ -68,7 +68,7 @@ export interface CreatorRates {
   gold: boolean;
   payoutFeePct: number;
   payoutFeeOverride: boolean;
-  holdDays: number;
+  hold: HoldView;
   networks: PayoutNetworkView[];
 }
 export const ApplyCreator = v.object({ agreement: v.pipe(v.string(), v.minLength(1), v.maxLength(40)) });

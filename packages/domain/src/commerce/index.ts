@@ -6,9 +6,8 @@ import type { PointsBalance } from "@app/contracts";
 import { AppError, newId } from "@app/core";
 import { batch, many, one, placeholders, run, stmt, type Db } from "@app/db";
 import type { Ctx } from "../context.ts";
-import { CONFIG_DEFAULTS } from "../config/index.ts";
 import { cutOf, cutPct, type CutCategory } from "./cuts.ts";
-import { earningsOf, holdStatement } from "./earnings.ts";
+import { earningsOf, holdFor, holdStatement } from "./earnings.ts";
 
 export type Reason =
   | "topup" | "subscription_grant" | "grant_expired" | "tip_sent" | "tip_received" | "message_sent" | "message_received"
@@ -77,7 +76,7 @@ const CUT_OF_REASON: Partial<Record<Reason, CutCategory>> = { tip_received: "tip
 
 /**
  * Debit the payer and credit the payee's earnings minus the platform cut (cuts.ts), in one transaction. The credit is
- * held for payout.hold_days (earnings.ts). Earnings accrue even outside the creator program but can only be
+ * held for the payee's holding period (holdFor in earnings.ts). Earnings accrue even outside the creator program but can only be
  * withdrawn after joining.
  */
 export async function transfer(
@@ -87,7 +86,7 @@ export async function transfer(
   if (input.points <= 0) throw new AppError("bad_request");
   const category = CUT_OF_REASON[input.earnedReason];
   if (!category) throw new AppError("bad_request");
-  const [pct, holdDays] = await Promise.all([cutPct(ctx, input.payeeId, category), ctx.config.get<number>("payout.hold_days", CONFIG_DEFAULTS["payout.hold_days"])]);
+  const [pct, hold] = await Promise.all([cutPct(ctx, input.payeeId, category), holdFor(ctx, input.payeeId)]);
   const fee = cutOf(input.points, pct);
   const net = input.points - fee;
   const db = ctx.db.primary("commerce");
@@ -109,7 +108,7 @@ export async function transfer(
         net,
         ctx.now,
       ),
-      holdStatement(db, { ledgerId: earnId, accountId: input.payeeId, points: net, availableAt: ctx.now + holdDays * 86_400_000, now: ctx.now }),
+      holdStatement(db, { ledgerId: earnId, accountId: input.payeeId, points: net, availableAt: ctx.now + hold.days * 86_400_000, now: ctx.now }),
       consumeGrants(db, input.payerId, input.points, debitId),
     ]);
     if (!results[0]?.meta.changes) throw new AppError("payment_required", "insufficient points");

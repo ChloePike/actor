@@ -11,7 +11,6 @@ import * as creator from "@app/domain/creator";
 import * as drama from "@app/domain/drama";
 import * as media from "@app/domain/media";
 import * as posts from "@app/domain/posts";
-import { CONFIG_DEFAULTS } from "@app/domain/config";
 import { many, run } from "@app/db";
 import { createT, resolveLocale, type MessageKey } from "@app/i18n";
 import { router } from "../lib/app.ts";
@@ -139,13 +138,13 @@ export const meRoutes = router()
     const account = c.req.query("account");
     if (account) await commerce.requireWithdrawSource(ctx, me.id, account);
     const before = c.req.query("before") ?? null;
-    const [items, earnings, networks, holdDays] = await Promise.all([
+    const [items, earnings, networks, hold] = await Promise.all([
       commerce.payoutsOf(ctx, account ? { accountId: account } : { requestedBy: me.id }, before, limitOf(c)),
       commerce.earningsOf(ctx, account ?? me.id),
       commerce.payoutNetworks(ctx),
-      ctx.config.get<number>("payout.hold_days", CONFIG_DEFAULTS["payout.hold_days"]),
+      commerce.holdFor(ctx, account ?? me.id),
     ]);
-    return c.json({ items, earnings, networks: commerce.networkViews(networks), holdDays } satisfies PayoutList);
+    return c.json({ items, earnings, networks: commerce.networkViews(networks), hold } satisfies PayoutList);
   })
   .get("/payouts/sources", async (c) => c.json({ items: (await commerce.payoutSources(c.get("ctx"), viewerOf(c).id)) satisfies PayoutSource[] }))
   .get("/payouts/quote", async (c) => c.json((await commerce.payoutQuote(c.get("ctx"), viewerOf(c).id, Math.max(0, Math.floor(Number(c.req.query("points")) || 0)))) satisfies PayoutQuote))

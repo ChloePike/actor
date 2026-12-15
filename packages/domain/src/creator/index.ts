@@ -172,13 +172,13 @@ export async function members(ctx: Ctx, st: "approved" | "suspended", cursor: st
 
 /** The rates that apply to the account now: platform cuts and where they come from, payout fee, hold and networks */
 export async function rates(ctx: Ctx, accountId: string): Promise<CreatorRates> {
-  const [overrides, acct, cuts, goldCuts, feePct, holdDays, networks] = await Promise.all([
+  const [overrides, acct, cuts, goldCuts, feePct, hold, networks] = await Promise.all([
     commerce.cutOverrides(ctx, accountId, undefined, 10),
     one<{ verified: string | null }>(ctx.db.get("core"), "SELECT verified FROM accounts WHERE id = ?", accountId),
     ctx.config.get<Record<string, number>>("commerce.cuts", CONFIG_DEFAULTS["commerce.cuts"]),
     ctx.config.get<Record<string, number>>("commerce.gold_cuts", CONFIG_DEFAULTS["commerce.gold_cuts"]),
     commerce.cutPct(ctx, accountId, "payout"),
-    ctx.config.get<number>("payout.hold_days", CONFIG_DEFAULTS["payout.hold_days"]),
+    commerce.holdFor(ctx, accountId),
     commerce.payoutNetworks(ctx),
   ]);
   const gold = acct?.verified === "gold";
@@ -194,7 +194,7 @@ export async function rates(ctx: Ctx, accountId: string): Promise<CreatorRates> 
     gold,
     payoutFeePct: feePct,
     payoutFeeOverride: override.has("payout"),
-    holdDays,
+    hold,
     networks: commerce.networkViews(networks),
   };
 }

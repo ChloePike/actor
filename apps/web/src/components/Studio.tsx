@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { AccountSummary, CharacterSettings, QueueItem, StudioCharacter } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Icon, IconButton, MenuRow, NameLine, NsfwMask, Sheet, Switch, TextField } from "@app/ui";
@@ -32,7 +33,7 @@ export function DisclosureNote({ account }: { account: AccountSummary }) {
 }
 
 /** Settings menu row: icon, label, current value, chevron. */
-export function SettingRow({ icon, label, value, onClick }: { icon: Parameters<typeof Icon>[0]["name"]; label: string; value?: string; onClick: () => void }) {
+export function SettingRow({ icon, label, value, onClick }: { icon: Parameters<typeof Icon>[0]["name"]; label: string; value?: ReactNode; onClick: () => void }) {
   return (
     <MenuRow onClick={onClick} trailing={<span className="row muted" style={{ gap: 4 }}>{value}<Icon name="back" size={18} className="flip" /></span>}>
       <span className="row"><Icon name={icon} size={18} />{label}</span>

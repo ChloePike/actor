@@ -1,4 +1,4 @@
-import { CHARACTER_STATUSES, CHARACTER_STYLES, COMMENT_LEVELS, MAX_REF_IMAGES, type CharacterSettings, type CharacterStatus, type CharacterStyle, type StudioCharacter, type UpdateCharacterInput } from "@app/contracts";
+import { CHARACTER_STATUSES, CHARACTER_STYLES, COMMENT_LEVELS, MAX_REF_IMAGES, type CharacterSettings, type CharacterStatus, type CharacterStyle, type PayoutList, type StudioCharacter, type UpdateCharacterInput } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, Icon, MenuRow, Skeleton, Switch, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -104,6 +104,7 @@ export function CharacterSettingsIndex() {
                 <SettingRow icon="message" label={t("studio.chats.title")} onClick={() => navigate(`/studio/${id}/chats`)} />
                 <SettingRow icon="images" label={t("assets.title")} onClick={() => navigate(`/studio/${id}/assets`)} />
                 <SettingRow icon="trend" label={t("character.analytics")} onClick={() => navigate(`/studio/${id}/analytics`)} />
+                {s.isOwner ? <SettingRow icon="wallet" label={t("character.earnings")} value={<CharacterEarnings id={id} />} onClick={() => navigate(`/wallet?account=${id}`)} /> : null}
                 <div className="list-row">
                   <Icon name="sparkle" size={18} />
                   <span className="grow" style={{ display: "flex", flexDirection: "column" }}>
@@ -414,4 +415,12 @@ export function CharacterStatusSettings() {
       </QueryView>
     </>
   );
+}
+
+/** Withdrawable and held earnings of a Character, for its owner; withdrawn from the wallet to the owner's address */
+function CharacterEarnings({ id }: { id: string }) {
+  const t = useT();
+  const q = useApi<PayoutList>(["payouts", id], `/me/payouts?account=${encodeURIComponent(id)}`);
+  if (!q.data) return null;
+  return <>{t("character.earnings.value", { available: q.data.earnings.available, pending: q.data.earnings.pending })}</>;
 }
