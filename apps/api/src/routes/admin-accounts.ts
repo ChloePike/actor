@@ -1,3 +1,4 @@
+import { stream } from "hono/streaming";
 import { AdminAccountQuery, SetAccountStatus, SetGoldCheck, type AdminAccountDetail, type LegacyPayoutsResult } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -16,6 +17,20 @@ export const adminAccountRoutes = router()
     staffOf(c);
     const f = query(c, AdminAccountQuery);
     return c.json(await accounts.adminSearch(c.get("ctx"), f, limitOf(c, 50, 100)));
+  })
+  .get("/accounts/export", async (c) => {
+    staffOf(c);
+    const { cursor: _, ...f } = query(c, AdminAccountQuery);
+    const ctx = c.get("ctx");
+    c.header("content-type", "text/csv; charset=utf-8");
+    c.header("content-disposition", 'attachment; filename="accounts.csv"');
+    return stream(
+      c,
+      async (s) => {
+        for await (const chunk of accounts.accountsCsv(ctx, f, 50_000)) await s.write(chunk);
+      },
+      (e) => ctx.log.error("accounts export failed", { err: String(e) }),
+    );
   })
   .get("/accounts/:id", async (c) => {
     staffOf(c);

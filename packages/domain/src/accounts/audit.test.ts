@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { testCtx, testEnv } from "../testing/index.ts";
-import { auditLog } from "./index.ts";
+import { auditCsv, auditLog } from "./index.ts";
 
 const ADMIN = "0000000000admin00001";
 const MOD = "0000000000moder00001";
@@ -33,5 +33,15 @@ describe("auditLog", () => {
     expect(ids(await auditLog(ctx, { action: "config" }, undefined, 10))).toEqual(["a3", "a1"]);
     expect(ids(await auditLog(ctx, { action: "config.set", actor: "boss" }, undefined, 10))).toEqual(["a1"]);
     expect(ids(await auditLog(ctx, { actor: "nobody" }, undefined, 10))).toEqual([]);
+  });
+
+  it("filters by category and target, and exports CSV", async () => {
+    env.core.prepare("INSERT INTO audit_log (id, actor_id, action, target, detail, created_at) VALUES ('a6', ?, 'account.tier', 'acc1', '{\"from\":0,\"to\":2}', 0)").run(ADMIN);
+    expect(ids(await auditLog(ctx, { category: "content" }, undefined, 10))).toEqual(["a5", "a2"]);
+    expect(ids(await auditLog(ctx, { category: "config" }, undefined, 10))).toEqual(["a3", "a1"]);
+    expect(ids(await auditLog(ctx, { target: "acc1" }, undefined, 10))).toEqual(["a6"]);
+    let csv = "";
+    for await (const chunk of auditCsv(ctx, { target: "acc1" }, 10)) csv += chunk;
+    expect(csv.split("\n")[1]).toBe(`1970-01-01T00:00:00.000Z,${ADMIN},boss,account.tier,acc1,"{""from"":0,""to"":2}"`);
   });
 });

@@ -45,7 +45,7 @@ describe("admin route permissions", () => {
   it("keeps the moderator scope", () => {
     expect(allowed("moderator")).toEqual(
       [
-        "GET /accounts", "GET /accounts/:id", "PUT /accounts/:id/status", "GET /accounts/:id/penalties", "POST /accounts/:id/penalties",
+        "GET /accounts", "GET /accounts/export", "GET /accounts/:id", "PUT /accounts/:id/status", "GET /accounts/:id/penalties", "POST /accounts/:id/penalties",
         "GET /characters", "PUT /characters/:id/paused",
         "GET /reports", "GET /reports/done", "GET /moderation/counts", "POST /reports/:id", "GET /moderation/blocks", "POST /moderation/blocks/:id", "GET /content", "POST /content/group/:id", "POST /content/:kind/:id", "PUT /content/:kind/:id/nsfw",
         "GET /series", "GET /series/rules", "GET /appeals", "POST /appeals/:id", "GET /boosts", "GET /boosts/stats", "POST /boosts/:id/stop",
@@ -57,7 +57,7 @@ describe("admin route permissions", () => {
   it("gives finance money and config the settings, and neither moderation nor system", () => {
     expect(allowed("finance")).toEqual(
       [
-        "GET /dashboard", "GET /dashboard/export", "GET /accounts", "GET /accounts/:id", "PUT /accounts/:id/cuts", "GET /cuts", "GET /boosts", "GET /boosts/stats", "POST /boosts/:id/stop",
+        "GET /dashboard", "GET /dashboard/export", "GET /accounts", "GET /accounts/export", "GET /accounts/:id", "PUT /accounts/:id/cuts", "GET /cuts", "GET /boosts", "GET /boosts/stats", "POST /boosts/:id/stop",
         "GET /orders", "GET /orders/stats", "POST /orders/:id/refund", "GET /subscriptions", "GET /subscriptions/summary", "GET /payouts", "GET /payouts/stats", "POST /payouts/:id", "POST /maintenance/legacy-payouts",
         "GET /tips", "GET /plans", "PUT /plans/:id",
         "GET /inbox", "GET /inbox/unread", "POST /inbox/read", ...SECURITY,

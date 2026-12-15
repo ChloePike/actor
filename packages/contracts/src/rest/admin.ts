@@ -139,6 +139,8 @@ export const AdminAccountQuery = v.object({
   q: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(254))),
   kind: v.optional(v.picklist(["human", "character"])),
   status: v.optional(v.picklist(["pending", "active", "suspended", "deleting", "deleted"])),
+  /** blue: Blue tier or above; gold: gold check; restricted: under a rate-limit penalty now */
+  flag: v.optional(v.picklist(["blue", "gold", "restricted"])),
   cursor: v.optional(v.string()),
 });
 
@@ -153,9 +155,13 @@ export interface AdminAccountRow {
   role: StaffRole | null;
   followers: number;
   createdAt: number;
+  /** Bought plus granted points (not earnings) */
+  points: number;
+  /** Characters the account owns */
+  characters: number;
 }
 
-export interface AdminAccountDetail extends AdminAccountRow {
+export interface AdminAccountDetail extends Omit<AdminAccountRow, "points" | "characters"> {
   emails: string[];
   birthday: string | null;
   points: PointsBalance;
@@ -437,9 +443,20 @@ export const SuspendCreator = v.object({ reason: v.pipe(v.string(), v.trim(), v.
 // ---------- Audit log ----------
 
 /** GET /admin/audit: newest first. `actor` is an account ID or @username; `action` is exact ("config.set") or an area ("config"). */
+/** Audit categories: the action areas ("<area>.<verb>") each one covers */
+export const AUDIT_CATEGORIES = {
+  config: ["config", "plan", "copy", "featured", "announcement", "maintenance", "oidc"],
+  accounts: ["account", "staff", "username", "creator", "character", "appeal"],
+  content: ["post", "story", "series", "episode", "comment", "answer", "review", "report", "block", "group", "topic", "chart", "sound"],
+  payouts: ["payout", "order", "boost", "cost_alert"],
+} as const;
+export type AuditCategory = keyof typeof AUDIT_CATEGORIES;
 export const AuditQuery = v.object({
   actor: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
   action: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
+  category: v.optional(v.picklist(Object.keys(AUDIT_CATEGORIES) as AuditCategory[])),
+  /** Exact target (an account id, a config key, ...) */
+  target: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(200))),
   cursor: v.optional(v.string()),
   limit: v.optional(v.pipe(v.string(), v.transform(Number), v.integer(), v.minValue(1), v.maxValue(100)), "50"),
 });

@@ -15,6 +15,7 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "GET /dashboard/export": "dashboard",
 
   "GET /accounts": "accounts",
+  "GET /accounts/export": "accounts",
   "GET /accounts/:id": "accounts",
   "PUT /accounts/:id/status": "standing",
   "GET /accounts/:id/penalties": "standing",
@@ -127,6 +128,7 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "POST /maintenance/legacy-payouts": "payouts",
   "POST /recommend/reindex/:subject{post|series}": "system",
   "GET /audit": "audit",
+  "GET /audit/export": "audit",
 };
 
 /** "METHOD /path" of the handler that answers this request, or null when none matched (a 404) */

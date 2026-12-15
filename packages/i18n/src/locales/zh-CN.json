@@ -2897,5 +2897,17 @@
   "creator.pricedAccounts": "已为 {n} 个账号开启",
   "profile.usernameEvery": "每 {n} 天可修改一次",
   "profile.birthday": "生日",
-  "profile.birthdayPrivate": "仅自己可见"
+  "profile.birthdayPrivate": "仅自己可见",
+  "admin.filter.blue": "蓝标",
+  "admin.filter.gold": "金标",
+  "admin.filter.restricted": "受限",
+  "admin.col.points": "积分",
+  "admin.col.characters": "Character",
+  "admin.account.audit": "查看操作日志",
+  "admin.audit.category.config": "配置",
+  "admin.audit.category.accounts": "账号",
+  "admin.audit.category.content": "内容",
+  "admin.audit.category.payouts": "结算",
+  "admin.audit.before": "修改前",
+  "admin.audit.after": "修改后"
 }

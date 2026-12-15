@@ -20,7 +20,7 @@ export const tierKey = (tier: number) => `membership.tier${Math.min(tier, 2)}` a
 export function AccountPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const t = useT();
   const locale = useLocale();
-  const can = { standing: useCan("standing"), grants: useCan("grants"), orders: useCan("orders"), cuts: useCan("cuts"), admin: useSession().account?.role === "admin" };
+  const can = { standing: useCan("standing"), grants: useCan("grants"), orders: useCan("orders"), cuts: useCan("cuts"), audit: useCan("audit"), admin: useSession().account?.role === "admin" };
   const me = useSession().account;
   const qc = useQueryClient();
   useEscape(onClose);
@@ -118,6 +118,7 @@ export function AccountPanel({ id, onClose }: { id: string; onClose: () => void 
                   )
                 ) : null}
                 {can.orders ? <Link to={`/orders?account=${a.id}`} className="sui-btn sui-btn--secondary sui-btn--sm">{t("admin.account.orders")}</Link> : null}
+                {can.audit ? <Link to={`/audit?target=${a.id}`} className="sui-btn sui-btn--secondary sui-btn--sm">{t("admin.account.audit")}</Link> : null}
                 {can.grants && a.kind === "human" ? <Button variant="secondary" size="sm" onClick={() => setSheet("tier")}>{t("admin.grant.tierTitle")}</Button> : null}
                 {can.grants ? <Button variant="secondary" size="sm" onClick={() => setSheet("points")}>{t("admin.grant.pointsTitle")}</Button> : null}
                 {can.cuts ? <Button variant="secondary" size="sm" onClick={() => setSheet("cuts")}>{t("admin.cut.title")}</Button> : null}
