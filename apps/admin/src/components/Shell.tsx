@@ -80,10 +80,24 @@ const GROUPS: GroupDef[] = [
       { path: "/system/copy", label: "admin.sys.tab.copy", areas: ["copy"] },
       { path: "/system/invite", label: "admin.sys.tab.invite", areas: ["config"] },
       { path: "/system/reserved", label: "admin.sys.tab.reserved", areas: ["system"] },
+      { path: "/system/legal", label: "admin.sys.tab.legal", areas: ["config"] },
       { path: "/oidc", label: "admin.nav.oidc", areas: ["oidc"] },
     ],
   },
 ];
+
+// The documents are pages of the web app, on the site host the API shares.
+const SITE = import.meta.env.VITE_API_ORIGIN ?? "";
+const LEGAL_DOCS = ["terms", "privacy", "guidelines"] as const;
+
+function LegalLinks() {
+  const t = useT();
+  return (
+    <div className="adm-nav__legal">
+      {LEGAL_DOCS.map((d) => <a key={d} href={`${SITE}/legal/${d}`} target="_blank" rel="noreferrer">{t(`legal.doc.${d}`)}</a>)}
+    </div>
+  );
+}
 
 const canSee = (role: StaffRole, p: PageDef) => p.areas.some((a) => staffCan(role, a));
 
@@ -125,6 +139,7 @@ export function Shell() {
             <IconButton icon="logout" variant="plain" label={t("admin.signOut")} onClick={() => void signOut()} />
           </div>
         ) : null}
+        {account ? <LegalLinks /> : null}
       </nav>
       <main className="adm-main">
         <Outlet />

@@ -22,7 +22,7 @@ export default function System() {
   return (
     <>
       {tab === "staff" ? null : tab === "announcements" ? null : <PageHeader />}
-      {tab === "staff" ? <Staff /> : tab === "invite" ? <Invite /> : tab === "announcements" ? <Announcements /> : tab === "copy" ? <Copy /> : tab === "reserved" ? <Reserved /> : <Flags />}
+      {tab === "staff" ? <Staff /> : tab === "invite" ? <Invite /> : tab === "announcements" ? <Announcements /> : tab === "copy" ? <Copy /> : tab === "reserved" ? <Reserved /> : tab === "legal" ? <Legal /> : <Flags />}
     </>
   );
 }
@@ -110,6 +110,36 @@ function Invite() {
           />
           <ErrorLine error={save.error} />
         </section>
+      )}
+    </QueryView>
+  );
+}
+
+const LEGAL_KEYS = ["legal.service_name", "legal.company", "legal.address", "legal.jurisdiction", "legal.contact_email", "legal.effective_date"] as const;
+type LegalKey = (typeof LEGAL_KEYS)[number];
+
+/** Operator details filled into the legal documents' placeholders; an empty one shows as [name] in the documents. */
+function Legal() {
+  const t = useT();
+  const q = useConfigValues<Record<LegalKey, string>>([...LEGAL_KEYS]);
+  const save = useSaveConfig();
+  const [draft, setDraft] = useState<Partial<Record<LegalKey, string>>>({});
+  return (
+    <QueryView query={q} skeleton={<TableSkeleton rows={6} cols={2} />}>
+      {(v) => (
+        <div className="adm-section stack" style={{ gap: 12, maxWidth: 640 }}>
+          <p className="muted" style={{ margin: 0 }}>{t("admin.legal.hint")}</p>
+          {LEGAL_KEYS.map((k) => {
+            const value = draft[k] ?? v[k] ?? "";
+            return (
+              <div key={k} className="adm-inline">
+                <TextField label={t(`admin.${k}`)} hint={t(`admin.${k}.hint`)} value={value} onChange={(x) => setDraft({ ...draft, [k]: x })} multiline={k === "legal.address"} />
+                <Button style={{ flex: "none" }} disabled={draft[k] === undefined || save.isPending} onClick={() => save.mutate({ key: k, value: value.trim() }, { onSuccess: () => setDraft((d) => ({ ...d, [k]: undefined })) })}>{t("common.save")}</Button>
+              </div>
+            );
+          })}
+          <ErrorLine error={save.error} />
+        </div>
       )}
     </QueryView>
   );

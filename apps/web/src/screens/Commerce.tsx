@@ -12,6 +12,7 @@ import { money, relativeTime, shortDate } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { LegalLink } from "../components/LegalLink.tsx";
 
 /** Creates the order and leaves for the provider's hosted checkout; the provider sends the user back with ?order= */
 function useCheckout() {
@@ -78,6 +79,7 @@ export function Membership() {
           </QueryView>
         )}
       </QueryView>
+      <div className="page-section"><LegalLink doc="paid-services" /></div>
       {checkout.error ? <ErrorView error={checkout.error} /> : null}
     </>
   );
@@ -130,6 +132,7 @@ export function PointsScreen() {
               );
             })}
             <span className="muted">{t("points.noRefund")}</span>
+            <LegalLink doc="paid-services" />
             {pack ? (
               <Button block disabled={checkout.isPending} onClick={() => checkout.mutate({ kind: "points", sku: pack.sku })}>
                 {t("points.topupFor", { price: money(pack.priceMinor, pack.currency) })}
@@ -222,6 +225,7 @@ export function CreatorProgram() {
                     <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
                     <span>{t("creator.agree", { version: c.agreement })}</span>
                   </label>
+                  <LegalLink doc="creator-agreement" />
                   <Button disabled={!agreed || apply.isPending} onClick={() => apply.mutate(c.agreement)}>{t("creator.submit")}</Button>
                   {apply.error ? <ErrorView error={apply.error} /> : null}
                 </Dialog>
