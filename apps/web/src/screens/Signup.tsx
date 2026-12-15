@@ -1,4 +1,5 @@
 import type { PublicConfig } from "@app/contracts";
+import { TERMS_VERSION } from "@app/i18n/legal";
 import { useLocale, useT } from "@app/i18n/react";
 import { Avatar, Button, EmptyState, NameLine, TextField } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
@@ -8,6 +9,7 @@ import { api, ApiError, refresh } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { clearInvite, pendingInvite } from "../lib/invite.ts";
 import { queryClient } from "../lib/query.ts";
+import { SignupTermsNotice } from "../components/Legal.tsx";
 import { DateWheel, StepScreen } from "../components/Onboard.tsx";
 import { isValidUsername } from "../components/UsernameField.tsx";
 
@@ -29,7 +31,7 @@ export default function Signup() {
   const [step, setStep] = useState<"birthday" | "blocked" | "name">("birthday");
   const [form, setForm] = useState({ birthday: `${new Date().getFullYear() - 25}-01-01`, username: "", displayName: "", inviteCode: pendingInvite() });
   const submit = useMutation({
-    mutationFn: () => api("/auth/signup", { method: "POST", body: { ...form, inviteCode: form.inviteCode.trim() || undefined, locale } }),
+    mutationFn: () => api("/auth/signup", { method: "POST", body: { ...form, inviteCode: form.inviteCode.trim() || undefined, locale, termsVersion: TERMS_VERSION } }),
     onSuccess: async () => {
       clearInvite();
       await refresh();
@@ -92,6 +94,7 @@ export default function Signup() {
             <TextField label={t("signup.inviteCode")} value={form.inviteCode} onChange={(v) => setForm((f) => ({ ...f, inviteCode: v }))} error={err?.code === "invite_required" ? t(err.messageKey) : undefined} />
           </div>
         ) : null}
+        <div style={{ padding: "16px 16px 0" }}><SignupTermsNotice /></div>
         {err && !["conflict", "invite_required"].includes(err.code) ? <div role="alert" className="onb__error">{t(err.messageKey)}</div> : null}
       </StepScreen>
     </form>

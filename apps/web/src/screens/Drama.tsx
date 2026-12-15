@@ -1,5 +1,4 @@
 import type { DramaFeedItem, Page, SeriesView } from "@app/contracts";
-import { useT } from "@app/i18n/react";
 import { useState } from "react";
 import { useLocation } from "react-router";
 import { DramaSections, DramaTabs } from "../components/DramaSections.tsx";
@@ -13,7 +12,6 @@ import { PageHeader } from "../layout/AppShell.tsx";
 const FEED_PAGE = 6;
 
 export default function Drama() {
-  const t = useT();
   // The "caught up" board links here with the theater tab open.
   const initial = (useLocation().state as { tab?: string } | null)?.tab === "shelf" ? 2 : 0;
   const [tab, setTab] = useState(initial);

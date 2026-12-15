@@ -39,3 +39,8 @@
 .center-page { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .card { border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
 .side-link .shell__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Messages: the inbox column and the open chat share the space of main and rail (board Messages, Chat) */
+.shell[data-split] .shell__main { flex: 1 1 auto; max-width: none; border-inline: 0; }
+.shell[data-split] .shell__rail { display: none; }
+.shell[data-full] .shell__main { padding-bottom: 0; }
+.shell[data-full] .shell__bottom { display: none; }

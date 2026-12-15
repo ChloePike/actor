@@ -7,6 +7,7 @@ import { api, ApiError } from "../lib/api.ts";
 import { money, shortDate } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { LegalLink } from "../components/LegalLink.tsx";
 
 /** /studio/slots: Character slots in use, extra slots and their renewal, buying one with points or paying directly. */
 export default function CharacterSlotsScreen() {
@@ -37,6 +38,7 @@ export default function CharacterSlotsScreen() {
                 <b style={{ fontSize: 22 }}>{t("slots.used", { used: s.used, total })}</b>
                 <span className="muted" style={{ fontSize: 13 }}>{t("slots.included", { n: s.included })}</span>
                 <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t("slots.hint")}</p>
+                <LegalLink doc="paid-services" />
                 <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
                   <Button disabled={withPoints.isPending} onClick={() => withPoints.mutate()}>{t("slots.buyPoints", { n: s.pricePoints })}</Button>
                   <Button variant="secondary" disabled={checkout.isPending} onClick={() => checkout.mutate({ kind: "character_slot" })}>{t("slots.buyMoney", { price: money(s.priceMinor, s.currency) })}</Button>

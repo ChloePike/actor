@@ -3,14 +3,22 @@
  * Workers inject adapters, so switching vendors means writing a new adapter.
  */
 
-/** Order or payout status change reported by the provider, already verified */
-export type PaymentEvent =
-  | { kind: "order"; eventId: string; orderId: string; status: "paid" | "failed" | "refunded"; amountMinor: number; currency: string }
-  | { kind: "payout"; eventId: string; payoutId: string; status: "paid" | "failed" };
+/**
+ * Order status change reported by the provider, already verified. refunded is a full refund; disputed a card dispute
+ * (chargeback) opened against the payment, dispute_lost one the provider closed in the payer's favour.
+ */
+export type PaymentEvent = {
+  kind: "order";
+  eventId: string;
+  orderId: string;
+  status: "paid" | "failed" | "refunded" | "disputed" | "dispute_lost";
+  amountMinor: number;
+  currency: string;
+};
 
 /**
- * Local payment provider. Checkout is hosted by the provider (it picks the payment method);
- * results arrive only through the webhook. orderId and payoutId double as the provider's idempotency keys.
+ * Pay-in provider. Checkout is hosted by the provider (it picks the payment method); results arrive only through the
+ * webhook. orderId doubles as the provider's idempotency key.
  */
 export interface PaymentProvider {
   readonly id: string;
@@ -18,19 +26,23 @@ export interface PaymentProvider {
   /** Verify the signature and parse; throws AppError("bad_request") on a bad signature. null = event we ignore */
   parseWebhook(req: Request): Promise<PaymentEvent | null>;
   /**
-   * Payout details are collected on the provider's own page (we never see them). Pass the existing
-   * reference to resume an unfinished onboarding.
-   */
-  startPayoutOnboarding(input: { accountId: string; providerRef: string | null; returnUrl: string }): Promise<{ providerRef: string; redirectUrl: string }>;
-  /** Whether the destination can receive payouts yet, with a label for the UI (masked may be empty) */
-  payoutDestination(providerRef: string): Promise<{ ready: boolean; method: "bank_account" | "card"; masked: string }>;
-  payout(input: { payoutId: string; amountMinor: number; currency: string; destinationRef: string }): Promise<{ providerRef: string; status: "paid" | "processing" }>;
-  /**
    * Full refund of a paid order (providerRef as returned by createCheckout). Returns the "refunded" event when
    * the provider settles synchronously and sends no webhook (sandbox); otherwise null, and the webhook revokes the order.
    */
   refund(input: { orderId: string; providerRef: string; amountMinor: number; currency: string }): Promise<PaymentEvent | null>;
 }
+
+/**
+ * Sends approved creator payouts in stablecoins. payoutId is the idempotency key. null means the payout is sent by
+ * hand: staff send it from the treasury and record the transaction hash in the admin console (the "manual" mode, the
+ * only one built in). An automated sender returns the transaction once it is broadcast.
+ */
+export interface StablecoinPayouts {
+  readonly mode: string;
+  send(input: { payoutId: string; network: string; token: string; address: string; amountMinor: number; currency: string }): Promise<{ txHash: string } | null>;
+}
+
+export const manualStablecoinPayouts: StablecoinPayouts = { mode: "manual", send: async () => null };
 
 /**
  * Moderation for Character personas, posts and media. For images, content is a data: URL of a downscaled copy.

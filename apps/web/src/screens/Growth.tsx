@@ -1,6 +1,6 @@
 import { ANALYTICS_RANGES, REPORT_REASONS, type AccountStanding, type CreatorAnalytics, type InviteView, type PenaltyView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, MenuRow, NameLine, Points, Tabs } from "@app/ui";
+import { Avatar, Button, Chip, MenuRow, NameLine, Points } from "@app/ui";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { DailyBars, fillDays, Stat } from "../components/Growth.tsx";

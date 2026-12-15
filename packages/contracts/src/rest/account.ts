@@ -45,6 +45,20 @@ export interface MeView {
   textFirstRate: TextFirstRate;
 }
 
+/** Operator details and rule values filled into the legal documents' placeholders (admin config `legal.*`) */
+export interface LegalValues {
+  service: string;
+  company: string;
+  address: string;
+  jurisdiction: string;
+  contactEmail: string;
+  effectiveDate: string;
+  minAge: number;
+  nsfwAge: number;
+  deleteUndoDays: number;
+  exportDays: number;
+}
+
 export const TEXT_FIRST_RATES = ["low", "normal", "often"] as const;
 export type TextFirstRate = (typeof TEXT_FIRST_RATES)[number];
 
@@ -138,6 +152,7 @@ export interface PublicConfig {
   features: { signupOpen: boolean; paidMessages: boolean };
   /** The composer offers place suggestions (GET /places); off, a location is a typed label */
   placeSearch: boolean;
+  legal: LegalValues;
 }
 
 export interface NotificationView { id: string; kind: string; actor: AccountSummary | null; subjectId: string; createdAt: number; read: boolean }

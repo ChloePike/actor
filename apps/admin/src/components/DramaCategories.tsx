@@ -50,10 +50,9 @@ export function DramaCategories() {
                     { key: "name", header: t("admin.cat.names"), render: (c) => c.names[locale] ?? Object.values(c.names)[0] ?? "" },
                     {
                       key: "actions",
-                      header: "",
-                      align: "end",
+                      header: t("admin.col.actions"),
                       render: (c) => (
-                        <div className="row" style={{ gap: 8, justifyContent: "flex-end" }}>
+                        <div className="row" style={{ gap: 8 }}>
                           <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); setSelected(c.key); }}>{t("admin.cat.series")}</Button>
                           <Button size="sm" variant="secondary" disabled={save.isPending} onClick={(e) => { e.stopPropagation(); put(cats.filter((x) => x.key !== c.key)); }}>{t("admin.cat.delete")}</Button>
                         </div>
@@ -103,8 +102,8 @@ function CategorySeries({ category, all }: { category: DramaCategory; all: Drama
             columns={[
               { key: "title", header: t("admin.col.series"), render: (s) => s.title },
               { key: "lead", header: t("admin.col.lead"), render: (s) => `@${s.lead.username}` },
-              { key: "episodes", header: t("admin.col.episodes"), align: "end", render: (s) => s.episodes },
-              { key: "actions", header: "", align: "end", render: (s) => <Chip selected onClick={() => change.mutate({ series: s.id, on: false })}>{t("admin.cat.unassign")}</Chip> },
+              { key: "episodes", header: t("admin.col.episodes"), render: (s) => s.episodes },
+              { key: "actions", header: t("admin.col.actions"), render: (s) => <Chip selected onClick={() => change.mutate({ series: s.id, on: false })}>{t("admin.cat.unassign")}</Chip> },
             ]}
           />
         )}

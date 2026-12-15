@@ -115,6 +115,8 @@ export interface CharacterSettings {
   pending: number;
   /** The viewer may change settings (owner or manager); editors only work the queue */
   canConfigure: boolean;
+  /** The viewer owns the Character (only the owner withdraws its earnings) */
+  isOwner: boolean;
   /** Scheduler: its time zone and active hours there, [activeFrom, activeTo), wrapping past midnight */
   timeZone: string;
   activeFrom: number;

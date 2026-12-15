@@ -11,6 +11,7 @@ import { api } from "../lib/api.ts";
 import { compactNumber, relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { LegalLink } from "../components/LegalLink.tsx";
 
 const DAY = 86_400_000;
 const GOAL_ICON: Record<BoostGoal, IconName> = { views: "trend", followers: "invite", chats: "message" };
@@ -98,6 +99,7 @@ function BoostForm({ post, settings }: { post: PostDetailView; settings: PublicC
           {short ? <Button variant="secondary" onClick={() => navigate("/points")}>{t("points.topup")}</Button> : null}
         </div>
         {short ? <span className="muted">{t("boost.notEnough")}</span> : null}
+        <LegalLink doc="paid-services" />
         <Button block disabled={short || start.isPending || !balance.data} onClick={() => start.mutate()}>{t("boost.start")}</Button>
         {start.error ? <ErrorView error={start.error} /> : null}
       </section>

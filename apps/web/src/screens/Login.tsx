@@ -10,6 +10,7 @@ import { api, ApiError, setAccessToken } from "../lib/api.ts";
 import { startGoogle } from "../lib/google.ts";
 import { useApi } from "../lib/hooks.ts";
 import { queryClient } from "../lib/query.ts";
+import { LegalLinks } from "../components/Legal.tsx";
 
 declare global {
   interface Window { turnstile?: { render: (el: HTMLElement, opts: { sitekey: string; callback: (token: string) => void }) => void } }
@@ -163,6 +164,7 @@ export default function Login() {
             <button type="button" className="lg__btn lg__btn--primary" onClick={google}><GoogleMark />{t("login.google")}</button>
             <button type="button" className="lg__btn" onClick={() => setStage("email")}>{t("login.withEmail")}</button>
             <div className="lg__fine">{t("login.fine")}</div>
+            <footer className="lg__legal"><LegalLinks /></footer>
           </div>
           <form className="lg__desktop" onSubmit={send}>
             <div className="lg__panel">
@@ -177,6 +179,7 @@ export default function Login() {
               <button type="submit" className="lg__btn" disabled={!canSend}>{t("login.sendCode")}</button>
               {err ? <div role="alert" style={{ color: "var(--unread)", fontSize: 14, lineHeight: "20px" }}>{t(err.messageKey)}</div> : null}
               <div className="lg__fine">{t("login.fine")}</div>
+              <footer className="lg__legal"><LegalLinks /></footer>
             </div>
           </form>
         </div>

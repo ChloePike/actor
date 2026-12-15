@@ -8,7 +8,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { SetCaption, SetGroup, SetLink, SetNote, SetRadio, SetSwitch } from "../components/SettingsRows.tsx";
 import { SessionsSection } from "./Sessions.tsx";
 import { ImagePicker, SaveError } from "../components/Studio.tsx";
-import { Empty, ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
+import { ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
 import { isValidUsername, UsernameField } from "../components/UsernameField.tsx";
 import { api, ApiError, setAccessToken } from "../lib/api.ts";
 import { plannedTime, shortDate } from "../lib/format.ts";
@@ -78,6 +78,7 @@ export function SettingsIndex() {
       <SetGroup>
         <SetLink to="/settings/export" icon="export" title={t("export.title")} />
         <SetLink to="/settings/standing" icon="shield" title={t("standing.title")} />
+        <SetLink to="/legal" icon="help" title={t("settings.legal")} sub={t("settings.legalHint")} />
         <SetLink onClick={() => setConfirmLogout(true)} icon="logout" title={t("settings.logout")} />
       </SetGroup>
       <div style={{ height: 24 }} />
@@ -161,36 +162,6 @@ export function CharacterChatSettings() {
       ) : null}
       {save.error ? <div className="page-section" role="alert" style={{ color: "var(--unread)" }}>{t("error.bad_request")}</div> : null}
       <TimeZonePicker value={zone} hint={t("settings.timeZoneHint")} onPick={(z) => save.mutate({ timeZone: z })} />
-    </>
-  );
-}
-
-export function MessagingSettings() {
-  const t = useT();
-  const { me } = useSession();
-  const [start, setStart] = useState("0");
-  const [per, setPer] = useState("0");
-  const [exempt, setExempt] = useState(true);
-  const save = useMutation({ mutationFn: () => api("/me/message-pricing", { method: "PUT", body: { accountId: me?.id, startPrice: Number(start) || 0, perMessage: Number(per) || 0, exemptFollowed: exempt } }) });
-  const cfg = useApi<PublicConfig>(["config"], "/config");
-  if (cfg.data?.features.paidMessages === false) {
-    return (
-      <>
-        <PageHeader back title={t("settings.messaging")} />
-        <Empty icon="message" title="messaging.paused" />
-      </>
-    );
-  }
-  return (
-    <>
-      <PageHeader back title={t("settings.messaging")} />
-      <div className="page-section stack">
-        <TextField label={t("messaging.startPrice")} inputMode="numeric" value={start} onChange={setStart} />
-        <TextField label={t("messaging.perMessage")} inputMode="numeric" value={per} onChange={setPer} />
-        <label className="row"><Switch checked={exempt} onChange={setExempt} label={t("messaging.exemptFollowed")} />{t("messaging.exemptFollowed")}</label>
-        {save.error ? <div role="alert" style={{ color: "var(--unread)" }}>{t("error.creator_program_required")}</div> : null}
-        <Button onClick={() => save.mutate()} disabled={save.isPending}>{t("common.save")}</Button>
-      </div>
     </>
   );
 }

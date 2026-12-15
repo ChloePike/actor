@@ -1,10 +1,11 @@
-import type { CreatorCheck, CreatorView, EarningsSummary, PointsBalance, PublicConfig } from "@app/contracts";
+import type { CreatorCheck, CreatorRates, CreatorView, EarningsSummary, PointsBalance, PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, EmptyState, Icon, Points, Sheet, Skeleton, Switch, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import type { MessageKey } from "@app/i18n";
+import { LegalLink } from "../components/LegalLink.tsx";
 import { SetCaption, SetGroup, SetLink, SetNote } from "../components/SettingsRows.tsx";
 import { TIP_AMOUNTS } from "../components/TipSheet.tsx";
 import "../components/creator.css";
@@ -184,10 +185,38 @@ function ApplySheet({ agreement, onClose }: { agreement: string; onClose: () => 
           <span className="grow">{t("creator.agree", { version: agreement })}</span>
           <Switch checked={agreed} onChange={setAgreed} label={t("creator.agree", { version: agreement })} />
         </div>
+        <div className="cp-sheet__link"><LegalLink doc="creator-agreement" /></div>
         {apply.error ? <ErrorView error={apply.error} /> : null}
         <Button block disabled={!agreed || apply.isPending} onClick={() => apply.mutate()}>{t("creator.submit")}</Button>
       </div>
     </Sheet>
+  );
+}
+
+/** Every rate that applies to the creator now: cuts (with their source), payout fee, earnings hold, payout networks */
+function RatesCard() {
+  const t = useT();
+  const q = useApi<CreatorRates>(["creator-rates"], "/me/creator/rates");
+  const line = (key: string, label: string, value: string, sub?: string) => <SetLink key={key} title={label} sub={sub} value={value} chevron={false} />;
+  return (
+    <QueryView query={q} skeleton={<div className="set-group"><Skeleton height={64} /></div>}>
+      {(r) => (
+        <>
+          <SetCaption>{t("creator.rates.title")}</SetCaption>
+          <SetGroup>
+            {(["tip", "message", "drama"] as const).map((k) =>
+              line(k, t(`creator.rates.cut.${k}`), t("creator.rates.pct", { n: r.cuts[k].pct }), r.cuts[k].source !== "default" ? t(`creator.rates.source.${r.cuts[k].source}`) : undefined),
+            )}
+            {line("fee", t("creator.rates.payoutFee"), t("creator.rates.pct", { n: r.payoutFeePct }), r.payoutFeeOverride ? t("creator.rates.source.override") : undefined)}
+            {line("hold", t("creator.rates.hold"), t("wallet.hold.days", { n: r.hold.days }), t(`wallet.hold.reason.${r.hold.reason}`))}
+          </SetGroup>
+          <SetCaption>{t("creator.rates.networks")}</SetCaption>
+          <SetGroup>
+            {r.networks.map((n) => line(n.id, n.name, n.tokens.join(" / "), t("creator.rates.network", { min: n.minPoints, fee: money(n.feeMinor, "USD") })))}
+          </SetGroup>
+        </>
+      )}
+    </QueryView>
   );
 }
 
@@ -222,6 +251,7 @@ function Joined({ c, keep }: { c: CreatorView; keep: number | null }) {
         {month.error ? null : tile("wallet.income.messages", month.data ? byReason("message_received") : undefined)}
         {month.error ? null : tile("wallet.income.tips", month.data ? byReason("tip_received") : undefined)}
       </div>
+      <RatesCard />
       <SetGroup>
         <SetLink icon="wallet" title={t("creator.benefit.wallet")} onClick={() => navigate("/wallet")} />
         {approved ? (

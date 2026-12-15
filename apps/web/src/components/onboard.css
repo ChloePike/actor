@@ -56,6 +56,7 @@
 .lg__or { display: flex; align-items: center; gap: 12px; font-size: 12px; line-height: 16px; color: var(--text-muted); }
 .lg__or::before, .lg__or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 .lg__fine { padding: 4px 8px 0; text-align: center; font-size: 12px; line-height: 16px; color: var(--text-muted); }
+.lg__legal { display: flex; justify-content: center; padding-top: 8px; }
 .lg-email { display: flex; align-items: center; gap: 10px; height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
 .lg-email:focus-within { border: 1.5px solid var(--text); }
 .lg-email > span { display: flex; color: var(--text-muted); }

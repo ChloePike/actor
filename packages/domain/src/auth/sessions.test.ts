@@ -51,6 +51,7 @@ function ctx(viewer: string): Ctx {
     jobs: {} as JobBus,
     realtime: {} as RealtimePort,
     payments: {} as PaymentProvider,
+    stablecoins: { mode: "manual", send: async () => null },
     log: {} as Logger,
     now: NOW,
     viewer: { id: viewer, tier: 0 },

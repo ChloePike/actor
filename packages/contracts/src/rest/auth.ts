@@ -28,6 +28,8 @@ export const CompleteSignup = v.object({
   birthday: v.pipe(v.string(), v.isoDate()),
   locale: v.optional(v.string(), "zh-CN"),
   inviteCode: v.optional(v.pipe(v.string(), v.maxLength(20))),
+  /** Version of the terms and privacy policy shown on the sign-up screen ("by continuing you agree") */
+  termsVersion: v.optional(v.pipe(v.string(), v.maxLength(20))),
 });
 
 export interface TokenResponse {

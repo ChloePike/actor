@@ -76,11 +76,16 @@ function activeBottom(path: string): BottomNavKey | null {
   return null;
 }
 
+/** The inbox and an open chat use the full width beside the side nav (list and chat side by side, no rail). */
+const SPLIT = /^\/messages(\/(?!new$|requests$)[^/]+)?$/;
+/** An open chat, a new chat, group settings, the Character wizard and the AI tool fill the phone screen, without the bottom nav */
+const FULL = /^\/messages\/(?!requests$).+|^\/studio\/new$|^\/ai\/images/;
+
 export function AppShell() {
   const { pathname } = useLocation();
   const unread = useUnread();
   return (
-    <div className="shell">
+    <div className="shell" data-split={SPLIT.test(pathname) || undefined} data-full={FULL.test(pathname) || undefined}>
       <div className="shell__row">
         <Sidebar />
         <main className="shell__main">

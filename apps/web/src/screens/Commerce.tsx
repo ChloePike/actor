@@ -1,14 +1,15 @@
-import { BLUE_TIER, type Catalog, type CheckoutView, type CreatorStatus, type CreatorView, type EarningsSummary, type LedgerEntry, type OrderItem, type PayoutList, type PayoutMethodView, type PayoutQuote, type Plan, type PointsBalance, type PublicConfig, type SubscriptionView, type TierEntitlements } from "@app/contracts";
+import { BLUE_TIER, isPayoutAddress, type Catalog, type CheckoutView, type CreatorStatus, type LedgerEntry, type OrderItem, type PayoutList, type PayoutMethodView, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type Plan, type PointsBalance, type PublicConfig, type StableToken, type SubscriptionView, type TierEntitlements } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, Dialog, EmptyState, Icon, MenuRow, Points, Skeleton, Tabs, TextField, VerifiedBadge, type IconName } from "@app/ui";
+import { Button, Chip, EmptyState, Icon, MenuRow, Points, Skeleton, Tabs, TextField, VerifiedBadge, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { MessageKey } from "@app/i18n";
 import { useOrderResult } from "../components/OrderStatus.tsx";
 import { PagedList } from "../components/PagedList.tsx";
-import { SetCaption, SetLink, SetNote } from "../components/SettingsRows.tsx";
+import { SetCaption, SetNote } from "../components/SettingsRows.tsx";
 import "../components/commerce.css";
+import { LegalLink } from "../components/LegalLink.tsx";
 import { Empty, ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
 import { api } from "../lib/api.ts";
 import { money, relativeTime, shortDate } from "../lib/format.ts";
@@ -117,6 +118,7 @@ export function Membership() {
         </div>
       )}
       <Link to="/membership/compare" className="plan-compare">{t("membership.compare")}</Link>
+      <div className="page-section"><LegalLink doc="paid-services" /></div>
       {checkout.error ? <ErrorView error={checkout.error} /> : null}
       {plan && me ? (
         <div className="buy-bar">
@@ -258,6 +260,7 @@ export function PointsScreen() {
               <div className="kv"><span>{t("points.use.slot")}</span><span>{t("points.perMonth", { n: cfg.data.extraSlotPoints.toLocaleString() })}</span></div>
             </>
           ) : null}
+          <div className="page-section"><LegalLink doc="paid-services" /></div>
           {checkout.error ? <ErrorView error={checkout.error} /> : null}
           {pack ? (
             <div className="buy-bar">
@@ -294,215 +297,155 @@ export function PointsScreen() {
   );
 }
 
-const PERIODS = ["month", "last", "all"] as const;
-type Period = (typeof PERIODS)[number];
-const EARNED_REASONS: Record<string, MessageKey> = { tip_received: "wallet.income.tips", message_received: "wallet.income.messages", unlock_earned: "wallet.income.drama" };
-
-function periodRange(p: Period): string {
-  if (p === "all") return "";
-  const now = new Date();
-  const start = new Date(now.getFullYear(), now.getMonth() - (p === "last" ? 1 : 0), 1).getTime();
-  const end = p === "last" ? new Date(now.getFullYear(), now.getMonth(), 1).getTime() : Date.now() + 60_000;
-  return `?from=${start}&to=${end}`;
-}
-
-/** Earnings header shared by the wallet and the withdraw form: points that can be withdrawn and roughly what they pay out. */
-function EarningsHead({ earnings }: { earnings: number | undefined }) {
-  const t = useT();
-  const quote = useApi<PayoutQuote>(["payout-quote", earnings], `/me/payouts/quote?points=${earnings}`, !!earnings);
-  return (
-    <div className="points-head">
-      <div className="points-head__label">
-        {t("wallet.available")}
-        {quote.data ? ` · ${t("points.worth", { price: money(quote.data.amountMinor, quote.data.currency) })}` : null}
-      </div>
-      {earnings === undefined ? <Skeleton width={120} height={40} /> : <div className="points-head__value"><Points value={earnings} size={34} /></div>}
-    </div>
-  );
-}
-
-/** Boards Wallet, WalletEmpty, WalletLocked, WithdrawRecords, SkWallet */
+/**
+ * Wallet: withdrawable and held earnings of the viewer or, with ?account=, of a Character the viewer owns, payouts in
+ * USDC/USDT to the viewer's payout address, and the payout history.
+ */
 export function Wallet() {
   const t = useT();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "records" ? 1 : 0;
-  const [period, setPeriod] = useState<Period>("month");
+  const account = params.get("account");
   const creator = useApi<{ status: CreatorStatus }>(["creator"], "/me/creator");
-  const balance = useApi<PointsBalance>(["points"], "/me/points");
-  const payouts = useApi<PayoutList>(["payouts"], "/me/payouts");
-  const income = useApi<EarningsSummary>(["earnings", period], `/me/earnings${periodRange(period)}`);
+  const sources = useApi<{ items: PayoutSource[] }>(["payout-sources"], "/me/payouts/sources");
+  const payouts = useApi<PayoutList>(["payouts", account], account ? `/me/payouts?account=${encodeURIComponent(account)}` : "/me/payouts");
   // Members removed from the program can still withdraw what they earned
   const open = creator.data?.status === "approved" || creator.data?.status === "suspended";
-  if (creator.data && !open) {
-    return (
-      <>
-        <PageHeader back title={t("wallet.title")} />
+  const chars = sources.data?.items.filter((x) => x.character) ?? [];
+  return (
+    <>
+      <PageHeader back title={t("wallet.title")} />
+      {creator.data && !open ? (
         <div className="order-result">
           <EmptyState icon="sparkle" title={t("wallet.lockedTitle")} text={t("wallet.locked")}>
             <Button onClick={() => navigate("/creator")}>{t("wallet.learnCreator")}</Button>
           </EmptyState>
         </div>
-      </>
-    );
-  }
-  const earnings = balance.data?.earnings;
-  const min = payouts.data?.minPoints ?? 0;
-  return (
-    <>
-      <PageHeader back title={t("wallet.title")} />
-      <EarningsHead earnings={earnings} />
-      {earnings ? (
-        <div className="set-actions" style={{ paddingTop: 4 }}>
-          <Button block disabled={earnings < min} onClick={() => navigate("/wallet/withdraw")}>{t("wallet.withdraw")}</Button>
-        </div>
-      ) : null}
-      <Tabs items={[t("wallet.income"), t("wallet.records")]} active={tab} onChange={(i) => setParams(i ? { tab: "records" } : {}, { replace: true })} />
-      {tab === 0 ? (
+      ) : (
         <>
-          <div className="chip-row">
-            {PERIODS.map((p) => <Chip key={p} selected={period === p} onClick={() => setPeriod(p)}>{t(`wallet.period.${p}`)}</Chip>)}
-          </div>
-          <QueryView
-            query={income}
-            skeleton={<ListSkeleton rows={4} lines={1} avatar={0} />}
-            empty={(d) => (d.items.length ? null : (
-              <Empty icon="cash" title="wallet.income.empty" text="wallet.income.emptyText">
-                <Button variant="secondary" onClick={() => navigate("/settings/messaging")}>{t("wallet.income.setPrices")}</Button>
-              </Empty>
-            ))}
-          >
+          {chars.length ? (
+            <div className="page-section row" style={{ gap: 8, flexWrap: "wrap" }}>
+              <Chip selected={!account} onClick={() => setParams({}, { replace: true })}>{t("wallet.source.me")}</Chip>
+              {chars.map((c) => <Chip key={c.accountId} selected={account === c.accountId} onClick={() => setParams({ account: c.accountId }, { replace: true })}>{c.displayName}</Chip>)}
+            </div>
+          ) : null}
+          <QueryView query={payouts} skeleton={<ListSkeleton rows={3} lines={1} avatar={0} />}>
             {(d) => (
               <>
-                {d.items.map((r) => (
-                  <div key={r.reason} className="kv"><span>{t(EARNED_REASONS[r.reason] ?? (`points.reason.${r.reason}` as MessageKey))}</span><span><Points value={r.points} size={15} /></span></div>
-                ))}
-                <div className="kv"><span>{t(`wallet.net.${period}`)}</span><b><Points value={d.total} size={15} /></b></div>
-                <SetCaption>{t("wallet.netHint")}</SetCaption>
+                <div className="page-section card stack" style={{ margin: 16 }}>
+                  <span className="muted">{t("wallet.earnings")}</span>
+                  <span style={{ fontSize: 32, fontWeight: 800 }}><Points value={d.earnings.available} size={28} /></span>
+                  {d.earnings.available < 0 ? <span className="muted">{t("wallet.negative")}</span> : null}
+                  <div className="row"><span className="grow muted">{t("wallet.pending")}</span><Points value={d.earnings.pending} /></div>
+                  {d.earnings.nextRelease ? <span className="muted" style={{ fontSize: 13 }}>{t("wallet.nextRelease", { n: d.earnings.nextRelease.points, date: shortDate(d.earnings.nextRelease.at) })}</span> : null}
+                  <span className="muted" style={{ fontSize: 13 }}>{`${t("wallet.hold.days", { n: d.hold.days })} \u00b7 ${t(`wallet.hold.reason.${d.hold.reason}`)}`}</span>
+                </div>
+                <WithdrawForm accountId={account} available={d.earnings.available} networks={d.networks} />
+                <h2 className="page-section" style={{ fontSize: 18, margin: 0 }}>{t("wallet.records")}</h2>
+                {d.items.length ? (
+                  d.items.map((p) => (
+                    <MenuRow
+                      key={p.id}
+                      description={`${relativeTime(p.createdAt)} \u00b7 ${t(`wallet.status.${p.status}`)}${p.token && p.network ? ` \u00b7 ${p.token} ${d.networks.find((n) => n.id === p.network)?.name ?? p.network}` : ""}${p.note && p.status === "rejected" ? ` \u00b7 ${p.note}` : ""}`}
+                      trailing={p.explorerUrl ? <a href={p.explorerUrl} target="_blank" rel="noreferrer"><b>{money(p.amountMinor - p.feeMinor, p.currency)}</b></a> : <b>{money(p.amountMinor - p.feeMinor, p.currency)}</b>}
+                    >
+                      <Points value={p.points} />
+                    </MenuRow>
+                  ))
+                ) : (
+                  <Empty icon="cash" title="wallet.empty" />
+                )}
               </>
             )}
           </QueryView>
         </>
-      ) : (
-        <QueryView query={payouts} skeleton={<ListSkeleton rows={3} lines={1} avatar={0} />} empty={(d) => (d.items.length ? null : <Empty icon="cash" title="wallet.empty" />)}>
-          {(d) =>
-            d.items.map((p) => (
-              <div key={p.id} className="ledger-row">
-                <span className="grow">
-                  <b className="tnum" style={{ display: "block" }}>{money(p.amountMinor, p.currency)}</b>
-                  <span className="ledger-row__time">{shortDate(p.createdAt)} · <Points value={p.points} size={13} /></span>
-                </span>
-                <span className="status-pill">{t(`wallet.status.${p.status}`)}{p.note && p.status === "rejected" ? ` · ${p.note}` : ""}</span>
-              </div>
-            ))
-          }
-        </QueryView>
       )}
     </>
   );
 }
 
-/** Board Withdraw */
-export function Withdraw() {
-  const t = useT();
-  const balance = useApi<PointsBalance>(["points"], "/me/points");
-  const payouts = useApi<PayoutList>(["payouts"], "/me/payouts");
-  return (
-    <div className="set-page">
-      <PageHeader back title={t("wallet.withdraw")} />
-      <EarningsHead earnings={balance.data?.earnings} />
-      {balance.isPending || payouts.isPending ? (
-        <ListSkeleton rows={3} lines={1} avatar={0} />
-      ) : balance.error || payouts.error ? (
-        <ErrorView error={balance.error ?? payouts.error} onRetry={() => void (balance.error ? balance.refetch() : payouts.refetch())} />
-      ) : balance.data && payouts.data ? (
-        <WithdrawForm earnings={balance.data.earnings} minPoints={payouts.data.minPoints} />
-      ) : null}
-    </div>
-  );
-}
-
-function WithdrawForm({ earnings, minPoints }: { earnings: number; minPoints: number }) {
+/** Amount, fees and the payout address; the address form shows when none is set or the creator changes it */
+function WithdrawForm({ accountId, available, networks }: { accountId: string | null; available: number; networks: PayoutNetworkView[] }) {
   const t = useT();
   const qc = useQueryClient();
-  const navigate = useNavigate();
-  const [points, setPoints] = useState(String(Math.max(minPoints, earnings)));
+  const [points, setPoints] = useState(String(Math.max(0, available)));
   const [key, setKey] = useState(() => crypto.randomUUID());
+  const [editing, setEditing] = useState(false);
   const n = Math.floor(Number(points)) || 0;
   const method = useApi<{ method: PayoutMethodView | null }>(["payout-method"], "/me/payout-method");
-  const quote = useApi<PayoutQuote>(["payout-quote", n], `/me/payouts/quote?points=${n}`, n > 0);
+  const quote = useApi<PayoutQuote>(["payout-quote", n], `/me/payouts/quote?points=${n}`);
   const submit = useMutation({
-    mutationFn: () => api<{ id: string }>("/me/payouts", { method: "POST", body: { points: n }, idempotencyKey: key }),
-    onSuccess: async () => {
+    mutationFn: () => api<{ id: string }>("/me/payouts", { method: "POST", body: { points: n, accountId: accountId ?? undefined }, idempotencyKey: key }),
+    onSuccess: () => {
       setKey(crypto.randomUUID());
-      await Promise.all([qc.invalidateQueries({ queryKey: ["payouts"] }), qc.invalidateQueries({ queryKey: ["points"] })]);
-      navigate("/wallet?tab=records", { replace: true });
+      void qc.invalidateQueries({ queryKey: ["payouts"] });
+      void qc.invalidateQueries({ queryKey: ["payout-sources"] });
+      void qc.invalidateQueries({ queryKey: ["points"] });
     },
   });
   if (method.isPending) return <ListSkeleton rows={2} lines={1} avatar={0} />;
   if (method.error) return <ErrorView error={method.error} onRetry={() => void method.refetch()} />;
   const m = method.data?.method;
-  if (!m?.ready) return <PayoutSetup pending={!!m} />;
-  const invalid = n < minPoints ? t("wallet.belowMin", { n: minPoints.toLocaleString() }) : n > earnings ? t("wallet.overBalance") : undefined;
+  if (!m || editing) return <PayoutAddressForm current={m ?? null} networks={networks} onDone={() => setEditing(false)} />;
+  const network = networks.find((x) => x.id === m.network);
+  const held = m.usableAt > Date.now();
   return (
-    <form
-      className="set-page"
-      style={{ minHeight: 0, flex: 1 }}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!invalid && !submit.isPending) submit.mutate();
-      }}
-    >
-      <div style={{ padding: "4px 16px 0" }}>
-        <TextField label={t("wallet.points")} hint={t("common.points")} type="number" inputMode="numeric" value={points} onChange={setPoints} error={points ? invalid : undefined} />
-      </div>
-      {quote.data && !invalid ? (
+    <section className="page-section stack">
+      <TextField label={t("wallet.points")} type="number" inputMode="numeric" value={points} onChange={setPoints} />
+      {quote.data ? (
         <>
-          <div className="kv"><span>{t("wallet.amount")}</span><b className="tnum">{money(quote.data.amountMinor - quote.data.feeMinor, quote.data.currency)}</b></div>
-          <div className="kv"><span>{t("wallet.fee")}</span><span>{money(quote.data.feeMinor, quote.data.currency)}</span></div>
+          <div className="row"><span className="grow muted">{t("wallet.amount")}</span><b>{money(Math.max(0, quote.data.amountMinor - quote.data.feeMinor), quote.data.currency)}</b></div>
+          <div className="row"><span className="grow muted">{t("wallet.fee")}</span><span>{money(quote.data.feeMinor - quote.data.networkFeeMinor, quote.data.currency)}</span></div>
+          <div className="row"><span className="grow muted">{t("wallet.networkFee")}</span><span>{money(quote.data.networkFeeMinor, quote.data.currency)}</span></div>
         </>
       ) : null}
-      <div style={{ height: 1, background: "var(--line)", margin: "8px 0" }} />
-      <SetLink
-        icon="cash"
-        title={t("wallet.method")}
-        value={m.method ? (m.masked ? t("wallet.methodMasked", { method: t(`wallet.method.${m.method}`), last4: m.masked }) : t(`wallet.method.${m.method}`)) : null}
-      />
-      <SetNote>{t("wallet.minimum", { n: minPoints.toLocaleString() })}</SetNote>
-      {submit.error ? <ErrorView error={submit.error} /> : null}
-      <div className="set-page__foot">
-        <Button type="submit" block disabled={submit.isPending || !!invalid}>{t("wallet.submit")}</Button>
+      <div className="row">
+        <span className="grow muted">{t("wallet.method")}</span>
+        <span>{`${m.token} \u00b7 ${network?.name ?? m.network}`}</span>
       </div>
-    </form>
+      <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: 13, overflowWrap: "anywhere" }}>{m.address}</span>
+      {held ? <span className="muted">{t("wallet.addressHold", { date: shortDate(m.usableAt) })}</span> : null}
+      <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>{t("wallet.changeAddress")}</Button>
+      {quote.data ? <span className="muted">{t("wallet.minimum", { n: quote.data.minPoints })}</span> : null}
+      <Button block disabled={submit.isPending || held || !quote.data || n < quote.data.minPoints || n > available} onClick={() => submit.mutate()}>{t("wallet.submit")}</Button>
+      {submit.error ? <ErrorView error={submit.error} /> : null}
+    </section>
   );
 }
 
-/** Payout details are entered on the provider's page; on return (?setup=1) the status is refreshed once */
-function PayoutSetup({ pending }: { pending: boolean }) {
+/** Network, token and address; the address is checked against the network's format here and on the server */
+function PayoutAddressForm({ current, networks, onDone }: { current: PayoutMethodView | null; networks: PayoutNetworkView[]; onDone: () => void }) {
   const t = useT();
   const qc = useQueryClient();
-  const [params, setParams] = useSearchParams();
-  const returned = params.get("setup") === "1";
-  const refresh = useMutation({
-    mutationFn: () => api<{ method: PayoutMethodView | null }>("/me/payout-method/refresh", { method: "POST" }),
-    onSettled: () => {
-      setParams({}, { replace: true });
+  const [network, setNetwork] = useState(current?.network ?? networks[0]?.id ?? "");
+  const net = networks.find((x) => x.id === network);
+  const [token, setToken] = useState<StableToken>(current?.token ?? net?.tokens[0] ?? "USDC");
+  const [address, setAddress] = useState(current?.address ?? "");
+  const valid = !!net && net.tokens.includes(token) && isPayoutAddress(net.family, address.trim());
+  const save = useMutation({
+    mutationFn: () => api<{ method: PayoutMethodView }>("/me/payout-method", { method: "PUT", body: { network, token, address: address.trim() } }),
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["payout-method"] });
+      onDone();
     },
   });
-  useEffect(() => {
-    if (returned && !refresh.isPending) refresh.mutate();
-  }, [returned]); // once per return from the provider
-  const setup = useMutation({
-    mutationFn: () => api<{ redirectUrl: string }>("/me/payout-method/setup", { method: "POST" }),
-    onSuccess: (r) => window.location.assign(r.redirectUrl),
-  });
-  if (refresh.isPending) return <ListSkeleton rows={1} lines={1} avatar={0} />;
   return (
     <section className="page-section stack">
-      {pending ? <span className="muted">{t("wallet.setupPending")}</span> : null}
-      <Button block disabled={setup.isPending} onClick={() => setup.mutate()}>{t(pending ? "wallet.setupResume" : "wallet.setup")}</Button>
-      {setup.error ? <ErrorView error={setup.error} /> : null}
+      <b>{t("wallet.address.title")}</b>
+      <span className="muted">{t("wallet.address.text")}</span>
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        {networks.map((x) => (
+          <Chip key={x.id} selected={network === x.id} onClick={() => { setNetwork(x.id); if (!x.tokens.includes(token)) setToken(x.tokens[0]!); }}>{x.name}</Chip>
+        ))}
+      </div>
+      <div className="row" style={{ gap: 8 }}>
+        {(net?.tokens ?? []).map((tk) => <Chip key={tk} selected={token === tk} onClick={() => setToken(tk)}>{tk}</Chip>)}
+      </div>
+      <TextField label={t("wallet.address.label")} value={address} onChange={setAddress} error={address.trim() && !valid ? t("error.payout_address_invalid") : undefined} />
+      {current ? <span className="muted">{t("wallet.address.holdNote")}</span> : null}
+      <Button block disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
+      {current ? <Button block variant="secondary" onClick={onDone}>{t("common.cancel")}</Button> : null}
+      {save.error ? <ErrorView error={save.error} /> : null}
     </section>
   );
 }

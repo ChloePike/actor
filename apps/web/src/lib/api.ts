@@ -104,6 +104,8 @@ export async function request<T>(url: string, opts: RequestOptions = {}, retried
     }
     throw new ApiError(res.status, err.code, err.message, err.details);
   }
-  if (res.status === 204 || res.status === 202) return undefined as T;
-  return (await res.json()) as T;
+  if (res.status === 204) return undefined as T;
+  // A 202 may carry a body (AI generations, chat asset requests) or none (admin jobs).
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
 }

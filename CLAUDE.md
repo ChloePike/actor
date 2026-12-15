@@ -7,7 +7,8 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 
 - **No Chinese (CJK) anywhere in code or docs**: comments, identifiers, strings, SQL, proto, CSS, and every Markdown
   file (README, design docs, the functional spec). Comments and docs are English. Only the i18n catalogs hold Chinese,
-  plus `packages/harness/src/data/` (model-only prompt data: CJK texting examples, helpline names, stop words).
+  plus the zh-CN legal texts (`packages/i18n/src/legal/zh-CN/*.md`) and `packages/harness/src/data/` (model-only
+  prompt data: CJK texting examples, helpline names, stop words).
 - **No slop**: write only what the task needs. No filler comments that restate the code, no speculative abstractions
   or options nobody asked for, no marketing tone in docs. A comment explains a constraint or a non-obvious why.
 - **All user-facing copy lives in `packages/i18n/src/locales/*.json`** (zh-CN is the reference; en must have the same keys).
@@ -131,7 +132,7 @@ the post "more" menu (board PostMenu: bookmark, copy link, not interested, mute,
 one's own posts; same menu on replies minus "not interested"), "not interested" as a negative recommend signal
 (`recommend/README.md`), parent reply counts kept right on reply takedown, restore and delete, tip notifications that
 open what was tipped (`GET /me/tips/:id/target`),
-payments (Stripe, see below), creator program and growth (see below), OIDC provider, admin console (staff sign-in, accounts, moderation
+payments (Stripe pay-in, stablecoin payouts, see below), creator program and growth (see below), OIDC provider, admin console (staff sign-in, accounts, moderation
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log, plus the
 modules below), account
 export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matching the R2 lifecycle rule in
@@ -365,7 +366,9 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   status. Approved creators' posts feed the `creator` recommend source. Dashboard `/analytics` (`GET /me/analytics`,
   own account or a Character one configures, also at `/studio/:id/analytics`; for a Character it adds chats, the
   people who paid in them, and the owner's generation cost split into post/Story pictures and chat media, with library
-  photos sent counted as reused; the split reads the ledger's `gen:<job>` idempotency keys).
+  photos sent counted as reused; the split reads the ledger's `gen:<job>` idempotency keys). Staff remove
+  (`suspended`, with a reason) and reinstate members from the console's creator area (`/admin/creators`); `/creator`
+  shows the rates that apply (`GET /me/creator/rates`: cuts and their source, payout fee, hold, network minimums).
 - Referrals (`domain/referrals`, `/invite`): one code per account, link `/login?invite=CODE` (kept in localStorage
   until sign-up). Sign-up pays both sides `invite.signup_points`, the invitee's first paid subscription pays the
   inviter `invite.subscribe_points`. Guards: human, active inviters only; `invite.monthly_cap` rewarded sign-ups per
@@ -401,11 +404,11 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
   only); anything else disables payments. Secrets: `PAYMENT_API_KEY` (Stripe secret key), `PAYMENT_WEBHOOK_SECRET`
   (signing secret of the webhook endpoint `https://<host>/api/v1/payments/webhook/stripe`; subscribe it to
   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
-  `checkout.session.expired`, `charge.refunded`).
-- Stripe: Checkout Sessions (order id = `client_reference_id`, copied into PaymentIntent metadata for refunds);
-  payouts via Connect Express accounts (onboarding on Stripe's page, `POST /me/payout-method/setup`, refreshed on
-  return) and transfers to the connected account. Only full refunds revoke an order. Connect must be enabled on the
-  Stripe account before payouts work.
+  `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`).
+- Stripe: Checkout Sessions (order id = `client_reference_id`, copied into PaymentIntent metadata for refunds and
+  looked up from the PaymentIntent for dispute events). Stripe is pay-in only. Only full refunds and disputes revoke
+  an order (status `disputed`); a lost dispute also restricts the payer (penalty reason `chargeback`). A won dispute
+  restores nothing automatically.
 - Orders: `POST /me/orders` (points pack or plan; price resolved on the server, frozen on the order as `quantity`)
   -> provider-hosted checkout -> `POST /payments/webhook/:provider` -> `commerce.applyPaymentEvent`.
   Every step is idempotent (ledger `idem_key`, subscription id = order id, `payment_events`), so redelivery is safe.
@@ -417,8 +420,22 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 - Refunds: admin `POST /admin/orders/:id/refund` -> `order.refund` job -> provider `refund`; the order is revoked
   when the provider confirms. Drama takedowns refund unlocks (`drama.refund`).
 - Catalog: plans in the `plans` table (admin `PUT /admin/plans/:id`), packs in config `points.packs`.
-- Payouts: request debits earnings at once; admin approves (`POST /admin/payouts/:id`) -> `payout.process` job ->
-  provider; rejection or failure returns the points. Creators removed from the program can still withdraw.
+- Payouts (commerce/0010, `commerce/payouts.ts`): USDC/USDT only, on the networks in config `payout.crypto.networks`
+  (per network: tokens, `minPoints`, flat `feeMinor`, explorer URL with `{tx}`; edited in admin Pricing). The payout
+  method is network + token + address (format checked per family: EVM, Tron, Solana); a changed address is usable
+  after `payout.address_change_hold_hours` and the account is notified. Request debits available earnings at once;
+  admin approves (`POST /admin/payouts/:id`) -> `payout.process` job -> `StablecoinPayouts` port (core; only the
+  built-in `manual` mode: staff send from the treasury and record the tx hash with action `sent`); rejection or
+  failure returns the points. The owner (not managers) withdraws a Character's earnings to the owner's address
+  (`payouts.requested_by`). Creators removed from the program can still withdraw.
+- Earnings holds (`commerce/earnings.ts`): `points_balance.earnings` is the whole earnings balance and may be
+  negative; every credit from `transfer` adds an `earning_holds` row until `available_at`; available = earnings minus
+  unexpired holds (no release job). Hold: `payout.hold_days` (14) for established payees, `payout.new_hold_days` (30)
+  when the payee (a Character: its owner) is younger than `payout.new_account_days` (90) or has no sent payout.
+- Clawbacks: a full refund, dispute or drama takedown takes back unspent points from the payer, then the spent part
+  from payees via the payer's transfers after the order, newest first (`clawbacks` table, ledger reason `clawback`,
+  idem `claw:<order>:<debit>`), held earnings first; the rest goes negative and blocks payouts. Payees get
+  `earnings_clawback`.
 - Tests: `packages/domain/src/commerce/payments.test.ts` runs the real migrations on `node:sqlite` via a D1 shim.
 
 Open items (roughly in priority order):
@@ -433,8 +450,15 @@ Open items (roughly in priority order):
    `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
 2. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
 3. Chat: video needs real R2 and the transcoder (generated asset videos need R2 for their public first frame).
-4. Growth gaps: the Creator Agreement text itself (legal copy; only its version string is accepted).
-5. AI creation tools: voiceover is deferred.
+4. Legal: every document in `packages/i18n/src/legal/<locale>/` (terms, privacy, guidelines, cookies, paid-services,
+   creator-agreement, drama-partner-terms) is a draft for legal review. They render at `/legal/:doc` (bundled lazy
+   chunks, `{{placeholders}}` filled from admin config `legal.*` via `/config`, set in the admin System > Legal tab;
+   unset ones show as `[name]`). Sign-up stores `TERMS_VERSION` in `accounts.terms_version`; later versions apply on
+   continued use after notice (no re-accept step, the creator agreement included). `creator.agreement_version` must
+   equal the agreement's `version`.
+5. Stablecoin payouts: only the manual sender exists (no custody or signing integration); addresses are checked for
+   format, not EIP-55 checksum. Payouts requested under Stripe Connect before commerce/0010 have no network: reject them.
+6. AI creation tools: voiceover is deferred.
 
 Known issues:
 - A Durable Object cannot rely on `ctx.id.name` (unset for stubs from other Workers): pass the name in (see
