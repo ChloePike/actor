@@ -23,8 +23,12 @@ export const LOCAL_D1_IDS: Record<string, string> = {
   [D1.commerce]: "00000000-0000-4000-8000-000000000003",
 };
 
-/** Fixed dev ports so the web dev server can proxy same-origin routes to the other Workers. */
-export const DEV_PORTS = { web: 5173, admin: 5174, api: 8787, realtime: 8788, jobs: 8789 } as const;
+/**
+ * Fixed dev ports so the web dev server can proxy same-origin routes to the other Workers. DEV_PORT_OFFSET shifts all
+ * of them, for a second stack next to a running one (scripts/e2e-stack.sh).
+ */
+const PORT_OFFSET = Number(process.env.DEV_PORT_OFFSET ?? 0);
+export const DEV_PORTS = { web: 5173 + PORT_OFFSET, admin: 5174 + PORT_OFFSET, api: 8787 + PORT_OFFSET, realtime: 8788 + PORT_OFFSET, jobs: 8789 + PORT_OFFSET };
 
 type LoadedConfig = Parameters<NonNullable<PluginConfig["config"]>>[0];
 

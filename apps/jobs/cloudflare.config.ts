@@ -11,6 +11,12 @@ const transcoder = defineContainer({
 });
 
 /**
+ * NO_CONTAINERS=1 builds the Worker without the transcoder image, which needs Docker: CI checks that the Worker builds.
+ * Never set for a deploy (the Transcoder would have no container).
+ */
+const noContainers = process.env.NO_CONTAINERS === "1";
+
+/**
  * Background Worker: queue consumer (batches of up to 100) plus cron triggers.
  * Nothing here is on a user's request path.
  */
@@ -31,7 +37,7 @@ export const worker = defineWorker({
     traces: { enabled: true, headSamplingRate: SAMPLING.traces },
   },
   exports: {
-    Transcoder: exports.durableObject({ storage: "sqlite", container: transcoder }),
+    Transcoder: exports.durableObject({ storage: "sqlite", ...(noContainers ? {} : { container: transcoder }) }),
   },
   env: {
     DB_CORE: bindings.d1({ name: D1.core }),
@@ -80,4 +86,4 @@ export const worker = defineWorker({
   },
 });
 
-export default defineConfig({ worker, containers: [transcoder] });
+export default defineConfig({ worker, containers: noContainers ? [] : [transcoder] });

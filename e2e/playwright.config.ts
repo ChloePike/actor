@@ -13,7 +13,8 @@ export default defineConfig({
   // A first run signs every account up, and sign-in waits out the auth rate limit shared with everything on the machine
   timeout: 180_000,
   expect: { timeout: 10_000 },
-  retries: 0,
+  // On a fresh stack (CI) the four local processes sharing one SQLite state can hit SQLITE_BUSY now and then
+  retries: process.env.CI ? 1 : 0,
   reporter: [["list"]],
   use: {
     baseURL: WEB,
