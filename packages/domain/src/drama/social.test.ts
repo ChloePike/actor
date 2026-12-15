@@ -3,7 +3,7 @@ import { balance } from "../commerce/index.ts";
 import type { Ctx } from "../context.ts";
 import { decideAppeal, episodeScanSource, fileAppeal, markEpisodeClean, setRemoved, takeDownEpisode } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { comment, comments, deleteComment, like, refundTakedown, search, series, takeDown, tip, unlock, upsertSeries } from "./index.ts";
+import { comment, comments, deleteComment, like, playback, refundTakedown, search, series, takeDown, tip, unlock, upsertSeries } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 let env: TestEnv;
@@ -106,6 +106,44 @@ describe("unlocks", () => {
     await expect(unlock(as("fan"), "fan", seriesId, 3)).rejects.toMatchObject({ code: "not_found" });
     fund("poor", 10);
     await expect(unlock(as("poor"), "poor", seriesId, 2)).rejects.toMatchObject({ code: "payment_required" });
+  });
+});
+
+describe("playback renewal", () => {
+  const renew = (who: string | null, ep: string, now = NOW) => playback(as(who, now), ep).then((r) => r.hls, (e: { code: string }) => e.code);
+
+  it("renews free episodes for anyone and paid ones for buyers only", async () => {
+    expect(await renew(null, "ep1")).toBe("https://m.test/play/ep1");
+    expect(await renew("fan", "ep2")).toBe("forbidden");
+    await unlock(as("fan"), "fan", seriesId, 2);
+    expect(await renew("fan", "ep2")).toBe("https://m.test/play/ep2");
+    expect(await renew("fan", "ep3")).toBe("not_found");
+  });
+
+  it("stops renewing once a takedown refunded the unlock, and after a restore too", async () => {
+    await unlock(as("fan"), "fan", seriesId, 2);
+    await setRemoved(as(null), "episode", "ep2", true);
+    expect(await renew("fan", "ep2")).toBe("not_found");
+    await drainRefunds();
+    await setRemoved(as(null), "episode", "ep2", false);
+    expect(await renew("fan", "ep2")).toBe("forbidden");
+    expect(await renew("fan", "ep1")).toBe("https://m.test/play/ep1");
+  });
+
+  it("keeps renewing for whole-series buyers and tippers", async () => {
+    env.content.prepare("UPDATE series SET pricing = ? WHERE id = ?").run(JSON.stringify({ mode: "per_episode", freeEpisodes: 1, pricePerEpisode: 30, seriesPrice: 50, freeForTippers: true }), seriesId);
+    await unlock(as("fan"), "fan", seriesId, 0);
+    expect(await renew("fan", "ep2")).toBe("https://m.test/play/ep2");
+    env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, created_at, updated_at) VALUES ('tipper', 'human', 'tipper', 'Tipper', 0, 0)").run();
+    fund("tipper", 100);
+    expect(await renew("tipper", "ep2")).toBe("forbidden");
+    await tip(as("tipper"), "tipper", "ep1", 10, null, "t1");
+    expect(await renew("tipper", "ep2")).toBe("https://m.test/play/ep2");
+  });
+
+  it("gives no poster URL while the AI block on the poster stands", async () => {
+    env.content.prepare("UPDATE episodes SET poster_moderation = 'blocked' WHERE id = 'ep1'").run();
+    expect((await series(as("fan"), seriesId))!.episodeList.map((e) => e.poster)).toEqual([null, "https://m.test/poster/ep2"]);
   });
 });
 

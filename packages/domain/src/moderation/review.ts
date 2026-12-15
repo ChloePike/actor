@@ -25,6 +25,8 @@ export interface Held {
   /** Objects moved to quarantine, and prefixes (HLS output) listed and moved with them */
   keys?: string[];
   prefixes?: string[];
+  /** Objects already in the private bucket (an episode poster), moved to quarantine within it */
+  privateKeys?: string[];
   /** The Story that claimed the upload, and Stories that reused it from the library (hidden, not deleted) */
   stories?: string[];
   /** Posts taken down, with the status each had */
@@ -106,7 +108,11 @@ export async function blocks(ctx: Ctx, status: BlockStatus | null, cursor: strin
 
 async function previewUrl(ctx: Ctx, b: BlockRow, kind: string | undefined): Promise<string | null> {
   const held = b.held ? (JSON.parse(b.held) as Held) : null;
-  if (held?.episode) return ctx.media.episodePosterUrl(held.episode);
+  if (held?.episode) {
+    const poster = held.privateKeys?.[0];
+    if (poster && b.objects === "held") return ctx.media.quarantineUrl(poster);
+    return b.objects === "deleted" ? null : ctx.media.episodePosterUrl(held.episode);
+  }
   if (b.subject !== "media" || !kind || (kind !== "image" && kind !== "video")) return null;
   // A video is shown by its poster frame, which is what the scan looked at
   const key = kind === "video" ? `${hlsPrefix(b.subject_id)}/poster.jpg` : b.subject_id;
@@ -129,11 +135,11 @@ async function excerpts(ctx: Ctx, postIds: string[], commentIds: string[], chara
 }
 
 /** Objects of a block and where they belong now, for the media.hold job */
-export async function heldObjects(ctx: Ctx, blockId: string): Promise<{ state: "held" | "restored" | "deleted"; keys: string[]; prefixes: string[] } | null> {
+export async function heldObjects(ctx: Ctx, blockId: string): Promise<{ state: "held" | "restored" | "deleted"; keys: string[]; prefixes: string[]; privateKeys: string[] } | null> {
   const b = await one<Pick<BlockRow, "held" | "objects">>(ctx.db.primary("content"), "SELECT held, objects FROM moderation_blocks WHERE id = ?", blockId);
   if (!b?.objects || !b.held) return null;
   const h = JSON.parse(b.held) as Held;
-  return { state: b.objects, keys: h.keys ?? [], prefixes: h.prefixes ?? [] };
+  return { state: b.objects, keys: h.keys ?? [], prefixes: h.prefixes ?? [], privateKeys: h.privateKeys ?? [] };
 }
 
 /**
@@ -231,7 +237,12 @@ async function restoreHeld(ctx: Ctx, b: BlockRow): Promise<Restored> {
   const h = b.held ? (JSON.parse(b.held) as Held) : null;
   if (!h) return { message: null };
   const content = ctx.db.primary("content");
-  if (h.episode) await run(content, "UPDATE episodes SET poster_moderation = 'ok' WHERE id = ? AND poster_moderation = 'blocked'", h.episode);
+  if (h.episode) {
+    // A poster deleted meanwhile cannot come back: the episode returns without one
+    const gone = !!h.privateKeys?.length && b.objects !== "held";
+    await run(content, `UPDATE episodes SET poster_moderation = 'ok'${gone ? ", poster_key = NULL" : ""} WHERE id = ? AND poster_moderation = 'blocked'`, h.episode);
+    if (!gone && h.privateKeys?.length) await setObjects(ctx, b.id, "restored");
+  }
   if (!h.keys?.length) return { message: null };
   if (b.objects !== "held") return { message: null };
   const key = b.subject_id;

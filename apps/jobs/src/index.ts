@@ -17,6 +17,7 @@ import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
 import { refundTakedown, searchBackfill } from "@app/domain/drama";
 import { flushModelUsage } from "./adapters/ai.ts";
+import { purge } from "./adapters/edge-cache.ts";
 import { subscribed as referralSubscribed } from "@app/domain/referrals";
 import { jobCtx } from "./ctx.ts";
 import { videoLost } from "@app/domain/creation";
@@ -43,6 +44,7 @@ const handlers: Handlers = {
   "media.image": image,
   "media.delete": deleteObjects,
   "media.hold": hold,
+  "cache.purge": purge,
   "character.reply": character.reply,
   "character.comment": social.comment,
   "character.engage": social.engage,

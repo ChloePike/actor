@@ -37,7 +37,7 @@ describe("AI blocks of uploads wait for review", () => {
     expect(env.content.prepare("SELECT replies FROM posts WHERE id = 'root'").get()).toEqual({ replies: 0 });
     const b = block();
     expect(b).toMatchObject({ status: "pending", objects: "held" });
-    expect(await heldObjects(as(null), b.id)).toEqual({ state: "held", keys: ["u/ann/a.jpg"], prefixes: [] });
+    expect(await heldObjects(as(null), b.id)).toEqual({ state: "held", keys: ["u/ann/a.jpg"], prefixes: [], privateKeys: [] });
     expect(env.jobs).toContainEqual({ type: "media.hold", blockId: b.id });
 
     env.jobs.length = 0;
@@ -184,14 +184,37 @@ describe("other AI blocks under review", () => {
     expect(env.content.prepare("SELECT status FROM reports WHERE subject = 'post' AND subject_id = ?").get(id)).toEqual({ status: "dismissed" });
   });
 
-  it("an episode taken down for its poster comes back on overturn", async () => {
+  it("an episode taken down for its poster comes back on overturn, its poster from quarantine", async () => {
     env.content.prepare("INSERT INTO series (id, owner_id, lead_id, title, status, created_at, updated_at) VALUES ('s1', 'bo', 'bo', 'S', 'ongoing', 0, 0)").run();
-    env.content.prepare("INSERT INTO episodes (id, series_id, idx, title, source_key, status, hls_key, poster_key, created_at) VALUES ('e1', 's1', 1, 'E', 'src', 'published', 'hls', 'poster', 0)").run();
+    env.content.prepare("INSERT INTO episodes (id, series_id, idx, title, source_key, status, hls_key, poster_key, created_at) VALUES ('e1', 's1', 1, 'E', 'src', 'published', 'hls', 'e/e1/poster.jpg', 0)").run();
     await takeDownEpisode(as(null), "e1", ["hate"]);
     const b = block();
-    expect((await blocks(as("mod1"), "pending", undefined, 10)).items).toMatchObject([{ id: b.id, preview_url: "https://m.test/poster/e1" }]);
+    expect(b).toMatchObject({ status: "pending", objects: "held" });
+    expect(await heldObjects(as(null), b.id)).toEqual({ state: "held", keys: [], prefixes: [], privateKeys: ["e/e1/poster.jpg"] });
+    expect(env.jobs).toContainEqual({ type: "media.hold", blockId: b.id });
+    expect((await blocks(as("mod1"), "pending", undefined, 10)).items).toMatchObject([{ id: b.id, held: true, preview_url: "https://m.test/q/e/e1/poster.jpg" }]);
     await reviewBlock(as("mod1"), "mod1", b.id, "overturn");
-    expect(env.content.prepare("SELECT status, poster_moderation FROM episodes WHERE id = 'e1'").get()).toEqual({ status: "published", poster_moderation: "ok" });
+    expect(env.content.prepare("SELECT status, poster_moderation, poster_key FROM episodes WHERE id = 'e1'").get()).toEqual({ status: "published", poster_moderation: "ok", poster_key: "e/e1/poster.jpg" });
+    expect(block().objects).toBe("restored");
     expect(env.content.prepare("SELECT status FROM reports WHERE subject = 'episode'").get()).toEqual({ status: "dismissed" });
+  });
+
+  it("an episode poster deleted before the overturn leaves the episode without one", async () => {
+    env.content.prepare("INSERT INTO series (id, owner_id, lead_id, title, status, created_at, updated_at) VALUES ('s1', 'bo', 'bo', 'S', 'ongoing', 0, 0)").run();
+    env.content.prepare("INSERT INTO episodes (id, series_id, idx, title, source_key, status, hls_key, poster_key, created_at) VALUES ('e1', 's1', 1, 'E', 'src', 'published', 'hls', 'e/e1/poster.jpg', 0)").run();
+    await takeDownEpisode(as(null), "e1", ["hate"]);
+    const b = block();
+    await reviewBlock(as("mod1"), "mod1", b.id, "confirm");
+    expect(block().objects).toBe("deleted");
+    const appeal = await fileAppeal(as("bo"), "bo", b.penalty_id!, "it is fine");
+    await decideAppeal(as("mod2"), "mod2", appeal.appeal!.id, "reversed", null);
+    expect(env.content.prepare("SELECT status, poster_moderation, poster_key FROM episodes WHERE id = 'e1'").get()).toEqual({ status: "published", poster_moderation: "ok", poster_key: null });
+  });
+
+  it("an episode poster with a label never kept is deleted at once", async () => {
+    env.content.prepare("INSERT INTO series (id, owner_id, lead_id, title, status, created_at, updated_at) VALUES ('s1', 'bo', 'bo', 'S', 'ongoing', 0, 0)").run();
+    env.content.prepare("INSERT INTO episodes (id, series_id, idx, title, source_key, status, hls_key, poster_key, created_at) VALUES ('e1', 's1', 1, 'E', 'src', 'published', 'hls', 'e/e1/poster.jpg', 0)").run();
+    await takeDownEpisode(as(null), "e1", ["child_sexual_exploitation"]);
+    expect(await heldObjects(as(null), block().id)).toEqual({ state: "deleted", keys: [], prefixes: [], privateKeys: ["e/e1/poster.jpg"] });
   });
 });

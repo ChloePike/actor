@@ -20,6 +20,11 @@ export type Job =
    * bucket, or deleted). It reads the row, so jobs that run out of order end in the same place.
    */
   | { type: "media.hold"; blockId: string }
+  /**
+   * Drop edge-cached copies of objects that were quarantined or deleted (at most PURGE_MAX_URLS keys per job): public
+   * media by its MEDIA_ORIGIN URL, episode objects by the web Worker's Cache API path (episodeCachePath)
+   */
+  | { type: "cache.purge"; media: string[]; episodes: string[] }
   /** "episode" scans the episode's poster frame; "comment" is an episode comment; "answer" a Q&A answer ("<storyId>:<responderId>") */
   | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode" | "comment" | "answer"; id: string }
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }
