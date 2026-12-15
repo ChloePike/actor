@@ -65,8 +65,6 @@ export const worker = defineWorker({
     // Image metadata and the downscaled copy sent to the image classifier
     IMAGES: bindings.images(),
     EMAIL: bindings.sendEmail(),
-    // Links in emails (data export ready) point at the web app
-    PUBLIC_ORIGIN: bindings.text(`https://${process.env.APP_HOST ?? "app.example.com"}`),
     MAIL_FROM: bindings.text(process.env.MAIL_FROM ?? "no-reply@example.com"),
     // "sandbox" settles instantly (local dev only); unset disables payments
     PAYMENT_PROVIDER: bindings.text(process.env.PAYMENT_PROVIDER ?? "none"),
