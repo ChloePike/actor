@@ -52,4 +52,7 @@ export interface Mailer {
 export interface MediaStore {
   presignPut(input: { key: string; contentType: string; maxBytes: number }): Promise<{ url: string; headers: Record<string, string> }>;
   publicUrl(key: string): string;
+  /** Short-lived signed URL of an episode's HLS playlist; episodes live in a private bucket (see playback.ts) */
+  episodePlaybackUrl(episodeId: string): Promise<string>;
+  episodePosterUrl(episodeId: string): string;
 }

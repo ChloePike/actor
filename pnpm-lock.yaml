@@ -171,6 +171,9 @@ importers:
       '@app/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@app/core':
+        specifier: workspace:*
+        version: link:../../packages/core
       '@app/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
@@ -183,6 +186,9 @@ importers:
       '@tanstack/react-query':
         specifier: ^5.108.7
         version: 5.108.7(@types/react@19.3.4)(react@19.3.1)
+      hls.js:
+        specifier: ^1.7.5
+        version: 1.7.5
       react:
         specifier: ^19.2.0
         version: 19.3.1
@@ -877,6 +883,9 @@ packages:
   graphql@17.1.0:
     resolution: {integrity: sha512-JKCOa7rSQNrket/JFhuua86hljUO+IIpyUHfKxlKD6FEfbrLX8jc1FDrA0KPKI+s8OspBCF/5npYccAICHXPpQ==}
     engines: {node: ^22.0.0 || ^24.0.0 || >=26.0.0}
+
+  hls.js@1.7.5:
+    resolution: {integrity: sha512-QeE7+eC4fQ5LoeUbfg86tf6M5Nr9LMPMtRCRN42SsKM7AAKGjNULFFlWfKlNZDtBbFBmwQ8VM/pKIcx7TvNE5g==}
 
   hono@5.0.3:
     resolution: {integrity: sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw==}
@@ -1633,6 +1642,8 @@ snapshots:
     optional: true
 
   graphql@17.1.0: {}
+
+  hls.js@1.7.5: {}
 
   hono@5.0.3: {}
 

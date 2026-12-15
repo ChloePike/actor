@@ -1,13 +1,15 @@
-import type { Job } from "@app/core";
+import { episodePrefix, type Job } from "@app/core";
 import type { Transcoder } from "../transcoder.ts";
 
 /** Transcode an uploaded video to HLS, then attach the result to its post, story or episode. */
 export async function transcode(env: Env, job: Extract<Job, { type: "media.transcode" }>, exec: ExecutionContext): Promise<void> {
   // Loopback namespace for this Worker's own Durable Object class.
   const transcoders = (exec.exports as { Transcoder: DurableObjectNamespace<Transcoder> }).Transcoder;
-  const prefix = job.key.replace(/\.[a-z0-9]+$/, "") + "/hls";
+  // Episodes go to the private bucket so that locked episodes can only be played through signed URLs.
+  const episode = job.target === "episode";
+  const prefix = episode ? episodePrefix(job.refId) : job.key.replace(/\.[a-z0-9]+$/, "") + "/hls";
   await env.DB_CONTENT.prepare("UPDATE media SET status = 'processing' WHERE key = ?").bind(job.key).run();
-  const r = await transcoders.getByName(job.key).run(job.key, prefix);
+  const r = await transcoders.getByName(job.key).run(job.key, prefix, episode ? env.EPISODES_BUCKET : env.MEDIA_BUCKET);
   if (!r.ok) {
     await env.DB_CONTENT.batch([
       env.DB_CONTENT.prepare("UPDATE media SET status = 'failed' WHERE key = ?").bind(job.key),

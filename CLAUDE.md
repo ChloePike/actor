@@ -80,7 +80,8 @@ The jobs build needs Docker (transcoder image). Everything else builds without i
 Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts/likes/bookmarks/boost, feeds,
 stories, follows, chat over WS with paid messages and read receipts, notifications, drama shelf/series/unlock,
 points ledger, creator program, OIDC provider, admin basics, transcoding pipeline, i18n zh-CN/en,
-payments (Stripe, see below), stories (viewer, composer with direct R2 uploads),
+payments (Stripe, see below), drama playback (signed `/play/*` URLs served by the web edge Worker
+from the private `sp-episodes` bucket, see `apps/web/src/edge/playback.ts`; hls.js loaded on demand; vertical "For you" feed), stories (viewer, composer with direct R2 uploads),
 explore (Character/topic/drama rankings, topic pages from hashtags, account search; `ftsQuery` in `@app/db` sanitizes MATCH input).
 
 ### Payments (how it works)
@@ -110,19 +111,19 @@ Open items (roughly in priority order):
 1. Payments follow-ups: monthly granted points should expire at month end (spec) and are not yet separated from
    bought points; refunds from the admin console need a `refund` method on the port; tier entitlements not yet
    enforced: chat per day, editing, priority placement.
-2. Signed playback URLs for paid episodes (currently public media-origin URLs).
-3. HLS playback outside Safari (load hls.js on demand in `screens/Watch.tsx`), vertical swipe drama feed for the "For you" tab.
-4. Story follow-ups: viewers list, Highlights, stickers/polls/replies, the composer's library/AI/camera tabs, the
+2. Drama follow-ups: like/comment/tip on episodes, the "caught up" and "no points" unlock boards; studio source uploads
+   still land in the public media bucket (move them to the private bucket or delete after transcoding).
+3. Story follow-ups: viewers list, Highlights, stickers/polls/replies, the composer's library/AI/camera tabs, the
    Story ring on profiles, cleanup of `story_views` for expired Stories, server-side 60 s video cap.
-5. Character settings screen (`/studio/:id`), content queue, agency members, publish-mode handling.
-6. Memory system adapter (`MemoryProvider` port; currently `noMemory`), image moderation, `media.image` job.
-7. Fan-in on read for very large accounts instead of fan-out on write.
-8. Admin console: real sign-in instead of pasted token, full panels (accounts, characters, content, orders, plans,
+4. Character settings screen (`/studio/:id`), content queue, agency members, publish-mode handling.
+5. Memory system adapter (`MemoryProvider` port; currently `noMemory`), image moderation, `media.image` job.
+6. Fan-in on read for very large accounts instead of fan-out on write.
+7. Admin console: real sign-in instead of pasted token, full panels (accounts, characters, content, orders, plans,
    payouts, OIDC clients). The payout/order/plan endpoints exist; the UI does not.
-9. Explore follow-ups: the Characters ranking is by total followers (a growth ranking needs a per-day follow counter);
+8. Explore follow-ups: the Characters ranking is by total followers (a growth ranking needs a per-day follow counter);
    no series search; display-name search needs 3+ characters (trigram), so 2-character CJK names only match by username;
    topic page has only "Latest"; admin topic blocking.
-10. Settings: sessions/devices, blocked accounts, notification preferences, privacy.
+9. Settings: sessions/devices, blocked accounts, notification preferences, privacy.
 
 Known issues:
 - `scripts/migrate.sh --local` fails: `cf d1 migrations apply` wants a database ID, not a name, even with `--local`.

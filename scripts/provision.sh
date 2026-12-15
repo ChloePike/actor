@@ -10,6 +10,8 @@ for db in sp-core sp-content sp-commerce; do
 done
 
 cf r2 buckets create --name sp-media --location-hint "$LOCATION"
+# Private: never attach a custom domain or enable r2.dev on it (episodes are served by the web Worker).
+cf r2 buckets create --name sp-episodes --location-hint "$LOCATION"
 cf queues create --queue-name sp-jobs
 cf queues create --queue-name sp-jobs-dlq
 

@@ -2,6 +2,7 @@ export * from "./ids.ts";
 export * from "./errors.ts";
 export * from "./log.ts";
 export * from "./tokens.ts";
+export * from "./playback.ts";
 export * from "./d1.ts";
 export * from "./config.ts";
 export * from "./jobs.ts";

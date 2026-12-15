@@ -8,6 +8,7 @@ import { body, limitOf } from "../lib/validate.ts";
 
 export const dramaRoutes = router()
   .get("/shelf", async (c) => c.json(await drama.shelf(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
+  .get("/feed", async (c) => c.json(await drama.feed(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
   .get("/following", async (c) => c.json({ items: await drama.following(c.get("ctx"), viewerOf(c).id) }))
   .get("/series/:id", async (c) => {
     const s = await drama.series(c.get("ctx"), c.req.param("id"));

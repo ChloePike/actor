@@ -50,6 +50,7 @@ export const worker = defineWorker({
     R2_ACCOUNT_ID: bindings.secret(),
     PAYMENT_API_KEY: bindings.secret(),
     PAYMENT_WEBHOOK_SECRET: bindings.secret(),
+    PLAYBACK_SECRET: bindings.secret(),
   },
 });
 
