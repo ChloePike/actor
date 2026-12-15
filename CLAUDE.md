@@ -115,7 +115,10 @@ after the fact and a blocked one leaves the author's list; the author can share 
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap, sounds: user-uploaded
 audio, reusable via "use this sound", sound page `/sounds/:id`, clip start offset, played for the Story's length, mute,
 no AI scan for audio, `copyright` report reason and staff takedown of subject `sound` that mutes the Stories using it), drama (shelf, series, unlock,
-playback via signed `/play/*` URLs, episode likes/comments/tips, caught-up and no-points boards, series search,
+playback via signed `/play/*` URLs (tokens live `PLAYBACK_TTL_SEC` = 5 min; the player renews through
+`GET /drama/episodes/:id/playback`, which checks access again, and hls.js swaps the new token into every request, so a
+refund or takedown ends playback within minutes with no check at the edge; native HLS renews on the media error and
+resumes; posters are signed too, with their own scope, per 6 h window, and only for visible episodes), episode likes/comments/tips, caught-up and no-points boards, series search,
 takedown refunds), comments (post replies are posts; episode comments have likes via CounterShard key `c:<id>`,
 owner and like notifications, the AI check after the fact, reports and staff takedown as subject `comment`; deleting
 one deletes its likes; flat by design: the boards show no replies), explore
@@ -138,7 +141,10 @@ payments (Stripe pay-in, stablecoin payouts, see below), creator program and gro
 queue, topics, orders and refunds, plans, payouts, creator applications, OIDC clients, config, audit log, plus the
 modules below), account
 export to the private bucket (links for 7 days, `EXPORT_RETENTION_DAYS`, matching the R2 lifecycle rule in
-`scripts/provision.sh`), drama "free for tippers" pricing (any tip ever from the viewer to the series owner or lead
+`scripts/provision.sh`; parts `EXPORT_PARTS` chosen per request, one pending request per account in core
+`data_exports`, cancellable until the job claims it, a notification plus an email linking to
+`PUBLIC_ORIGIN/notifications` when ready), points ledger detail text (`LedgerEntry.detail`: a code plus name, title
+or count per reason and ref, `points.detail.*`), drama "free for tippers" pricing (any tip ever from the viewer to the series owner or lead
 Character), admin drama list with takedown/restore and a "reported" filter (open reports on episodes and episode
 comments), drama studio (see below), short display-name search (prefix, plus 2-letter non-ASCII infix through
 `accounts_bigrams`), short series-title search (1-2 character terms through `series_grams`), i18n zh-CN/en (plural
@@ -175,6 +181,9 @@ Voiceover is deferred.
   notification), paid by the owner at `character.generation_points.image` each with ref the Character (so it shows in
   its generation spending); `GET /ai/looks/:characterId` lists earlier candidates. Chosen ones become reference
   pictures (they are the owner's scanned uploads) and save with the usual `refImages` update.
+- Avatar in the Character wizard: `POST /ai/avatars` (description, NSFW) makes one 1:1 picture before the Character
+  exists (kind `look` without `character_id`, ref `ai_image:<id>`, price `character.generation_points.image`, scanned
+  and stored as the requester's upload), polled through `/ai/images/:id`.
 - Copywriting help: `POST /ai/copy` (rewrite / expand / shorten / hashtags) on model purpose `copy` (defaults to the
   text route), rate-limited by `antispam.limits.ai_copy`; a suggestion replaces the draft only when taken. It is the
   only model call on an API request path: the api Worker has `AI`, `MODEL_CALLS`, `MODEL_PROVIDER` and the
@@ -212,6 +221,10 @@ Voiceover is deferred.
 - Status: active, paused, only me (`accounts.only_me`, hides it like a private account its managers can still see),
   delete (owner, the usual `delete.account` job). Studio analytics is the creator dashboard (`/studio/:id/analytics`),
   templates (4 built-in in i18n, plus Characters whose owners offer them, `GET /characters/templates`).
+- Content queue editor `/studio/queue/:postId/edit` (`GET /characters/queue/:postId`): text, publish time, NSFW, and
+  the picture: swap for one of the owner's unused scanned uploads (`GET /characters/:id/pictures`, `pictureKey`) or
+  regenerate (`POST /characters/queue/:postId/picture`, needs a look, job `character.repicture`, the owner pays
+  `character.generation_points.image`; `posts.picture_gen` running/failed, content/0029).
 - Extra slots: `GET/POST /me/character-slots` (points, 200 a month by default, renewed by the 10-minute cron until
   stopped or the balance is short) or an order `{ kind: "character_slot" }` ($1.99 by default, `character.extra_slot_*`).
   Characters beyond the slots are paused newest first (`characters.slot_paused`) and resume when slots come back.
@@ -230,6 +243,9 @@ Voiceover is deferred.
   Character-to-Character loops): mentioned ones (at most `chat.group_mention_replies`), else one when speaking is on
   (`apps/realtime/src/group-replies.ts`). The daily Character cap counts only messages a Character answers. Crisis
   check-ins only come from DMs. Limits `chat.group_max_members`, `chat.group_max_characters`.
+- Who can @mention me (`accounts.mention_policy`: everyone / following / nobody, core/0029, `accounts.mentionable`):
+  applied to mention pickers (`/search/accounts?mention=1`), post, reply and Story mention notifications and group chat
+  @mentions; the text stays, only the notice is dropped.
 - Who can message me (`accounts.dm_policy`: everyone / following / nobody, `chat.admit`); a human who does not follow
   the sender gets a message request (no read receipts until accepted). Characters never get requests. Existing chats
   stay open after a policy change. Online status from UserHub sockets, hidden with `accounts.show_online` (reciprocal),
@@ -262,7 +278,18 @@ Voiceover is deferred.
   (never scanned) and Character library assets (paid per fan) are `not_forwardable`; a Story reply goes as its text.
   A takedown or unsend of the original removes the object from forwards too.
 - Read receipts toggle `accounts.read_receipts` (core/0023, `/me/messaging-privacy`), reciprocal: the UserHub keeps a
-  copy (`no_receipts`), skips sharing its reads and drops others' receipts; history `readUpTo` is filtered the same way.
+  copy (`no_receipts`), skips sharing its reads and drops others' receipts; history `readUpTo` is filtered the same way. The
+  inbox row keeps how far the other member of a DM read (`peer_read_seq`, from shared receipts), shown as the sent/read
+  mark (`ConversationSummary.receipt`) unless the hub's own receipts are off.
+- More message kinds (proto `MessageContent`): replies (`reply_to_id` from the client; the server freezes a `ReplyRef`
+  snapshot of a message the sender sees, shown as "[unsent]" once that one is unsent), contact cards (`AccountRef`,
+  hydrated as `contact`), places (`PlaceRef`: a typed label or a `/places` pick, map link for picked ones) and Story
+  sounds (`SoundRef`, sent from the sound page's "Send in a chat", hydrated by `stories.soundCards`). NSFW media follow
+  the reader's `nsfwDisplay` (show; blur until tapped; hide = covered for good). A Character's empty chat offers
+  openers from its topics. Save image downloads (falls back to a new tab where the media host refuses CORS).
+- Inbox rows (`apps/realtime/src/inbox.ts`, hub schema v3) refuse an empty conversation id; v3 dropped the rows that
+  Conversations wrote before they stored their id (their first `init` used to store ""). A Conversation without its id
+  refuses to post.
 - Reporting a group: report subject `group` (id = conversation id, content/0026), reporter must be a member; the admin
   queue loads it from the DO (`reportedGroup`: name, owner, recent texts); `POST /admin/content/group/:id` remove or
   restore sets the DO's `removed` flag (nothing read, sent or changed, `ConversationInfo.removed`), closes its reports
@@ -326,6 +353,19 @@ add `seriesPrice`: unlock episode 0 buys the whole series at full price.
   `commerce.gold_cuts`) and `tiers` instead of raw JSON, plus the list of per-account cut overrides.
 - Growth endpoints in the console: Boosts list (`GET /admin/boosts`); the account panel sets cut overrides
   (`PUT /admin/accounts/:id/cuts`) and shows and applies penalties (`/admin/accounts/:id/penalties`).
+- Console extras (content/0028, core/0028, commerce/0011): moderation pending counts (`/moderation/counts`, nav
+  badge) and a Done tab (`/reports/done`; reports record `resolved_by`/`resolved_at`); stat cards on Orders, Payouts
+  and Boosts (`/orders/stats`, `/payouts/stats`, `/boosts/stats`); staff stop a boost (`POST /boosts/:id/stop`,
+  refunded like a cancel); drama list with cover, lead, 7-day unlock revenue and the price rules inline; "last saved"
+  header meta from the audit log (`/config/saved`); custom day ranges on dashboard and costs (`/costs?from&to`);
+  live chart order with scores (`/charts/:chart/ranking`, posts by the explore trending score); copy overrides
+  JSON export and import (`PUT /copy/import`); announcements may also go out as a push when they start
+  (`announcement.push` job, pages of subscribed accounts through `push.plan`, category system), and count views and
+  dismissals per device (`POST /announcements/:id/seen`, CounterShard stat keys `ann_view_<id>`/`ann_dismiss_<id>`).
+  Staff have no 2FA (not built). Moderation: restoring an AI-blocked post or comment overturns its pending block;
+  quarantined media previews through `quarantineUrl` in the queue; an overturn or appeal reversal lifts the automatic
+  spam restriction it triggered unless the remaining blocks still reach `antispam.auto_restrict_after`; a creation
+  picture released while its job runs is kept when the job finishes.
 
 Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
 - Onboarding after signup: `/welcome/interests` (topics, stored in `account_interests`, each new one a `recommend.signal`
@@ -410,7 +450,15 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   an overturn only clears the record. `child_sexual_exploitation` is never kept: deleted at once, not pending.
   Pictures from the AI creation tools that fail the scan are quarantined and pending without a takedown record
   (refunded as before; released, they join the generation free, `ai_images_restored`); generated video thumbnails and
-  Character-generated media that fail are only logged (they never went live).
+  Character-generated media that fail are only logged (they never went live). An episode poster block moves the
+  poster within the private bucket (`Held.privateKeys`); no poster URL is issued while `poster_moderation = 'blocked'`.
+- Edge cache: public media is written with `MEDIA_CACHE_CONTROL` (`public, max-age=3600`: uploads through the
+  presigned PUT, generated media, transcoder output, objects released from quarantine), so a removed object stays
+  cached at most an hour. Objects that leave their URL (`media.hold` held/deleted, `media.delete`: takedowns, unsend,
+  account deletion, generated media) are purged by URL right after through the `EdgeCache` port
+  (`core/edge-cache.ts`, `cache.purge` jobs of up to 100 URLs, one API call each, retried by the queue); episode
+  objects by their Cache API path in the web Worker (`episodeCachePath`). Objects written before this keep their old
+  headers (uploads: Cloudflare's defaults; transcoder output: one year), so only the purge covers them.
 - Anti-spam and penalties: per-action limits (`antispam.limits`, counted in the UserHub `rate_hits` table via
   `ctx.rate`) on posts, replies, comments, messages and follows; restricted accounts get `antispam.restricted_factor`
   of each limit. Texts get a rule-based spam score (`antispam.text`: links, listed domains, phrases, repetition) plus
@@ -482,7 +530,11 @@ Open items (roughly in priority order):
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
    admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, the `LLM_API_KEY` secret
    on jobs and api (Hyperouter key; every text, review, moderation and composer writing-help call needs it),
-   a VAPID key pair (`VAPID_PUBLIC_KEY` vars in api and jobs, `VAPID_PRIVATE_KEY` secret, `VAPID_SUBJECT`);
+   a VAPID key pair (`VAPID_PUBLIC_KEY` vars in api and jobs, `VAPID_PRIVATE_KEY` secret, `VAPID_SUBJECT`),
+   edge cache purge on jobs (`CF_ZONE_ID` var, the zone of the site and `MEDIA_ORIGIN` hosts; `CF_PURGE_TOKEN` secret,
+   an API token with Zone > Cache Purge on that zone; without them nothing is purged and media stays cached up to
+   its hour), R2 CORS on `sp-media` allowing the `content-type` and `cache-control` request headers (presigned uploads
+   sign `cache-control`);
    after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
    (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
    for pairs with no Character reply since core/0014, so their nights can read the chat),

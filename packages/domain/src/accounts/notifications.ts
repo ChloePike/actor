@@ -51,6 +51,8 @@ const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   ai_video_ready: "system",
   ai_video_failed: "system",
   asset_request_failed: "system",
+  // Announcements sent as a push (announcement.push job); they have no in-app notification
+  announcement: "system",
   // A push for a chat message (push.send); chat itself is never filtered
   message: "messages",
 };

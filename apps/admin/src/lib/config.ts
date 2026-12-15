@@ -1,3 +1,4 @@
+import type { ConfigSaved } from "@app/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "./api.ts";
 
@@ -17,8 +18,18 @@ export function useSaveConfig(onSaved?: () => void) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["config-values"] });
       void qc.invalidateQueries({ queryKey: ["config"] });
+      void qc.invalidateQueries({ queryKey: ["config-saved"] });
       onSaved?.();
     },
+  });
+}
+
+/** The latest audited change of any of the keys, for a page header's "last saved" line */
+export function useLastSaved(keys: readonly string[], enabled = true) {
+  return useQuery({
+    queryKey: ["config-saved", ...keys],
+    queryFn: async () => (await adminApi<{ saved: ConfigSaved | null }>("/config/saved", { query: { keys: keys.join(",") } })).saved,
+    enabled,
   });
 }
 

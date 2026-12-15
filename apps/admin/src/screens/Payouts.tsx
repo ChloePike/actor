@@ -1,14 +1,15 @@
-import type { AdminPayoutView, PayoutStatus } from "@app/contracts";
+import type { AdminPayoutView, PayoutStats, PayoutStatus } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
 import { Button, Chip, DataTable, Points, Tag } from "@app/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { Stat } from "../components/Charts.tsx";
 import { Confirm } from "../components/Confirm.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
-import { dateTime, money } from "../lib/format.ts";
+import { money, useShortDate } from "../lib/format.ts";
 import { idPage, usePaged } from "../lib/paged.ts";
 
 const STATUSES: PayoutStatus[] = ["requested", "approved", "processing", "sent", "rejected", "failed"];
@@ -20,11 +21,30 @@ type Action = "approve" | "reject" | "sent" | "failed";
 const ACTIONS: Partial<Record<PayoutStatus, Action[]>> = { requested: ["approve", "reject"], approved: ["sent", "failed"], processing: ["sent", "failed"] };
 const LIMIT = 50;
 
+/** Board AdminPayouts header: this month's tips, paid messages and platform cut in points, payouts in USD */
+function PayoutStatCards() {
+  const t = useT();
+  const locale = useLocale();
+  const s = useQuery({ queryKey: ["payouts-stats"], queryFn: () => adminApi<PayoutStats>("/payouts/stats") }).data;
+  if (!s) return null;
+  const pts = (n: number) => <Points value={n.toLocaleString(locale)} size={20} label={t("common.points")} />;
+  return (
+    <div className="adm-stats">
+      <Stat label={t("admin.payouts.stat.tips")} value={pts(s.tips)} />
+      <Stat label={t("admin.payouts.stat.messages")} value={pts(s.messages)} />
+      <Stat label={t("admin.payouts.stat.cut")} value={pts(s.cut)} note={s.cutPct === null ? undefined : `${Math.round(s.cutPct * 100)}%`} />
+      <Stat label={t("admin.payouts.stat.pending")} value={money(s.pendingMinor, "USD", locale)} note={t("admin.stat.count", { n: s.pending })} />
+      <Stat label={t("admin.payouts.stat.sent")} value={money(s.sentMinor, "USD", locale)} />
+    </div>
+  );
+}
+
 export default function Payouts() {
   const t = useT();
   const locale = useLocale();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
+  const short = useShortDate();
   const status = STATUSES.find((s) => s === params.get("status")) ?? "requested";
   const list = usePaged(["payouts", status], (after) => idPage(adminApi<{ items: AdminPayoutView[] }>("/payouts", { query: { status, after, limit: LIMIT } }), LIMIT));
   const [pending, setPending] = useState<{ payout: AdminPayoutView; action: Action } | null>(null);
@@ -33,12 +53,14 @@ export default function Payouts() {
     onSuccess: () => {
       setPending(null);
       void qc.invalidateQueries({ queryKey: ["payouts"] });
+      void qc.invalidateQueries({ queryKey: ["payouts-stats"] });
     },
   });
 
   return (
     <>
       <PageHeader />
+      <PayoutStatCards />
       <div className="adm-toolbar">
         {STATUSES.map((s) => <Chip key={s} selected={status === s} onClick={() => setParams({ status: s }, { replace: true })}>{t(`admin.payout.status.${s}`)}</Chip>)}
       </div>
@@ -63,7 +85,7 @@ export default function Payouts() {
                     </span>
                   ) : "",
                 },
-                { key: "created", header: t("admin.col.created"), render: (p) => dateTime(p.createdAt, locale) },
+                { key: "created", header: t("admin.col.created"), render: (p) => short(p.createdAt) },
                 { key: "status", header: t("admin.col.status"), render: (p) => <Tag strong={p.status === "failed"}>{t(`admin.payout.status.${p.status}`)}</Tag> },
                 {
                   key: "tx",

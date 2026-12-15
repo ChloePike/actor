@@ -1,6 +1,6 @@
 /** Hand-picked slots on the home, explore and drama surfaces, and entries staff took off the explore charts. */
-import { FEATURED_SUBJECT, type Chart, type ChartHiddenView, type FeaturedItem, type FeaturedPlacement, type FeaturedSlotView, type FeaturedSubject } from "@app/contracts";
-import { AppError, newId } from "@app/core";
+import { FEATURED_SUBJECT, type Chart, type ChartEntryView, type ChartHiddenView, type FeaturedItem, type FeaturedPlacement, type FeaturedSlotView, type FeaturedSubject, type Page, type RankedChart } from "@app/contracts";
+import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { many, one, placeholders, run } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
@@ -98,4 +98,51 @@ export async function hidden(ctx: Ctx, chart: Chart): Promise<ChartHiddenView[]>
   const rows = await many<{ subject_id: string; created_at: number }>(ctx.db.primary("core"), "SELECT subject_id, created_at FROM chart_hidden WHERE chart = ? ORDER BY created_at DESC LIMIT 200", chart);
   const names = await labels(ctx, rows.map((r) => ({ subject: chart === "drama" ? "series" : "account", subject_id: r.subject_id })));
   return rows.map((r) => ({ chart, subjectId: r.subject_id, label: names.get(r.subject_id) ?? null, createdAt: r.created_at }));
+}
+
+/**
+ * A chart as explore ranks it, with its score, for the console. Characters and rising come from the same reads explore
+ * uses; series and posts by their trending score (the 10-minute cron). Entries staff hid are kept and marked.
+ */
+export async function ranking(ctx: Ctx, chart: RankedChart, cursor: string | undefined, limit: number): Promise<Page<ChartEntryView>> {
+  if (chart === "characters" || chart === "rising") {
+    const page = chart === "characters" ? await accounts.popularCharacters(ctx, cursor, limit) : await accounts.risingAccounts(ctx, "character", cursor, limit);
+    const hide = await hiddenIds(ctx, chart);
+    return {
+      items: page.items.map((a) => ({ id: a.id, label: a.displayName, username: a.username, avatar: a.avatar, score: "growth" in a ? (a.growth as number) : a.followers, hidden: hide.has(a.id) })),
+      next: page.next,
+    };
+  }
+  const c = decodeCursor(cursor);
+  const content = ctx.db.get("content");
+  const after = c ? "AND (score, id) < (?, ?)" : "";
+  const args = c ? [Number(c[0]), c[1], limit + 1] : [limit + 1];
+  if (chart === "drama") {
+    const [rows, hide] = await Promise.all([
+      many<{ id: string; title: string; cover_key: string | null; score: number }>(
+        content,
+        `SELECT id, title, cover_key, score FROM series INDEXED BY series_rank WHERE status IN ('ongoing', 'completed') ${after} ORDER BY score DESC, id DESC LIMIT ?`,
+        ...args,
+      ),
+      hiddenIds(ctx, "drama"),
+    ]);
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    return {
+      items: page.map((r) => ({ id: r.id, label: r.title, username: null, avatar: r.cover_key ? ctx.media.publicUrl(r.cover_key) : null, score: r.score, hidden: hide.has(r.id) })),
+      next: rows.length > limit && last ? encodeCursor([last.score, last.id]) : null,
+    };
+  }
+  const rows = await many<{ id: string; author_id: string; text: string; score: number }>(
+    content,
+    `SELECT id, author_id, text, score FROM posts INDEXED BY posts_trending WHERE status = 'published' AND kind IN ('post', 'quote') ${after} ORDER BY score DESC, id DESC LIMIT ?`,
+    ...args,
+  );
+  const page = rows.slice(0, limit);
+  const who = await accounts.summaries(ctx, page.map((r) => r.author_id));
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({ id: r.id, label: r.text, username: who.get(r.author_id)?.username ?? null, avatar: who.get(r.author_id)?.avatar ?? null, score: r.score, hidden: false })),
+    next: rows.length > limit && last ? encodeCursor([last.score, last.id]) : null,
+  };
 }

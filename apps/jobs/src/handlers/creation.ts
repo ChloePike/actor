@@ -26,9 +26,12 @@ async function lookFor(env: Env, g: creation.GenerationRow): Promise<Look | null
 }
 
 const sceneOf = (g: creation.GenerationRow) =>
-  g.kind === "look"
-    ? `A reference picture of one character, face and upper body clearly visible, plain background. ${g.prompt}`
-    : `${g.nsfw ? "" : "Keep it safe for work. "}${g.prompt}`;
+  g.kind !== "look"
+    ? `${g.nsfw ? "" : "Keep it safe for work. "}${g.prompt}`
+    : g.character_id
+      ? `A reference picture of one character, face and upper body clearly visible, plain background. ${g.prompt}`
+      : // An avatar from the creation wizard, before the Character exists
+        `A profile picture of one character, face centered and clearly visible, simple background. ${g.nsfw ? "" : "Keep it safe for work. "}${g.prompt}`;
 
 /**
  * A generated picture, scanned like any upload and stored as the requester's own; null when it failed or was blocked.

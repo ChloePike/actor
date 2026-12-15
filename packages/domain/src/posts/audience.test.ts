@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import { block } from "../graph/index.ts";
 import { takeDownMedia } from "../moderation/index.ts";
@@ -95,6 +96,58 @@ describe("mentions", () => {
     expect(mentions()).toEqual([]);
     await posts.release(ctx("alice"), "alice", d, false);
     expect(mentions()).toEqual(["carol"]);
+  });
+});
+
+describe("who can @mention me", () => {
+  it("leaves out accounts whose policy does not let the author mention them, in notifications and the picker", async () => {
+    const policy = env.core.prepare("UPDATE accounts SET mention_policy = ? WHERE id = ?");
+    policy.run("nobody", "carol");
+    policy.run("following", "bobby");
+    policy.run("following", "dave");
+    // bobby follows alice; dave follows nobody
+    await say("alice", "hey @bobby @carol @dave");
+    expect(mentions()).toEqual(["bobby"]);
+    const picked = async (q: string) => (await accounts.search(ctx("alice"), q, undefined, 10, { mention: true })).map((a) => a.id);
+    expect(await picked("@bobby")).toEqual(["bobby"]);
+    expect(await picked("@carol")).toEqual([]);
+    expect(await picked("@dave")).toEqual([]);
+    expect((await accounts.search(ctx("alice"), "@carol", undefined, 10)).map((a) => a.id)).toEqual(["carol"]);
+    expect([...(await accounts.mentionable(ctx("alice"), "alice", ["bobby", "carol", "dave", "mira"]))].sort()).toEqual(["bobby", "mira"]);
+  });
+});
+
+describe("queued post pictures", () => {
+  const picture = (owner: string, key: string) => {
+    env.content.prepare("INSERT INTO media (key, owner_id, kind, status, moderation, width, height, created_at) VALUES (?, ?, 'image', 'ready', 'ok', 4, 5, 0)").run(key, owner);
+    return key;
+  };
+
+  it("swaps a Character's queued picture for one of its unused pictures, edited by its owner", async () => {
+    const old = picture("mira", "u/mira/gen-1.jpg");
+    const id = await posts.createGenerated(ctx(null), "mira", { text: "pier", nsfw: false, review: true, media: [{ key: old, kind: "image", width: 4, height: 5 }] });
+    const next = picture("mira", "u/mira/gen-2.jpg");
+    await expect(posts.updateQueued(ctx("alice"), "alice", id, { pictureKey: picture("alice", "u/alice/1.jpg") })).rejects.toMatchObject({ code: "forbidden" });
+    await posts.updateQueued(ctx("alice"), "alice", id, { pictureKey: next });
+    expect((await posts.queueItem(ctx("alice"), "alice", id)).media.map((m) => m.url)).toEqual(["https://m.test/u/mira/gen-2.jpg"]);
+    expect([ref(old), ref(next)]).toEqual([null, `post:${id}`]);
+    await expect(posts.queueItem(ctx("carol"), "carol", id)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("puts a regenerated picture in, or marks the run failed; one run at a time", async () => {
+    const old = picture("mira", "u/mira/gen-1.jpg");
+    const id = await posts.createGenerated(ctx(null), "mira", { text: "pier", nsfw: false, review: true, media: [{ key: old, kind: "image", width: 4, height: 5 }] });
+    expect(await posts.markRepicture(ctx(null), id)).toBe(true);
+    expect(await posts.markRepicture(ctx(null), id)).toBe(false);
+    expect((await posts.queueItem(ctx("alice"), "alice", id)).picture).toBe("generating");
+    const fresh = picture("mira", "u/mira/gen-3.jpg");
+    await posts.setGeneratedPicture(ctx(null), id, { key: fresh, kind: "image", width: 4, height: 5 });
+    const item = await posts.queueItem(ctx("alice"), "alice", id);
+    expect([item.picture, item.media.map((m) => m.url)]).toEqual([null, ["https://m.test/u/mira/gen-3.jpg"]]);
+    expect([ref(old), ref(fresh)]).toEqual([null, `post:${id}`]);
+    await posts.markRepicture(ctx(null), id);
+    await posts.setGeneratedPicture(ctx(null), id, null);
+    expect((await posts.queueItem(ctx("alice"), "alice", id)).picture).toBe("failed");
   });
 });
 

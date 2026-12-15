@@ -4,7 +4,7 @@ import { Button, DataTable, Icon } from "@app/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
-import { Bars, RangeChips, Stat } from "../components/Charts.tsx";
+import { Bars, Stat, useDayRange } from "../components/Charts.tsx";
 import { ExportSheet } from "../components/ExportSheet.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { DashSkeleton, Empty, QueryView } from "../components/States.tsx";
@@ -13,7 +13,6 @@ import { utcDay } from "../lib/config.ts";
 import { money } from "../lib/format.ts";
 import { useCan } from "../lib/session.tsx";
 
-const DAY = 86_400_000;
 const sum = (days: DashboardDay[], f: (d: DashboardDay) => number) => days.reduce((n, d) => n + f(d), 0);
 const revenueOf = (d: DashboardDay) => d.revenue.subscriptions + d.revenue.points + d.revenue.cuts + d.revenue.boost;
 const pct = (n: number | null, locale: string) => (n === null ? "—" : new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(n));
@@ -22,21 +21,19 @@ const pct = (n: number | null, locale: string) => (n === null ? "—" : new Intl
 export default function Dashboard() {
   const t = useT();
   const locale = useLocale();
-  const [range, setRange] = useState<1 | 7 | 30>(7);
+  const { from, to, picker } = useDayRange(92);
   const [exporting, setExporting] = useState(false);
-  const to = utcDay(Date.now());
-  const from = utcDay(Date.now() - (range - 1) * DAY);
-  const q = useQuery({ queryKey: ["dashboard", from, to], queryFn: () => adminApi<DashboardView>("/dashboard", { query: { from, to } }) });
+  const q = useQuery({ queryKey: ["dashboard", from, to], queryFn: () => adminApi<DashboardView>("/dashboard", { query: { from: from!, to: to! } }), enabled: !!from });
   const usd = (cents: number) => money(cents, "USD", locale);
   const n = (v: number) => v.toLocaleString(locale);
 
   return (
     <>
       <PageHeader>
-        <RangeChips days={range} onChange={setRange} />
+        {picker}
         <Button size="sm" variant="secondary" onClick={() => setExporting(true)}>{t("admin.export.open")}</Button>
       </PageHeader>
-      {exporting ? <ExportSheet from={from} to={to} onClose={() => setExporting(false)} /> : null}
+      {exporting ? <ExportSheet from={from ?? utcDay(Date.now())} to={to ?? utcDay(Date.now())} onClose={() => setExporting(false)} /> : null}
       
       <QueryView query={q} skeleton={<DashSkeleton stats={5} />} isEmpty={(d) => !d.days.length} empty={<Empty icon="trend" title="admin.dash.empty" />}>
         {({ days, alerts }) => {

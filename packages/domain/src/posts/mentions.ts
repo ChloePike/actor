@@ -1,5 +1,6 @@
 import { USERNAME_RE } from "@app/contracts";
 import { many, one, placeholders } from "@app/db";
+import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import * as graph from "../graph/index.ts";
 
@@ -23,8 +24,8 @@ export function extractMentions(text: string): string[] {
 /**
  * Notify the accounts a newly published post mentions, but only those who can see it: the author has not blocked
  * them, and they are in the post's audience (followers of a private author or of a followers-only post; nobody but
- * managers for an only-me post). Blocks, mutes and the "mentions" preference of the recipient are applied by the
- * notify job. `previousText`: the text before an edit; accounts it already mentioned are not notified again.
+ * managers for an only-me post), and who let the author @mention them (mention_policy). Blocks, mutes and the
+ * "mentions" preference of the recipient are applied by the notify job. `previousText`: the text before an edit; accounts it already mentioned are not notified again.
  */
 export async function notifyMentions(ctx: Ctx, postId: string, authorId: string, previousText?: string): Promise<void> {
   const p = await one<{ text: string; visibility: string; root_author: string | null }>(
@@ -49,5 +50,6 @@ export async function notifyMentions(ctx: Ctx, postId: string, authorId: string,
     const audience = p.visibility === "public" || vis.managed.has(owner) || (p.visibility === "followers" && vis.followed.has(owner));
     if (audience) recipients.push(id);
   }
-  if (recipients.length) await ctx.jobs.dispatchMany(recipients.map((accountId) => ({ type: "notify" as const, accountId, kind: "mention", actorId: authorId, subjectId: postId })));
+  const allowed = [...(await accounts.mentionable(ctx, authorId, recipients))];
+  if (allowed.length) await ctx.jobs.dispatchMany(allowed.map((accountId) => ({ type: "notify" as const, accountId, kind: "mention", actorId: authorId, subjectId: postId })));
 }

@@ -80,7 +80,17 @@ export interface PointsBalance {
 }
 /** GET /me/earnings?from=&to= (ms): earned points per ledger reason in the range, for the creator page's month tiles */
 export interface EarningsSummary { items: Array<{ reason: string; points: number }>; total: number }
-export interface LedgerEntry { id: string; delta: number; bucket: "balance" | "earnings"; reason: string; refType: string | null; refId: string | null; createdAt: number }
+/**
+ * What a ledger row was for, shown instead of the bare reason: a code (i18n `points.detail.<code>`) and its params.
+ * name: the other account (or the Character a generation was for); title: a series; n: pictures in a generation.
+ */
+export const LEDGER_DETAILS = [
+  "tip_sent", "tip_received", "message_sent", "message_received", "asset_bought", "asset_sold", "unlock_paid", "unlock_earned",
+  "generation_images", "generation_images_by", "generation_video", "generation_character", "refund_generation", "refund_character", "refund_unlock", "invite_reward",
+] as const;
+export type LedgerDetailCode = (typeof LEDGER_DETAILS)[number];
+export interface LedgerDetail { code: LedgerDetailCode; params: { name?: string; title?: string; n?: number } }
+export interface LedgerEntry { id: string; delta: number; bucket: "balance" | "earnings"; reason: string; refType: string | null; refId: string | null; detail: LedgerDetail | null; createdAt: number }
 
 /** Where a tip notification leads: what was tipped, or the tipper's profile when the tip was for the account. */
 export type TipTarget =

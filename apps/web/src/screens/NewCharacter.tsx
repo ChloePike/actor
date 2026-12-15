@@ -1,6 +1,6 @@
-import { BUILTIN_TEMPLATES, CHARACTER_STYLES, MAX_REF_IMAGES, type CharacterSettings, type CharacterStyle, type CharacterTemplate, type PublicConfig } from "@app/contracts";
+import { BUILTIN_TEMPLATES, CHARACTER_STYLES, MAX_REF_IMAGES, type AiLookInfo, type CharacterSettings, type CharacterStyle, type CharacterTemplate, type PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, EmptyState, Icon, Sheet, Switch, TextField } from "@app/ui";
+import { Avatar, Button, Chip, EmptyState, Icon, Points, Sheet, Switch, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -10,6 +10,7 @@ import { useSession } from "../lib/session.tsx";
 import { completeUpload, probe, upload } from "../lib/upload.ts";
 import { isValidUsername, UsernameField } from "../components/UsernameField.tsx";
 import { RadioRow } from "../components/Studio.tsx";
+import { AiAvatarSheet } from "../components/AiLook.tsx";
 
 const STEPS = 4;
 /** Auto-post choices of the last step (board Create4); the tier caps them */
@@ -49,6 +50,8 @@ export default function NewCharacter() {
   const [review, setReview] = useState(false);
   const [templates, setTemplates] = useState(false);
   const [created, setCreated] = useState<string | null>(null);
+  const [aiAvatar, setAiAvatar] = useState(false);
+  const avatarInfo = useApi<AiLookInfo>(["ai", "avatars", "info"], "/ai/avatars/info");
   const set = (k: keyof typeof form) => (v: string | boolean) => setForm((f) => ({ ...f, [k]: v }));
   const maxPosts = cfg.data?.tiers[String(me?.tier ?? 0)]?.autoPostsPerDay ?? 1;
 
@@ -102,7 +105,12 @@ export default function NewCharacter() {
         <>
           <div className="wizard-avatar">
             <Avatar src={avatar?.url} size={92} alt={form.displayName} />
-            <PickButton label={t(avatar ? "character.changeAvatar" : "create.uploadAvatar")} onPicked={(p) => setAvatar(p[0] ?? null)} />
+            <div className="wizard-avatar__actions">
+              <PickButton label={t(avatar ? "character.changeAvatar" : "create.uploadAvatar")} onPicked={(p) => setAvatar(p[0] ?? null)} />
+              <Button size="sm" variant="secondary" onClick={() => setAiAvatar(true)}>
+                {t("create.aiAvatar")} · {avatarInfo.data ? <Points value={avatarInfo.data.pointsPerImage} size={14} /> : null}
+              </Button>
+            </div>
           </div>
           <div className="wizard-field"><TextField label={t("character.displayName")} hint={`${form.displayName.length} / 50`} value={form.displayName} onChange={(v) => set("displayName")(v.slice(0, 50))} /></div>
           <div className="wizard-field"><UsernameField value={form.username} onChange={(v) => setForm((f) => ({ ...f, username: v }))} taken={err?.code === "conflict"} /></div>
@@ -196,6 +204,7 @@ export default function NewCharacter() {
           <Button disabled={create.isPending || !ready} onClick={() => create.mutate()}>{t("create.submit")}</Button>
         )}
       </footer>
+      {aiAvatar ? <AiAvatarSheet info={avatarInfo.data} nsfw={form.nsfw} onClose={() => setAiAvatar(false)} onUse={(p) => { setAvatar(p); setAiAvatar(false); }} /> : null}
       {templates ? (
         <TemplateSheet
           onClose={() => setTemplates(false)}

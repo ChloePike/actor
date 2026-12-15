@@ -419,9 +419,10 @@ export async function subscriptionsOf(ctx: Ctx, accountId: string): Promise<Subs
 // ---------- Admin ----------
 
 /** Newest first; cursor = the last order id seen. */
-export async function adminOrders(ctx: Ctx, f: { accountId?: string; before?: string }, limit: number): Promise<Array<Omit<AdminOrderView, "username">>> {
-  const where = [f.accountId ? "account_id = ?" : null, f.before ? "id < ?" : null].filter(Boolean).join(" AND ");
-  const params = [f.accountId, f.before].filter((x): x is string => !!x);
+export async function adminOrders(ctx: Ctx, f: { accountId?: string; kind?: string; status?: string; before?: string }, limit: number): Promise<Array<Omit<AdminOrderView, "username">>> {
+  const conds: Array<[string, string | undefined]> = [["account_id = ?", f.accountId], ["kind = ?", f.kind], ["status = ?", f.status], ["id < ?", f.before]];
+  const where = conds.filter(([, x]) => x).map(([c]) => c).join(" AND ");
+  const params = conds.flatMap(([, x]) => (x ? [x] : []));
   const rows = await many<OrderRow>(ctx.db.get("commerce"), `SELECT * FROM orders ${where ? `WHERE ${where}` : ""} ORDER BY id DESC LIMIT ?`, ...params, limit);
   return rows.map((o) => ({
     id: o.id,

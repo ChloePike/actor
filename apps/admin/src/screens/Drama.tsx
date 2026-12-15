@@ -1,15 +1,16 @@
 import type { AdminSeriesView, Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, Tag } from "@app/ui";
+import { Avatar, Button, Chip, DataTable, NameLine, Points, Tag } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
 import { Confirm } from "../components/Confirm.tsx";
 import { DramaRules } from "../components/DramaRules.tsx";
+import { SavedMeta } from "../components/SavedMeta.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
-import { dateTime } from "../lib/format.ts";
+import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
 
@@ -35,7 +36,7 @@ export default function Drama() {
       void qc.invalidateQueries({ queryKey: ["series"] });
     },
   });
-  const [rules, setRules] = useState(false);
+  const short = useShortDate();
   const canConfig = useCan("config");
   const pricing = (s: AdminSeriesView) => {
     const p = s.pricing;
@@ -48,9 +49,7 @@ export default function Drama() {
 
   return (
     <>
-      <PageHeader>
-        {canConfig ? <Button size="sm" variant="secondary" onClick={() => setRules(true)}>{t("admin.drama.rules")}</Button> : null}
-      </PageHeader>
+      <PageHeader meta={canConfig ? <SavedMeta keys={["drama.pricing_bounds"]} /> : undefined} />
       <div className="adm-toolbar">
         {FILTERS.map((f) => (
           <Chip key={f} selected={f === status} onClick={() => setParams(f === "all" ? {} : { status: f }, { replace: true })}>
@@ -65,14 +64,33 @@ export default function Drama() {
               rows={rows}
               rowKey={(r) => r.id}
               columns={[
-                { key: "title", header: t("admin.col.series"), render: (r) => <span dir="auto">{r.title}</span> },
-                { key: "lead", header: t("admin.col.lead"), render: (r) => (r.lead.username ? `@${r.lead.username}` : r.lead.id) },
+                {
+                  key: "title",
+                  header: t("admin.col.series"),
+                  render: (r) => (
+                    <span className="adm-thumbline">
+                      <span role="img" aria-label={t("admin.drama.cover")} className="adm-cover" style={r.cover ? { backgroundImage: `url("${r.cover}")` } : undefined} />
+                      <span className="adm-ellipsis" dir="auto">{r.title}</span>
+                    </span>
+                  ),
+                },
+                {
+                  key: "lead",
+                  header: t("admin.col.lead"),
+                  render: (r) => (
+                    <span className="adm-thumbline" title={r.lead.username ? `@${r.lead.username}` : r.lead.id}>
+                      <Avatar src={r.lead.avatar ?? undefined} size={28} />
+                      <NameLine name={r.lead.displayName} verified={r.lead.verified} ai />
+                    </span>
+                  ),
+                },
                 { key: "owner", header: t("admin.col.owner"), render: (r) => (r.owner.username ? `@${r.owner.username}` : r.owner.id) },
                 { key: "episodes", header: t("admin.col.episodes"), render: (r) => r.episodes.toLocaleString(locale) },
                 { key: "status", header: t("admin.col.status"), render: (r) => <Tag strong={r.status === "removed"}>{t(`drama.status.${r.status}`)}</Tag> },
                 { key: "pricing", header: t("admin.col.pricing"), render: pricing },
+                { key: "revenue", header: t("admin.drama.revenue7d"), render: (r) => (r.revenue7d ? <Points value={r.revenue7d.toLocaleString(locale)} size={15} label={t("common.points")} /> : "—") },
                 ...(status === "reported" ? [{ key: "reports", header: t("admin.drama.openReports"), render: (r: AdminSeriesView) => (r.openReports ?? 0).toLocaleString(locale) }] : []),
-                { key: "created", header: t("admin.col.created"), render: (r) => dateTime(r.createdAt, locale) },
+                { key: "created", header: t("admin.col.created"), render: (r) => short(r.createdAt) },
                 {
                   key: "actions",
                   header: t("admin.col.actions"),
@@ -87,7 +105,7 @@ export default function Drama() {
           </div>
         )}
       </PagedView>
-      {rules ? <DramaRules onClose={() => setRules(false)} /> : null}
+      {canConfig ? <DramaRules /> : null}
       {target ? (
         <Confirm
           title={t(removing ? "admin.drama.takeDownTitle" : "admin.drama.restoreTitle", { title: target.title })}

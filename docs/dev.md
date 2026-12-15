@@ -86,6 +86,9 @@ realtime, `PLAYBACK_SECRET` between api and web. The examples already do.
   `POST http://localhost:8789/cdn-cgi/local/explorer/api/local/scheduled?worker=sp-jobs` (the jobs terminal prints
   the full list of local explorer routes).
 - Payments: `PAYMENT_PROVIDER=sandbox` settles orders instantly; Stripe needs real keys and a webhook tunnel.
+- Edge cache purge: jobs purges Cloudflare's cache by URL after a takedown, quarantine or deletion only with the
+  `CF_PURGE_TOKEN` secret and the `CF_ZONE_ID` var. Leave both empty locally: the jobs Worker logs once that purging
+  is off and skips it (there is no edge cache in dev).
 
 ## End-to-end tests
 

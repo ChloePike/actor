@@ -10,13 +10,14 @@ import { fanoutPost } from "./handlers/fanout.ts";
 import { deleteObjects, hold, image, refreshSeries, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
-import { pushDigest, pushSend } from "./handlers/push.ts";
+import { announcementPush, pushDigest, pushSend } from "./handlers/push.ts";
 import * as recommend from "./handlers/recommend.ts";
 import { conversationBackfill, extract, night, nightScan, queueNight, syncVectors } from "./handlers/memory.ts";
 import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
 import { refundTakedown, searchBackfill } from "@app/domain/drama";
 import { flushModelUsage } from "./adapters/ai.ts";
+import { purge } from "./adapters/edge-cache.ts";
 import { subscribed as referralSubscribed } from "@app/domain/referrals";
 import { jobCtx } from "./ctx.ts";
 import { videoLost } from "@app/domain/creation";
@@ -33,6 +34,7 @@ const handlers: Handlers = {
   notify,
   "push.send": pushSend,
   "push.digest": pushDigest,
+  "announcement.push": announcementPush,
   "referral.subscribed": (env, job) => referralSubscribed(jobCtx(env), job.accountId),
   "email.otp": sendOtp,
   "email.staff_alert": staffAlert,
@@ -43,11 +45,13 @@ const handlers: Handlers = {
   "media.image": image,
   "media.delete": deleteObjects,
   "media.hold": hold,
+  "cache.purge": purge,
   "character.reply": character.reply,
   "character.comment": social.comment,
   "character.engage": social.engage,
   "character.interact": social.interact,
   "character.autopost": content.autopost,
+  "character.repicture": content.repicture,
   "character.initiate": content.initiate,
   "character.video": content.video,
   "creation.image": creation.image,

@@ -6,6 +6,7 @@ import {
   AdminSubscriptionQuery,
   AnnouncementInput,
   CHARTS,
+  CopyImport,
   CopyOverrideInput,
   CostQuery,
   CreateFeaturedSlot,
@@ -13,6 +14,7 @@ import {
   DashboardExportQuery,
   DashboardQuery,
   FEATURED_PLACEMENTS,
+  RANKED_CHARTS,
   ReserveUsername,
   SetChartHidden,
   SetNsfw,
@@ -23,6 +25,7 @@ import {
   TipLedgerQuery,
   ADMIN_CONTENT_KINDS,
   type AdminSubscriptionView,
+  type ChartEntryView,
   type Page,
   type StaffInboxCount,
   type StaffNoticeView,
@@ -214,6 +217,10 @@ export const adminConsoleRoutes = router()
     await audit(ctx.db.primary("core"), me.id, "featured.remove", c.req.param("id"), null);
     return c.body(null, 204);
   })
+  .get("/charts/:chart/ranking", async (c) => {
+    staffOf(c);
+    return c.json((await featured.ranking(c.get("ctx"), param(c, "chart", v.picklist(RANKED_CHARTS)), c.req.query("cursor"), limitOf(c, 30, 100))) satisfies Page<ChartEntryView>);
+  })
   .get("/charts/:chart/hidden", async (c) => {
     staffOf(c);
     return c.json({ items: await featured.hidden(c.get("ctx"), param(c, "chart", v.picklist(CHARTS))) });
@@ -281,8 +288,10 @@ export const adminConsoleRoutes = router()
   // ---------- Models and costs ----------
   .get("/costs", async (c) => {
     staffOf(c);
-    const { days } = query(c, CostQuery);
-    return c.json(await analytics.costReport(c.get("ctx"), Number(days)));
+    const { from, to } = query(c, CostQuery);
+    const days = (Date.parse(to) - Date.parse(from)) / 86_400_000;
+    if (!(days >= 0 && days < MAX_RANGE_DAYS)) throw new AppError("bad_request");
+    return c.json(await analytics.costReport(c.get("ctx"), from, to));
   })
   .post("/costs/alerts/:day/:scope/dismiss", async (c) => {
     const me = staffOf(c);
@@ -361,5 +370,17 @@ export const adminConsoleRoutes = router()
     const before = (await system.copyOverrides(ctx)).find((o) => o.locale === locale && o.key === key)?.value ?? null;
     await system.setCopy(ctx, me.id, locale, key, value);
     await audit(ctx.db.primary("core"), me.id, "copy.set", `${locale}:${key}`, { from: before, to: value });
+    return c.body(null, 204);
+  })
+  // Import of an export: every key must exist in the bundled catalog of its locale, else nothing is saved
+  .put("/copy/import", async (c) => {
+    const me = staffOf(c);
+    const input = await body(c, CopyImport);
+    const items = Object.entries(input).flatMap(([locale, values]) => Object.entries(values).map(([key, value]) => ({ locale, key, value })));
+    if (!items.length || items.length > 2000) throw new AppError("bad_request");
+    if (items.some((x) => !(x.locale in LOCALES) || !(x.key in LOCALES[x.locale as Locale].catalog))) throw new AppError("bad_request");
+    const ctx = c.get("ctx");
+    await system.importCopy(ctx, me.id, items);
+    await audit(ctx.db.primary("core"), me.id, "copy.import", String(items.length), { locales: Object.keys(input) });
     return c.body(null, 204);
   });

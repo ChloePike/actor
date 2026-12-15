@@ -72,9 +72,14 @@ export interface ChatSearchHit { conversation: ConversationSummary; messages: Ch
 /** GET/PUT /me/messaging-privacy */
 export const DM_POLICIES = ["everyone", "following", "nobody"] as const;
 export type DmPolicy = (typeof DM_POLICIES)[number];
+/** Who can @mention me: everyone, accounts I follow, or nobody */
+export const MENTION_POLICIES = ["everyone", "following", "nobody"] as const;
+export type MentionPolicy = (typeof MENTION_POLICIES)[number];
 /** showOnline and readReceipts are reciprocal: off hides mine from others and theirs from me */
-export interface MessagingPrivacy { dmPolicy: DmPolicy; showOnline: boolean; readReceipts: boolean }
-export const MessagingPrivacyPatch = v.partial(v.object({ dmPolicy: v.picklist(DM_POLICIES), showOnline: v.boolean(), readReceipts: v.boolean() }));
+export interface MessagingPrivacy { dmPolicy: DmPolicy; mentionPolicy: MentionPolicy; showOnline: boolean; readReceipts: boolean }
+export const MessagingPrivacyPatch = v.partial(
+  v.object({ dmPolicy: v.picklist(DM_POLICIES), mentionPolicy: v.picklist(MENTION_POLICIES), showOnline: v.boolean(), readReceipts: v.boolean() }),
+);
 
 const GroupName = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40));
 

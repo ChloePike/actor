@@ -67,6 +67,7 @@ const routes: RouteObject[] = [
           { path: "/studio", lazy: screen(() => import("../screens/Studio.tsx")) },
           { path: "/studio/new", lazy: screen(() => import("../screens/NewCharacter.tsx")) },
           { path: "/studio/queue", lazy: screen(() => import("../screens/Queue.tsx")) },
+          { path: "/studio/queue/:postId/edit", lazy: named(() => import("../screens/Queue.tsx"), "QueueEdit") },
           { path: "/studio/members", lazy: screen(() => import("../screens/Members.tsx")) },
           { path: "/studio/slots", lazy: screen(() => import("../screens/CharacterSlots.tsx")) },
           { path: "/studio/drama", lazy: named(() => import("../screens/StudioDrama.tsx"), "StudioDramaList") },

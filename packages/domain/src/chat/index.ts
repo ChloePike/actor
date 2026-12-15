@@ -2,7 +2,7 @@
  * The D1 side of chat: who may message whom (privacy, message requests) and a Character's asset library. Messages
  * and membership live in the Conversation Durable Objects; the Worker layer calls these before and around them.
  */
-import type { AssetPrices, CharacterAssetView, DmPolicy, MessagingPrivacy, Page } from "@app/contracts";
+import type { AssetPrices, CharacterAssetView, DmPolicy, MentionPolicy, MessagingPrivacy, Page } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { many, one, placeholders, run } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -12,9 +12,13 @@ import type { Ctx } from "../context.ts";
 import * as stories from "../stories/index.ts";
 
 export async function privacy(ctx: Ctx, accountId: string): Promise<MessagingPrivacy> {
-  const r = await one<{ dm_policy: DmPolicy; show_online: number; read_receipts: number }>(ctx.db.get("core"), "SELECT dm_policy, show_online, read_receipts FROM accounts WHERE id = ?", accountId);
+  const r = await one<{ dm_policy: DmPolicy; mention_policy: MentionPolicy; show_online: number; read_receipts: number }>(
+    ctx.db.get("core"),
+    "SELECT dm_policy, mention_policy, show_online, read_receipts FROM accounts WHERE id = ?",
+    accountId,
+  );
   if (!r) throw new AppError("not_found");
-  return { dmPolicy: r.dm_policy, showOnline: !!r.show_online, readReceipts: !!r.read_receipts };
+  return { dmPolicy: r.dm_policy, mentionPolicy: r.mention_policy, showOnline: !!r.show_online, readReceipts: !!r.read_receipts };
 }
 
 export async function setPrivacy(ctx: Ctx, actorId: string, accountId: string, patch: Partial<MessagingPrivacy>): Promise<MessagingPrivacy> {
@@ -23,8 +27,8 @@ export async function setPrivacy(ctx: Ctx, actorId: string, accountId: string, p
   const next = { ...cur, ...patch };
   await run(
     ctx.db.get("core"),
-    "UPDATE accounts SET dm_policy = ?, show_online = ?, read_receipts = ?, updated_at = ? WHERE id = ?",
-    next.dmPolicy, next.showOnline ? 1 : 0, next.readReceipts ? 1 : 0, ctx.now, accountId,
+    "UPDATE accounts SET dm_policy = ?, mention_policy = ?, show_online = ?, read_receipts = ?, updated_at = ? WHERE id = ?",
+    next.dmPolicy, next.mentionPolicy, next.showOnline ? 1 : 0, next.readReceipts ? 1 : 0, ctx.now, accountId,
   );
   return next;
 }
