@@ -6,7 +6,7 @@
  * Boosted posts never compete in the ranking: they fill labeled promoted slots. See README.md for the setup.
  */
 import { effectiveTier, type DramaFeedItem, type NsfwDisplay, type Page, type PostView, type TierEntitlements } from "@app/contracts";
-import { boostCounterKey, decodeCursor, encodeCursor, idFloor, newId, type Job, type VectorFilter } from "@app/core";
+import { AppError, boostCounterKey, decodeCursor, encodeCursor, idFloor, newId, type Job, type VectorFilter } from "@app/core";
 import { many, one, placeholders } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
@@ -31,6 +31,8 @@ const FRESH_POOL = 50;
 const PROMOTED_POOL = 20;
 /** Recent posts read from the creator recommendation pool */
 const CREATOR_POOL = 50;
+/** Recent posts read from the topics the viewer follows */
+const TOPIC_POOL = 100;
 
 type Signal = Extract<Job, { type: "recommend.signal" }>["signal"];
 
@@ -182,6 +184,8 @@ interface Sources {
   trending: Row[];
   affinity: Row[];
   creator: Row[];
+  /** Recent posts in the topics the viewer follows */
+  topic: Row[];
   fresh: Row[];
   promoted: Row[];
   byIds(ids: string[]): Promise<Row[]>;
@@ -196,12 +200,12 @@ async function chunked(ids: string[], f: (part: string[]) => Promise<Row[]>): Pr
 /** Public, published and past the AI check (posts.PUBLIC_POSTS: no private authors, no blocked or muted ones) */
 const LIVE_POSTS = `${posts.PUBLIC_POSTS} AND p.ai_status IS NULL AND p.kind IN ('post', 'quote')`;
 
-async function postSources(ctx: Ctx, authors: string[], s: Settings): Promise<Sources> {
+async function postSources(ctx: Ctx, viewerId: string, authors: string[], s: Settings): Promise<Sources> {
   const db = ctx.db.get("content");
   const minId = idFloor(ctx.now - s.maxAgeMs);
-  const [ex, pool] = await Promise.all([graph.excludedAuthors(ctx), creator.poolAuthors(ctx, s.creatorAuthors)]);
+  const [ex, pool, tags] = await Promise.all([graph.excludedAuthors(ctx), creator.poolAuthors(ctx, s.creatorAuthors), accounts.interests(ctx, viewerId)]);
   const creators = pool.slice(0, CHUNK);
-  const [affinity, trending, fresh, promoted, creatorRows] = await Promise.all([
+  const [affinity, trending, fresh, promoted, creatorRows, topicRows] = await Promise.all([
     authors.length
       ? many<Row>(
           db,
@@ -230,10 +234,23 @@ async function postSources(ctx: Ctx, authors: string[], s: Settings): Promise<So
           CREATOR_POOL,
         )
       : [],
+    tags.length
+      ? many<Row>(
+          db,
+          `SELECT ${POST_COLS} FROM hashtags h JOIN posts p ON p.id = h.post_id
+            WHERE h.tag IN (SELECT value FROM json_each(?)) AND h.post_id > ? AND ${LIVE_POSTS}
+            ORDER BY h.post_id DESC LIMIT ?`,
+          JSON.stringify(tags),
+          minId,
+          ex,
+          TOPIC_POOL,
+        )
+      : [],
   ]);
   return {
     affinity,
     creator: creatorRows,
+    topic: topicRows,
     trending,
     fresh,
     promoted,
@@ -255,6 +272,7 @@ async function seriesSources(ctx: Ctx, authors: string[], s: Settings): Promise<
   return {
     affinity,
     creator: [],
+    topic: [],
     trending,
     fresh,
     promoted: [],
@@ -303,7 +321,7 @@ export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile:
           return [];
         })
       : Promise.resolve([]);
-  const [src, hits, avoidHits] = await Promise.all([feed === "post" ? postSources(ctx, authors, s) : seriesSources(ctx, authors, s), near(profile.interest), near(profile.avoid)]);
+  const [src, hits, avoidHits] = await Promise.all([feed === "post" ? postSources(ctx, viewerId, authors, s) : seriesSources(ctx, authors, s), near(profile.interest), near(profile.avoid)]);
 
   const rows = new Map<string, Row>();
   const sources = new Map<string, Set<Source>>();
@@ -315,6 +333,7 @@ export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile:
   };
   for (const r of src.affinity) add(r, "affinity");
   for (const r of src.creator) add(r, "creator");
+  for (const r of src.topic) add(r, "topic");
   src.trending.forEach((r) => add(r, "trending"));
   const similarity = new Map<string, number>();
   for (const h of hits) if (h.id.startsWith(PREFIX[feed])) similarity.set(h.id.slice(2), h.score);
@@ -334,7 +353,8 @@ export async function buildList(ctx: Ctx, viewerId: string, feed: Feed, profile:
   }
 
   const seen = new Set(profile.seen);
-  const eligible = (r: Row) => !seen.has(r.id) && r.author_id !== viewerId && (prefs.nsfw || !r.nsfw);
+  const hiddenAuthors = new Set(profile.hiddenAuthors);
+  const eligible = (r: Row) => !seen.has(r.id) && !hiddenAuthors.has(r.author_id) && r.author_id !== viewerId && (prefs.nsfw || !r.nsfw);
   // Boosted posts are only shown in promoted slots, never ranked organically.
   for (const [id, r] of rows) if (!eligible(r) || (r.boost_until ?? 0) > ctx.now) rows.delete(id);
   const explore = shuffle(src.fresh.filter((r) => eligible(r) && !rows.has(r.id) && !((r.boost_until ?? 0) > ctx.now))).slice(0, s.exploreCount);
@@ -449,6 +469,12 @@ export async function notInterested(ctx: Ctx, accountId: string, postId: string)
   await ctx.jobs.dispatch({ type: "recommend.signal", accountId, signal: "not_interested", subject: "post", id: postId });
 }
 
+/** "Stop recommending this account" (profile menu): "not interested" with an account as the subject. */
+export async function stopRecommending(ctx: Ctx, accountId: string, authorId: string): Promise<void> {
+  if (authorId === accountId) throw new AppError("bad_request");
+  await ctx.jobs.dispatch({ type: "recommend.signal", accountId, signal: "not_interested", subject: "account", id: authorId });
+}
+
 /**
  * recommend.signal: feed one interaction into the account's UserHub, as the item's vector (interest) and its author
  * (affinity), weighted by `recommend.signals`. "Not interested" goes the other way (SignalInput.negative). Interactions
@@ -468,8 +494,8 @@ export async function applySignal(ctx: Ctx, job: Extract<Job, { type: "recommend
     if (vector) await store.signal(job.accountId, { authorId: null, vector, weight, now: ctx.now, interestHalfLifeMs: s.interestHalfLifeMs, affinityHalfLifeMs: s.affinityHalfLifeMs });
     return;
   }
+  const hideAuthor = job.signal === "not_interested" && job.subject === "account";
   const negative = job.signal === "not_interested" && job.subject !== "account" ? { feed: job.subject, itemId: job.id } : undefined;
-  if (job.signal === "not_interested" && !negative) return;
   const db = ctx.db.get("content");
   let authorId: string | null = null;
   if (job.subject === "account") authorId = job.id;
@@ -478,6 +504,6 @@ export async function applySignal(ctx: Ctx, job: Extract<Job, { type: "recommend
   if (!authorId || authorId === job.accountId) return;
   const vectors = ctx.recommend?.vectors;
   const vector = job.subject !== "account" && vectors ? ((await vectors.getByIds([vectorId(job.subject, job.id)]))[0]?.values ?? null) : null;
-  await store.signal(job.accountId, { authorId, vector, weight, negative, now: ctx.now, interestHalfLifeMs: s.interestHalfLifeMs, affinityHalfLifeMs: s.affinityHalfLifeMs });
+  await store.signal(job.accountId, { authorId, vector, weight, negative, hideAuthor, now: ctx.now, interestHalfLifeMs: s.interestHalfLifeMs, affinityHalfLifeMs: s.affinityHalfLifeMs });
   ctx.recommend?.events?.write({ index: job.accountId, blobs: ["interaction", job.signal, job.id, authorId], doubles: [weight] });
 }

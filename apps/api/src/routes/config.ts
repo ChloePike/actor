@@ -48,7 +48,7 @@ export const configRoutes = router().get("/", async (c) => {
   c.header("cache-control", "public, max-age=15");
   return c.json({
     tiers,
-    boost: { pointsPer1000: boost.pointsPer1000, minPoints: boost.minPoints, maxPoints: boost.maxPoints, maxDays: boost.maxDays },
+    boost: { pointsPer1000: boost.pointsPer1000, minPoints: boost.minPoints, maxPoints: boost.maxPoints, maxDays: boost.maxDays, reachFactor: boost.reachFactor },
     extraSlotPoints: slot,
     cuts,
     minNsfwAge: minNsfw,

@@ -1,5 +1,5 @@
 import type { DraftView, MediaView, Page, PlaceRef, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab } from "@app/contracts";
-import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
+import { AppError, decodeCursor, encodeCursor, idFloor, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import { entitlementsOf } from "../config/index.ts";
@@ -281,7 +281,7 @@ export async function afterPublish(ctx: Ctx, postId: string, authorId: string, r
     // Characters answer replies to them (character.engage decides whether the parent's author is one).
     jobs.push({ type: "character.engage", postId });
   } else {
-    jobs.push({ type: "fanout.post", postId, authorId });
+    jobs.push({ type: "fanout.post", postId, authorId }, { type: "notify.subscribers", postId, authorId });
     const p = await one<{ text: string }>(ctx.db.get("content"), "SELECT text FROM posts WHERE id = ?", postId);
     if (p?.text.includes("@")) jobs.push({ type: "character.engage", postId });
     // Recommended only once the text has passed the AI check (applyScan indexes the ones scanned after publishing).
@@ -561,15 +561,19 @@ export async function byAuthor(ctx: Ctx, authorId: string, cursor: string | unde
   );
 }
 
+/** Replies shown under each reply on the post page; the rest are on that reply's own page */
+export const THREAD_REPLIES = 2;
+
 /**
  * Replies under a post the viewer may see. Blocked and muted authors are excluded in SQL; replies by private authors
- * are left to hydrate, because the viewer may follow them.
+ * are left to hydrate, because the viewer may follow them. `thread`: each reply also carries its first replies (one
+ * read for the whole page, ordered by id per parent).
  */
-export async function replies(ctx: Ctx, postId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+export async function replies(ctx: Ctx, postId: string, cursor: string | undefined, limit: number, opts: { thread?: boolean } = {}): Promise<Page<PostView>> {
   await visiblePost(ctx, postId, ctx.viewer?.id ?? null);
   const db = ctx.db.get("content");
   const ex = await graph.excludedAuthors(ctx);
-  return collect(
+  const page = await collect(
     ctx,
     async (c, n) =>
       (
@@ -577,6 +581,70 @@ export async function replies(ctx: Ctx, postId: string, cursor: string | undefin
           db,
           `SELECT id FROM posts WHERE reply_to = ? AND status = 'published' AND author_id NOT IN (SELECT value FROM json_each(?)) ${c ? "AND id > ?" : ""} ORDER BY id LIMIT ?`,
           ...(c ? [postId, ex, c[0], n] : [postId, ex, n]),
+        )
+      ).map((r) => ({ id: r.id, key: [r.id] })),
+    cursor,
+    limit,
+  );
+  // Every reply on the page is a parent: counts.replies trails new replies until the counter flush.
+  const parents = opts.thread ? page.items.map((p) => p.id) : [];
+  if (!parents.length) return page;
+  const rows = await many<{ id: string }>(
+    db,
+    `SELECT id FROM (
+       SELECT id, ROW_NUMBER() OVER (PARTITION BY reply_to ORDER BY id) AS n FROM posts
+        WHERE reply_to IN (SELECT value FROM json_each(?)) AND status = 'published' AND author_id NOT IN (SELECT value FROM json_each(?)))
+     WHERE n <= ? ORDER BY id`,
+    JSON.stringify(parents),
+    ex,
+    THREAD_REPLIES,
+  );
+  const nested = await hydrate(ctx, rows.map((r) => r.id));
+  return { ...page, items: page.items.map((p) => ({ ...p, thread: nested.filter((r) => r.replyTo === p.id) })) };
+}
+
+/** Notification thumbnails: the first image (or a video's poster) of each published post */
+export async function thumbnails(ctx: Ctx, ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!ids.length) return out;
+  const rows = await many<{ id: string; media: string }>(ctx.db.get("content"), `SELECT id, media FROM posts WHERE id IN (SELECT value FROM json_each(?)) AND status = 'published' AND media <> '[]'`, JSON.stringify(ids));
+  for (const r of rows) {
+    const m = (JSON.parse(r.media) as StoredMedia[])[0];
+    const key = m ? (m.kind === "video" ? m.poster : m.key) : undefined;
+    if (key) out.set(r.id, ctx.media.publicUrl(key));
+  }
+  return out;
+}
+
+const NEARBY_KM = 25;
+const NEARBY_DAYS = 30;
+
+/**
+ * Explore "Nearby": public posts of the last NEARBY_DAYS with a picked place within about NEARBY_KM of the given
+ * point (a bounding box), newest first. The point comes from the browser and is not stored. Cursor = post id
+ */
+export async function nearby(ctx: Ctx, lat: number, lng: number, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+  const dLat = NEARBY_KM / 111;
+  const dLng = NEARBY_KM / (111 * Math.max(0.05, Math.cos((lat * Math.PI) / 180)));
+  const db = ctx.db.get("content");
+  const ex = await graph.excludedAuthors(ctx);
+  const floor = idFloor(ctx.now - NEARBY_DAYS * 86_400_000);
+  return collect(
+    ctx,
+    async (c, n) =>
+      (
+        await many<{ id: string }>(
+          db,
+          `SELECT p.id FROM posts p INDEXED BY posts_geo
+            WHERE p.lat IS NOT NULL AND p.lat BETWEEN ? AND ? AND p.lng BETWEEN ? AND ? AND ${PUBLIC_POSTS} AND p.kind IN ('post', 'quote') AND p.id > ? ${c ? "AND p.id < ?" : ""}
+            ORDER BY p.id DESC LIMIT ?`,
+          lat - dLat,
+          lat + dLat,
+          lng - dLng,
+          lng + dLng,
+          ex,
+          floor,
+          ...(c ? [c[0], n] : [n]),
         )
       ).map((r) => ({ id: r.id, key: [r.id] })),
     cursor,

@@ -1,4 +1,4 @@
-import type { AccountCard, AccountSearchKind, AccountSummary, MeView, NsfwDisplay, Page, RisingCharacterCard, StaffRole, TextFirstRate } from "@app/contracts";
+import type { AccountCard, AccountSearchKind, AccountSummary, GrowthPeriod, MeView, NsfwDisplay, Page, RisingCharacterCard, StaffRole, TextFirstRate } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import { isReserved } from "./staff.ts";
@@ -133,15 +133,15 @@ export async function popularCharacters(ctx: Ctx, cursor: string | undefined, li
   return { items: await toCards(ctx, await forViewer(ctx, page)), next: rows.length > limit && last ? encodeCursor([last.followers, last.id]) : null };
 }
 
-/** Explore rising accounts: net follower growth over graph.GROWTH_DAYS (rebuilt hourly). Cursor = (growth, id) */
-export async function risingAccounts(ctx: Ctx, kind: "human" | "character", cursor: string | undefined, limit: number): Promise<Page<RisingCharacterCard>> {
+/** Explore rising accounts: net follower growth over the period (graph.GROWTH_PERIODS, rebuilt hourly). Cursor = (growth, id) */
+export async function risingAccounts(ctx: Ctx, kind: "human" | "character", cursor: string | undefined, limit: number, period: GrowthPeriod = "week"): Promise<Page<RisingCharacterCard>> {
   const c = decodeCursor(cursor);
   const rows = await many<CardRow & { growth: number }>(
     ctx.db.get("core"),
-    `SELECT ${CARD_COLS}, g.growth FROM character_growth g INDEXED BY character_growth_rank JOIN accounts a ON a.id = g.account_id
-      WHERE a.kind = ? AND a.is_private = 0 AND ${LISTABLE}
+    `SELECT ${CARD_COLS}, g.growth FROM account_growth g INDEXED BY account_growth_rank JOIN accounts a ON a.id = g.account_id
+      WHERE g.period = ? AND a.kind = ? AND a.is_private = 0 AND ${LISTABLE}
       ${c ? "AND (g.growth, g.account_id) < (?, ?)" : ""} ORDER BY g.growth DESC, g.account_id DESC LIMIT ?`,
-    ...(c ? [kind, Number(c[0]), c[1], limit + 1] : [kind, limit + 1]),
+    ...(c ? [period, kind, Number(c[0]), c[1], limit + 1] : [period, kind, limit + 1]),
   );
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
@@ -153,7 +153,7 @@ export async function risingAccounts(ctx: Ctx, kind: "human" | "character", curs
   };
 }
 
-export const risingCharacters = (ctx: Ctx, cursor: string | undefined, limit: number) => risingAccounts(ctx, "character", cursor, limit);
+export const risingCharacters = (ctx: Ctx, cursor: string | undefined, limit: number, period?: GrowthPeriod) => risingAccounts(ctx, "character", cursor, limit, period);
 
 /** Pool read per source of suggested follows; the viewer filter and exclusions then cut it down */
 const SUGGEST_POOL = 40;

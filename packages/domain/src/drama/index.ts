@@ -2,7 +2,7 @@
  * Drama: a series belongs to one lead Character (plus supporting cast). Episodes are not generated here:
  * the external studio, authorized via OIDC (scope drama:write), delivers them through ingestEpisode.
  */
-import type { AccountSummary, AdminSeriesView, DramaCadence, DramaFeedItem, DramaGenre, DramaPricing, EpisodeCommentTarget, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesStatus, SeriesView, StudioSeries } from "@app/contracts";
+import type { AccountSummary, ActingInView, AdminSeriesView, DramaCadence, DramaFeedItem, DramaGenre, DramaPricing, EpisodeCommentTarget, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesStatus, SeriesView, StudioSeries } from "@app/contracts";
 import { AppError, commentCounterKey, decodeCursor, encodeCursor, episodeCounterKey, episodeSourcePrefix, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt, type Db } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -368,6 +368,40 @@ export async function byAccount(ctx: Ctx, accountId: string, cursor: string | un
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return { items: await toViews(ctx, page), next: rows.length > limit && last ? encodeCursor([last.id]) : null };
+}
+
+/** A series counts as updated on the profile's "acting in" row this long after its latest episode */
+const UPDATED_MS = 7 * 86_400_000;
+
+/**
+ * Profile "acting in" row of a Character: live series it leads or is cast in, most recently updated first, with its
+ * role and the total. Gated like the account's posts.
+ */
+export async function actingIn(ctx: Ctx, accountId: string, limit: number): Promise<ActingInView> {
+  await graph.assertCanView(ctx, accountId);
+  const db = ctx.db.get("content");
+  // The lead is also in series_cast (role 'lead'); UNION folds the two rows into one.
+  const credits = `SELECT id, 'lead' AS role FROM series INDEXED BY series_lead WHERE lead_id = ?1
+    UNION SELECT series_id, CASE role WHEN 'lead' THEN 'lead' ELSE 'cast' END FROM series_cast INDEXED BY series_cast_character WHERE character_id = ?1`;
+  const [rows, total] = await Promise.all([
+    many<SeriesRow & { role: "lead" | "cast"; status: string }>(
+      db,
+      `SELECT ${SERIES_COLS.split(", ").map((c) => `s.${c}`).join(", ")}, s.status, c.role FROM (${credits}) c JOIN series s ON s.id = c.id
+        WHERE s.status IN ('ongoing', 'completed') AND s.episodes > 0 ORDER BY s.last_episode_at DESC, s.id DESC LIMIT ?2`,
+      accountId,
+      limit,
+    ),
+    one<{ n: number }>(db, `SELECT COUNT(*) AS n FROM (${credits}) c JOIN series s ON s.id = c.id WHERE s.status IN ('ongoing', 'completed') AND s.episodes > 0`, accountId),
+  ]);
+  const visible = await forViewer(ctx, rows, false);
+  const cards = await toCards(ctx, visible);
+  return {
+    items: cards.map((series, i) => {
+      const r = visible[i] as SeriesRow & { role: "lead" | "cast"; status: string };
+      return { series, role: r.role, completed: r.status === "completed", updated: r.status === "ongoing" && !!r.last_episode_at && ctx.now - r.last_episode_at < UPDATED_MS };
+    }),
+    total: total?.n ?? 0,
+  };
 }
 
 /** Explore "Drama" ranking: same order as the shelf, without the viewer's follow state */

@@ -102,6 +102,8 @@ export interface ProfileView extends AccountSummary {
     canView: boolean;
     blocking: boolean;
     muting: boolean;
+    /** The viewer gets a notification for each new post (profile bell) */
+    subscribed: boolean;
   };
   createdAt: string;
   /** Live Stories for the avatar ring (unseen = not yet seen by the viewer); null when none are visible */
@@ -164,6 +166,10 @@ export interface NotificationView {
   read: boolean;
   /** Decision notices (penalty_*, content_removed): the statement of reasons; subjectId is the decision id */
   decision?: DecisionSummary;
+  /** Notices about a post (likes, replies, mentions, reposts, new posts): its first image or video poster */
+  thumb?: string;
+  /** Follow notices: whether the viewer follows the actor back (follow-back button) */
+  followState?: FollowState;
 }
 
 /** GET /me/exports/:id/url: a short-lived link to a data export (subjectId of its export_ready notification) */

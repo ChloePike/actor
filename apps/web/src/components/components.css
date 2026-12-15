@@ -25,6 +25,16 @@
 .post--reply .post__media { margin: 6px 0 0; }
 .post--reply .post__actions { justify-content: flex-start; gap: 28px; padding: 0; }
 .post--reply .post__more { margin-inline-start: auto; }
+.post--nested { padding-inline-start: 62px; }
+.post__replying { font-size: 14px; line-height: 20px; color: var(--text-muted); }
+.post__thread-more { display: block; padding: 0 16px 8px 108px; font-size: 14px; line-height: 20px; color: var(--text-muted); }
+/* Post page: the reply bar for a reply (board PostReplying), pinned to the bottom of the column */
+/* Board PostReplying: the reply bar sits at the bottom of the viewport even under a short thread */
+.post-page { display: flex; flex-direction: column; min-height: calc(100dvh - 53px - 59px - env(safe-area-inset-bottom)); }
+.reply-dock { margin-top: auto; position: sticky; bottom: calc(59px + env(safe-area-inset-bottom)); z-index: 4; background: var(--bg); }
+.reply-dock__to { padding: 8px 16px; font-size: 13px; line-height: 18px; color: var(--text-muted); border-top: 1px solid var(--line); }
+.reply-dock .reply-bar { padding: 10px 16px; border-bottom: 0; border-top: 1px solid var(--line); }
+@container (min-width: 700px) { .reply-dock { bottom: 0; } .post-page { min-height: calc(100dvh - 53px); } }
 .post__boost { display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--text-muted); padding: 10px 16px 0 62px; }
 .stories { display: flex; gap: 10px; overflow-x: auto; padding: 12px 0 12px 12px; border-bottom: 1px solid var(--line); scrollbar-width: none; }
 .stories__item { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 66px; flex: none; font-size: 12px; line-height: 16px; color: var(--text); }
@@ -54,6 +64,18 @@
 .profile__char-new { width: 62px; height: 62px; border-radius: 50%; border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; }
 .profile__char--new { color: var(--text-muted); }
 .profile__char--new .profile__char-new { color: var(--text); }
+.profile__bell[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+/* "Acting in" on a Character's profile (board Profile) */
+.acting { padding: 16px 16px 0; }
+.acting__head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
+.acting__head h2 { margin: 0; font-size: inherit; line-height: inherit; font-weight: 700; }
+.acting__head .link-button { font-size: 13px; font-weight: 400; color: var(--text-muted); }
+.acting__row { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: none; }
+.acting__item { flex: none; width: 104px; display: block; }
+.acting__cover { position: relative; display: block; aspect-ratio: 3 / 4; border-radius: 12px; background: var(--placeholder) center / cover; }
+.acting__badge { position: absolute; left: 6px; top: 6px; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 11px; line-height: 16px; font-weight: 700; }
+.acting__title { display: block; margin-top: 6px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.acting__sub { display: block; font-size: 12px; line-height: 16px; color: var(--text-muted); }
 /* Posts tab: three-column grid of tiles */
 .post-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; padding-top: 1px; }
 .post-tile { position: relative; display: block; aspect-ratio: 1 / 1; overflow: hidden; background: var(--placeholder) center / cover no-repeat; }
@@ -344,6 +366,7 @@ span.story-ov__option { cursor: default; }
 .explore-search { display: flex; align-items: center; gap: 4px; padding: 8px 16px; }
 .explore-search__cancel { padding-inline-start: 8px; font-weight: 400; }
 .explore-chips { display: flex; gap: 8px; padding: 4px 16px 12px; overflow-x: auto; scrollbar-width: none; }
+.explore-chips--period { padding: 12px 16px 4px; }
 .explore-head { display: flex; align-items: baseline; justify-content: space-between; padding: 16px 16px 4px; }
 .explore-head h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 700; }
 .explore-head a, .explore-head .link-button { font-size: 14px; font-weight: 400; color: var(--text-muted); }
@@ -354,7 +377,7 @@ span.story-ov__option { cursor: default; }
 .char-card__who { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 100%; }
 .char-card__bio { font-size: 13px; line-height: 18px; color: var(--text-muted); height: 36px; overflow: hidden; }
 .char-card > .sui-btn { align-self: stretch; }
-.topic-head { padding: 8px 16px 12px; }
+.topic-head { display: flex; align-items: center; gap: 12px; padding: 8px 16px 12px; }
 .topic-head__tag { font-size: 22px; line-height: 28px; font-weight: 700; overflow-wrap: anywhere; }
 .topic-head__count { font-size: 14px; line-height: 20px; color: var(--text-muted); }
 
@@ -367,6 +390,10 @@ button.notice { border-width: 0 0 1px; background: none; color: inherit; font: i
 .notice__icon { flex: none; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: 50%; background: var(--surface); }
 .notice__text { display: block; }
 .notice__time { display: block; font-size: 13px; line-height: 18px; color: var(--text-muted); }
+.notice__thumb { flex: none; width: 44px; height: 44px; border-radius: 8px; background: var(--placeholder) center / cover; }
+.notice-row { position: relative; }
+.notice--action { padding-inline-end: 96px; }
+.notice-row__action { position: absolute; inset-inline-end: 16px; top: 50%; transform: translateY(-50%); }
 
 /* Follower lists (board Follows) */
 .follows-search { padding: 12px 16px 4px; }

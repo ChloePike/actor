@@ -214,6 +214,8 @@ export interface PostView {
   repostedBy: AccountSummary | null;
   /** The post this one quotes; unavailable when it is gone or the viewer may not see it */
   quote: QuotedPostView | null;
+  /** Post page replies (`?thread=1`): the first replies to this reply; counts.replies says whether there are more */
+  thread?: PostView[];
 }
 
 export type QuotedPostView =

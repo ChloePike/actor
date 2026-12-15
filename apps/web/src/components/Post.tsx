@@ -177,7 +177,25 @@ function DetailAvatar({ post }: { post: PostView }) {
  * CounterShard. `tippable` (post page only) adds the tip action. `pinned`: shown as the profile's pinned post (the
  * menu then offers to unpin it).
  */
-export function PostCard({ post, tippable, pinned = false, variant = "feed", menuSlot }: { post: PostView; tippable?: boolean; pinned?: boolean; variant?: PostVariant; menuSlot?: HTMLElement | null }) {
+export function PostCard({
+  post,
+  tippable,
+  pinned = false,
+  variant = "feed",
+  menuSlot,
+  replyingTo,
+  onReply,
+}: {
+  post: PostView;
+  tippable?: boolean;
+  pinned?: boolean;
+  variant?: PostVariant;
+  menuSlot?: HTMLElement | null;
+  /** Replies nested under a reply on the post page: the parent's author, shown as "Replying to @x" */
+  replyingTo?: string;
+  /** Post page replies: the reply action opens the reply bar for this post instead of opening it */
+  onReply?: (post: PostView) => void;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -258,7 +276,11 @@ export function PostCard({ post, tippable, pinned = false, variant = "feed", men
     </p>
   ) : null;
   const like = <LikeButton path={`/posts/${post.id}/like`} liked={post.viewer.liked} count={post.counts.likes} showZero />;
-  const comment = (
+  const comment = onReply ? (
+    <button type="button" className="post__action" aria-label={t("post.reply")} onClick={() => onReply(post)}>
+      <Icon name="comment" size={20} />
+    </button>
+  ) : (
     <Link to={`/p/${post.id}`} className="post__action" aria-label={t("post.reply")}>
       <Icon name="comment" size={20} />
       {variant !== "reply" ? <span>{compactNumber(post.counts.replies)}</span> : null}
@@ -273,7 +295,7 @@ export function PostCard({ post, tippable, pinned = false, variant = "feed", men
 
   if (variant === "reply") {
     return (
-      <article className="post post--reply">
+      <article className={replyingTo !== undefined ? "post post--reply post--nested" : "post post--reply"}>
         <Link to={profile}>
           <Avatar src={post.author.avatar} size={36} alt={post.author.displayName} />
         </Link>
@@ -286,6 +308,7 @@ export function PostCard({ post, tippable, pinned = false, variant = "feed", men
               {audience}
             </span>
           </Link>
+          {replyingTo !== undefined ? <div className="post__replying">{t("post.replyingTo", { username: replyingTo })}</div> : null}
           {place}
           {body}
           <Media post={post} />

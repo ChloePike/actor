@@ -45,6 +45,7 @@ export type ErrorCode =
   | "payout_address_invalid"
   | "payout_below_minimum"
   | "tx_hash_invalid"
+  | "topic_follow_limit"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -78,6 +79,7 @@ const STATUS: Record<ErrorCode, number> = {
   identity_in_use: 409,
   likes_private: 403,
   boost_not_eligible: 403,
+  topic_follow_limit: 409,
   creator_not_eligible: 403,
   price_out_of_range: 400,
   episode_has_unlocks: 409,

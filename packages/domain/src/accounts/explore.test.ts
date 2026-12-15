@@ -69,7 +69,7 @@ describe("Characters growth ranking", () => {
     await graph.follow(ctx("h1"), "h1", "noa");
     await graph.block(ctx("noa"), "noa", "viewer", "block");
     await graph.refreshGrowth(ctx(null));
-    expect(env.core.prepare("SELECT growth FROM character_growth WHERE account_id = 'shy'").get()).toEqual({ growth: 1 });
+    expect(env.core.prepare("SELECT growth FROM account_growth WHERE period = 'week' AND account_id = 'shy'").get()).toEqual({ growth: 1 });
     expect(ids((await risingCharacters(ctx("viewer"), undefined, 10)).items)).toEqual(["juno"]);
     expect(ids((await risingCharacters(ctx(null), undefined, 10)).items).sort()).toEqual(["juno", "noa"]);
   });

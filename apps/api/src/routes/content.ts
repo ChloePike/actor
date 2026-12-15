@@ -81,7 +81,7 @@ export const contentRoutes = router()
     await posts.remove(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.body(null, 204);
   })
-  .get("/posts/:id/replies", async (c) => c.json(await posts.replies(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c))))
+  .get("/posts/:id/replies", async (c) => c.json(await posts.replies(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c), { thread: c.req.query("thread") === "1" })))
   .put("/posts/:id/like", async (c) => {
     await posts.like(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
     return c.body(null, 204);

@@ -22,6 +22,8 @@ export interface Weights {
   explore: number;
   /** Flat bonus for posts from the creator recommendation pool (creator-program members) */
   creator: number;
+  /** Flat bonus for posts in a topic the viewer follows */
+  topic: number;
   /** Subtracted, times the similarity to what the viewer marked "not interested" */
   avoid: number;
 }
@@ -54,7 +56,7 @@ export interface RankOptions {
   size: number;
 }
 
-const SOURCE_ORDER: Source[] = ["vector", "follow", "affinity", "creator", "trending", "explore"];
+const SOURCE_ORDER: Source[] = ["vector", "follow", "affinity", "topic", "creator", "trending", "explore"];
 
 export function score(c: Candidate, o: Pick<RankOptions, "weights" | "now" | "freshnessHalfLifeMs">): number {
   const w = o.weights;
@@ -72,7 +74,8 @@ export function score(c: Candidate, o: Pick<RankOptions, "weights" | "now" | "fr
     w.priority * (c.priority ? 1 : 0) +
     w.language * (c.languageMatch ? 1 : 0) +
     w.explore * (c.sources.has("explore") ? 1 : 0) +
-    w.creator * (c.sources.has("creator") ? 1 : 0)
+    w.creator * (c.sources.has("creator") ? 1 : 0) +
+    w.topic * (c.sources.has("topic") ? 1 : 0)
   );
 }
 

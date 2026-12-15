@@ -10,9 +10,9 @@ const FOLLOW_LABEL = { none: "common.follow", requested: "follow.requested", fol
 
 /**
  * Follow / unfollow; on a private account a follow becomes a pending request, and tapping again withdraws it.
- * outline: the right rail draws "Follow" as a secondary button too.
+ * outline: the right rail draws "Follow" as a secondary button too. back: "Follow back" (a follower's notice).
  */
-export function FollowButton({ accountId, initial, size = "sm", outline, onChange }: { accountId: string; initial: FollowState; size?: "sm" | "md"; outline?: boolean; onChange?: (state: FollowState) => void }) {
+export function FollowButton({ accountId, initial, size = "sm", outline, back, onChange }: { accountId: string; initial: FollowState; size?: "sm" | "md"; outline?: boolean; back?: boolean; onChange?: (state: FollowState) => void }) {
   const t = useT();
   const [state, setState] = useState(initial);
   const m = useMutation({
@@ -25,7 +25,7 @@ export function FollowButton({ accountId, initial, size = "sm", outline, onChang
   });
   return (
     <Button size={size} variant={state === "none" && !outline ? "primary" : "secondary"} disabled={m.isPending} onClick={() => m.mutate(state === "none")}>
-      {t(FOLLOW_LABEL[state])}
+      {t(back && state === "none" ? "common.followBack" : FOLLOW_LABEL[state])}
     </Button>
   );
 }

@@ -1,8 +1,11 @@
-import type { AccountCard, PostView, ProfileView } from "@app/contracts";
+import type { AccountCard, ActingInView, PostView, ProfileView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, CreatorLine, EmptyState, Icon, NsfwMask, Tag } from "@app/ui";
+import { Avatar, Button, CreatorLine, EmptyState, Icon, IconButton, NsfwMask, Tag } from "@app/ui";
+import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router";
+import { api } from "../lib/api.ts";
 import { monthYear } from "../lib/format.ts";
 import { useApi, usePaged } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
@@ -97,6 +100,46 @@ export function OwnedCharacters({ username, self }: { username: string; self: bo
             <span>{t("profile.newCharacter")}</span>
           </Link>
         ) : null}
+      </div>
+    </section>
+  );
+}
+
+/** Profile bell: a notification for each new post of the account (board Profile) */
+export function SubscribeBell({ accountId, initial }: { accountId: string; initial: boolean }) {
+  const t = useT();
+  const [on, setOn] = useState(initial);
+  const m = useMutation({
+    mutationFn: (next: boolean) => api(`/accounts/${accountId}/subscribe`, { method: next ? "PUT" : "DELETE" }),
+    onMutate: setOn,
+    onError: (_e, next) => setOn(!next),
+  });
+  return <IconButton icon="bell" className="profile__bell" aria-pressed={on} label={t(on ? "profile.notifyOff" : "profile.notifyOn")} disabled={m.isPending} onClick={() => m.mutate(!on)} />;
+}
+
+/** "Acting in" row of a Character's profile (board Profile): its live series as covers with role and progress. */
+export function ActingIn({ username, onAll }: { username: string; onAll: () => void }) {
+  const t = useT();
+  const q = useApi<ActingInView>(["profile", username, "acting"], `/accounts/u/${username}/acting`);
+  if (!q.data?.items.length) return null;
+  return (
+    <section className="acting">
+      <div className="acting__head">
+        <h2>{t("profile.actingIn")}</h2>
+        <button type="button" className="link-button" onClick={onAll}>{t("profile.actingAll", { n: q.data.total })}</button>
+      </div>
+      <div className="acting__row">
+        {q.data.items.map(({ series: s, role, completed, updated }) => (
+          <Link key={s.id} to={`/s/${s.id}`} className="acting__item">
+            <span className="acting__cover" role="img" aria-label={s.title} style={{ backgroundImage: s.cover ? `url("${s.cover}")` : undefined }}>
+              {updated ? <span className="acting__badge">{t("profile.actingUpdated")}</span> : null}
+            </span>
+            <span className="acting__title" dir="auto">{s.title}</span>
+            <span className="acting__sub">
+              {t(role === "lead" ? "profile.role.lead" : "profile.role.cast")} · {t(completed ? "profile.actingCompleted" : "profile.actingOngoing", { n: s.episodes })}
+            </span>
+          </Link>
+        ))}
       </div>
     </section>
   );

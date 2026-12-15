@@ -1,4 +1,4 @@
-import type { AccountCard, Page, PostView, RisingCharacterCard, SeriesCard, SeriesView, TopicView } from "@app/contracts";
+import { GROWTH_PERIODS, type AccountCard, type GrowthPeriod, type Page, type PostView, type RisingCharacterCard, type SeriesCard, type SeriesView, type TopicView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, EmptyState, NameLine, SearchField, Tabs } from "@app/ui";
@@ -15,7 +15,8 @@ import { Empty, ErrorView, ListSkeleton } from "../components/States.tsx";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-const CHIPS = ["explore.chips.forYou", "explore.tabs.characters", "explore.tabs.topics", "explore.tabs.drama"] as const;
+const CHIPS = ["explore.chips.forYou", "explore.tabs.characters", "explore.tabs.topics", "explore.tabs.drama", "explore.chips.nearby"] as const;
+const NEARBY = 4;
 const TRENDING = ["explore.searchTabs.posts", "explore.tabs.characters", "explore.tabs.topics", "explore.tabs.drama"] as const;
 const SEARCH = ["explore.searchTabs.top", "explore.searchTabs.people", "explore.searchTabs.characters", "explore.searchTabs.posts", "explore.searchTabs.drama", "explore.searchTabs.topics"] as const;
 const TOP = 0;
@@ -47,7 +48,7 @@ export default function Explore() {
         <PageHeader back title={t("explore.trendingTitle")} subtitle={t("explore.trendingHint")}>
           <Tabs items={TRENDING.map((k) => t(k))} active={trendTab} onChange={setTrendTab} />
         </PageHeader>
-        <Ranking which={trendTab} />
+        {trendTab === 1 ? <RisingByPeriod /> : <Ranking which={trendTab} />}
       </>
     );
   }
@@ -69,7 +70,7 @@ export default function Explore() {
           <div className="explore-chips" role="tablist" aria-label={t("nav.explore")}>
             {CHIPS.map((k, i) => <Chip key={k} role="tab" aria-selected={chip === i} selected={chip === i} onClick={() => setChip(i)}>{t(k)}</Chip>)}
           </div>
-          {chip === 0 ? <ForYou onMore={() => setChip(1)} /> : <Ranking which={chip === 1 ? 1 : chip === 2 ? 2 : 3} />}
+          {chip === 0 ? <ForYou onMore={() => setChip(1)} /> : chip === NEARBY ? <Nearby /> : <Ranking which={chip} />}
         </>
       )}
     </>
@@ -90,7 +91,7 @@ function SectionHead({ title, more }: { title: MessageKey; more?: { label: Messa
 function ForYou({ onMore }: { onMore: () => void }) {
   const t = useT();
   const topics = useApi<Page<TopicView>>(["explore", "topics", "top3"], "/explore/topics?limit=3");
-  const chars = useApi<Page<RisingCharacterCard>>(["explore", "characters", "cards"], "/explore/characters/rising?limit=8");
+  const chars = useApi<Page<RisingCharacterCard>>(["explore", "characters", "cards"], "/explore/characters/rising?limit=8&rings=1");
   return (
     <>
       <FeaturedExplore />
@@ -106,8 +107,13 @@ function ForYou({ onMore }: { onMore: () => void }) {
           <div className="char-cards">
             {chars.data.items.map((a) => (
               <div key={a.id} className="char-card">
+                {a.stories ? (
+                  <Link to={`/stories/${a.username}`} aria-label={t("stories.open", { name: a.displayName })}>
+                    <Avatar src={a.avatar} size={62} stories={a.stories.total} unseen={a.stories.unseen} />
+                  </Link>
+                ) : null}
                 <Link to={`/u/${a.username}`} className="char-card__who">
-                  <Avatar src={a.avatar} size={62} alt="" />
+                  {a.stories ? null : <Avatar src={a.avatar} size={62} alt="" />}
                   <NameLine name={a.displayName} verified={a.verified} ai={a.kind === "character"} />
                 </Link>
                 <div className="char-card__bio" dir="auto">{a.bio}</div>
@@ -141,6 +147,54 @@ function Ranking({ which }: { which: number }) {
     );
   }
   return <PostList queryKey={["explore", "posts", "list"]} path="/explore/posts" emptyTitle="explore.empty.trending" />;
+}
+
+/** Trending "Character" tab (board Trending): rising Characters today, this week or this month */
+function RisingByPeriod() {
+  const t = useT();
+  const [period, setPeriod] = useState<GrowthPeriod>("day");
+  const path = `/explore/characters/rising?period=${period}`;
+  return (
+    <>
+      <div className="explore-chips explore-chips--period">
+        {GROWTH_PERIODS.map((p) => <Chip key={p} selected={period === p} onClick={() => setPeriod(p)}>{t(`explore.period.${p}`)}</Chip>)}
+      </div>
+      <PagedList<RisingCharacterCard> key={path} queryKey={["explore", path]} path={path} skeleton={<ListSkeleton lines={3} />} empty={<Empty icon="people" title="explore.empty.characters" />}>
+        {(a, i) => <AccountCardRow key={a.id} account={a} rank={i + 1} growth={a.growth} period={period} />}
+      </PagedList>
+    </>
+  );
+}
+
+type Spot = { lat: number; lng: number } | "asking" | "denied" | "unsupported";
+
+/**
+ * Explore "Nearby": asks the browser for the position each time the chip opens and lists public posts with a place
+ * picked close to it. The position stays in this component (rounded to about a kilometre) and is never stored.
+ */
+function Nearby() {
+  const t = useT();
+  const [spot, setSpot] = useState<Spot>("asking");
+  const locate = () => {
+    if (!navigator.geolocation) return setSpot("unsupported");
+    setSpot("asking");
+    navigator.geolocation.getCurrentPosition(
+      (p) => setSpot({ lat: Math.round(p.coords.latitude * 100) / 100, lng: Math.round(p.coords.longitude * 100) / 100 }),
+      () => setSpot("denied"),
+      { maximumAge: 600_000, timeout: 15_000 },
+    );
+  };
+  useEffect(locate, []);
+  if (spot === "asking") return <div className="post-grid" aria-hidden>{Array.from({ length: 6 }, (_, i) => <span key={i} className="post-tile" />)}</div>;
+  if (typeof spot === "string") {
+    return (
+      <Empty icon="location" title="explore.nearby.off.title" text={spot === "denied" ? "explore.nearby.off.text" : "explore.nearby.unsupported"}>
+        {spot === "denied" ? <Button variant="secondary" onClick={locate}>{t("explore.nearby.retry")}</Button> : null}
+      </Empty>
+    );
+  }
+  const path = `/explore/nearby?lat=${spot.lat}&lng=${spot.lng}`;
+  return <PostGrid key={path} queryKey={["explore", "nearby", spot.lat, spot.lng]} path={path} empty={{ title: "explore.nearby.empty.title", text: "explore.nearby.empty.text" }} />;
 }
 
 const RANKINGS = [

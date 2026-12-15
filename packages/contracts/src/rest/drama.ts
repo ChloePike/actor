@@ -175,6 +175,19 @@ export interface SeriesView extends SeriesCard {
   following: boolean;
 }
 
+/** GET /accounts/u/:username/acting: a Character's live series (lead or cast), latest update first */
+export interface ActingInView {
+  items: Array<{
+    series: SeriesCard;
+    role: "lead" | "cast";
+    completed: boolean;
+    /** A new episode came out in the last 7 days of an ongoing series */
+    updated: boolean;
+  }>;
+  /** All live series it appears in */
+  total: number;
+}
+
 export interface EpisodeView {
   id: string;
   idx: number;

@@ -120,6 +120,8 @@ export const CONFIG_DEFAULTS = {
   "boost.max_points": 50_000,
   "boost.max_days": 7,
   "boost.allow_nsfw": false,
+  /** Upper end of the impressions estimate on the boost form, as a multiple of the bought impressions */
+  "boost.reach_factor": 1.6,
   /** Place search in the composer: "photon" (OpenStreetMap search by komoot) or "off" (a typed label only) */
   "geo.provider": "off" as string,
   /**
@@ -241,7 +243,7 @@ export const CONFIG_DEFAULTS = {
   /** Time zone for the local day and clock of an account that has none set (accounts.time_zone) */
   "ai.default_timezone": "UTC",
   /** Recommendation ranking weights; each feature is scaled to 0..1 (see recommend/README.md) */
-  "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4, creator: 0.5 },
+  "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4, creator: 0.5, topic: 1 },
   /** Signal weights added to the interest vector and to the author's affinity per interaction (interest: a topic picked in onboarding) */
   "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2, not_interested: 3, interest: 3 },
   /** Items at least this similar to what the viewer marked "not interested" are ranked lower (weights.avoid) */

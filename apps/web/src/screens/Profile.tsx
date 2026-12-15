@@ -11,7 +11,7 @@ import { SeriesSearchRow } from "../components/Explore.tsx";
 import { HighlightsRow } from "../components/Highlights.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { PostList } from "../components/PostList.tsx";
-import { CharacterCardView, KnownFollowers, NsfwGate, OwnedCharacters, PostGrid, ProfileFacts } from "../components/ProfileParts.tsx";
+import { ActingIn, CharacterCardView, KnownFollowers, NsfwGate, OwnedCharacters, PostGrid, ProfileFacts, SubscribeBell } from "../components/ProfileParts.tsx";
 import { Empty, ErrorView, ListSkeleton } from "../components/States.tsx";
 import { TipSheet } from "../components/TipSheet.tsx";
 import { useSession } from "../lib/session.tsx";
@@ -96,6 +96,7 @@ export default function Profile() {
             {!signedIn ? <IconButton icon="share" label={t("profile.share")} onClick={() => shareLink(`/u/${p.username}`)} /> : null}
             {signedIn && !gated && v.canView ? <IconButton icon="message" label={t(p.kind === "character" ? "profile.chat" : "profile.message")} onClick={() => void message()} /> : null}
             {signedIn && p.tippable && !gated ? <IconButton icon="gift" label={t("profile.tip")} onClick={() => setSheet("tip")} /> : null}
+            {signedIn && !gated && v.canView ? <SubscribeBell key={p.id} accountId={p.id} initial={v.subscribed} /> : null}
             <FollowButton key={followState} accountId={p.id} initial={followState} size="md" onChange={reload} />
           </>
         )}
@@ -136,7 +137,7 @@ export default function Profile() {
         <>
           {p.character ? <div style={{ padding: "16px 16px 0" }}><CharacterCardView card={p.character} /></div> : null}
           <HighlightsRow key={p.id} username={p.username} accountId={p.id} canEdit={v.manages} />
-          {p.kind === "human" ? <OwnedCharacters username={p.username} self={v.isSelf} /> : null}
+          {p.kind === "human" ? <OwnedCharacters username={p.username} self={v.isSelf} /> : <ActingIn username={p.username} onAll={() => setTab("drama")} />}
           <div className="profile__tabs">
             <Tabs items={tabs.map((k) => t(`profile.tabs.${k}` as MessageKey))} active={tabs.indexOf(tab)} onChange={(i) => setTab(tabs[i]!)} />
           </div>

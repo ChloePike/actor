@@ -1,14 +1,16 @@
-import { TopicTag, type AccountCard, type Chart, type Page, type SeriesView, type TopicView } from "@app/contracts";
+import { GROWTH_PERIODS, TopicTag, type AccountCard, type Chart, type Page, type RisingCharacterCard, type SeriesView, type TopicView } from "@app/contracts";
 import { AppError } from "@app/core";
 import type { Context } from "hono";
 import * as accounts from "@app/domain/accounts";
 import * as drama from "@app/domain/drama";
 import * as featured from "@app/domain/featured";
 import * as posts from "@app/domain/posts";
+import * as stories from "@app/domain/stories";
 import * as topics from "@app/domain/topics";
 import * as v from "valibot";
 import type { AppEnv } from "../lib/app.ts";
 import { router } from "../lib/app.ts";
+import { viewerOf } from "../lib/guards.ts";
 import { limitOf, query } from "../lib/validate.ts";
 
 /** Rankings change every 10 minutes (score cron), so a short browser cache absorbs tab switching and refreshes. */
@@ -33,6 +35,22 @@ const AccountSearch = v.object({
   kind: v.optional(v.picklist(["human", "character"])),
 });
 
+const Rising = v.object({ period: v.optional(v.picklist(GROWTH_PERIODS), "week"), rings: v.optional(v.literal("1")) });
+
+/** The viewer's position from the browser, for one request; never stored */
+const Nearby = v.object({
+  lat: v.pipe(v.string(), v.transform(Number), v.number(), v.minValue(-90), v.maxValue(90)),
+  lng: v.pipe(v.string(), v.transform(Number), v.number(), v.minValue(-180), v.maxValue(180)),
+});
+
+/** Explore Character cards show their Story ring; one grouped read for the page */
+async function withRings(c: Context<AppEnv>, page: Page<RisingCharacterCard>): Promise<Page<RisingCharacterCard>> {
+  const ctx = c.get("ctx");
+  if (!ctx.viewer || !page.items.length) return page;
+  const rings = new Map((await stories.rings(ctx, page.items.map((a) => a.id))).map((r) => [r.account.id, { total: r.total, unseen: r.unseen }]));
+  return { ...page, items: page.items.map((a) => ({ ...a, stories: rings.get(a.id) ?? null })) };
+}
+
 /** A plain search box: series titles, topic prefixes */
 const TextSearch = v.object({ q: v.pipe(v.string(), v.maxLength(100)) });
 
@@ -48,12 +66,14 @@ export const exploreRoutes = router()
     return c.json(page);
   })
   .get("/explore/characters/rising", async (c) => {
-    const page = await withoutHidden(c, "rising", await accounts.risingCharacters(c.get("ctx"), c.req.query("cursor"), limitOf(c)));
+    const { period, rings } = query(c, Rising);
+    const page = await withoutHidden(c, "rising", await accounts.risingCharacters(c.get("ctx"), c.req.query("cursor"), limitOf(c), period));
     cacheFor(c, 60, true);
-    return c.json(page);
+    return c.json(rings ? await withRings(c, page) : page);
   })
   .get("/explore/people/rising", async (c) => {
-    const page = await accounts.risingAccounts(c.get("ctx"), "human", c.req.query("cursor"), limitOf(c));
+    const { period } = query(c, Rising);
+    const page = await accounts.risingAccounts(c.get("ctx"), "human", c.req.query("cursor"), limitOf(c), period);
     cacheFor(c, 60, true);
     return c.json(page);
   })
@@ -61,6 +81,13 @@ export const exploreRoutes = router()
   .get("/explore/posts", async (c) => {
     const page = await posts.trending(c.get("ctx"), c.req.query("cursor"), limitOf(c));
     cacheFor(c, 60, true);
+    return c.json(page);
+  })
+  // Nearby: public posts with a picked place close to the point the browser gave
+  .get("/explore/nearby", async (c) => {
+    const { lat, lng } = query(c, Nearby);
+    const page = await posts.nearby(c.get("ctx"), lat, lng, c.req.query("cursor"), limitOf(c));
+    c.header("cache-control", "private, no-store");
     return c.json(page);
   })
   // Suggested follows (right rail, onboarding), seeded by the viewer's topics.
@@ -80,8 +107,16 @@ export const exploreRoutes = router()
   })
   .get("/topics/:tag", async (c) => {
     const t = await topics.topic(c.get("ctx"), tagOf(c));
-    cacheFor(c, 60, false);
+    cacheFor(c, 60, true);
     return c.json(t);
+  })
+  .put("/topics/:tag/follow", async (c) => {
+    await topics.follow(c.get("ctx"), viewerOf(c).id, tagOf(c), true);
+    return c.body(null, 204);
+  })
+  .delete("/topics/:tag/follow", async (c) => {
+    await topics.follow(c.get("ctx"), viewerOf(c).id, tagOf(c), false);
+    return c.body(null, 204);
   })
   .get("/topics/:tag/posts", async (c) => c.json(await topics.latestPosts(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))
   .get("/topics/:tag/top", async (c) => c.json(await topics.topPosts(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))

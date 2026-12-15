@@ -5,6 +5,7 @@ import { Avatar, Icon, IconButton, Tabs, Tag } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
+import { FollowButton } from "../components/AccountRow.tsx";
 import { reasonKey } from "../components/Decision.tsx";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
 import { api, ApiError } from "../lib/api.ts";
@@ -55,6 +56,9 @@ function target(i: NotificationView, username: string | null | undefined): strin
   if ((i.kind === "story_answer" || i.kind === "story_reaction") && username) return `/stories/${username}`;
   return `/p/${i.subjectId}`;
 }
+
+/** Notices that ask the owner to act show a "View" button (board Notifications: the content queue) */
+const VIEW_KINDS = new Set(["post_flagged"]);
 
 /** Notices without an actor show an icon in the avatar's place. */
 function noticeIcon(kind: string): "gift" | "character" | "bell" {
@@ -118,8 +122,21 @@ export default function Notifications() {
                     <span className="notice__time">{shortAge(i.createdAt)}</span>
                   </span>
                   {i.decision?.appealable ? <Tag>{t("notifications.appeal")}</Tag> : null}
+                  {i.thumb ? <span className="notice__thumb" role="img" aria-label={t("notifications.thumb")} style={{ backgroundImage: `url("${i.thumb}")` }} /> : null}
+                  {VIEW_KINDS.has(i.kind) ? <span className="sui-btn sui-btn--secondary sui-btn--sm" aria-hidden>{t("notifications.view")}</span> : null}
                 </>
               );
+              // A follower's notice can follow back from the list; the button sits beside the row's link, not in it
+              if (i.followState && i.followState !== "following" && i.actor) {
+                return (
+                  <div key={i.id} className="notice-row">
+                    <Link to={target(i, me?.username)} className="notice notice--action">{body}</Link>
+                    <span className="notice-row__action">
+                      <FollowButton accountId={i.actor.id} initial={i.followState} back />
+                    </span>
+                  </div>
+                );
+              }
               // Exports sit in a private bucket: the row asks for a fresh signed link instead of linking to a page
               if (i.kind === "export_ready") {
                 return (
