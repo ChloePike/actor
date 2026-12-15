@@ -98,6 +98,7 @@ const routes: RouteObject[] = [
           { path: "/points", lazy: named(() => import("../screens/Commerce.tsx"), "PointsScreen") },
           { path: "/creator", lazy: named(() => import("../screens/Creator.tsx"), "CreatorProgram") },
           { path: "/wallet", lazy: named(() => import("../screens/Commerce.tsx"), "Wallet") },
+          { path: "/wallet/withdraw", lazy: named(() => import("../screens/Commerce.tsx"), "WalletWithdraw") },
           { path: "/invite", lazy: named(() => import("../screens/Growth.tsx"), "Invite") },
           { path: "/analytics", lazy: named(() => import("../screens/Growth.tsx"), "Analytics") },
           { path: "/settings/standing", lazy: named(() => import("../screens/Growth.tsx"), "Standing") },

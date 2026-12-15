@@ -381,6 +381,8 @@ export function Wallet() {
   // Members removed from the program can still withdraw what they earned
   const open = creator.data?.status === "approved" || creator.data?.status === "suspended";
   const chars = sources.data?.items.filter((x) => x.character) ?? [];
+  const tab = params.get("tab") === "records" ? 1 : 0;
+  const cents = useApi<PublicConfig>(["config"], "/config").data?.pointPrices?.centsPerPoint;
   return (
     <>
       <PageHeader back title={t("wallet.title")} />
@@ -394,25 +396,20 @@ export function Wallet() {
         <>
           {chars.length ? (
             <div className="page-section row" style={{ gap: 8, flexWrap: "wrap" }}>
-              <Chip selected={!account} onClick={() => setParams({}, { replace: true })}>{t("wallet.source.me")}</Chip>
-              {chars.map((c) => <Chip key={c.accountId} selected={account === c.accountId} onClick={() => setParams({ account: c.accountId }, { replace: true })}>{c.displayName}</Chip>)}
+              <Chip selected={!account} onClick={() => setParams((p) => (p.delete("account"), p), { replace: true })}>{t("wallet.source.me")}</Chip>
+              {chars.map((c) => <Chip key={c.accountId} selected={account === c.accountId} onClick={() => setParams((p) => (p.set("account", c.accountId), p), { replace: true })}>{c.displayName}</Chip>)}
             </div>
           ) : null}
           <QueryView query={payouts} skeleton={<WalletSkeleton />}>
             {(d) => (
               <>
-                <div className="page-section card stack" style={{ margin: 16 }}>
-                  <span className="muted">{t("wallet.earnings")}</span>
-                  <span style={{ fontSize: 32, fontWeight: 800 }}><Points value={d.earnings.available} size={28} /></span>
-                  {d.earnings.available < 0 ? <span className="muted">{t("wallet.negative")}</span> : null}
-                  <div className="row"><span className="grow muted">{t("wallet.pending")}</span><Points value={d.earnings.pending} /></div>
-                  {d.earnings.nextRelease ? <span className="muted" style={{ fontSize: 13 }}>{t("wallet.nextRelease", { n: d.earnings.nextRelease.points, date: shortDate(d.earnings.nextRelease.at) })}</span> : null}
-                  <span className="muted" style={{ fontSize: 13 }}>{`${t("wallet.hold.days", { n: d.hold.days })} \u00b7 ${t(`wallet.hold.reason.${d.hold.reason}`)}`}</span>
-                </div>
-                <WithdrawForm accountId={account} available={d.earnings.available} networks={d.networks} />
-                {account ? null : <EarningsSection />}
-                <h2 className="page-section" style={{ fontSize: 18, margin: 0 }}>{t("wallet.records")}</h2>
-                {d.items.length ? (
+                <WalletBalance d={d} cents={cents}>
+                  <Button size="sm" disabled={d.earnings.available <= 0} onClick={() => navigate(account ? `/wallet/withdraw?account=${encodeURIComponent(account)}` : "/wallet/withdraw")}>{t("wallet.withdraw")}</Button>
+                </WalletBalance>
+                <Tabs items={[t("wallet.tab.income"), t("wallet.tab.records")]} active={tab} onChange={(i) => setParams((p) => (i ? p.set("tab", "records") : p.delete("tab"), p), { replace: true })} />
+                {tab === 0 ? (
+                  account ? <SetNote>{t("wallet.incomeAll")}</SetNote> : <EarningsSection />
+                ) : d.items.length ? (
                   d.items.map((p) => (
                     <MenuRow
                       key={p.id}
@@ -430,6 +427,46 @@ export function Wallet() {
           </QueryView>
         </>
       )}
+    </>
+  );
+}
+
+/** Withdrawable earnings (with their USD value), the held part and when it frees up */
+function WalletBalance({ d, cents, children }: { d: PayoutList; cents: number | undefined; children?: ReactNode }) {
+  const t = useT();
+  return (
+    <div className="page-section card stack" style={{ margin: 16 }}>
+      <span className="muted">{cents && d.earnings.available > 0 ? t("wallet.earningsWorth", { price: money(d.earnings.available * cents, "USD") }) : t("wallet.earnings")}</span>
+      <div className="row">
+        <span className="grow" style={{ fontSize: 32, fontWeight: 800 }}><Points value={d.earnings.available} size={28} /></span>
+        {children}
+      </div>
+      {d.earnings.available < 0 ? <span className="muted">{t("wallet.negative")}</span> : null}
+      <div className="row"><span className="grow muted">{t("wallet.pending")}</span><Points value={d.earnings.pending} /></div>
+      {d.earnings.nextRelease ? <span className="muted" style={{ fontSize: 13 }}>{t("wallet.nextRelease", { n: d.earnings.nextRelease.points, date: shortDate(d.earnings.nextRelease.at) })}</span> : null}
+      <span className="muted" style={{ fontSize: 13 }}>{`${t("wallet.hold.days", { n: d.hold.days })} \u00b7 ${t(`wallet.hold.reason.${d.hold.reason}`)}`}</span>
+    </div>
+  );
+}
+
+/** Board Withdraw: amount, fees and the payout address for the viewer or, with ?account=, a Character it owns */
+export function WalletWithdraw() {
+  const t = useT();
+  const [params] = useSearchParams();
+  const account = params.get("account");
+  const payouts = useApi<PayoutList>(["payouts", account], account ? `/me/payouts?account=${encodeURIComponent(account)}` : "/me/payouts");
+  const cents = useApi<PublicConfig>(["config"], "/config").data?.pointPrices?.centsPerPoint;
+  return (
+    <>
+      <PageHeader back title={t("wallet.withdraw")} />
+      <QueryView query={payouts} skeleton={<WalletSkeleton />}>
+        {(d) => (
+          <>
+            <WalletBalance d={d} cents={cents} />
+            <WithdrawForm accountId={account} available={d.earnings.available} networks={d.networks} />
+          </>
+        )}
+      </QueryView>
     </>
   );
 }
@@ -489,6 +526,7 @@ function EarningsSection() {
 function WithdrawForm({ accountId, available, networks }: { accountId: string | null; available: number; networks: PayoutNetworkView[] }) {
   const t = useT();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [points, setPoints] = useState(String(Math.max(0, available)));
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [editing, setEditing] = useState(false);
@@ -502,6 +540,7 @@ function WithdrawForm({ accountId, available, networks }: { accountId: string | 
       void qc.invalidateQueries({ queryKey: ["payouts"] });
       void qc.invalidateQueries({ queryKey: ["payout-sources"] });
       void qc.invalidateQueries({ queryKey: ["points"] });
+      void navigate(accountId ? `/wallet?tab=records&account=${encodeURIComponent(accountId)}` : "/wallet?tab=records", { replace: true });
     },
   });
   if (method.isPending) return <ListSkeleton rows={2} lines={1} avatar={0} />;

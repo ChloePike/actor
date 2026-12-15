@@ -2965,5 +2965,9 @@
   "post.imageViewer": "Picture viewer",
   "post.imagePrev": "Previous picture",
   "post.imageNext": "Next picture",
-  "common.refreshing": "Refreshing"
+  "common.refreshing": "Refreshing",
+  "wallet.tab.income": "Income",
+  "wallet.tab.records": "Withdrawals",
+  "wallet.earningsWorth": "Withdrawable · about {price}",
+  "wallet.incomeAll": "The income summary covers you and all your Characters; see it under Me."
 }
