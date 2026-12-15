@@ -36,6 +36,16 @@ export const R2 = {
   episodes: "sp-episodes",
 } as const;
 
+/** Character memory vectors: 1024 dimensions (bge-m3), cosine, metadata indexes on `user` and `scope` (scripts/provision.sh). */
+export const VECTORIZE = {
+  memory: "sp-memory",
+} as const;
+
+/** Analytics Engine datasets. */
+export const ANALYTICS = {
+  modelCalls: "sp_model_calls",
+} as const;
+
 export const QUEUES = {
   jobs: "sp-jobs",
   jobsDlq: "sp-jobs-dlq",

@@ -14,6 +14,9 @@ cf r2 buckets create --name sp-media --location-hint "$LOCATION"
 cf r2 buckets create --name sp-episodes --location-hint "$LOCATION"
 cf queues create --queue-name sp-jobs
 cf queues create --queue-name sp-jobs-dlq
+# Character memory vectors (bge-m3: 1024 dimensions); recall filters on the person and the scope
+cf vectorize create --name sp-memory --index-config-dimensions 1024 --index-config-metric cosine
+for p in user scope; do cf vectorize metadata-indexes create sp-memory --property-name "$p" --index-type string; done
 
 echo
 echo "Next: run scripts/migrate.sh, then set secrets (see README)."

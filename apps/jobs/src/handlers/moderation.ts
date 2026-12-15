@@ -1,6 +1,6 @@
 import type { Job } from "@app/core";
 import { one } from "@app/db";
-import { workersAiModerator } from "../adapters/ai.ts";
+import { moderator, modelFor } from "../adapters/ai.ts";
 import { jobCtx } from "../ctx.ts";
 
 /**
@@ -9,7 +9,7 @@ import { jobCtx } from "../ctx.ts";
  */
 export async function scan(env: Env, job: Extract<Job, { type: "moderation.scan" }>): Promise<void> {
   const ctx = jobCtx(env);
-  const mod = workersAiModerator(env, await ctx.config.get("ai.moderation_model", "@cf/meta/llama-guard-3-8b"));
+  const mod = moderator(await modelFor(env, ctx.config));
   if (job.subject === "character") {
     const c = await one<{ persona: string; greeting: string }>(env.DB_CORE, "SELECT persona, greeting FROM characters WHERE account_id = ?", job.id);
     if (!c) return;

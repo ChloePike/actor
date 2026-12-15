@@ -6,6 +6,7 @@ import { fanoutPost } from "./handlers/fanout.ts";
 import { transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
+import { extract, syncVectors } from "./handlers/memory.ts";
 import { indexForSearch } from "./handlers/search.ts";
 import { processPayout } from "@app/domain/commerce";
 import { jobCtx } from "./ctx.ts";
@@ -28,6 +29,8 @@ const handlers: Handlers = {
   "character.reply": character.reply,
   "character.comment": character.comment,
   "character.autopost": character.autopost,
+  "character.checkin": character.checkin,
+  "memory.extract": extract,
   "export.account": exportAccount,
   "delete.account": deleteAccount,
   "payout.process": (env, job) => processPayout(jobCtx(env), job.payoutId),
@@ -50,7 +53,7 @@ export default {
     );
   },
   async scheduled(controller, env, ctx): Promise<void> {
-    if (controller.cron === "*/10 * * * *") ctx.waitUntil(everyTenMinutes(env));
+    if (controller.cron === "*/10 * * * *") ctx.waitUntil(Promise.all([everyTenMinutes(env), syncVectors(env)]));
     else ctx.waitUntil(everyMinute(env));
   },
 } satisfies ExportedHandler<Env, Job>;

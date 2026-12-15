@@ -1,6 +1,8 @@
 import type { TierEntitlements } from "@app/contracts";
 import type { ConfigSource } from "@app/core";
 import { many, one, run, stmt, batch } from "@app/db";
+import { HARNESS_DEFAULTS } from "@app/harness/config";
+import { MODEL_CONFIG_DEFAULTS } from "@app/model/config";
 
 /**
  * Defaults for admin-tunable config. Values stored in D1 override them.
@@ -45,6 +47,18 @@ export const CONFIG_DEFAULTS = {
   "story.ttl_hours": 24,
   /** Upper bound on the probability of a Character commenting proactively (0-1) */
   "character.proactive_comment_rate": 0.15,
+  /** Model routing per purpose, the OpenAI-compatible endpoint and timeouts (packages/model/README.md) */
+  ...MODEL_CONFIG_DEFAULTS,
+  /** Character replies and memory (packages/harness/README.md); each section is merged over its defaults */
+  "ai.stages": HARNESS_DEFAULTS.stages,
+  "ai.harness": HARNESS_DEFAULTS.harness,
+  "ai.quiet_hours": HARNESS_DEFAULTS.quietHours,
+  "ai.late_night": HARNESS_DEFAULTS.lateNight,
+  "ai.pacing": HARNESS_DEFAULTS.pacing,
+  "ai.safety": HARNESS_DEFAULTS.safety,
+  "memory.settings": HARNESS_DEFAULTS.memory,
+  /** Time zone for a person's local day and clock until accounts keep one */
+  "ai.default_timezone": "UTC",
 } as const;
 
 export type ConfigKey = keyof typeof CONFIG_DEFAULTS;

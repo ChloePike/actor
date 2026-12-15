@@ -115,9 +115,15 @@ importers:
       '@app/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@app/harness':
+        specifier: workspace:*
+        version: link:../../packages/harness
       '@app/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@app/model':
+        specifier: workspace:*
+        version: link:../../packages/model
       '@app/realtime':
         specifier: workspace:*
         version: link:../realtime
@@ -283,6 +289,12 @@ importers:
       '@app/db':
         specifier: workspace:*
         version: link:../db
+      '@app/harness':
+        specifier: workspace:*
+        version: link:../harness
+      '@app/model':
+        specifier: workspace:*
+        version: link:../model
       valibot:
         specifier: ^1.6.0
         version: 1.6.0(typescript@5.9.3)

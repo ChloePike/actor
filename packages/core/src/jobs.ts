@@ -11,6 +11,10 @@ export type Job =
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }
   | { type: "character.comment"; characterId: string; postId: string }
   | { type: "character.autopost"; characterId: string; kind: "post" | "story" }
+  /** Check on someone who talked about harming themselves (packages/harness safety/checkin.ts) */
+  | { type: "character.checkin"; characterId: string; userId: string; conversationId: string }
+  /** Learn from one exchange: the person's messages and the Character's reply to them */
+  | { type: "memory.extract"; characterId: string; userId: string; conversationId: string; messageIds: string[]; replies: string[] }
   | { type: "email.otp"; email: string; code: string; locale: string }
   | { type: "search.index"; postId: string }
   | { type: "export.account"; accountId: string }
