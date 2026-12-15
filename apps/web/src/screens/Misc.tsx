@@ -32,16 +32,6 @@ export function Invite() {
   );
 }
 
-export function StoriesViewer() {
-  const t = useT();
-  return (
-    <>
-      <PageHeader back title={t("stories.title")} />
-      <Empty icon="images" title="stories.title" />
-    </>
-  );
-}
-
 interface ConsentInfo { clientName: string; scopes: string[] }
 
 /** OIDC consent page for the external drama studio and other clients. */

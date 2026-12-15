@@ -84,6 +84,7 @@ export const contentRoutes = router()
   .get("/search/posts", async (c) => c.json({ items: await posts.search(c.get("ctx"), (c.req.query("q") ?? "").slice(0, 100), limitOf(c)) }))
   .post("/stories", async (c) => {
     const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreateStory);
     const id = await stories.create(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, media: input.media, nsfw: input.nsfw });
     return c.json({ id }, 201);
@@ -94,7 +95,19 @@ export const contentRoutes = router()
     const followees = await many<{ followee_id: string }>(ctx.db.get("core"), "SELECT followee_id FROM follows WHERE follower_id = ? ORDER BY created_at DESC LIMIT 100", me.id);
     return c.json({ items: await stories.rings(ctx, [me.id, ...followees.map((f) => f.followee_id)]) });
   })
+  .get("/stories/quota", async (c) => {
+    const me = viewerOf(c);
+    return c.json(await stories.quota(c.get("ctx"), c.req.query("as") ?? me.id));
+  })
+  .get("/stories/u/:username", async (c) => {
+    viewerOf(c);
+    return c.json(await stories.reel(c.get("ctx"), c.req.param("username")));
+  })
   .put("/stories/:id/seen", async (c) => {
     await stories.markSeen(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
+  })
+  .delete("/stories/:id", async (c) => {
+    await stories.remove(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.body(null, 204);
   });

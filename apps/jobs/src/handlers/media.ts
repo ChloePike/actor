@@ -29,6 +29,9 @@ export async function transcode(env: Env, job: Extract<Job, { type: "media.trans
       ),
     );
   }
+  if (job.target === "story") {
+    stmts.push(env.DB_CONTENT.prepare("UPDATE stories SET media = json_set(media, '$.hls', ?, '$.poster', ?) WHERE id = ?").bind(r.playlistKey!, r.posterKey ?? null, job.refId));
+  }
   await env.DB_CONTENT.batch(stmts);
   if (job.target === "episode") await refreshSeries(env, job.refId);
 }

@@ -5,7 +5,7 @@ export { AiTag, VerifiedBadge, NameLine, CreatorLine, UnreadBadge, type Verified
 export { Avatar, type AvatarProps } from "./components/Avatar.tsx";
 export { SearchField, TextField, Switch, type TextFieldProps } from "./components/Inputs.tsx";
 export { Tabs, BottomNav, type BottomNavKey } from "./components/Navigation.tsx";
-export { NsfwMask, Skeleton, EmptyState, Points } from "./components/Media.tsx";
+export { NsfwMask, Skeleton, EmptyState, Points, StoryProgress } from "./components/Media.tsx";
 export { MessageBubble, MessageMeta, Composer, type MessageStatus } from "./components/Chat.tsx";
 export { Sheet, MenuRow, Dialog } from "./components/Overlay.tsx";
 export { cx } from "./components/cx.ts";

@@ -1,32 +1,51 @@
-import type { StoryRingView } from "@app/contracts";
+import type { MediaView, StoryQuotaView, StoryReelView, StoryRingView, StoryView } from "@app/contracts";
 import { AppError, newId } from "@app/core";
-import { many, one, placeholders, run } from "@app/db";
+import { batch, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { TierEntitlements } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
 const DAY = 24 * 3600_000;
 
+interface StoredMedia {
+  key: string;
+  kind: "image" | "video";
+  width: number;
+  height: number;
+  durationMs?: number;
+  /** Set by the transcode job */
+  hls?: string;
+  poster?: string | null;
+}
+
+/** Daily cap from the poster's tier; the window is the last 24 hours, not the calendar day. */
+export async function quota(ctx: Ctx, authorId: string): Promise<StoryQuotaView> {
+  const [tiers, ttlHours, used] = await Promise.all([
+    ctx.config.get<Record<string, TierEntitlements>>("tiers", {}),
+    ctx.config.get<number>("story.ttl_hours", 24),
+    one<{ n: number }>(ctx.db.get("content"), "SELECT COUNT(*) AS n FROM stories WHERE author_id = ? AND created_at > ?", authorId, ctx.now - DAY),
+  ]);
+  return { limit: tiers[String(ctx.viewer?.tier ?? 0)]?.storiesPerDay ?? 1, used: used?.n ?? 0, ttlHours };
+}
+
 /** Post a story, limited per day by subscription tier (free tier: 1). */
-export async function create(ctx: Ctx, actorId: string, input: { authorId: string; media: { key: string; kind: "image" | "video"; width: number; height: number }; nsfw: boolean }): Promise<string> {
+export async function create(ctx: Ctx, actorId: string, input: { authorId: string; media: Omit<StoredMedia, "hls" | "poster">; nsfw: boolean }): Promise<string> {
   if (!(await accounts.canManage(ctx, actorId, input.authorId))) throw new AppError("forbidden");
-  const db = ctx.db.get("content");
-  const tiers = await ctx.config.get<Record<string, TierEntitlements>>("tiers", {});
-  const tier = ctx.viewer?.tier ?? 0;
-  const limit = tiers[String(tier)]?.storiesPerDay ?? 1;
-  const used = await one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM stories WHERE author_id = ? AND created_at > ?", input.authorId, ctx.now - DAY);
-  if ((used?.n ?? 0) >= limit) throw new AppError("payment_required", "daily story limit reached");
-  const ttl = await ctx.config.get<number>("story.ttl_hours", 24);
+  // Upload keys are namespaced by uploader (see media.requestUpload); only your own uploads can be posted.
+  if (!input.media.key.startsWith(`u/${actorId}/`)) throw new AppError("forbidden");
+  const q = await quota(ctx, input.authorId);
+  if (q.used >= q.limit) throw new AppError("story_limit", "daily story limit reached", { limit: q.limit });
   const id = newId(ctx.now);
+  const { key, kind, width, height, durationMs } = input.media;
   await run(
-    db,
+    ctx.db.get("content"),
     "INSERT INTO stories (id, author_id, posted_by, media, nsfw, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     id,
     input.authorId,
     actorId === input.authorId ? null : actorId,
-    JSON.stringify(input.media),
+    JSON.stringify({ key, kind, width, height, durationMs }),
     input.nsfw ? 1 : 0,
-    ctx.now + ttl * 3600_000,
+    ctx.now + q.ttlHours * 3600_000,
     ctx.now,
   );
   return id;
@@ -55,6 +74,65 @@ export async function rings(ctx: Ctx, followeeIds: string[]): Promise<StoryRingV
     .sort((a, b) => Number(b.unseen > 0) - Number(a.unseen > 0));
 }
 
+/** One account's live stories for the viewer, oldest first, with per-story seen state. */
+export async function reel(ctx: Ctx, username: string): Promise<StoryReelView> {
+  const author = await accounts.byUsername(ctx, username);
+  if (!author) throw new AppError("not_found");
+  const viewer = ctx.viewer?.id ?? "";
+  const [summaries, rows, canManage] = await Promise.all([
+    accounts.summaries(ctx, [author.id]),
+    many<{ id: string; media: string; nsfw: number; views: number; created_at: number; seen: number }>(
+      ctx.db.get("content"),
+      `SELECT s.id, s.media, s.nsfw, s.views, s.created_at, v.viewer_id IS NOT NULL AS seen
+         FROM stories s LEFT JOIN story_views v ON v.story_id = s.id AND v.viewer_id = ?
+        WHERE s.author_id = ? AND s.expires_at > ?
+        ORDER BY s.id LIMIT 100`,
+      viewer,
+      author.id,
+      ctx.now,
+    ),
+    viewer ? accounts.canManage(ctx, viewer, author.id) : Promise.resolve(false),
+  ]);
+  const account = summaries.get(author.id);
+  if (!account) throw new AppError("not_found");
+  const items = rows.map((r): StoryView => ({
+    id: r.id,
+    media: mediaView(ctx, JSON.parse(r.media) as StoredMedia),
+    nsfw: !!r.nsfw,
+    createdAt: new Date(r.created_at).toISOString(),
+    seen: !!r.seen,
+    views: canManage ? r.views : null,
+  }));
+  return { account, items, canManage };
+}
+
+function mediaView(ctx: Ctx, m: StoredMedia): MediaView {
+  return {
+    url: ctx.media.publicUrl(m.key),
+    kind: m.kind,
+    width: m.width,
+    height: m.height,
+    hls: m.hls ? ctx.media.publicUrl(m.hls) : undefined,
+    poster: m.poster ? ctx.media.publicUrl(m.poster) : undefined,
+  };
+}
+
+/**
+ * Record a view once per viewer. The view counter only moves when the insert happened (changes() = 1,
+ * same batch, so the same connection) and the viewer is not the author.
+ */
 export async function markSeen(ctx: Ctx, viewerId: string, storyId: string): Promise<void> {
-  await run(ctx.db.get("content"), "INSERT OR IGNORE INTO story_views (story_id, viewer_id, created_at) VALUES (?, ?, ?)", storyId, viewerId, ctx.now);
+  const db = ctx.db.get("content");
+  await batch(db, [
+    stmt(db, "INSERT OR IGNORE INTO story_views (story_id, viewer_id, created_at) SELECT id, ?, ? FROM stories WHERE id = ? AND expires_at > ?", viewerId, ctx.now, storyId, ctx.now),
+    stmt(db, "UPDATE stories SET views = views + 1 WHERE id = ? AND author_id <> ? AND changes() = 1", storyId, viewerId),
+  ]);
+}
+
+export async function remove(ctx: Ctx, actorId: string, storyId: string): Promise<void> {
+  const db = ctx.db.get("content");
+  const s = await one<{ author_id: string }>(db, "SELECT author_id FROM stories WHERE id = ?", storyId);
+  if (!s) throw new AppError("not_found");
+  if (!(await accounts.canManage(ctx, actorId, s.author_id))) throw new AppError("forbidden");
+  await batch(db, [stmt(db, "DELETE FROM story_views WHERE story_id = ?", storyId), stmt(db, "DELETE FROM stories WHERE id = ?", storyId)]);
 }

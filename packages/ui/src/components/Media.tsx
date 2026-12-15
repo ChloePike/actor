@@ -49,3 +49,16 @@ export function Points({ value, sign, size = 16, label }: { value: number | stri
     </span>
   );
 }
+
+/** Story progress: one segment per story; earlier ones full, the current one filled to `progress` (0-1). */
+export function StoryProgress({ total, index, progress }: { total: number; index: number; progress: number }) {
+  return (
+    <div className="sui-storybar" aria-hidden>
+      {Array.from({ length: total }, (_, i) => (
+        <span key={i} className="sui-storybar__seg">
+          <span style={{ width: `${i < index ? 100 : i === index ? Math.min(1, progress) * 100 : 0}%` }} />
+        </span>
+      ))}
+    </div>
+  );
+}
