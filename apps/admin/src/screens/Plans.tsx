@@ -19,7 +19,7 @@ export default function Plans() {
   const [editing, setEditing] = useState<AdminPlanView | "new" | null>(null);
   return (
     <>
-      <PageHeader title="admin.nav.plans">
+      <PageHeader>
         <Button size="sm" onClick={() => setEditing("new")}>{t("admin.plan.new")}</Button>
       </PageHeader>
       <QueryView query={q} skeleton={<TableSkeleton rows={4} />} isEmpty={(d) => !d.items.length} empty={<Empty icon="member" title="admin.plans.empty" />}>
@@ -33,8 +33,8 @@ export default function Plans() {
                 { key: "id", header: t("admin.plan.id"), render: (p) => <span className="adm-mono">{p.id}</span> },
                 { key: "tier", header: t("admin.col.tier"), render: (p) => t(tierKey(p.tier)) },
                 { key: "period", header: t("admin.plan.periodLabel"), render: (p) => t(`admin.plan.period.${p.period}`) },
-                { key: "days", header: t("admin.plan.days"), align: "end", render: (p) => p.periodDays },
-                { key: "price", header: t("admin.col.amount"), align: "end", render: (p) => money(p.priceMinor, p.currency, locale) },
+                { key: "days", header: t("admin.plan.days"), render: (p) => p.periodDays },
+                { key: "price", header: t("admin.col.amount"), render: (p) => money(p.priceMinor, p.currency, locale) },
                 { key: "active", header: t("admin.col.status"), render: (p) => <Tag strong={!p.active}>{t(p.active ? "admin.plan.onSale" : "admin.plan.offSale")}</Tag> },
               ]}
             />

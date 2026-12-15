@@ -34,7 +34,7 @@ export default function Config() {
   const pretty = (v: string) => JSON.stringify(JSON.parse(v), null, 2);
   return (
     <>
-      <PageHeader title="admin.nav.config">
+      <PageHeader>
         <Button size="sm" onClick={() => { save.reset(); setEditing({ key: "", value: "", isNew: true }); }}>{t("admin.config.new")}</Button>
       </PageHeader>
       <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="settings" title="admin.config.empty" />}>

@@ -32,7 +32,7 @@ export default function OidcClients() {
 
   return (
     <>
-      <PageHeader title="admin.nav.oidc">
+      <PageHeader>
         <Button size="sm" onClick={() => setCreating(true)}>{t("admin.oidc.new")}</Button>
       </PageHeader>
       <ErrorLine error={disable.error} />
@@ -52,10 +52,9 @@ export default function OidcClients() {
                 { key: "created", header: t("admin.col.created"), render: (c) => date(c.createdAt, locale) },
                 {
                   key: "actions",
-                  header: "",
-                  align: "end",
+                  header: t("admin.col.actions"),
                   render: (c) => (
-                    <span className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
+                    <span className="row" style={{ gap: 6 }}>
                       {c.confidential ? <Button size="sm" variant="secondary" onClick={() => { rotate.reset(); setRotating(c); }}>{t("admin.oidc.rotate")}</Button> : null}
                       <Button size="sm" variant="secondary" disabled={disable.isPending} onClick={() => disable.mutate({ id: c.clientId, disabled: !c.disabledAt })}>
                         {t(c.disabledAt ? "admin.oidc.enable" : "admin.oidc.disable")}

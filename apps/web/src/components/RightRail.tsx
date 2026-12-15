@@ -5,8 +5,9 @@ import { useNavigate } from "react-router";
 import { useState } from "react";
 import { useApi } from "../lib/hooks.ts";
 import { AccountCardRow, TopicRow } from "./Explore.tsx";
+import { LegalLinks } from "./Legal.tsx";
 
-/** Desktop-only right column: search, suggested follows and trending topics. */
+/** Desktop-only right column: search, suggested follows, trending topics and the legal links. */
 export function RightRail() {
   const t = useT();
   const navigate = useNavigate();
@@ -30,6 +31,9 @@ export function RightRail() {
         <div className="rail-card__title">{t("rail.trending")}</div>
         {topics.isPending ? null : items.length ? items.map((topic) => <TopicRow key={topic.tag} topic={topic} />) : <p className="muted" style={{ margin: 0 }}>{t("rail.trendingEmpty")}</p>}
       </section>
+      <footer className="rail-footer">
+        <LegalLinks />
+      </footer>
     </div>
   );
 }

@@ -21,7 +21,7 @@ export function Stat({ label, value, note }: { label: string; value: ReactNode; 
 export function Bars({ title, points, format }: { title: string; points: Array<{ label: string; value: number }>; format: (n: number) => string }) {
   const max = Math.max(1, ...points.map((p) => p.value));
   return (
-    <figure className="adm-bars" aria-label={title}>
+    <figure className={points.length > 14 ? "adm-bars adm-bars--dense" : "adm-bars"} aria-label={title}>
       <figcaption className="adm-bars__title">{title}</figcaption>
       <div className="adm-bars__plot">
         {points.map((p) => (
@@ -30,10 +30,16 @@ export function Bars({ title, points, format }: { title: string; points: Array<{
           </div>
         ))}
       </div>
-      <div className="adm-bars__axis">
-        <span>{points[0]?.label}</span>
-        <span>{points[points.length - 1]?.label}</span>
-      </div>
+      {points.length > 14 ? (
+        <div className="adm-bars__axis">
+          <span>{points[0]?.label}</span>
+          <span>{points[points.length - 1]?.label}</span>
+        </div>
+      ) : (
+        <div className="adm-bars__axis adm-bars__axis--each">
+          {points.map((p) => <span key={p.label}>{p.label.slice(5)}</span>)}
+        </div>
+      )}
     </figure>
   );
 }
