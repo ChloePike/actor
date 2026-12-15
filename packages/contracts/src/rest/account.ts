@@ -24,6 +24,8 @@ export interface ProfileView extends AccountSummary {
     /** A follow request to this private account is pending */
     requested: boolean;
     isSelf: boolean;
+    /** The viewer is the account or manages it (its Stories and Highlights) */
+    manages: boolean;
     /** Posts, likes and follow lists are readable (public, approved follower, or managed by the viewer) */
     canView: boolean;
     blocking: boolean;

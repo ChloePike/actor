@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { AccountActions, useBlockToggle } from "../components/AccountActions.tsx";
 import { FollowButton } from "../components/AccountRow.tsx";
+import { HighlightsRow } from "../components/Highlights.tsx";
 import { PostList } from "../components/PostList.tsx";
 import { Empty, ErrorView } from "../components/States.tsx";
 import { useSession } from "../lib/session.tsx";
@@ -97,7 +98,10 @@ export default function Profile() {
         </div>
       </div>
       {v.blocking ? <Empty icon="shield" title="profile.blocking.title" text="profile.blocking.text" /> : !v.canView ? <Empty icon="lock" title="profile.private.title" text="profile.private.text" /> : (
-        <ProfileTabs username={username} tabs={tabs} tab={tab} setTab={setTab} />
+        <>
+          <HighlightsRow key={p.id} username={p.username} accountId={p.id} canEdit={v.manages} />
+          <ProfileTabs username={username} tabs={tabs} tab={tab} setTab={setTab} />
+        </>
       )}
     </>
   );

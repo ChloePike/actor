@@ -1,4 +1,4 @@
-import type { StoryReelView, StoryRingView } from "@app/contracts";
+import type { HighlightReelView, StoryReelView, StoryRingView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
@@ -52,6 +52,39 @@ export function StoriesViewer() {
             onPrev={() => step(-1)}
             onNext={() => step(1)}
             onDelete={(id) => void api(`/stories/${id}`, { method: "DELETE" }).then(() => qc.invalidateQueries({ queryKey: ["stories"] }))}
+          />
+        )}
+      </QueryView>
+    </StoryStage>
+  );
+}
+
+/** Plays one Highlight from its first Story; closing returns to the profile it was opened from. */
+export function HighlightViewer() {
+  const { id = "" } = useParams();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const qc = useQueryClient();
+  const key = ["stories", "highlight", id];
+  const reel = useApi<HighlightReelView>(key, `/stories/highlights/${encodeURIComponent(id)}`);
+  const close = useCallback(() => (location.key === "default" ? navigate("/") : navigate(-1)), [location.key, navigate]);
+  const refresh = (gone: boolean) => {
+    void qc.invalidateQueries({ queryKey: ["profile"] });
+    if (gone) close();
+    else void reel.refetch();
+  };
+  return (
+    <StoryStage onClose={close}>
+      <QueryView query={reel} skeleton={<StorySkeleton />} empty={(r) => (r.items.length ? null : <Empty icon="images" title="stories.empty" />)}>
+        {(r) => (
+          <StoryViewer
+            key={r.items.map((s) => s.id).join()}
+            reel={r}
+            highlight={{ id: r.highlight.id, title: r.highlight.title }}
+            onPrev={() => undefined}
+            onNext={close}
+            onChanged={refresh}
+            onDelete={(storyId) => void api(`/stories/${storyId}`, { method: "DELETE" }).then(() => refresh(r.items.length === 1))}
           />
         )}
       </QueryView>
