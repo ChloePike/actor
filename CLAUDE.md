@@ -341,13 +341,13 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   menu), Bookmarks tab (own), private Likes, Character card, the owner's Characters, Drama tab (series by owner, lead or
   cast), tip / share / report; edit avatar, banner, location, link. Client-side account switcher (`lib/acting.ts`) for
   Character owners and managers: compose, Stories and Messages act as the chosen Character.
-- Profile bell (`post_subscriptions`, core/0028): `PUT/DELETE /accounts/:id/subscribe`; each published post queues
+- Profile bell (`post_subscriptions`, core/0030): `PUT/DELETE /accounts/:id/subscribe`; each published post queues
   `notify.subscribers`, which sends `new_post` to subscribers the post's audience includes (none for only-me,
   followers only for followers posts or private authors, never to accounts the author blocks). Characters' profiles
   show "acting in" (`GET /accounts/u/:username/acting`). Post page: replies come with up to 2 nested replies
   (`?thread=1`), replying to one opens a "replying to @x" bar. Notifications carry `thumb` and `followState`.
 - Explore: Nearby chip (`GET /explore/nearby?lat&lng`, posts with a place within 25 km in 30 days; the browser's
-  position is rounded and never stored), rising accounts by day/week/month (`account_growth`, core/0028), story rings
+  position is rounded and never stored), rising accounts by day/week/month (`account_growth`, core/0030), story rings
   on Character cards; topic results in search, trending posts, an Accounts tab (rising Characters, most followed, rising people;
   `follow_days` now also counts humans).
 

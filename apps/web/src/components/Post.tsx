@@ -18,11 +18,14 @@ import { QuoteCard } from "./QuoteCard.tsx";
 import { TipSheet } from "./TipSheet.tsx";
 import type { MessageKey } from "@app/i18n";
 
-function Action({ icon, label, count, pressed, onClick }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void }) {
+/** Board Motion: repost turns half a turn and thickens, bookmark fills and pops; only after the viewer's own tap */
+function Action({ icon, label, count, pressed, onClick, motion }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void; motion?: "repost" | "bookmark" }) {
   const t = useT();
+  const [played, setPlayed] = useState(false);
+  const cls = motion ? `post__action post__action--${motion}${played ? " is-played" : ""}` : "post__action";
   return (
-    <button type="button" className="post__action" aria-label={t(label)} aria-pressed={pressed} onClick={onClick}>
-      <Icon name={icon} size={20} />
+    <button type="button" className={cls} aria-label={t(label)} aria-pressed={pressed} onClick={onClick ? () => (setPlayed(true), onClick()) : undefined}>
+      <Icon name={icon} size={20} filled={motion === "bookmark" && pressed} strong={motion === "repost" && pressed} />
       {count !== undefined ? <span>{compactNumber(count)}</span> : null}
     </button>
   );
@@ -100,7 +103,7 @@ function RepostButton({ post }: { post: PostView }) {
   const pick = (f: () => void) => () => (setOpen(false), f());
   return (
     <>
-      <Action icon="repost" label={state.on ? "post.undoRepost" : "post.repost"} count={state.n} pressed={state.on} onClick={shareable || state.on ? () => setOpen(true) : undefined} />
+      <Action icon="repost" motion="repost" label={state.on ? "post.undoRepost" : "post.repost"} count={state.n} pressed={state.on} onClick={shareable || state.on ? () => setOpen(true) : undefined} />
       {open
         ? createPortal(
             <Sheet label={t("post.repostMenu")} onClose={() => setOpen(false)}>
@@ -383,7 +386,7 @@ export function PostCard({
         {like}
         {comment}
         {me ? <RepostButton post={{ ...post, visibility }} /> : <Action icon="repost" label="post.repost" count={post.counts.reposts} />}
-        <Action icon="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
+        <Action icon="bookmark" motion="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
         {tippable ? <Action icon="gift" label="post.tip" onClick={() => setTipping(true)} /> : null}
         <Action icon="share" label="post.share" onClick={share} />
       </div>

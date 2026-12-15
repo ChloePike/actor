@@ -12,6 +12,15 @@
 .post__actions { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
 .post__action { height: 44px; padding: 0; background: none; border: 0; color: var(--text-muted); display: flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .post__action[aria-pressed="true"].post__action--like { color: var(--like); }
+/* Board Motion: press 97% 120ms; like 125% 320ms ease-pop; bookmark 115% 200ms; repost half a turn 200ms */
+.post__action { transition: transform var(--motion-fast) var(--ease-out); }
+.post__action:active { transform: scale(.97); }
+.post__action--like.is-played[aria-pressed="true"] svg { animation: sui-pop var(--motion-slow) var(--ease-pop); }
+@keyframes post-bookmark { 50% { transform: scale(1.15); } }
+.post__action--bookmark.is-played[aria-pressed="true"] svg { animation: post-bookmark var(--motion-base) var(--ease-out); }
+@keyframes post-repost { from { transform: rotate(0); } to { transform: rotate(180deg); } }
+.post__action--repost.is-played[aria-pressed="true"] svg { animation: post-repost var(--motion-base) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .post__action:active { transform: none; } .post__action.is-played svg { animation: none; } }
 .post--detail { border-bottom: 0; }
 .post--detail .post__head { padding: 8px 16px; }
 .post--detail .post__text { padding: 4px 16px 12px; font-size: 17px; line-height: 26px; cursor: auto; }
@@ -466,6 +475,10 @@ button.notice { border-width: 0 0 1px; background: none; color: inherit; font: i
 /* Toast (board TipDone): above the bottom nav on mobile, centred in the column on wider screens */
 .toast { position: fixed; left: 16px; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 30; margin: 0 auto; max-width: 568px; padding: 12px 16px; border-radius: 12px; background: var(--primary); color: var(--on-primary); }
 @container (min-width: 700px) { .toast { bottom: 24px; } }
+/* Board Motion "toast": rises from below in 200ms */
+@keyframes toast-in { from { opacity: 0; transform: translateY(16px); } }
+.toast { animation: toast-in var(--motion-base) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .toast { animation: sui-fade var(--motion-fast) linear; } }
 
 /* Tip sheet (boards Tip, TipNoPoints) */
 .tip-to { display: flex; align-items: center; gap: 12px; padding: 0 20px 16px; }

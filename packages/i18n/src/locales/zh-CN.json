@@ -2546,5 +2546,7 @@
   "profile.stopRecommendingDone": "以后不会再向你推荐 @{username}",
   "topic.follow": "关注话题",
   "topic.following": "已关注",
-  "topic.stats": "{posts}条帖子 · {followers} 人关注"
+  "topic.stats": "{posts}条帖子 · {followers} 人关注",
+  "common.yesterday": "昨天",
+  "boost.rejected.nsfw": "标记为 NSFW 的内容不参加推广。可以换一条帖子。"
 }

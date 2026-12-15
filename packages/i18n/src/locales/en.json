@@ -2546,5 +2546,7 @@
   "profile.stopRecommendingDone": "We won't recommend @{username} to you anymore",
   "topic.follow": "Follow topic",
   "topic.following": "Following",
-  "topic.stats": "{posts} posts · {followers} followers"
+  "topic.stats": "{posts} posts · {followers} followers",
+  "common.yesterday": "Yesterday",
+  "boost.rejected.nsfw": "Posts marked NSFW can't be promoted. You can pick another post."
 }

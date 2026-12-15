@@ -1,4 +1,5 @@
 import { BOOST_GOALS, type BoostGoal, type BoostSummary, type BoostView, type PointsBalance, type PostDetailView, type PublicConfig } from "@app/contracts";
+import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Button, Dialog, Icon, MenuRow, Points, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import { PageHeader } from "../layout/AppShell.tsx";
 import { LegalLink } from "../components/LegalLink.tsx";
 
 const DAY = 86_400_000;
+const METRIC_ORDER: BoostGoal[] = ["followers", "chats", "views"];
 const GOAL_ICON: Record<BoostGoal, IconName> = { views: "trend", followers: "invite", chats: "message" };
 const impressionsFor = (points: number, per1000: number) => Math.floor((points * 1000) / Math.max(1, per1000));
 
@@ -58,7 +60,7 @@ function BoostForm({ post, settings }: { post: PostDetailView; settings: PublicC
     return (
       <>
         <PostLine post={post} />
-        <Empty icon="failed" title="boost.rejected.title" text="boost.rejected.text">
+        <Empty icon="failed" title="boost.rejected.title" text={post.nsfw ? "boost.rejected.nsfw" : "boost.rejected.text"}>
           <Button variant="secondary" onClick={() => navigate(`/u/${post.author.username}`)}>{t("boost.rejected.pick")}</Button>
         </Empty>
       </>
@@ -147,37 +149,36 @@ function BoostResults({ boost: b }: { boost: BoostView }) {
   const now = Date.now();
   const daily = fillDays(b.daily, b.createdAt, Math.min(now, b.endedAt ?? b.endsAt), (d) => d.impressions);
   const sign = (n: number) => (n > 0 ? `+${n.toLocaleString()}` : n.toLocaleString());
-  // The goal's own metric comes first; the other two follow
-  const metric: Record<BoostGoal, React.ReactNode> = {
-    views: <Stat key="views" label={t("boost.newViews")} value={sign(b.results.views)} hint={b.goal === "views" ? t("boost.goalTag") : undefined} />,
-    followers: <Stat key="followers" label={t("boost.newFollowers")} value={sign(b.results.followers)} hint={b.goal === "followers" ? t("boost.goalTag") : undefined} />,
-    chats: <Stat key="chats" label={t("boost.newChats")} value={sign(b.results.chats)} hint={b.goal === "chats" ? t("boost.goalTag") : undefined} />,
-  };
+  // Board BoostRunning: spend, impressions, then the goal's metric and one more
+  const tiles = [b.goal, ...METRIC_ORDER.filter((g) => g !== b.goal)].slice(0, 2);
+  const metricLabel: Record<BoostGoal, MessageKey> = { views: "boost.newViews", followers: "boost.newFollowers", chats: "boost.newChats" };
+  const head = b.post ? <PostLine post={b.post} /> : <div className="page-section muted">{t("boost.postGone")}</div>;
   return (
     <>
-      {b.post ? <PostLine post={b.post} /> : <div className="page-section muted">{t("boost.postGone")}</div>}
+      {!active ? head : null}
+      {/* Board BoostDone: the summary replaces the live numbers */}
       {!active ? (
-        <Empty icon="trend" title="boost.done.title">
-          <span className="muted">{t(`boost.done.text.${b.goal}`, { points: b.spent.toLocaleString(), impressions: compactNumber(b.served), n: (b.goal === "views" ? b.results.views : b.results[b.goal]).toLocaleString() })}</span>
+        <Empty title="boost.done.title">
+          <span className="muted">{t(`boost.done.text.${b.goal}`, { points: b.spent.toLocaleString(), impressions: compactNumber(b.served), n: b.results[b.goal].toLocaleString() })}</span>
           {b.post ? <Button onClick={() => navigate(`/p/${b.postId}/boost`)}>{t("boost.again")}</Button> : null}
           {b.post ? <Button variant="secondary" onClick={() => navigate(`/analytics?account=${b.post!.author.id}`)}>{t("boost.dashboard")}</Button> : null}
         </Empty>
-      ) : null}
-      <div className="stat-grid">
-        <Stat label={t("boost.spent")} value={`${b.spent.toLocaleString()} / ${b.budget.toLocaleString()}`} hint={t("common.points")} />
-        <Stat label={t("boost.impressions")} value={compactNumber(b.served)} hint={active ? t("boost.daysLeft", { n: Math.max(1, Math.ceil((b.endsAt - now) / DAY)) }) : t(`boost.status.${b.status}`)} />
-        {[b.goal, ...BOOST_GOALS.filter((g) => g !== b.goal)].map((g) => metric[g])}
-        <Stat label={t("boost.newLikes")} value={sign(b.results.likes)} />
-        <Stat label={t("boost.newReplies")} value={sign(b.results.replies)} />
-        <Stat label={t("boost.newReposts")} value={sign(b.results.reposts)} />
-      </div>
-      <DailyBars label={t("boost.daily")} items={daily} />
-      {active ? (
-        <section className="page-section stack">
-          <Button variant="secondary" block onClick={() => setConfirm(true)}>{t("boost.cancel")}</Button>
-          {cancel.error ? <ErrorView error={cancel.error} /> : null}
-        </section>
-      ) : null}
+      ) : (
+        <div className="boost-form">
+          {head}
+          <div className="stat-grid">
+            <Stat label={t("boost.spent")} value={`${b.spent.toLocaleString()} / ${b.budget.toLocaleString()}`} hint={t("common.points")} />
+            <Stat label={t("boost.impressions")} value={compactNumber(b.served)} hint={t("boost.daysLeft", { n: Math.max(1, Math.ceil((b.endsAt - now) / DAY)) })} />
+            {tiles.map((g) => <Stat key={g} label={t(metricLabel[g])} value={sign(b.results[g])} />)}
+          </div>
+          <DailyBars label={t("boost.daily")} items={daily} />
+          <div className="grow" />
+          <section className="page-section stack">
+            <Button variant="secondary" block onClick={() => setConfirm(true)}>{t("boost.cancel")}</Button>
+            {cancel.error ? <ErrorView error={cancel.error} /> : null}
+          </section>
+        </div>
+      )}
       {confirm ? (
         <Dialog title={t("boost.cancelTitle")} text={t("boost.cancelText")} onClose={() => setConfirm(false)}>
           <Button disabled={cancel.isPending} onClick={() => cancel.mutate()}>{t("boost.end")}</Button>
