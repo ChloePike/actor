@@ -2862,5 +2862,8 @@
   "studio.analytics.change": "{n}%",
   "studio.analytics.completion": "Finished an episode",
   "studio.analytics.completionChange.week": "{n}% vs last week",
-  "studio.analytics.completionChange.month": "{n}% vs last month"
+  "studio.analytics.completionChange.month": "{n}% vs last month",
+  "explore.section.episodes": "Episodes that mention \"{q}\"",
+  "explore.episodeHit": "{title} · Episode {n}",
+  "explore.play": "Play"
 }

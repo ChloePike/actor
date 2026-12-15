@@ -1,4 +1,4 @@
-import { ACCOUNT_SEARCH_FILTERS, GROWTH_PERIODS, TopicTag, type AccountCard, type Chart, type Page, type RisingCharacterCard, type SeriesView, type TopicView } from "@app/contracts";
+import { ACCOUNT_SEARCH_FILTERS, GROWTH_PERIODS, TopicTag, type AccountCard, type Chart, type Page, type RisingCharacterCard, type SeriesView, type TopicView, type EpisodeSearchHit } from "@app/contracts";
 import { AppError } from "@app/core";
 import type { Context } from "hono";
 import * as accounts from "@app/domain/accounts";
@@ -128,6 +128,12 @@ export const exploreRoutes = router()
     const items = await drama.search(c.get("ctx"), q, limitOf(c));
     cacheFor(c, 30, true);
     return c.json({ items } satisfies { items: SeriesView[] });
+  })
+  .get("/search/episodes", async (c) => {
+    const { q } = query(c, TextSearch);
+    const items = await drama.searchEpisodes(c.get("ctx"), q, limitOf(c, 5, 30));
+    cacheFor(c, 30, true);
+    return c.json({ items } satisfies { items: EpisodeSearchHit[] });
   })
   .get("/search/topics", async (c) => {
     const { q } = query(c, TextSearch);

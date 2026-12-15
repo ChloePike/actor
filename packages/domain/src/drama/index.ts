@@ -2,7 +2,7 @@
  * Drama: a series belongs to one lead Character (plus supporting cast). Episodes are not generated here:
  * the external studio, authorized via OIDC (scope drama:write), delivers them through ingestEpisode.
  */
-import type { AccountSummary, ActingInView, AdminSeriesView, DramaCadence, DramaFeedItem, DramaGenre, DramaPricing, EpisodeCommentTarget, EpisodePlayback, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesStatus, SeriesView, StudioSeries, FollowedSeriesView } from "@app/contracts";
+import type { AccountSummary, ActingInView, AdminSeriesView, DramaCadence, DramaFeedItem, DramaGenre, DramaPricing, EpisodeCommentTarget, EpisodePlayback, EpisodeCommentView, EpisodeView, Page, SeriesCard, SeriesDetail, SeriesStatus, SeriesView, StudioSeries, FollowedSeriesView, EpisodeSearchHit } from "@app/contracts";
 import { AppError, commentCounterKey, decodeCursor, encodeCursor, episodeCounterKey, episodeSourcePrefix, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt, type Db } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -924,6 +924,47 @@ export async function search(ctx: Ctx, q: string, limit: number): Promise<Series
   );
   const byRowid = new Map(rows.map((r) => [r.r, r]));
   return toViews(ctx, await forViewer(ctx, hits.map((h) => byRowid.get(h.rowid)).filter((r): r is SeriesRow & { r: number } => !!r), true));
+}
+
+/**
+ * Episode search by title (published episodes of visible series), best matches first, top N. A term of 3+ characters
+ * goes through episodes_fts; a 2-character term through episode_grams, then every term must be in the title.
+ */
+export async function searchEpisodes(ctx: Ctx, q: string, limit: number): Promise<EpisodeSearchHit[]> {
+  const db = ctx.db.get("content");
+  const input = fold(q.trim());
+  if (!input) return [];
+  const match = ftsQuery(input);
+  let rowids: number[];
+  if (match) {
+    rowids = (await many<{ rowid: number }>(db, "SELECT rowid FROM episodes_fts WHERE episodes_fts MATCH ? ORDER BY rank LIMIT ?", match, GRAM_HITS)).map((r) => r.rowid);
+  } else {
+    const terms = [...new Set(input.split(/[\s\p{Cc}]+/u).filter(Boolean))];
+    const pair = terms.find((t) => [...t].length === 2);
+    if (!pair) return [];
+    rowids = (await many<{ episode_rowid: number }>(db, "SELECT episode_rowid FROM episode_grams WHERE gram = ? LIMIT ?", pair, GRAM_HITS)).map((r) => r.episode_rowid);
+  }
+  if (!rowids.length) return [];
+  const eps = await many<{ r: number; id: string; idx: number; title: string; poster_key: string | null; poster_moderation: string | null; views: number; series_id: string }>(
+    db,
+    `SELECT rowid AS r, id, idx, title, poster_key, poster_moderation, views, series_id FROM episodes WHERE rowid IN (SELECT value FROM json_each(?)) AND status = 'published'`,
+    JSON.stringify(rowids),
+  );
+  const terms = input.split(/[\s\p{Cc}]+/u).filter(Boolean);
+  const hits = eps.filter((e) => terms.every((t) => fold(e.title).includes(t)));
+  if (!hits.length) return [];
+  const seriesRows = await many<SeriesRow>(db, `SELECT ${SERIES_COLS} FROM series WHERE id IN (SELECT value FROM json_each(?)) AND status IN ('ongoing', 'completed')`, JSON.stringify([...new Set(hits.map((e) => e.series_id))]));
+  const shown = await forViewer(ctx, seriesRows, true);
+  const cards = new Map((await toCards(ctx, shown)).map((c) => [c.id, c]));
+  const order = new Map(rowids.map((r, i) => [r, i]));
+  const out: EpisodeSearchHit[] = [];
+  for (const e of hits.sort((a, b) => order.get(a.r)! - order.get(b.r)!)) {
+    const series = cards.get(e.series_id);
+    if (!series) continue;
+    out.push({ id: e.id, idx: e.idx, title: e.title, poster: posterShown(e) ? await ctx.media.episodePosterUrl(e.id) : null, views: e.views, free: !priceOf(series.pricing, e.idx).locked, series });
+    if (out.length === limit) break;
+  }
+  return out;
 }
 
 const BACKFILL_PAGE = 100;

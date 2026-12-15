@@ -2862,5 +2862,8 @@
   "studio.analytics.change": "{n}%",
   "studio.analytics.completion": "看完一集的比例",
   "studio.analytics.completionChange.week": "比上周 {n}%",
-  "studio.analytics.completionChange.month": "比上月 {n}%"
+  "studio.analytics.completionChange.month": "比上月 {n}%",
+  "explore.section.episodes": "第几集里提到了“{q}”",
+  "explore.episodeHit": "{title} · 第 {n} 集",
+  "explore.play": "播放"
 }

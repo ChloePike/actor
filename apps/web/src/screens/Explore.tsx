@@ -1,4 +1,4 @@
-import { ACCOUNT_SEARCH_FILTERS, GROWTH_PERIODS, type AccountCard, type AccountSearchFilter, type GrowthPeriod, type Page, type PostView, type RisingCharacterCard, type SeriesCard, type SeriesView, type TopicView } from "@app/contracts";
+import { ACCOUNT_SEARCH_FILTERS, GROWTH_PERIODS, type AccountCard, type AccountSearchFilter, type EpisodeSearchHit, type GrowthPeriod, type Page, type PostView, type RisingCharacterCard, type SeriesCard, type SeriesView, type TopicView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, EmptyState, NameLine, SearchField, Tabs } from "@app/ui";
@@ -15,6 +15,7 @@ import { PostList } from "../components/PostList.tsx";
 import { SearchSuggest } from "../components/SearchSuggest.tsx";
 import { rememberSearch } from "../lib/recent-search.ts";
 import { Empty, ErrorView, ListSkeleton } from "../components/States.tsx";
+import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
@@ -257,7 +258,8 @@ function SearchResults({ q, tab, onTab }: { q: string; tab: number; onTab: (i: n
   const people = useApi<{ items: AccountCard[] }>(["search", "accounts", q, tab === TOP ? "top" : kind], `/search/accounts?q=${enc}${kind}&limit=${tab === TOP ? TOP_ACCOUNTS : 30}`, wantPeople);
   const posts = useApi<{ items: PostView[] }>(["search", q], `/search/posts?q=${enc}`, wantPosts);
   const series = useApi<{ items: SeriesView[] }>(["search", "series", q, tab === TOP ? "top" : "all"], `/search/series?q=${enc}&limit=${tab === TOP ? TOP_SERIES : 30}`, wantSeries);
-  const queries = [...(wantPeople ? [people] : []), ...(wantTopics ? [topics] : []), ...(wantSeries ? [series] : []), ...(wantPosts ? [posts] : [])];
+  const episodes = useApi<{ items: EpisodeSearchHit[] }>(["search", "episodes", q], `/search/episodes?q=${enc}&limit=5`, tab === DRAMA);
+  const queries = [...(wantPeople ? [people] : []), ...(wantTopics ? [topics] : []), ...(wantSeries ? [series] : []), ...(tab === DRAMA ? [episodes] : []), ...(wantPosts ? [posts] : [])];
 
   // Board SearchCharacters: filter chips above the Character results
   const chips =
@@ -274,7 +276,8 @@ function SearchResults({ q, tab, onTab }: { q: string; tab: number; onTab: (i: n
   const shows = wantSeries ? series.data?.items ?? [] : [];
   const found = wantPosts ? posts.data?.items ?? [] : [];
   const tags = wantTopics ? topics.data?.items ?? [] : [];
-  if (!accounts.length && !shows.length && !found.length && !tags.length) {
+  const scenes = tab === DRAMA ? episodes.data?.items ?? [] : [];
+  if (!accounts.length && !shows.length && !found.length && !tags.length && !scenes.length) {
     return (
       <>
       {chips}
@@ -314,6 +317,24 @@ function SearchResults({ q, tab, onTab }: { q: string; tab: number; onTab: (i: n
           {head("explore.section.drama", shows.length === TOP_SERIES ? DRAMA : null)}
           {shows.map((s) => <SeriesListRow key={s.id} series={s} />)}
           {tab === TOP ? <div className="explore-sep" /> : null}
+        </section>
+      ) : null}
+      {scenes.length ? (
+        <section>
+          <div className="section-head"><h2>{t("explore.section.episodes", { q })}</h2></div>
+          {scenes.map((e) => (
+            <div key={e.id} className="series-row">
+              <Link to={`/s/${e.series.id}/e/${e.idx}`} className="series-row__link">
+                <span className="series-card__cover series-row__cover" role="img" aria-label={e.title} style={{ backgroundImage: e.poster ?? e.series.cover ? `url("${e.poster ?? e.series.cover}")` : undefined }} />
+                <span className="series-row__body">
+                  <span className="series-row__title" dir="auto">{t("explore.episodeHit", { title: e.series.title, n: e.idx })}</span>
+                  <span className="series-row__lead" dir="auto">{e.title}</span>
+                  <span className="series-row__facts">{[e.free ? t("drama.free") : null, t("drama.plays", { n: compactNumber(e.views) })].filter(Boolean).join(" · ")}</span>
+                </span>
+              </Link>
+              <Button size="sm" variant="secondary" onClick={() => navigate(`/s/${e.series.id}/e/${e.idx}`)}>{t("explore.play")}</Button>
+            </div>
+          ))}
         </section>
       ) : null}
       {found.length ? (

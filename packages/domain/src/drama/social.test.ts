@@ -3,7 +3,7 @@ import { balance } from "../commerce/index.ts";
 import type { Ctx } from "../context.ts";
 import { decideAppeal, episodeScanSource, fileAppeal, markEpisodeClean, queue, report, setRemoved, takeDownEpisode } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { analytics, comment, comments, deleteComment, follow, following, like, playback, recordStart, refundTakedown, search, series, takeDown, tip, unlock, upsertSeries } from "./index.ts";
+import { analytics, searchEpisodes, comment, comments, deleteComment, follow, following, like, playback, recordStart, refundTakedown, search, series, takeDown, tip, unlock, upsertSeries } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 let env: TestEnv;
@@ -307,5 +307,19 @@ describe("following and studio stats", () => {
     const week = await analytics(as("op"), "op", seriesId, "7d");
     expect(week).toMatchObject({ views: 30, newFollowers: 5, completion: 0.6, previous: { views: 10, newFollowers: 1, completion: 0.5 } });
     expect((await analytics(as("op"), "op", seriesId, "all")).previous).toBeNull();
+  });
+});
+
+describe("episode search", () => {
+  it("finds published episodes by a title term of 3+ characters or by a 2-character term", async () => {
+    env.content.prepare("UPDATE episodes SET title = 'The Pier at night' WHERE id = 'ep2'").run();
+    expect((await searchEpisodes(as("fan"), "pier", 5)).map((e) => [e.id, e.free, e.series.id])).toEqual([["ep2", false, seriesId]]);
+    expect((await searchEpisodes(as("fan"), "at", 5)).map((e) => e.id)).toEqual(["ep2"]);
+    // Not yet published: not found until it is
+    env.content.prepare("UPDATE episodes SET title = 'Pier again' WHERE id = 'ep3'").run();
+    expect((await searchEpisodes(as("fan"), "pier", 5)).map((e) => e.id)).toEqual(["ep2"]);
+    env.content.prepare("UPDATE episodes SET status = 'published' WHERE id = 'ep3'").run();
+    expect((await searchEpisodes(as("fan"), "pier", 5)).map((e) => e.id).sort()).toEqual(["ep2", "ep3"]);
+    expect((await searchEpisodes(as("fan"), "Episode 1", 5)).map((e) => [e.id, e.free])).toEqual([["ep1", true]]);
   });
 });

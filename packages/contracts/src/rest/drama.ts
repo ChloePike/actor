@@ -188,6 +188,18 @@ export interface SeriesView extends SeriesCard {
   following: boolean;
 }
 
+/** GET /search/episodes: an episode whose title holds the query (board DramaSearch "which episode mentions x") */
+export interface EpisodeSearchHit {
+  id: string;
+  idx: number;
+  title: string;
+  poster: string | null;
+  views: number;
+  /** Free to watch under the series pricing (no unlock needed for anyone) */
+  free: boolean;
+  series: SeriesCard;
+}
+
 /** GET /drama/following: a followed series with the viewer's progress (board DramaFollowing) */
 export interface FollowedSeriesView extends SeriesView {
   /** The last episode the viewer played to the end; null when not started (or not among the newest 50 watched) */
