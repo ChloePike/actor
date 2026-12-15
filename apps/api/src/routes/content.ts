@@ -1,4 +1,4 @@
-import { CreatePost, CreateStory } from "@app/contracts";
+import { CreatePost, CreateStory, EditPost } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as commerce from "@app/domain/commerce";
@@ -31,6 +31,13 @@ export const contentRoutes = router()
     const [p] = await posts.hydrate(c.get("ctx"), [c.req.param("id")]);
     if (!p) throw new AppError("not_found");
     return c.json(p);
+  })
+  .patch("/posts/:id", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const { text } = await body(c, EditPost);
+    await posts.edit(c.get("ctx"), me.id, c.req.param("id"), text);
+    return c.body(null, 204);
   })
   .delete("/posts/:id", async (c) => {
     await posts.remove(c.get("ctx"), viewerOf(c).id, c.req.param("id"));

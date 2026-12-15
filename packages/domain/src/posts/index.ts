@@ -2,6 +2,7 @@ import type { MediaView, Page, PostView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
+import { entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
 export interface PostRow {
@@ -101,6 +102,26 @@ export async function remove(ctx: Ctx, actorId: string, postId: string): Promise
   if (!p) throw new AppError("not_found");
   if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
   await run(db, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ?", ctx.now, postId);
+}
+
+/**
+ * Text edit of a published or scheduled post, a membership entitlement (tiers[n].editContent) of the acting account.
+ * Search and moderation run again on the new text.
+ */
+export async function edit(ctx: Ctx, actorId: string, postId: string, text: string): Promise<void> {
+  const db = ctx.db.get("content");
+  const p = await one<{ author_id: string; kind: PostRow["kind"]; media: string; status: string }>(db, "SELECT author_id, kind, media, status FROM posts WHERE id = ?", postId);
+  if (!p || (p.status !== "published" && p.status !== "scheduled") || p.kind === "repost") throw new AppError("not_found");
+  if (!(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("forbidden");
+  if (!(await entitlementsOf(ctx, actorId))?.editContent) throw new AppError("forbidden", "editing requires membership");
+  if (!text.trim() && p.media === "[]") throw new AppError("bad_request", "empty post");
+  await run(db, "UPDATE posts SET text = ?, updated_at = ? WHERE id = ?", text, ctx.now, postId);
+  if (p.status === "published") {
+    await ctx.jobs.dispatchMany([
+      { type: "search.index", postId },
+      { type: "moderation.scan", subject: "post", id: postId },
+    ]);
+  }
 }
 
 export async function like(ctx: Ctx, accountId: string, postId: string, on: boolean): Promise<void> {

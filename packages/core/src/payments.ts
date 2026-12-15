@@ -30,6 +30,7 @@ export const unconfiguredPaymentProvider: PaymentProvider = {
   startPayoutOnboarding: () => Promise.reject(new AppError("internal", "payment provider not configured")),
   payoutDestination: () => Promise.reject(new AppError("internal", "payment provider not configured")),
   payout: () => Promise.reject(new Error("payment provider not configured")),
+  refund: () => Promise.reject(new Error("payment provider not configured")),
 };
 
 const enc = new TextEncoder();
@@ -164,6 +165,13 @@ export function stripePaymentProvider(apiKey: string, webhookSecret: string, fet
       );
       return { providerRef: tr.id, status: "paid" };
     },
+    async refund({ orderId, providerRef }) {
+      // providerRef is the Checkout Session; the refund goes against its PaymentIntent. The charge.refunded webhook revokes the order.
+      const s = await call<{ payment_intent: string | null }>("GET", `/checkout/sessions/${encodeURIComponent(providerRef)}`);
+      if (!s.payment_intent) throw new Error(`stripe checkout ${providerRef} has no payment intent`);
+      await call("POST", "/refunds", { payment_intent: s.payment_intent, metadata: { order_id: orderId } }, `refund:${orderId}`);
+      return null;
+    },
   };
 }
 
@@ -199,6 +207,9 @@ export function sandboxPaymentProvider(secret: string, publicOrigin: string): Pa
     },
     async payout({ payoutId }) {
       return { providerRef: `sbx_po_${payoutId}`, status: "paid" };
+    },
+    async refund({ orderId, amountMinor, currency }) {
+      return { kind: "order", eventId: `sbx_${orderId}_refunded`, orderId, status: "refunded", amountMinor, currency };
     },
   };
 }

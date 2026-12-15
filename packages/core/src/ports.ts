@@ -25,6 +25,11 @@ export interface PaymentProvider {
   /** Whether the destination can receive payouts yet, with a label for the UI (masked may be empty) */
   payoutDestination(providerRef: string): Promise<{ ready: boolean; method: "bank_account" | "card"; masked: string }>;
   payout(input: { payoutId: string; amountMinor: number; currency: string; destinationRef: string }): Promise<{ providerRef: string; status: "paid" | "processing" }>;
+  /**
+   * Full refund of a paid order (providerRef as returned by createCheckout). Returns the "refunded" event when
+   * the provider settles synchronously and sends no webhook (sandbox); otherwise null, and the webhook revokes the order.
+   */
+  refund(input: { orderId: string; providerRef: string; amountMinor: number; currency: string }): Promise<PaymentEvent | null>;
 }
 
 /** Memory system ported from another product; only the interface lives here */

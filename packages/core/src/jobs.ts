@@ -15,7 +15,8 @@ export type Job =
   | { type: "search.index"; postId: string }
   | { type: "export.account"; accountId: string }
   | { type: "delete.account"; accountId: string }
-  | { type: "payout.process"; payoutId: string };
+  | { type: "payout.process"; payoutId: string }
+  | { type: "order.refund"; orderId: string };
 
 export type JobType = Job["type"];
 

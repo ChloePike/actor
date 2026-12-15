@@ -4,16 +4,48 @@
  */
 import type { PointsBalance } from "@app/contracts";
 import { AppError, newId } from "@app/core";
-import { batch, one, run, stmt } from "@app/db";
+import { batch, one, run, stmt, type Db } from "@app/db";
 import type { Ctx } from "../context.ts";
 
 export type Reason =
-  | "topup" | "subscription_grant" | "tip_sent" | "tip_received" | "message_sent" | "message_received"
+  | "topup" | "subscription_grant" | "grant_expired" | "tip_sent" | "tip_received" | "message_sent" | "message_received"
   | "unlock_paid" | "unlock_earned" | "boost" | "character_slot" | "invite_reward" | "payout" | "refund" | "admin_adjust" | "platform_fee";
 
 export async function balance(ctx: Ctx, accountId: string): Promise<PointsBalance> {
-  const r = await one<{ balance: number; earnings: number }>(ctx.db.get("commerce"), "SELECT balance, earnings FROM points_balance WHERE account_id = ?", accountId);
-  return r ?? { balance: 0, earnings: 0 };
+  const db = ctx.db.get("commerce");
+  const [b, g] = await Promise.all([
+    one<{ balance: number; earnings: number }>(db, "SELECT balance, earnings FROM points_balance WHERE account_id = ?", accountId),
+    one<{ granted: number | null; next: number | null; expiring: number | null }>(
+      db,
+      `SELECT SUM(remaining) AS granted, MIN(expires_at) AS next,
+         SUM(CASE WHEN expires_at = (SELECT MIN(expires_at) FROM point_grants WHERE account_id = ?1 AND remaining > 0) THEN remaining ELSE 0 END) AS expiring
+       FROM point_grants WHERE account_id = ?1 AND remaining > 0`,
+      accountId,
+    ),
+  ]);
+  return {
+    balance: b?.balance ?? 0,
+    earnings: b?.earnings ?? 0,
+    granted: g?.granted ?? 0,
+    nextExpiry: g?.next ? { points: g.expiring ?? 0, at: g.next } : null,
+  };
+}
+
+/**
+ * Takes a debit out of the account's grants, earliest expiry first, so granted points are spent before bought ones.
+ * Runs last in the debit's batch and only if this batch wrote the debit's ledger row: ledgerId is fresh per call,
+ * unlike the idempotency key, so a replayed request whose debit was skipped consumes nothing. Grants past their
+ * expiry but not yet swept by the cron count too: they are still inside balance, and skipping them would let the
+ * sweep take bought points instead.
+ */
+function consumeGrants(db: Db, accountId: string, points: number, ledgerId: string): D1PreparedStatement {
+  return stmt(
+    db,
+    `WITH g AS (SELECT id, SUM(remaining) OVER (ORDER BY expires_at, id) - remaining AS before FROM point_grants WHERE account_id = ?1 AND remaining > 0)
+     UPDATE point_grants SET remaining = remaining - MIN(remaining, ?2 - g.before) FROM g
+     WHERE point_grants.id = g.id AND g.before < ?2 AND EXISTS (SELECT 1 FROM points_ledger WHERE id = ?3)`,
+    accountId, points, ledgerId,
+  );
 }
 
 export async function credit(ctx: Ctx, accountId: string, points: number, reason: Reason, ref: { type: string; id: string }, idemKey: string, bucket: "balance" | "earnings" = "balance"): Promise<void> {
@@ -47,13 +79,14 @@ export async function transfer(
   const fee = Math.floor((input.points * feePct) / 100);
   const net = input.points - fee;
   const db = ctx.db.primary("commerce");
+  const debitId = newId(ctx.now);
   // Replay of a request that already succeeded (checked first: by then the debit may no longer fit)
   if (await one(db, "SELECT 1 FROM points_ledger WHERE idem_key = ?", `${input.idemKey}:pay`)) return { fee, net };
   try {
     const results = await batch(db, [
       stmt(db, "UPDATE points_balance SET balance = balance - ?, updated_at = ? WHERE account_id = ? AND balance >= ?", input.points, ctx.now, input.payerId, input.points),
       // Each statement only runs if the previous one changed a row (changes() = 1)
-      stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'balance', ?, ?, ?, ?, ? WHERE changes() = 1", newId(ctx.now), input.payerId, -input.points, input.paidReason, input.ref.type, input.ref.id, `${input.idemKey}:pay`, ctx.now),
+      stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'balance', ?, ?, ?, ?, ? WHERE changes() = 1", debitId, input.payerId, -input.points, input.paidReason, input.ref.type, input.ref.id, `${input.idemKey}:pay`, ctx.now),
       stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'earnings', ?, ?, ?, ?, ? WHERE changes() = 1", newId(ctx.now + 1), input.payeeId, net, input.earnedReason, input.ref.type, input.ref.id, `${input.idemKey}:earn`, ctx.now),
       stmt(
         db,
@@ -63,6 +96,7 @@ export async function transfer(
         net,
         ctx.now,
       ),
+      consumeGrants(db, input.payerId, input.points, debitId),
     ]);
     if (!results[0]?.meta.changes) throw new AppError("payment_required", "insufficient points");
   } catch (e) {
@@ -75,9 +109,11 @@ export async function transfer(
 
 export async function spend(ctx: Ctx, accountId: string, points: number, reason: Reason, ref: { type: string; id: string }, idemKey: string): Promise<void> {
   const db = ctx.db.primary("commerce");
+  const debitId = newId(ctx.now);
   const [upd] = await batch(db, [
     stmt(db, "UPDATE points_balance SET balance = balance - ?, updated_at = ? WHERE account_id = ? AND balance >= ?", points, ctx.now, accountId, points),
-    stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'balance', ?, ?, ?, ?, ? WHERE changes() = 1", newId(ctx.now), accountId, -points, reason, ref.type, ref.id, idemKey, ctx.now),
+    stmt(db, "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) SELECT ?, ?, ?, 'balance', ?, ?, ?, ?, ? WHERE changes() = 1", debitId, accountId, -points, reason, ref.type, ref.id, idemKey, ctx.now),
+    consumeGrants(db, accountId, points, debitId),
   ]);
   if (!upd?.meta.changes) throw new AppError("payment_required", "insufficient points");
 }

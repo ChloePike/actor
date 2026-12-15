@@ -90,6 +90,15 @@ export const adminRoutes = router()
     const params = [account, before].filter((x): x is string => !!x);
     return c.json({ items: await many(c.get("ctx").db.get("commerce"), `SELECT * FROM orders ${where ? `WHERE ${where}` : ""} ORDER BY id DESC LIMIT ?`, ...params, limitOf(c, 50, 200)) });
   })
+  // Full refund through the provider; the order is revoked when the provider confirms (webhook, or at once in the sandbox)
+  .post("/orders/:id/refund", async (c) => {
+    const me = adminOf(c);
+    const ctx = c.get("ctx");
+    const id = c.req.param("id");
+    await commerce.requestRefund(ctx, id);
+    await audit(ctx.db.primary("core"), me.id, "order.refund", id, null);
+    return c.body(null, 204);
+  })
   .get("/plans", async (c) => {
     adminOf(c);
     return c.json({ items: await many(c.get("ctx").db.primary("commerce"), "SELECT * FROM plans ORDER BY tier, period_days") });

@@ -101,6 +101,20 @@ export function PointsScreen() {
       <div className="page-section card stack" style={{ margin: 16 }}>
         <span className="muted">{t("points.balance")}</span>
         <span style={{ fontSize: 32, fontWeight: 800 }}><Points value={balance.data?.balance ?? 0} size={28} /></span>
+        {balance.data?.granted ? (
+          <>
+            <div className="row">
+              <span className="grow muted">{t("points.bought")}</span>
+              <Points value={balance.data.balance - balance.data.granted} />
+            </div>
+            <div className="row">
+              <span className="grow muted">{t("points.granted")}</span>
+              <Points value={balance.data.granted} />
+            </div>
+            {balance.data.nextExpiry ? <span className="muted">{t("points.grantExpires", { n: balance.data.nextExpiry.points, date: shortDate(balance.data.nextExpiry.at) })}</span> : null}
+            <span className="muted">{t("points.grantFirst")}</span>
+          </>
+        ) : null}
       </div>
       <QueryView query={catalog} skeleton={<ListSkeleton rows={3} lines={1} avatar={0} />}>
         {(c) => (

@@ -56,6 +56,20 @@ describe("stripe api calls", () => {
     expect(body.get("payment_intent_data[metadata][order_id]")).toBe("ord_1");
   });
 
+  it("refunds the checkout's PaymentIntent with the order as idempotency key", async () => {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fetcher = (async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify(url.includes("/checkout/sessions/") ? { payment_intent: "pi_1" } : { id: "re_1" }));
+    }) as unknown as typeof fetch;
+    const evt = await stripePaymentProvider("sk_test", SECRET, fetcher).refund({ orderId: "ord_1", providerRef: "cs_1", amountMinor: 999, currency: "USD" });
+    expect(evt).toBeNull();
+    expect(calls.map((c) => `${c.init.method} ${c.url}`)).toEqual(["GET https://api.stripe.com/v1/checkout/sessions/cs_1", "POST https://api.stripe.com/v1/refunds"]);
+    expect((calls[1]?.init.headers as Record<string, string>)["idempotency-key"]).toBe("refund:ord_1");
+    const body = new URLSearchParams(String(calls[1]?.init.body));
+    expect([body.get("payment_intent"), body.get("metadata[order_id]")]).toEqual(["pi_1", "ord_1"]);
+  });
+
   it("surfaces Stripe errors", async () => {
     const fetcher = (async () => new Response(JSON.stringify({ error: { code: "amount_too_small", message: "too small" } }), { status: 400 })) as unknown as typeof fetch;
     await expect(stripePaymentProvider("sk_test", SECRET, fetcher).payout({ payoutId: "po_1", amountMinor: 1, currency: "USD", destinationRef: "acct_1" })).rejects.toThrow(/amount_too_small/);

@@ -1,6 +1,7 @@
-import type { TierEntitlements } from "@app/contracts";
+import { BLUE_TIER, effectiveTier, type TierEntitlements } from "@app/contracts";
 import type { ConfigSource } from "@app/core";
 import { many, one, run, stmt, batch } from "@app/db";
+import type { Ctx } from "../context.ts";
 
 /**
  * Defaults for admin-tunable config. Values stored in D1 override them.
@@ -49,13 +50,18 @@ export const CONFIG_DEFAULTS = {
 
 export type ConfigKey = keyof typeof CONFIG_DEFAULTS;
 export type { TierEntitlements };
+export { BLUE_TIER, effectiveTier };
 
-/** The tier that carries the blue check; gold check accounts get its entitlements */
-export const BLUE_TIER = 2;
-
-/** Tier used for entitlements (and carried in access tokens) */
-export function effectiveTier(tier: number, verified: string | null): number {
-  return verified === "gold" ? Math.max(tier, BLUE_TIER) : tier;
+/**
+ * Entitlements of an account's current tier, read from D1 rather than the access token, for callers that
+ * have no token (Durable Objects) or must not act on a tier that changed since the token was issued.
+ */
+export async function entitlementsOf(ctx: Ctx, accountId: string): Promise<TierEntitlements | null> {
+  const [a, tiers] = await Promise.all([
+    one<{ tier: number; verified: string | null }>(ctx.db.get("core"), "SELECT tier, verified FROM accounts WHERE id = ?", accountId),
+    ctx.config.get<Record<string, TierEntitlements>>("tiers", {}),
+  ]);
+  return tiers[String(effectiveTier(a?.tier ?? 0, a?.verified ?? null))] ?? null;
 }
 
 export function d1ConfigSource(db: D1Database | D1DatabaseSession): ConfigSource {

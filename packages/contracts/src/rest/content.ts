@@ -20,6 +20,9 @@ export const CreatePost = v.object({
   scheduledAt: v.optional(v.pipe(v.string(), v.isoTimestamp())),
 });
 
+/** PATCH /posts/:id: only the text can change */
+export const EditPost = v.object({ text: v.pipe(v.string(), v.maxLength(2000)) });
+
 export const CreateStory = v.object({
   media: MediaInput,
   nsfw: v.optional(v.boolean(), false),

@@ -11,6 +11,7 @@ import { MessageContentSchema, ErrorCode } from "@app/contracts/realtime";
 import { AppError, newId } from "@app/core";
 import { one } from "@app/db";
 import * as commerce from "@app/domain/commerce";
+import { entitlementsOf } from "@app/domain/config";
 import type { RealtimePort } from "@app/domain/context";
 import { domainCtx } from "./ctx.ts";
 import { frame } from "./frames.ts";
@@ -86,23 +87,36 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     const dup = this.sql.exec("SELECT id, seq, created_at, charged FROM messages WHERE sender_id = ? AND client_id = ?", senderId, msg.clientId).toArray()[0];
     if (dup) return { messageId: dup.id as string, seq: dup.seq as number, createdAt: dup.created_at as number, charged: dup.charged as number };
 
+    const ctx = domainCtx(this.env, this.realtimePort(), { id: senderId, tier: 0 });
+    const prices: Array<{ recipientId: string; price: number }> = [];
+    for (const m of members) {
+      if (m.account_id !== senderId) prices.push({ recipientId: m.account_id, price: await this.priceFor(m.account_id, senderId) });
+    }
+
+    // Daily cap on a human's messages to Characters, by the sender's tier. Paid messages do not count
+    // (the spec's suggestion while that rule is open).
+    const sender = members.find((m) => m.account_id === senderId);
+    if (sender?.kind === "human" && members.some((m) => m.kind === "character") && prices.every((p) => p.price <= 0)) {
+      const limit = (await entitlementsOf(ctx, senderId))?.chatPerDay ?? null;
+      if (limit !== null && !(await own(this.ctx).UserHub.getByName(senderId).useChatQuota(limit, Date.now()))) {
+        return { error: ErrorCode.CHAT_LIMIT, message: `limit:${limit}` };
+      }
+    }
+
     // Charge each recipient's price (in group chats usually only one charges)
     let charged = 0;
-    const ctx = domainCtx(this.env, this.realtimePort(), { id: senderId, tier: 0 });
-    for (const m of members) {
-      if (m.account_id === senderId) continue;
-      const price = await this.priceFor(m.account_id, senderId);
+    for (const { recipientId, price } of prices) {
       if (price <= 0) continue;
       if (price > msg.maxPricePoints) return { error: ErrorCode.PAYMENT_REQUIRED, message: `price:${price}` };
       try {
         await commerce.transfer(ctx, {
           payerId: senderId,
-          payeeId: m.account_id,
+          payeeId: recipientId,
           points: price,
           paidReason: "message_sent",
           earnedReason: "message_received",
           ref: { type: "message", id: `${this.conversationId()}:${msg.clientId}` },
-          idemKey: `msg:${this.conversationId()}:${senderId}:${msg.clientId}:${m.account_id}`,
+          idemKey: `msg:${this.conversationId()}:${senderId}:${msg.clientId}:${recipientId}`,
         });
       } catch (e) {
         if (e instanceof AppError && e.code === "payment_required") return { error: ErrorCode.PAYMENT_REQUIRED, message: "insufficient points" };
