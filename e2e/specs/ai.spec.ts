@@ -70,6 +70,8 @@ test.describe("AI creation tools", () => {
     await expect(use.or(sheet.getByText(t("compose.ai.nothing")))).toBeVisible({ timeout: 30_000 });
     // Closing without taking it keeps the draft
     await page.keyboard.press("Escape");
+    // Escape plays the sheet's exit motion before it unmounts
+    await expect(sheet).toBeHidden();
     await expect(box).toHaveValue("my morning walk by the sea");
     await help.click();
     await sheet.getByRole("button", { name: t("compose.ai.rewrite"), exact: true }).click();
