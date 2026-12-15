@@ -35,7 +35,7 @@ const Topics = v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.max
 const Appearance = v.pipe(v.string(), v.maxLength(300));
 const Mode = v.picklist(["self", "agency"]);
 const Hour = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(23));
-export const MAX_REF_IMAGES = 4;
+export const MAX_REF_IMAGES = 6;
 
 export const CreateCharacter = v.object({
   username: Username,

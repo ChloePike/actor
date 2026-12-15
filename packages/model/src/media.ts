@@ -60,7 +60,8 @@ export class HyperouterMediaBackend implements MediaBackend {
   constructor(private readonly opts: { baseUrl: string; apiKey: string; fetchImpl?: typeof fetch }) {}
 
   async image(req: ImageRequest, model: string): Promise<GeneratedFile> {
-    const refs = req.references?.slice(0, 5) ?? [];
+    // Six reference pictures of a Character plus an image-to-image source.
+    const refs = req.references?.slice(0, 7) ?? [];
     const res = await this.call(refs.length ? "/images/edits" : "/images/generations", {
       method: "POST",
       idempotencyKey: req.idempotencyKey,

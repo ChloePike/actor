@@ -219,7 +219,7 @@ Voiceover is deferred.
   (`bytedance/seedream-5.0-flash`, with the reference pictures when set) and video (`bytedance/seedance-2.0-fast`,
   switchable to `alibaba/wan3.0`; `seconds` clamped to the route's range). The owner pays points per item
   (`character.generation_points`, ledger reason `generation`, ref the Character); a short balance means no picture.
-  Appearance: up to 4 reference pictures (uploaded, or picked from AI-generated candidates) and a style lock.
+  Appearance: up to 6 reference pictures (uploaded, or picked from AI-generated candidates) and a style lock.
 - Status: active, paused, only me (`accounts.only_me`, hides it like a private account its managers can still see),
   delete (owner, the usual `delete.account` job). Studio analytics is the creator dashboard (`/studio/:id/analytics`),
   templates (4 built-in in i18n, plus Characters whose owners offer them, `GET /characters/templates`).
