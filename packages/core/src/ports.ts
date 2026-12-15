@@ -5,13 +5,14 @@
 
 /**
  * Order status change reported by the provider, already verified. refunded is a full refund; disputed a card dispute
- * (chargeback) opened against the payment, dispute_lost one the provider closed in the payer's favour.
+ * (chargeback) opened against the payment, dispute_lost one the provider closed in the payer's favour, dispute_won one
+ * closed in ours (or an inquiry that never became a chargeback).
  */
 export type PaymentEvent = {
   kind: "order";
   eventId: string;
   orderId: string;
-  status: "paid" | "failed" | "refunded" | "disputed" | "dispute_lost";
+  status: "paid" | "failed" | "refunded" | "disputed" | "dispute_lost" | "dispute_won";
   amountMinor: number;
   currency: string;
 };

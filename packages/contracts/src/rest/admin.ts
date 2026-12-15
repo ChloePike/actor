@@ -299,6 +299,11 @@ export interface AdminOrderView extends OrderView {
 }
 
 export interface AdminPayoutView extends PayoutView { username: string | null }
+/**
+ * POST /admin/maintenance/legacy-payouts: requests made under Stripe Connect (no network) that were rejected with their
+ * points returned, and the approved or processing ones with no network left for staff to check in Stripe.
+ */
+export interface LegacyPayoutsResult { rejected: string[]; unresolved: string[] }
 
 export interface AdminPlanView extends Plan { active: boolean }
 

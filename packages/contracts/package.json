@@ -7,7 +7,8 @@
     "./realtime": "./src/realtime.ts",
     "./rest": "./src/rest/index.ts",
     "./graphql": "./graphql/queries.ts",
-    "./graphql/schema.graphql": "./graphql/schema.graphql"
+    "./graphql/schema.graphql": "./graphql/schema.graphql",
+    "./evm": "./src/evm.ts"
   },
   "scripts": {
     "gen": "buf generate",

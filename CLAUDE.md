@@ -23,6 +23,7 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
   Domain code knows nothing about Hono, Durable Objects or Queues; it receives a `Ctx` (`src/context.ts`).
 - **Never touch the user's Cloudflare account** (no `cf deploy`, no resource creation) unless asked. Never commit secrets.
 - Run `pnpm check` before committing (boundaries + typecheck + tests). `pnpm check:boundaries` enforces the CJK and module-boundary rules.
+  CI (`.github/workflows/ci.yml`) runs it plus the e2e suite on a fresh local stack (`scripts/e2e-stack.sh`, docs/dev.md).
 
 ## Cost and latency rules (Workers CPU is billed)
 
@@ -342,7 +343,12 @@ add `seriesPrice`: unlock episode 0 buys the whole series at full price.
   entries (`chart_hidden`, characters/rising/drama); drama shelf categories (config `drama.categories`, assignments in
   `drama_categories`; curated, separate from a series' own genre).
 - Drama Theater tab: `GET /drama/sections` (featured, continue watching from the UserHub `watching` table, new
-  releases, categories); creator analytics `GET /drama/series/:id/analytics` on the studio series page.
+  releases, categories), the weekly top 3, and the shelf by genre (`GET /drama/shelf?genre=`). Weekly chart
+  (`GET /drama/chart`, `/drama/chart`): CounterShard episode plays also bump `series.views` and
+  `series_views_daily` (content/0030); the 10-minute cron sums the last 7 UTC days into `series.week_views`.
+  Series page: cast, plays and followers, resume episode (`watching`); unlocking opens an option sheet. The studio
+  list shows this UTC month's unlock earnings per series (ledger by ref); creator analytics
+  `GET /drama/series/:id/analytics` is its own screen, `/studio/drama/:id/stats`.
 - Subscriptions list and summary, tip ledger (fee and net per tip).
 - System: staff roles (any of the four; no self-change), announcements (banner in the web app, audience and
   locale filters), copy overrides (`copy_overrides`, merged over the bundled catalog by the web app through
@@ -510,7 +516,8 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 - Catalog: plans in the `plans` table (admin `PUT /admin/plans/:id`), packs in config `points.packs`.
 - Payouts (commerce/0010, `commerce/payouts.ts`): USDC/USDT only, on the networks in config `payout.crypto.networks`
   (per network: tokens, `minPoints`, flat `feeMinor`, explorer URL with `{tx}`; edited in admin Pricing). The payout
-  method is network + token + address (format checked per family: EVM, Tron, Solana); a changed address is usable
+  method is network + token + address (format checked per family: EVM, Tron, Solana; a mixed-case EVM address must
+  match its EIP-55 checksum, `contracts/src/evm.ts`); a changed address is usable
   after `payout.address_change_hold_hours` and the account is notified. Request debits available earnings at once;
   admin approves (`POST /admin/payouts/:id`) -> `payout.process` job -> `StablecoinPayouts` port (core; only the
   built-in `manual` mode: staff send from the treasury and record the tx hash with action `sent`); rejection or
@@ -523,7 +530,13 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 - Clawbacks: a full refund, dispute or drama takedown takes back unspent points from the payer, then the spent part
   from payees via the payer's transfers after the order, newest first (`clawbacks` table, ledger reason `clawback`,
   idem `claw:<order>:<debit>`), held earnings first; the rest goes negative and blocks payouts. Payees get
-  `earnings_clawback`.
+  `earnings_clawback`. A dispute closed in our favour (`dispute_won`: Stripe `won` or `warning_closed`) reverses that:
+  the payer's `refund:<order>` debit and each dispute clawback come back (earnings as withdrawable, `earnings_restored`),
+  the reversed entries' idem keys are renamed and the clawback rows deleted so a later refund can revoke afresh, the
+  order is `paid` again and a `chargeback` restriction of the order is reversed. A membership period or Character slot
+  the dispute ended is not reinstated.
+- Stripe-era payouts (no network): `POST /admin/maintenance/legacy-payouts` (area payouts) rejects the requested ones
+  and returns their points (audited per payout); approved or processing ones are only listed for staff.
 - Tests: `packages/domain/src/commerce/payments.test.ts` runs the real migrations on `node:sqlite` via a D1 shim.
 
 Open items (roughly in priority order):
@@ -539,7 +552,8 @@ Open items (roughly in priority order):
    after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
    (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
    for pairs with no Character reply since core/0014, so their nights can read the chat),
-   `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`) and the recommend reindex once.
+   `POST /api/v1/admin/maintenance/series-search` (fills `series_grams`), `POST /api/v1/admin/maintenance/legacy-payouts`
+   and the recommend reindex once.
 2. Voice/TTS deferred by the user (including the studio's Character voice, spec "Voice").
 3. Chat: video needs real R2 and the transcoder (generated asset videos need R2 for their public first frame).
 4. Legal: every document in `packages/i18n/src/legal/<locale>/` (terms, privacy, guidelines, cookies, paid-services,

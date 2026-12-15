@@ -133,7 +133,7 @@ function FeedCard({ item, active, onSkip, onRefresh }: { item: DramaFeedItem; ac
           <Button variant="secondary" onClick={onSkip}>{t("drama.nsfw.skip")}</Button>
         </EpisodeOverlay>
       ) : episode.locked ? (
-        <UnlockPanel seriesId={series.id} pricing={series.pricing} idx={episode.idx} price={episode.price} onUnlocked={onRefresh} />
+        <UnlockPanel series={series} idx={episode.idx} price={episode.price} onUnlocked={onRefresh} />
       ) : failed ? (
         <LoadFailed onRetry={onRefresh} />
       ) : ended && next ? (

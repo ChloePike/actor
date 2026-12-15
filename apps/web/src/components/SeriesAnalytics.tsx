@@ -1,75 +1,79 @@
 import type { SeriesAnalytics as Data } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Skeleton } from "@app/ui";
+import { Points, Skeleton } from "@app/ui";
+import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { ErrorView } from "./States.tsx";
 
-/** Creator analytics on the studio series page: totals, then per-episode views, retention against episode 1 and points. */
-export function SeriesAnalytics({ id }: { id: string }) {
+/**
+ * Board DramaStats: totals, how many viewers each episode keeps (plays against episode 1), the drop where paid
+ * episodes start (`freeEpisodes`, per-episode pricing only) and where the points come from. All time: the counters
+ * keep no history per period.
+ */
+export function SeriesAnalytics({ id, freeEpisodes }: { id: string; freeEpisodes: number | null }) {
   const t = useT();
   const q = useApi<Data>(["studio", "analytics", id], `/drama/series/${id}/analytics`);
   const locale = useLocale();
-  const n = (v: number) => v.toLocaleString(locale);
-  const pct = (v: number | null) => (v === null ? "-" : `${Math.round(v * 100)}%`);
+  if (q.isPending) {
+    return (
+      <div className="stat-grid" aria-busy>
+        {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} height={78} />)}
+      </div>
+    );
+  }
+  if (q.error || !q.data) return <ErrorView error={q.error} onRetry={() => void q.refetch()} />;
+  const d = q.data;
+  const unlockPoints = d.revenue.episodes + d.revenue.wholeSeries;
+  const eps = d.episodes;
+  // The first paid episode and the one before it, both published, both with a retention figure
+  const paid = freeEpisodes === null ? undefined : eps.find((e) => e.idx === freeEpisodes + 1);
+  const before = freeEpisodes === null ? undefined : eps.find((e) => e.idx === freeEpisodes);
+  const drop = paid?.retention != null && before?.retention != null ? Math.round((before.retention - paid.retention) * 100) : 0;
+  const sources: Array<[string, number]> = [
+    [t("studio.analytics.fromEpisodes"), d.revenue.episodes],
+    [t("studio.analytics.fromSeries"), d.revenue.wholeSeries],
+    [t("studio.analytics.fromTips"), d.revenue.tips],
+  ];
   return (
-    <section>
-      <div className="page-section"><strong>{t("studio.analytics.heading")}</strong></div>
-      {q.isPending ? (
-        <div className="stat-grid" aria-busy>{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} height={56} />)}</div>
-      ) : q.error || !q.data ? (
-        <ErrorView error={q.error} onRetry={() => void q.refetch()} />
-      ) : (
+    <>
+      <div className="stat-grid">
+        <div className="stat">
+          <div className="stat__label">{t("studio.analytics.views")}</div>
+          <div className="stat__value">{compactNumber(d.views, locale)}</div>
+        </div>
+        <div className="stat">
+          <div className="stat__label">{t("studio.analytics.followers")}</div>
+          <div className="stat__value">{compactNumber(d.followers, locale)}</div>
+        </div>
+        <div className="stat">
+          <div className="stat__label">{t("studio.analytics.unlockRevenue")}</div>
+          <div className="stat__value"><Points value={unlockPoints} size={22} /></div>
+          <div className="stat__hint">{t("studio.analytics.payers", { n: d.payers.toLocaleString(locale) })}</div>
+        </div>
+        <div className="stat">
+          <div className="stat__label">{t("studio.analytics.unlocks")}</div>
+          <div className="stat__value">{d.unlocks.toLocaleString(locale)}</div>
+        </div>
+      </div>
+      {eps.length ? (
         <>
-          <div className="stat-grid">
-            <Cell label={t("studio.analytics.views")} value={n(q.data.views)} />
-            <Cell label={t("studio.analytics.followers")} value={n(q.data.followers)} />
-            <Cell label={t("studio.analytics.unlocks")} value={n(q.data.unlocks)} />
-            <Cell label={t("studio.analytics.revenue")} value={t("studio.analytics.points", { n: n(q.data.revenue.episodes + q.data.revenue.wholeSeries + q.data.revenue.tips) })} />
+          <div className="stats-label">{t("studio.analytics.retentionChart")}</div>
+          <div className="retention" role="img" aria-label={eps.map((e) => `${t("studio.analytics.ep", { n: e.idx })} ${e.retention === null ? "-" : `${Math.round(e.retention * 100)}%`}`).join(", ")}>
+            {eps.map((e, i) => (
+              <span key={e.idx} className={`retention__bar${i === eps.length - 1 ? " retention__bar--last" : ""}`} style={{ height: `${Math.max((e.retention ?? 0) * 100, 2)}%` }} />
+            ))}
           </div>
-          <p className="muted page-section" style={{ fontSize: 13, paddingTop: 0 }}>
-            {t("studio.analytics.revenueSplit", { episodes: n(q.data.revenue.episodes), series: n(q.data.revenue.wholeSeries), tips: n(q.data.revenue.tips) })}
-          </p>
-          {q.data.episodes.length ? (
-            <div className="page-section" style={{ overflowX: "auto" }}>
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>{t("studio.analytics.episode")}</th>
-                    <th>{t("studio.analytics.views")}</th>
-                    <th>{t("studio.analytics.retention")}</th>
-                    <th>{t("studio.analytics.likes")}</th>
-                    <th>{t("studio.analytics.comments")}</th>
-                    <th>{t("studio.analytics.unlocks")}</th>
-                    <th>{t("studio.analytics.pointsCol")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {q.data.episodes.map((e) => (
-                    <tr key={e.idx}>
-                      <td>{t("studio.analytics.ep", { n: e.idx })}</td>
-                      <td>{n(e.views)}</td>
-                      <td>{pct(e.retention)}</td>
-                      <td>{n(e.likes)}</td>
-                      <td>{n(e.comments)}</td>
-                      <td>{n(e.unlocks)}</td>
-                      <td>{n(e.points)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
+          <div className="retention__axis" aria-hidden>{eps.map((e) => <span key={e.idx}>{e.idx}</span>)}</div>
         </>
-      )}
-    </section>
-  );
-}
-
-function Cell({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="stat">
-      <div className="stat__label">{label}</div>
-      <div className="stat__value">{value}</div>
-    </div>
+      ) : null}
+      {paid && drop > 0 ? <p className="price-note">{t("studio.analytics.paidDrop", { n: paid.idx, points: drop, a: paid.idx, b: paid.idx + 1 })}</p> : null}
+      <div className="stats-label">{t("studio.analytics.sources")}</div>
+      {sources.map(([label, v]) => (
+        <div key={label} className="stats-source">
+          <span className="muted">{label}</span>
+          <Points value={v} />
+        </div>
+      ))}
+    </>
   );
 }

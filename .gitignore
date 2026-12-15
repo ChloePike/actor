@@ -4,6 +4,7 @@ dist
 **/.cloudflare/state
 **/.cloudflare/types
 **/.cloudflare/tmp
+**/.cloudflare/e2e
 *.local
 .env*
 !.env.example

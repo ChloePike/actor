@@ -1,4 +1,4 @@
-import { EpisodeComment, EpisodeTip, RecordWatch, SeriesSettings, StudioEpisodeAction, UpsertSeries, type DramaShelfSections, type EpisodeCommentTarget, type EpisodeCommentView, type EpisodePlayback, type Page, type SeriesAnalytics, type SeriesDetail, type StudioEpisodes, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
+import { EpisodeComment, EpisodeTip, RecordWatch, SeriesSettings, ShelfQuery, StudioEpisodeAction, UpsertSeries, type DramaShelfSections, type EpisodeCommentTarget, type EpisodeCommentView, type EpisodePlayback, type Page, type SeriesAnalytics, type SeriesDetail, type SeriesView, type StudioEpisodes, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as drama from "@app/domain/drama";
 import * as featured from "@app/domain/featured";
@@ -8,10 +8,19 @@ import { resolveLocale } from "@app/i18n";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
 import { viewerOf } from "../lib/guards.ts";
-import { body, limitOf } from "../lib/validate.ts";
+import { body, limitOf, query } from "../lib/validate.ts";
 
 export const dramaRoutes = router()
-  .get("/shelf", async (c) => c.json(await drama.shelf(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
+  .get("/shelf", async (c) => {
+    const q = query(c, ShelfQuery);
+    return c.json((await drama.shelf(c.get("ctx"), q.cursor, limitOf(c), q.genre)) satisfies Page<SeriesView>);
+  })
+  // Weekly chart; series staff took off the drama chart are left out
+  .get("/chart", async (c) => {
+    const ctx = c.get("ctx");
+    const [page, hidden] = await Promise.all([drama.weeklyChart(ctx, c.req.query("cursor"), limitOf(c)), featured.hiddenIds(ctx, "drama")]);
+    return c.json({ ...page, items: page.items.filter((s) => !hidden.has(s.id)) } satisfies Page<SeriesView>);
+  })
   // Theater rows above the full ranking; the featured row is the "drama" featured placement
   .get("/sections", async (c) => {
     const ctx = c.get("ctx");

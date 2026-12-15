@@ -1,33 +1,31 @@
 import type { SeriesDetail } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Icon, Points, Skeleton } from "@app/ui";
+import { AiTag, Avatar, Button, CreatorLine, Icon, Skeleton } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { UnlockSheet } from "../components/Episode.tsx";
 import { pricingLine } from "../components/Series.tsx";
 import { QueryView } from "../components/States.tsx";
-import { api, ApiError } from "../lib/api.ts";
+import { api } from "../lib/api.ts";
+import { useSession } from "../lib/session.tsx";
+import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-/** Board DramaSeries: cover and facts, play and follow, synopsis, the episode grid and the pricing line */
+/** Board DramaSeries: cover and facts, play and follow, synopsis, cast, the episode grid and the pricing line */
 export default function Series() {
   const t = useT();
+  const { signedIn } = useSession();
   const navigate = useNavigate();
   const { id = "" } = useParams();
   const qc = useQueryClient();
   const [reverse, setReverse] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const q = useApi<SeriesDetail>(["series", id], `/drama/series/${id}`);
   const follow = useMutation({
     mutationFn: (on: boolean) => api(`/drama/series/${id}/follow`, { method: on ? "PUT" : "DELETE" }),
     onSettled: () => qc.invalidateQueries({ queryKey: ["series", id] }),
-  });
-  const unlock = useMutation({
-    mutationFn: () => api(`/drama/series/${id}/unlock`, { method: "POST", body: { episode: 0 } }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["series", id] });
-      void qc.invalidateQueries({ queryKey: ["points"] });
-    },
   });
   return (
     <div className="series-page">
@@ -43,10 +41,11 @@ export default function Series() {
       >
         {(s) => {
           const released = s.episodeList.length;
-          const planned = Math.max(released, s.plannedEpisodes ?? 0);
-          const first = s.episodeList[0];
+          const latest = s.episodeList[released - 1]?.idx ?? 0;
+          const planned = Math.max(latest, s.plannedEpisodes ?? 0);
+          const start = s.resumeEpisode ?? s.episodeList[0]?.idx;
           const episodes = reverse ? [...s.episodeList].reverse() : s.episodeList;
-          const upcoming = Array.from({ length: planned - released }, (_, i) => released + i + 1);
+          const upcoming = Array.from({ length: planned - latest }, (_, i) => latest + i + 1);
           const seriesPrice = s.pricing.mode === "free" ? undefined : s.pricing.seriesPrice;
           const canUnlockAll = seriesPrice !== undefined && !s.tipperFree && !s.seriesUnlocked;
           return (
@@ -60,20 +59,47 @@ export default function Series() {
                     {s.status === "ongoing" || s.status === "completed" ? <span>{t(`drama.status.${s.status}`)}</span> : null}
                   </div>
                   <div className="series-head__meta">
-                    {t("drama.episodes", { n: released })}
-                    {s.plannedEpisodes ? ` · ${t("drama.planned", { n: s.plannedEpisodes })}` : ""}
+                    {s.plannedEpisodes ? t("drama.progress", { n: latest, total: s.plannedEpisodes }) : t("drama.upTo", { n: latest })}
                     {s.cadence ? <><br />{t(`drama.cadence.${s.cadence}`)}</> : null}
                   </div>
-                  <Link to={`/u/${s.lead.username}`} className="series-head__meta">{t("drama.starring", { name: s.lead.displayName })}</Link>
+                  <div className="series-head__stats">
+                    <b>{compactNumber(s.views)}</b> <span className="muted">{t("drama.stats.plays")}</span>
+                    <b>{compactNumber(s.followers)}</b> <span className="muted">{t("drama.stats.followers")}</span>
+                  </div>
                 </div>
               </div>
               <div className="series-actions">
-                {first ? <Button className="grow" onClick={() => navigate(`/s/${id}/e/${first.idx}`)}>{t("drama.watchEpisode", { n: first.idx })}</Button> : null}
-                <Button variant="secondary" className={first ? "series-actions__follow" : "grow"} disabled={follow.isPending} onClick={() => follow.mutate(!s.following)}>
-                  {t(s.following ? "drama.unfollow" : "drama.follow")}
-                </Button>
+                {start !== undefined ? (
+                  <Button className="grow" onClick={() => navigate(`/s/${id}/e/${start}`)}>
+                    {s.resumeEpisode ? t("drama.resume", { n: start }) : t("drama.watchEpisode", { n: start })}
+                  </Button>
+                ) : null}
+                {signedIn ? (
+                  <Button variant="secondary" className={start !== undefined ? "series-actions__follow" : "grow"} disabled={follow.isPending} onClick={() => follow.mutate(!s.following)}>
+                    {t(s.following ? "drama.unfollow" : "drama.follow")}
+                  </Button>
+                ) : null}
               </div>
               {s.synopsis ? <p className="series-synopsis" dir="auto">{s.synopsis}</p> : null}
+              {s.cast.length ? (
+                <>
+                  <div className="series-section"><h2>{t("drama.cast")}</h2></div>
+                  <div className="series-cast">
+                    {s.cast.map(({ account, role }) => (
+                      <Link key={account.id} to={`/u/${account.username}`} className="series-cast__item">
+                        <Avatar src={account.avatar} size={52} alt="" />
+                        <span className="series-cast__name"><span className="ellipsis" dir="auto">{account.displayName}</span>{account.kind === "character" ? <AiTag /> : null}</span>
+                        <span className="series-cast__role">{t(`drama.role.${role}`)}</span>
+                      </Link>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+              {s.owner.username ? (
+                <div className="series-creator">
+                  <Icon name="character" size={16} /> <CreatorLine handle={s.owner.username} href={`/u/${s.owner.username}`} template={t("drama.createdBy")} />
+                </div>
+              ) : null}
               {released ? (
                 <>
                   <div className="series-section">
@@ -82,7 +108,13 @@ export default function Series() {
                   </div>
                   <div className="ep-grid">
                     {episodes.map((e) => (
-                      <Link key={e.id} to={`/s/${id}/e/${e.idx}`} className={`ep${e.locked ? " ep--locked" : ""}`} aria-label={e.locked ? t("drama.episodeLocked", { n: e.idx }) : t("drama.episode", { n: e.idx })}>
+                      <Link
+                        key={e.id}
+                        to={`/s/${id}/e/${e.idx}`}
+                        className={`ep${e.locked ? " ep--locked" : ""}`}
+                        aria-current={s.resumeEpisode === e.idx ? "true" : undefined}
+                        aria-label={e.locked ? t("drama.episodeLocked", { n: e.idx }) : t("drama.episode", { n: e.idx })}
+                      >
                         {e.idx}
                         {e.locked ? <i><Icon name="lock" size={12} /></i> : null}
                       </Link>
@@ -97,13 +129,11 @@ export default function Series() {
                   {s.pricing.mode !== "free" && s.pricing.freeForTippers ? <div>{t("drama.pricing.tippers")}</div> : null}
                   {s.tipperFree ? <div>{t("drama.pricing.tipperFree")}</div> : null}
                 </div>
-                {canUnlockAll && seriesPrice !== undefined ? (
-                  <Button size="sm" variant="secondary" disabled={unlock.isPending} onClick={() => unlock.mutate()}>
-                    {t("drama.unlockSeries")} · <Points value={seriesPrice} size={13} />
-                  </Button>
+                {canUnlockAll && signedIn ? (
+                  <Button size="sm" variant="secondary" onClick={() => setUnlocking(true)}>{t("drama.unlockSeries")}</Button>
                 ) : null}
               </div>
-              {unlock.error instanceof ApiError ? <div role="alert" className="page-section muted">{t(unlock.error.messageKey)}</div> : null}
+              {unlocking ? <UnlockSheet series={s} episode={null} initial="series" onClose={() => setUnlocking(false)} onUnlocked={() => void q.refetch()} /> : null}
             </>
           );
         }}

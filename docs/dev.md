@@ -76,8 +76,9 @@ realtime, `PLAYBACK_SECRET` between api and web. The examples already do.
   `.dev.vars` does the same for the composer's writing help (`POST /ai/copy`); generated pictures come out as a
   1x1 pixel (`ScriptedMedia`).
 - Transcoding: the ffmpeg container needs Docker and a long image build, so it is left out in dev. Run
-  `DEV_CONTAINERS=1 pnpm dev:jobs` with Docker running to include it (not exercised yet). `cf build` of jobs always
-  needs Docker.
+  `DEV_CONTAINERS=1 pnpm dev:jobs` with Docker running to include it (not exercised yet). `cf build` of jobs needs
+  Docker too, unless `NO_CONTAINERS=1` leaves the transcoder out (CI does this to check that the Worker builds; never
+  for a deploy).
 - Direct uploads (posts, Stories, studio sources) are presigned S3 URLs against real R2; they need
   `R2_ACCOUNT_ID`/`R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY` of a dev bucket. Public media URLs point at
   `MEDIA_ORIGIN`, which nothing serves locally.
@@ -123,6 +124,36 @@ How it behaves:
   account has none. The AI picture test generates one picture. Both are real provider calls when jobs runs with a
   model key instead of `MODEL_PROVIDER=scripted`; leave the test out with `--grep-invert "picture tool"`.
 - Skipped: watching and unlocking a single drama episode (episodes need real R2 and the transcoder).
+
+### A stack just for the suite
+
+`scripts/e2e-stack.sh` does the whole setup in the background: copies the missing `.dev.vars` from the examples
+(scripted model answers, sandbox payments), applies the migrations, starts the five servers in the order above with
+their output in `$E2E_LOGS` (default `.cloudflare/e2e`, the jobs log is `jobs.log` there), waits for each port, signs
+up `E2E_ADMIN_EMAIL` (`e2e/admin-account.ts`) and makes it admin. `scripts/e2e-stack.sh stop` stops the servers.
+
+```bash
+scripts/e2e-stack.sh
+E2E_JOBS_LOG=.cloudflare/e2e/jobs.log pnpm e2e --trace off
+```
+
+To run it next to a stack that is already up, shift the ports and give it its own dev registry (otherwise the two
+sets of Workers find each other by name). Its local state is the checkout's own `.cloudflare/state`, so use another
+worktree. `DEV_PORT_OFFSET` also rewrites `PUBLIC_ORIGIN`/`ADMIN_ORIGIN` in that checkout's `apps/api/.dev.vars`.
+
+```bash
+DEV_PORT_OFFSET=1000 CLOUDFLARE_DEV_REGISTRY_PATH=/tmp/e2e-registry scripts/e2e-stack.sh
+E2E_BASE_URL=http://localhost:6173 E2E_ADMIN_URL=http://localhost:6174 E2E_JOBS_LOG=.cloudflare/e2e/jobs.log pnpm e2e --trace off
+```
+
+## CI
+
+`.github/workflows/ci.yml` runs on pull requests and pushes to `main`. Job `check`: `pnpm install --frozen-lockfile`,
+`pnpm gen`, `pnpm check` and `NO_CONTAINERS=1 pnpm build`. Job `e2e`: `scripts/e2e-stack.sh` on a fresh state, then
+the whole suite, AI picture test included (the scripted provider makes it free), each test retried once (`CI`
+is set; the local processes sharing one SQLite state hit `SQLITE_BUSY` now and then); on failure the server logs and
+Playwright results are uploaded as the `e2e-logs` artifact. Node comes from `engines` in `package.json`, pnpm from
+`packageManager`.
 
 ## Resetting
 

@@ -1,13 +1,12 @@
 import { DRAMA_GENRES, type DramaCadence, type DramaGenre, type DramaPriceBounds, type DramaPricing, type StudioCharacter, type StudioEpisode, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, Icon, MenuRow, Sheet, Switch, Tag, TextField } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, Icon, MenuRow, Points, Sheet, Switch, Tag, TextField } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
 import { compactNumber, localInputValue, plannedTime } from "../lib/format.ts";
-import { pricingLine } from "./Series.tsx";
-import { ChoiceRow, ImagePicker, SaveError } from "./Studio.tsx";
+import { ImagePicker, SaveError } from "./Studio.tsx";
 
 const CADENCES: DramaCadence[] = ["daily", "twice_weekly", "weekly", "irregular"];
 const MODES: Array<DramaPricing["mode"]> = ["free", "per_episode", "series_only"];
@@ -24,27 +23,36 @@ function progressLine(t: ReturnType<typeof useT>, s: { episodes: number; planned
 export function StudioSeriesRow({ item }: { item: StudioSeries }) {
   const t = useT();
   const unpublished = item.delivered - item.episodes;
+  const [before, after = ""] = t("studio.drama.monthEarnings").split("{points}");
+  const progress =
+    item.status === "draft" && !item.episodes
+      ? t("studio.drama.draftDelivered", { n: item.delivered })
+      : item.status === "completed"
+        ? `${t("drama.episodes", { n: item.episodes })} · ${t("drama.status.completed")}`
+        : progressLine(t, item, item.nextEpisodeAt);
   const body = (
     <>
-      <div className="series-card__cover" style={{ width: 66, flex: "none", backgroundImage: item.cover ? `url("${item.cover}")` : undefined }} />
-      <span className="grow" style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-        <span className="row" style={{ gap: 6, minWidth: 0 }}>
-          <b className="ellipsis">{item.title}</b>
+      <span className="series-card__cover studio-series__cover" role="img" aria-label={item.title} style={{ backgroundImage: item.cover ? `url("${item.cover}")` : undefined }} />
+      <span className="studio-series__body">
+        <span className="studio-series__head">
+          <b className="ellipsis" dir="auto">{item.title}</b>
           <span className="status-tag">{t(`drama.status.${item.status}`)}</span>
         </span>
-        <span className="muted ellipsis" style={{ fontSize: 13 }}>{t("studio.drama.lead", { name: item.lead.displayName })}</span>
-        <span className="muted ellipsis" style={{ fontSize: 13 }}>
-          {item.status === "draft" && !item.episodes ? t("studio.drama.draftDelivered", { n: item.delivered }) : progressLine(t, item, item.nextEpisodeAt)}
+        <span className="studio-series__line">
+          {[t("studio.drama.lead", { name: item.lead.displayName }), item.supporting ? t("studio.drama.supportingCount", { n: item.supporting }) : null].filter(Boolean).join(" · ")}
+        </span>
+        <span className="studio-series__line">
+          {progress}
           {item.status !== "draft" && unpublished > 0 ? ` · ${t("studio.drama.unpublishedCount", { n: unpublished })}` : null}
         </span>
-        <span className="muted ellipsis" style={{ fontSize: 13 }}>
-          {[pricingLine(t, item.pricing), item.cadence ? t(`drama.cadence.${item.cadence}`) : null].filter(Boolean).join(" · ")}
+        <span className="studio-series__earned">
+          {item.status === "draft" && !item.monthEarnings ? "\u2014" : <>{before}<Points value={item.monthEarnings} />{after}</>}
         </span>
       </span>
-      {item.status === "removed" ? null : <Icon name="back" size={18} className="flip" />}
+      {item.status === "removed" ? null : <span className="studio-series__chevron"><Icon name="back" size={18} className="flip" /></span>}
     </>
   );
-  return item.status === "removed" ? <div className="list-row">{body}</div> : <Link to={`/studio/drama/${item.id}`} className="list-row">{body}</Link>;
+  return item.status === "removed" ? <div className="studio-series">{body}</div> : <Link to={`/studio/drama/${item.id}`} className="studio-series">{body}</Link>;
 }
 
 const count = (v: string, min: number) => (/^\d{1,6}$/.test(v) && Number(v) >= min ? Number(v) : null);
@@ -105,23 +113,31 @@ export function SeriesForm({ initial, characters, onSaved }: { initial?: StudioS
   const draftLocked = !!initial && initial.status !== "draft" && initial.episodes > 0;
 
   return (
-    <form className="page-section stack" onSubmit={(e) => { e.preventDefault(); save.mutate(status); }}>
-      <div className="row" style={{ alignItems: "flex-end" }}>
-        <div className="series-card__cover" style={{ width: 96, flex: "none", backgroundImage: cover.url ? `url("${cover.url}")` : undefined }} />
-        <ImagePicker label={t(cover.url ? "studio.drama.form.changeCover" : "studio.drama.form.addCover")} onPicked={(key, url) => setCover({ key, url })} />
+    <form className="series-form" onSubmit={(e) => { e.preventDefault(); save.mutate(status); }}>
+      <div className="series-form__top">
+        <div className="series-card__cover series-form__cover" style={{ backgroundImage: cover.url ? `url("${cover.url}")` : undefined }}>
+          <ImagePicker overlay label={t(cover.url ? "studio.drama.form.changeCover" : "studio.drama.form.addCover")} onPicked={(key, url) => setCover({ key, url })} />
+        </div>
+        <div className="grow" style={{ minWidth: 0 }}>
+          <TextField label={t("studio.drama.form.title")} hint={`${title.length} / 60`} value={title} onChange={(v) => setTitle(v.slice(0, 60))} />
+        </div>
       </div>
-      <TextField label={t("studio.drama.form.title")} hint={`${title.length} / 60`} value={title} onChange={(v) => setTitle(v.slice(0, 60))} />
       <TextField label={t("studio.drama.form.synopsis")} hint={`${synopsis.length} / 500`} value={synopsis} onChange={(v) => setSynopsis(v.slice(0, 500))} multiline />
 
-      <strong>{t("studio.drama.form.lead")}</strong>
+      <div className="series-form__label">{t("studio.drama.form.lead")}</div>
       {initial ? (
         <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t("studio.drama.form.leadFixed", { name: initial.lead.displayName })}</p>
       ) : (
-        <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-          {characters.map((c) => <CharacterChip key={c.account.id} c={c} selected={lead === c.account.id} onClick={() => setLead(c.account.id)} />)}
+        <div className="lead-pick" role="radiogroup" aria-label={t("studio.drama.form.lead")}>
+          {characters.map((c) => (
+            <button key={c.account.id} type="button" role="radio" aria-checked={lead === c.account.id} className="lead-pick__item" onClick={() => setLead(c.account.id)}>
+              <span className="lead-pick__avatar"><Avatar src={c.account.avatar} size={52} alt="" /></span>
+              <span className="ellipsis">{c.account.displayName}</span>
+            </button>
+          ))}
         </div>
       )}
-      <strong>{t("studio.drama.form.supporting")}</strong>
+      <div className="series-form__label">{t("studio.drama.form.supporting")}</div>
       <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
         {characters.filter((c) => c.account.id !== lead).map((c) => {
           const on = supporting.includes(c.account.id);
@@ -130,12 +146,12 @@ export function SeriesForm({ initial, characters, onSaved }: { initial?: StudioS
       </div>
       <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t("studio.drama.form.castHint")}</p>
 
-      <strong>{t("studio.drama.form.genre")}</strong>
+      <div className="series-form__label">{t("studio.drama.form.genre")}</div>
       <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
         {DRAMA_GENRES.map((g) => <Chip key={g} selected={genre === g} onClick={() => setGenre(genre === g ? null : g)}>{t(`drama.genre.${g}`)}</Chip>)}
       </div>
 
-      <strong>{t("studio.drama.form.planned")}</strong>
+      <div className="series-form__label">{t("studio.drama.form.planned")}</div>
       <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
         {PLANNED.map((n) => (
           <Chip key={n} selected={!custom && plannedEpisodes === n} onClick={() => { setCustom(false); setPlanned(plannedEpisodes === n && !custom ? "" : String(n)); }}>
@@ -146,7 +162,7 @@ export function SeriesForm({ initial, characters, onSaved }: { initial?: StudioS
       </div>
       {custom ? <TextField label={t("studio.drama.form.plannedCustom")} inputMode="numeric" value={planned} onChange={setPlanned} /> : null}
 
-      <strong>{t("studio.drama.cadence")}</strong>
+      <div className="series-form__label">{t("studio.drama.cadence")}</div>
       <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
         {CADENCES.map((c) => <Chip key={c} selected={cadence === c} onClick={() => setCadence(cadence === c ? null : c)}>{t(`drama.cadence.${c}`)}</Chip>)}
       </div>
@@ -161,7 +177,7 @@ export function SeriesForm({ initial, characters, onSaved }: { initial?: StudioS
 
       {initial ? (
         <>
-          <strong>{t("studio.drama.form.status")}</strong>
+          <div className="series-form__label">{t("studio.drama.form.status")}</div>
           <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
             {(["draft", "ongoing", "completed"] as const).map((st) => (
               <Chip key={st} selected={status === st} disabled={st === "draft" && draftLocked} onClick={() => setStatus(st)}>
@@ -187,114 +203,118 @@ export function SeriesForm({ initial, characters, onSaved }: { initial?: StudioS
   );
 }
 
-/** "5 - 200 points" */
-const range = (t: ReturnType<typeof useT>, b: { min: number; max: number }) => t("studio.drama.range", { min: b.min, max: b.max });
+const clamp = (v: number, b: { min: number; max: number }) => Math.min(Math.max(v, b.min), b.max);
+
+/** Board DramaPricing slider: label and value above, the track, the bounds below */
+function RangeField({ label, value, display, min, max, onChange }: { label: string; value: number; display: React.ReactNode; min: number; max: number; onChange: (v: number) => void }) {
+  const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
+  return (
+    <div className="price-range">
+      <div className="price-range__head">
+        <span className="price-range__label">{label}</span>
+        <span className="price-range__value">{display}</span>
+      </div>
+      <input
+        type="range"
+        className="price-range__input"
+        aria-label={label}
+        min={min}
+        max={max}
+        value={value}
+        style={{ "--fill": `${fill}%` } as React.CSSProperties}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      <div className="price-range__bounds"><span>{min.toLocaleString()}</span><span>{max.toLocaleString()}</span></div>
+    </div>
+  );
+}
+
+/** Board DramaPricing toggle card: round icon, label and hint, switch */
+function ToggleCard({ icon, label, hint, checked, onChange }: { icon: "wallet" | "member"; label: string; hint: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="price-card price-toggle">
+      <span className="price-toggle__icon"><Icon name={icon} size={18} /></span>
+      <span className="price-toggle__text">
+        <span className="price-toggle__label">{label}</span>
+        <span className="price-toggle__hint">{hint}</span>
+      </span>
+      <Switch label={label} checked={checked} onChange={onChange} />
+    </div>
+  );
+}
+
+export const SERIES_SETTINGS_FORM = "series-settings";
 
 /**
- * Pricing and cadence of one series (boards DramaPricing, DramaPricingFree, DramaPricingLocked). Prices outside the
- * admin bounds are shown as errors here and refused by the server.
+ * Pricing and cadence of one series (boards DramaPricing, DramaPricingFree, DramaPricingLocked). Prices move on
+ * sliders inside the admin bounds, which the server enforces too. The screen header's save button submits the form
+ * (SERIES_SETTINGS_FORM).
  */
 export function SeriesSettingsForm({ series, creator, bounds, onSaved }: { series: StudioSeriesDetail; creator: boolean; bounds: DramaPriceBounds; onSaved: () => void }) {
   const t = useT();
   const p = series.pricing;
+  const maxFree = bounds.maxFreeEpisodes ?? Math.max(series.plannedEpisodes ?? 0, series.episodes, 1);
   const [mode, setMode] = useState(p.mode);
-  const [freeEpisodes, setFreeEpisodes] = useState(String(p.mode === "per_episode" ? p.freeEpisodes : 0));
-  const [perEpisode, setPerEpisode] = useState(p.mode === "per_episode" ? String(p.pricePerEpisode) : "");
-  const [seriesPrice, setSeriesPrice] = useState(p.mode !== "free" && p.seriesPrice ? String(p.seriesPrice) : "");
+  const [free, setFree] = useState(Math.min(p.mode === "per_episode" ? p.freeEpisodes : 0, maxFree));
+  const [each, setEach] = useState(clamp(p.mode === "per_episode" ? p.pricePerEpisode : bounds.episodePrice.min, bounds.episodePrice));
+  const [whole, setWhole] = useState(clamp(p.mode !== "free" && p.seriesPrice ? p.seriesPrice : bounds.seriesPrice.min, bounds.seriesPrice));
   const [wholeToo, setWholeToo] = useState(p.mode === "per_episode" && p.seriesPrice !== undefined);
   const [tippers, setTippers] = useState(p.mode !== "free" && !!p.freeForTippers);
   const [cadence, setCadence] = useState(series.cadence);
 
-  const inRange = (v: number | null, b: { min: number; max: number }) => v !== null && v >= b.min && v <= b.max;
-  const free = count(freeEpisodes, 0);
-  const each = count(perEpisode, 1);
-  const whole = count(seriesPrice, 1);
-  const freeOk = free !== null && (bounds.maxFreeEpisodes === null || free <= bounds.maxFreeEpisodes);
-  const eachOk = inRange(each, bounds.episodePrice);
-  const wholeOk = inRange(whole, bounds.seriesPrice);
-  const pricing: DramaPricing | null =
+  const pricing: DramaPricing =
     mode === "free"
       ? { mode }
       : mode === "per_episode"
-        ? freeOk && eachOk && (!wholeToo || wholeOk) ? { mode, freeEpisodes: free!, pricePerEpisode: each!, ...(wholeToo ? { seriesPrice: whole! } : {}), freeForTippers: tippers } : null
-        : wholeOk ? { mode, seriesPrice: whole!, freeForTippers: tippers } : null;
+        ? { mode, freeEpisodes: free, pricePerEpisode: each, ...(wholeToo ? { seriesPrice: whole } : {}), freeForTippers: tippers }
+        : { mode, seriesPrice: whole, freeForTippers: tippers };
   const save = useMutation({
     mutationFn: () => api(`/drama/series/${series.id}/settings`, { method: "PATCH", body: { pricing, cadence } }),
     onSuccess: onSaved,
   });
-  const fieldError = (ok: boolean, value: string, msg: string) => (value && !ok ? msg : undefined);
-  const seriesField = (
-    <TextField
-      label={t("studio.drama.seriesPrice")}
-      hint={range(t, bounds.seriesPrice)}
-      error={fieldError(wholeOk, seriesPrice, t("studio.drama.outOfRange"))}
-      inputMode="numeric"
-      value={seriesPrice}
-      onChange={setSeriesPrice}
-    />
-  );
+  const wholeField = <RangeField label={t("studio.drama.seriesPrice")} value={whole} display={<Points value={whole} size={20} />} min={bounds.seriesPrice.min} max={bounds.seriesPrice.max} onChange={setWhole} />;
 
   return (
-    <form className="stack" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
-      <div className="page-section"><strong>{t("studio.drama.pricing")}</strong></div>
-      {MODES.map((m) => (
-        <ChoiceRow key={m} label={t(`studio.drama.mode.${m}`)} hint={t(`studio.drama.mode.${m}.hint`)} selected={mode === m} disabled={m !== "free" && !creator} onSelect={() => setMode(m)} />
-      ))}
-      <div className="page-section stack">
-        {!creator && mode === "free" ? (
-          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            {t("studio.drama.lockedNote")} <Link to="/creator">{t("studio.drama.learnCreator")}</Link>
-          </p>
-        ) : null}
-        {mode === "free" ? <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t("studio.drama.freeNote")}</p> : null}
-        {mode === "per_episode" ? (
-          <>
-            <TextField
-              label={t("studio.drama.freeEpisodes")}
-              hint={bounds.maxFreeEpisodes === null ? undefined : t("studio.drama.maxFree", { n: bounds.maxFreeEpisodes })}
-              error={fieldError(freeOk, freeEpisodes, t("studio.drama.outOfRange"))}
-              inputMode="numeric"
-              value={freeEpisodes}
-              onChange={setFreeEpisodes}
-            />
-            <TextField
-              label={t("studio.drama.pricePerEpisode")}
-              hint={range(t, bounds.episodePrice)}
-              error={fieldError(eachOk, perEpisode, t("studio.drama.outOfRange"))}
-              inputMode="numeric"
-              value={perEpisode}
-              onChange={setPerEpisode}
-            />
-            <div className="row">
-              <span className="grow" style={{ display: "flex", flexDirection: "column" }}>
-                {t("studio.drama.wholeToo")}
-                <span className="muted" style={{ fontSize: 13 }}>{t("studio.drama.wholeTooHint")}</span>
-              </span>
-              <Switch label={t("studio.drama.wholeToo")} checked={wholeToo} onChange={setWholeToo} />
-            </div>
-            {wholeToo ? seriesField : null}
-          </>
-        ) : null}
-        {mode === "series_only" ? seriesField : null}
-        {mode === "free" ? null : (
-          <>
-            <div className="row">
-              <span className="grow" style={{ display: "flex", flexDirection: "column" }}>
-                {t("studio.drama.tippers")}
-                <span className="muted" style={{ fontSize: 13 }}>{t("studio.drama.tippersHint")}</span>
-              </span>
-              <Switch label={t("studio.drama.tippers")} checked={tippers} onChange={setTippers} />
-            </div>
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t("studio.drama.priceNote")}</p>
-          </>
-        )}
-        <strong>{t("studio.drama.cadence")}</strong>
-        <div className="row" style={{ flexWrap: "wrap", gap: 8 }}>
-          {CADENCES.map((c) => <Chip key={c} selected={cadence === c} onClick={() => setCadence(cadence === c ? null : c)}>{t(`drama.cadence.${c}`)}</Chip>)}
-        </div>
-        <SaveError error={save.error} />
-        <Button type="submit" disabled={!pricing || save.isPending}>{t("common.save")}</Button>
+    <form id={SERIES_SETTINGS_FORM} className="price-form" onSubmit={(e) => { e.preventDefault(); if (!save.isPending) save.mutate(); }}>
+      <div className="price-form__label">{t("studio.drama.pricing")}</div>
+      <div className="price-card" role="radiogroup" aria-label={t("studio.drama.pricing")}>
+        {MODES.map((m) => (
+          <label key={m} className={`price-mode${m !== "free" && !creator ? " price-mode--off" : ""}`}>
+            <input type="radio" name="mode" className="price-mode__input" checked={mode === m} disabled={m !== "free" && !creator} onChange={() => setMode(m)} />
+            <span className="price-mode__text">
+              <span>{t(`studio.drama.mode.${m}`)}</span>
+              <span className="price-mode__hint">{t(`studio.drama.mode.${m}.hint`)}</span>
+            </span>
+            <span className="price-mode__radio" aria-hidden />
+          </label>
+        ))}
       </div>
+      {!creator && mode === "free" ? (
+        <p className="price-note">
+          {t("studio.drama.lockedNote")} <Link to="/creator">{t("studio.drama.learnCreator")}</Link>
+        </p>
+      ) : null}
+      {mode === "free" ? <p className="price-note">{t("studio.drama.freeNote")}</p> : null}
+      {mode === "per_episode" ? (
+        <>
+          <RangeField label={t("studio.drama.freeEpisodes")} value={free} display={t("studio.drama.freeValue", { n: free })} min={0} max={maxFree} onChange={setFree} />
+          <RangeField label={t("studio.drama.pricePerEpisode")} value={each} display={<Points value={each} size={20} />} min={bounds.episodePrice.min} max={bounds.episodePrice.max} onChange={setEach} />
+          <ToggleCard icon="wallet" label={t("studio.drama.wholeToo")} hint={t("studio.drama.wholeTooHint")} checked={wholeToo} onChange={setWholeToo} />
+          {wholeToo ? wholeField : null}
+        </>
+      ) : null}
+      {mode === "series_only" ? wholeField : null}
+      {mode === "free" ? null : (
+        <>
+          <ToggleCard icon="member" label={t("studio.drama.tippers")} hint={t("studio.drama.tippersHint")} checked={tippers} onChange={setTippers} />
+          <p className="price-note">{t("studio.drama.priceNote")}</p>
+        </>
+      )}
+      <div className="price-form__label">{t("studio.drama.cadence")}</div>
+      <div className="row" style={{ flexWrap: "wrap", gap: 8, padding: "0 16px" }}>
+        {CADENCES.map((c) => <Chip key={c} selected={cadence === c} onClick={() => setCadence(cadence === c ? null : c)}>{t(`drama.cadence.${c}`)}</Chip>)}
+      </div>
+      <div style={{ padding: "0 16px" }}><SaveError error={save.error} /></div>
     </form>
   );
 }
@@ -330,16 +350,15 @@ function episodeState(t: ReturnType<typeof useT>, e: StudioEpisode): string {
 export function StudioEpisodeRow({ e, onOpen }: { e: StudioEpisode; onOpen?: () => void }) {
   const t = useT();
   return (
-    <MenuRow
-      onClick={e.status === "removed" ? undefined : onOpen}
-      description={episodeState(t, e)}
-      trailing={<Tag strong={e.status === "failed"}>{e.paid ? t("drama.paid") : t("drama.free")}</Tag>}
-    >
-      <span className="row" style={{ gap: 10 }}>
-        <span className="muted" style={{ minWidth: 28, textAlign: "end" }}>{e.idx}</span>
-        <span className="ellipsis">{e.title || t("drama.episode", { n: e.idx })}</span>
+    <button type="button" className="studio-ep" disabled={e.status === "removed"} onClick={onOpen}>
+      <span className="studio-ep__idx">{e.idx}</span>
+      <span className="studio-ep__poster" style={e.poster ? { backgroundImage: `url("${e.poster}")` } : undefined} />
+      <span className="studio-ep__body">
+        <strong className="ellipsis">{e.title || t("drama.episode", { n: e.idx })}</strong>
+        <span className="studio-ep__state ellipsis">{episodeState(t, e)}</span>
       </span>
-    </MenuRow>
+      <Tag strong={e.status === "failed"}>{e.paid ? t("drama.paid") : t("drama.free")}</Tag>
+    </button>
   );
 }
 

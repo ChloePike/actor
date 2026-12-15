@@ -110,3 +110,20 @@ export async function unlockCounts(ctx: Ctx, seriesId: string): Promise<Map<numb
   );
   return new Map(rows.map((r) => [r.episode_idx, r.n]));
 }
+
+/**
+ * Net points the payee earned per series since `since`: unlock earnings minus clawbacks of refunded ones (both are
+ * ledger rows in the earnings bucket with the series as ref).
+ */
+export async function seriesEarnings(ctx: Ctx, payeeId: string, seriesIds: string[], since: number): Promise<Map<string, number>> {
+  if (!seriesIds.length) return new Map();
+  const rows = await many<{ ref_id: string; points: number }>(
+    ctx.db.get("commerce"),
+    `SELECT ref_id, SUM(delta) AS points FROM points_ledger INDEXED BY points_ledger_ref
+      WHERE ref_type = 'series' AND ref_id IN (SELECT value FROM json_each(?)) AND created_at >= ? AND account_id = ? AND bucket = 'earnings' GROUP BY ref_id`,
+    JSON.stringify(seriesIds),
+    since,
+    payeeId,
+  );
+  return new Map(rows.map((r) => [r.ref_id, r.points]));
+}
