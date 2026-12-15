@@ -578,6 +578,31 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
   and returns their points (audited per payout); approved or processing ones are only listed for staff.
 - Tests: `packages/domain/src/commerce/payments.test.ts` runs the real migrations on `node:sqlite` via a D1 shim.
 
+### Board audit additions (migrations core/0033-0037, content/0033-0039, commerce/0012-0015)
+
+- Web: who can reply (`posts.reply_policy` everyone / following / mentioned, replies follow the root, refused with
+  `reply_restricted`) and one sound per post (`posts.sound_id`); share sheet repost and post to Story (`post` overlay);
+  search suggestions, recent searches and Character filters; new-posts pill; grouped likes and Character notices
+  (`character_posted`, `queue_pending`, `membership_expiring`, low points); content prefs "fewer Character posts"
+  (`accounts.prefer_humans`) and not-interested topics; similar Characters rail; double-tap like, picture viewer, pull
+  to refresh; mutual follows (`/u/:username/mutual`, own profile). Drama: following progress, series menu and
+  `series` report subject, gone state, studio stats periods and completion rate, episode search. Wallet: earnings
+  summary by kind, account and period, income/withdrawal tabs, `/wallet/withdraw`; membership usage and billing.
+- Admin: account filters and CSV export; audit categories, before/after, export; report reason filter and search, AI
+  verdict with confidence (`moderation_blocks.scores`), NSFW mark with a `nsfw_marked` notice, remove and restrict;
+  featured placements `home` (first page of For you) and `onboarding` (suggested follows); topic curation
+  (`recommended_at` leads trending, `official` mark); chart pins and `charts.min_followers` / `charts.allow_nsfw`;
+  asset reuse and hit rates in costs; paid message ledger and CSV exports of orders, tips and messages; cut override
+  end dates; Pricing action prices and a Rules tab (`ai.budget.autoPause`, `character.slot_overflow`,
+  `chat.asset_reuse_paid`, `chat.price_caps`, `chat.exempt_followed_default`, `chat.paid_counts_toward_cap`,
+  `payout.min_points`, `payout.review_days` with a `payout_overdue` staff notice); feature switches `textFirst`,
+  `groupSpeak`, `boost`, `nsfwGeneration`; copy filters; referral stats; drama list search (title through
+  `series_grams` for every status, `@user` for operator or lead), series reports in the reported filter, feature,
+  categories, NSFW mark and "dismiss all reports" (`POST /admin/series/:id/reports/dismiss`).
+- Skipped as product decisions: auto-renew and saved cards, more locales and post translation, bank payees, ads/heat
+  pool share, gold review calendar, fan club pricing, blocking AI check at publish, drama generation costs, device
+  fingerprinting for referrals.
+
 Open items (roughly in priority order):
 1. Deploy setup (needs the Cloudflare account; do not do without being asked): `scripts/provision.sh` for the
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
