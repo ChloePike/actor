@@ -180,7 +180,7 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 Open items (roughly in priority order):
 1. Deploy setup (needs the Cloudflare account; do not do without being asked): `scripts/provision.sh` for the
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
-   admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, optional `LLM_API_KEY`;
+   admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, the `LLM_API_KEY` secret (Hyperouter key; every text, review and moderation call needs it);
    after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
    (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
    for pairs with no Character reply since core/0014, so their nights can read the chat),
