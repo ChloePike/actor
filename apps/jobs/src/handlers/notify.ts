@@ -1,8 +1,12 @@
 import { newId, type Job } from "@app/core";
+import { notificationAllowed } from "@app/domain/accounts";
 
+/** Blocked actors and categories the recipient switched off are dropped here, before waking the UserHub. */
 export async function notify(env: Env, job: Extract<Job, { type: "notify" }>): Promise<void> {
-  const blocked = await env.DB_CORE.prepare("SELECT 1 FROM blocks WHERE account_id = ? AND target_id = ?").bind(job.accountId, job.actorId).first();
-  if (blocked) return;
+  const r = await env.DB_CORE.prepare("SELECT notify_off, EXISTS (SELECT 1 FROM blocks WHERE account_id = ?1 AND target_id = ?2) AS blocked FROM accounts WHERE id = ?1")
+    .bind(job.accountId, job.actorId)
+    .first<{ notify_off: number; blocked: number }>();
+  if (!r || r.blocked || !notificationAllowed(r.notify_off, job.kind)) return;
   const now = Date.now();
   await env.USER_HUB.getByName(job.accountId).notify({ id: newId(now), kind: job.kind, actorId: job.actorId, subjectId: job.subjectId, createdAt: now });
 }

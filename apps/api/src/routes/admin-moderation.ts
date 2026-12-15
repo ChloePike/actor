@@ -1,17 +1,42 @@
-import { ContentAction, ModeratedKind, PageQuery, ResolveReport } from "@app/contracts";
+import { ContentAction, ModeratedKind, PageQuery, ResolveReport, parseMessageReportId, type ReportView } from "@app/contracts";
+import { MediaKind } from "@app/contracts/realtime";
 import { AppError } from "@app/core";
+import * as accounts from "@app/domain/accounts";
 import * as moderation from "@app/domain/moderation";
+import type { Context } from "hono";
 import * as v from "valibot";
-import { router } from "../lib/app.ts";
+import { router, type AppEnv } from "../lib/app.ts";
 import { audit } from "../lib/audit.ts";
 import { adminOf } from "../lib/guards.ts";
 import { body, query } from "../lib/validate.ts";
+
+/**
+ * Reported chat messages are stored only in their Conversation Durable Object, so the domain queue leaves their
+ * target empty and it is filled here with one RPC per reported message on the page.
+ */
+async function withMessages(c: Context<AppEnv>, items: ReportView[]): Promise<ReportView[]> {
+  const ctx = c.get("ctx");
+  const loaded = await Promise.all(
+    items.map(async (r) => {
+      const ref = r.subject === "message" && !r.target ? parseMessageReportId(r.subjectId) : null;
+      return ref ? c.env.CONVERSATION.getByName(ref.conversationId).reportedMessage(ref.messageId, r.reporterId) : null;
+    }),
+  );
+  const names = await accounts.usernames(ctx, loaded.flatMap((m) => (m ? [m.senderId] : [])));
+  return items.map((r, i) => {
+    const m = loaded[i];
+    if (!m) return r;
+    const image = m.media.find((x) => x.kind === MediaKind.IMAGE);
+    return { ...r, target: { kind: "message", id: r.subjectId, author: { id: m.senderId, username: names.get(m.senderId) ?? null }, text: m.text, mediaUrl: image ? ctx.media.publicUrl(image.key) : null, removed: false } };
+  });
+}
 
 export const adminModerationRoutes = router()
   .get("/reports", async (c) => {
     adminOf(c, "moderator");
     const { cursor, limit } = query(c, PageQuery);
-    return c.json(await moderation.queue(c.get("ctx"), cursor, limit));
+    const page = await moderation.queue(c.get("ctx"), cursor, limit);
+    return c.json({ ...page, items: await withMessages(c, page.items) });
   })
   .get("/moderation/blocks", async (c) => {
     adminOf(c, "moderator");

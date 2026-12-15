@@ -14,6 +14,7 @@ import { PageHeader } from "../layout/AppShell.tsx";
 const SECTIONS: Array<{ to: string; icon: IconName; label: MessageKey; hint?: MessageKey }> = [
   { to: "/settings/profile", icon: "edit", label: "profile.edit" },
   { to: "/settings/privacy", icon: "lock", label: "settings.privacy", hint: "settings.privacyHint" },
+  { to: "/settings/notifications", icon: "bell", label: "settings.notifications", hint: "settings.notificationsHint" },
   { to: "/settings/display", icon: "settings", label: "settings.display" },
   { to: "/settings/language", icon: "language", label: "settings.language" },
   { to: "/settings/messaging", icon: "cash", label: "settings.messaging" },

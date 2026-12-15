@@ -1,6 +1,7 @@
 import { AdminGoogleSignIn, CompleteSignup, EmailOtpStart, EmailOtpVerify, type AdminAuthConfig, type AdminTokenResponse } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as auth from "@app/domain/auth";
+import * as commerce from "@app/domain/commerce";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { Context } from "hono";
 import * as v from "valibot";
@@ -10,7 +11,11 @@ import { body } from "../lib/validate.ts";
 
 const REFRESH_COOKIE = "sp_rt";
 
+/** Cloudflare's documented always-pass test secret: siteverify would accept anything, so local dev skips the network call. */
+const TURNSTILE_TEST_SECRET = "1x0000000000000000000000000000000AA";
+
 async function turnstile(c: Context<AppEnv>, token: string): Promise<void> {
+  if (c.env.TURNSTILE_SECRET === TURNSTILE_TEST_SECRET) return;
   const r = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
     method: "POST",
     body: new URLSearchParams({ secret: c.env.TURNSTILE_SECRET, response: token, remoteip: c.req.header("cf-connecting-ip") ?? "" }),
@@ -24,6 +29,7 @@ async function signIn(c: Context<AppEnv>, accountId: string) {
   const s = await auth.issueSession(ctx, accountId, c.env.TOKEN_SECRET, { userAgent: c.req.header("user-agent"), country: c.req.raw.cf?.country as string | undefined });
   setCookie(c, REFRESH_COOKIE, s.refreshToken, { httpOnly: true, secure: true, sameSite: "Lax", path: "/api/v1/auth", maxAge: auth.REFRESH_TTL_SEC });
   const acct = await ctx.db.get("core").prepare("SELECT username, status FROM accounts WHERE id = ?").bind(accountId).first<{ username: string | null; status: string }>();
+  if (acct?.status === "active") await commerce.grantFreeMonthly(ctx, accountId);
   return c.json({ accessToken: s.accessToken, expiresIn: s.expiresIn, account: { id: accountId, username: acct?.username ?? null, needsSignup: acct?.status === "pending" } });
 }
 

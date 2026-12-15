@@ -277,3 +277,4 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
   ]);
 }
 export * from "./admin.ts";
+export * from "./notifications.ts";

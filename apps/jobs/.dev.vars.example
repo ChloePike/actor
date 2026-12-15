@@ -1,0 +1,7 @@
+# Copy to .dev.vars for `pnpm dev:jobs`. Local values only.
+PAYMENT_PROVIDER=sandbox
+R2_ACCOUNT_ID=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+PAYMENT_API_KEY=
+PAYMENT_WEBHOOK_SECRET=

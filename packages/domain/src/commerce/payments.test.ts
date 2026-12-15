@@ -4,7 +4,7 @@ import { sandboxPaymentProvider, type Job } from "@app/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_DEFAULTS, entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
-import { applyPaymentEvent, balance, createOrder, processPayout, processRefund, requestPayout, requestRefund, reviewPayout, refreshPayoutMethod, settlePayout, spend, startPayoutSetup, subscriptionTick, subscriptionsOf, transfer } from "./index.ts";
+import { applyPaymentEvent, balance, createOrder, grantFreeMonthly, processPayout, processRefund, requestPayout, requestRefund, reviewPayout, refreshPayoutMethod, settlePayout, spend, startPayoutSetup, subscriptionTick, subscriptionsOf, transfer } from "./index.ts";
 
 const DAY = 86_400_000;
 const opts = { returnUrl: (id: string) => `https://app.test/points?order=${id}`, describe: () => "item" };
@@ -333,5 +333,34 @@ describe("chat limit", () => {
     expect((await entitlementsOf(ctx, "u1"))?.chatPerDay).toBe(300);
     core.raw.exec("UPDATE accounts SET verified = 'gold' WHERE id = 'u1'");
     expect((await entitlementsOf(ctx, "u1"))?.chatPerDay).toBeNull();
+  });
+});
+
+describe("free tier monthly points", () => {
+  // 1_000 days after the epoch is 1972-09-27; the month ends 1972-10-01
+  const monthEnd = Date.UTC(1972, 9, 1);
+
+  it("grants once per calendar month and expires the rest at month end", async () => {
+    await grantFreeMonthly(ctx, "u1");
+    await grantFreeMonthly(at(ctx.now + 1000), "u1");
+    const b = await balance(ctx, "u1");
+    expect(b.balance).toBe(50);
+    expect(b.nextExpiry).toEqual({ points: 50, at: monthEnd });
+    await spend(ctx, "u1", 20, "boost", { type: "post", id: "p1" }, "spend-1");
+
+    await subscriptionTick(at(monthEnd));
+    expect((await balance(at(monthEnd), "u1")).balance).toBe(0);
+    expect(ledger("grant_expired")).toEqual([-30]);
+
+    await grantFreeMonthly(at(monthEnd + DAY), "u1");
+    expect((await balance(at(monthEnd + DAY), "u1")).balance).toBe(50);
+    expect(ledger("subscription_grant")).toEqual([50, 50]);
+  });
+
+  it("skips accounts with a running paid period", async () => {
+    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    await applyPaymentEvent(ctx, "sandbox", paid(orderId, 299));
+    await grantFreeMonthly(ctx, "u1");
+    expect((await balance(ctx, "u1")).balance).toBe(300);
   });
 });

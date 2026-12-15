@@ -233,19 +233,21 @@ async function grantDue(ctx: Ctx, ids: string[] | null): Promise<void> {
     const points = tiers[String(s.tier)]?.monthlyPoints ?? 0;
     const windows = Math.max(1, Math.floor((s.current_end - s.current_start) / GRANT_EVERY_MS));
     const expiresAt = s.grants + 1 >= windows ? s.current_end : s.current_start + (s.grants + 1) * GRANT_EVERY_MS;
-    if (points > 0) await grant(ctx, s.account_id, s.id, s.grants, points, expiresAt);
+    if (points > 0) await grant(ctx, s.account_id, { id: `${s.id}:${s.grants}`, subscriptionId: s.id, idemKey: `grant:${s.id}:${s.grants}`, refType: "subscription" }, points, expiresAt);
     await run(db, "UPDATE subscriptions SET grants = grants + 1 WHERE id = ? AND grants = ?", s.id, s.grants);
   }
 }
 
+interface GrantRef { id: string; subscriptionId: string; idemKey: string; refType: "subscription" | "free" }
+
 /** Credits a grant and records it for spend order and expiry, in one transaction */
-async function grant(ctx: Ctx, accountId: string, subscriptionId: string, n: number, points: number, expiresAt: number): Promise<void> {
+async function grant(ctx: Ctx, accountId: string, ref: GrantRef, points: number, expiresAt: number): Promise<void> {
   const db = ctx.db.primary("commerce");
   await batch(db, [
     stmt(
       db,
-      "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) VALUES (?, ?, ?, 'balance', 'subscription_grant', 'subscription', ?, ?, ?)",
-      newId(ctx.now), accountId, points, subscriptionId, `grant:${subscriptionId}:${n}`, ctx.now,
+      "INSERT INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) VALUES (?, ?, ?, 'balance', 'subscription_grant', ?, ?, ?, ?)",
+      newId(ctx.now), accountId, points, ref.refType, ref.subscriptionId, ref.idemKey, ctx.now,
     ),
     stmt(
       db,
@@ -256,11 +258,42 @@ async function grant(ctx: Ctx, accountId: string, subscriptionId: string, n: num
     stmt(
       db,
       "INSERT INTO point_grants (id, account_id, subscription_id, points, remaining, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      `${subscriptionId}:${n}`, accountId, subscriptionId, points, points, expiresAt, ctx.now,
+      ref.id, accountId, ref.subscriptionId, points, points, expiresAt, ctx.now,
     ),
   ]).catch((e: unknown) => {
     if (!String(e).includes("UNIQUE")) throw e; // retried: already granted
   });
+}
+
+/** Marks free-tier grants in point_grants.subscription_id; never a real subscription id. */
+export const FREE_GRANT = "free";
+
+/**
+ * Monthly points of the free tier (tiers["0"].monthlyPoints), valid for the calendar month (UTC) they are granted in.
+ *
+ * Granted lazily, when the account signs in or reads its balance, not by a cron: most free accounts are
+ * inactive in any given month, and a cron would have to visit every one of them to grant points nobody spends,
+ * then visit them again to expire those points. Here an inactive account costs nothing, and an active one costs
+ * one primary-key read per call (a write once a month). Accounts with a running paid period get their tier's
+ * grant from grantDue instead. Idempotent: the grant id and ledger key carry the month.
+ */
+export async function grantFreeMonthly(ctx: Ctx, accountId: string): Promise<void> {
+  const d = new Date(ctx.now);
+  const month = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  const id = `${FREE_GRANT}:${accountId}:${month}`;
+  const read = ctx.db.get("commerce");
+  if (await one(read, "SELECT 1 AS x FROM point_grants WHERE id = ?", id)) return;
+  const paid = await one(
+    read,
+    "SELECT 1 AS x FROM subscriptions WHERE account_id = ?1 AND status = 'active' AND current_start <= ?2 AND current_end > ?2",
+    accountId, ctx.now,
+  );
+  if (paid) return;
+  const tiers = await ctx.config.get<Record<string, TierEntitlements>>("tiers", {});
+  const points = tiers["0"]?.monthlyPoints ?? 0;
+  if (points <= 0) return;
+  const monthEnd = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
+  await grant(ctx, accountId, { id, subscriptionId: FREE_GRANT, idemKey: `freegrant:${accountId}:${month}`, refType: "free" }, points, monthEnd);
 }
 
 /**

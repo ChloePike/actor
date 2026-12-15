@@ -1,0 +1,22 @@
+# Copy to .dev.vars for `pnpm dev:api`. Local values only; never put production secrets here.
+# Text bindings can be overridden here too (the dev server reads them from this file).
+PUBLIC_ORIGIN=http://localhost:5173
+ADMIN_ORIGIN=http://localhost:5174
+# "sandbox" settles orders instantly; anything else disables payments
+PAYMENT_PROVIDER=sandbox
+# Must match apps/realtime/.dev.vars
+TOKEN_SECRET=local-dev-token-secret-change-me
+# Must match apps/web/.dev.vars
+PLAYBACK_SECRET=local-dev-playback-secret-change-me
+# ES256 private JWK: node scripts/gen-oidc-key.mjs (only needed for the OIDC provider)
+OIDC_PRIVATE_JWK=
+# Turnstile test keys (always pass, see developers.cloudflare.com/turnstile/troubleshooting/testing). Google sign-in is optional.
+TURNSTILE_SITE_KEY=1x00000000000000000000AA
+GOOGLE_CLIENT_SECRET=
+TURNSTILE_SECRET=1x0000000000000000000000000000000AA
+# Presigned uploads go to real R2 over S3; leave empty unless testing uploads against a dev bucket
+R2_ACCOUNT_ID=
+R2_ACCESS_KEY_ID=
+R2_SECRET_ACCESS_KEY=
+PAYMENT_API_KEY=
+PAYMENT_WEBHOOK_SECRET=

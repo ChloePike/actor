@@ -32,17 +32,16 @@ export function isEpisodeSource(key: string): boolean {
   return key.startsWith("src/");
 }
 
-function message(episodeId: string, exp: number): Uint8Array {
-  return enc.encode(`play:${episodeId}:${exp}`);
-}
-
-/** Token granting read access to every file of one episode until `exp` (epoch seconds). */
-export async function signPlayback(secret: string, episodeId: string, exp: number): Promise<string> {
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), message(episodeId, exp)));
+/**
+ * `<exp base36>.<HMAC(scope:exp)>`: grants whatever `scope` names until `exp` (epoch seconds). The scope carries a
+ * prefix per use ("play:", "export:"), so a token for one use never verifies for another.
+ */
+export async function signScoped(secret: string, scope: string, exp: number): Promise<string> {
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), enc.encode(`${scope}:${exp}`)));
   return `${exp.toString(36)}.${base64url(sig)}`;
 }
 
-export async function verifyPlayback(secret: string, episodeId: string, token: string, nowSec = Math.floor(Date.now() / 1000)): Promise<boolean> {
+export async function verifyScoped(secret: string, scope: string, token: string, nowSec = Math.floor(Date.now() / 1000)): Promise<boolean> {
   const dot = token.indexOf(".");
   if (dot <= 0) return false;
   const exp = parseInt(token.slice(0, dot), 36);
@@ -53,7 +52,16 @@ export async function verifyPlayback(secret: string, episodeId: string, token: s
   } catch {
     return false;
   }
-  return crypto.subtle.verify("HMAC", await hmacKey(secret), sig, message(episodeId, exp));
+  return crypto.subtle.verify("HMAC", await hmacKey(secret), sig, enc.encode(`${scope}:${exp}`));
+}
+
+/** Token granting read access to every file of one episode until `exp` (epoch seconds). */
+export function signPlayback(secret: string, episodeId: string, exp: number): Promise<string> {
+  return signScoped(secret, `play:${episodeId}`, exp);
+}
+
+export function verifyPlayback(secret: string, episodeId: string, token: string, nowSec = Math.floor(Date.now() / 1000)): Promise<boolean> {
+  return verifyScoped(secret, `play:${episodeId}`, token, nowSec);
 }
 
 export function playbackPath(episodeId: string, token: string): string {
@@ -74,4 +82,37 @@ export function parsePlaybackPath(pathname: string): { episodeId: string; token:
   const [token, ...file] = rest;
   if (!token || file.length < 1 || file.length > 2 || !file.every((p) => FILE_PART.test(p))) return null;
   return { episodeId, token, key: `${episodePrefix(episodeId)}/${file.join("/")}` };
+}
+
+/**
+ * Account data exports live in the same private bucket under exports/<accountId>/<exportId>.json and are served by
+ * the web edge Worker at /dl/<token>/<accountId>/<exportId>.json. The API hands out a short-lived token only to the
+ * account itself, so an export is never reachable through a public URL.
+ */
+export const EXPORT_URL_TTL_SEC = 900;
+const EXPORT_ID = /^[0-9]{13}$/;
+
+export function exportKey(accountId: string, exportId: string): string {
+  return `exports/${accountId}/${exportId}.json`;
+}
+
+export function isExportId(exportId: string): boolean {
+  return EXPORT_ID.test(exportId);
+}
+
+export function signExport(secret: string, accountId: string, exportId: string, exp: number): Promise<string> {
+  return signScoped(secret, `export:${exportKey(accountId, exportId)}`, exp);
+}
+
+export function verifyExport(secret: string, key: string, token: string, nowSec = Math.floor(Date.now() / 1000)): Promise<boolean> {
+  return verifyScoped(secret, `export:${key}`, token, nowSec);
+}
+
+export function exportPath(accountId: string, exportId: string, token: string): string {
+  return `/dl/${token}/${accountId}/${exportId}.json`;
+}
+
+export function parseExportPath(pathname: string): { token: string; key: string } | null {
+  const m = /^\/dl\/([0-9a-z]+\.[A-Za-z0-9_-]+)\/([0-9a-z]{20})\/([0-9]{13})\.json$/.exec(pathname);
+  return m ? { token: m[1]!, key: exportKey(m[2]!, m[3]!) } : null;
 }

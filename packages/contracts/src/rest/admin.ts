@@ -62,6 +62,17 @@ export const SetGoldCheck = v.object({ verified: v.nullable(v.literal("gold")) }
 // ---------- Moderation ----------
 
 export type ReportSubject = "post" | "account" | "story" | "episode" | "message";
+
+/** A message lives in its conversation's Durable Object, so its report subject id names both. */
+export function messageReportId(conversationId: string, messageId: string): string {
+  return `${conversationId}:${messageId}`;
+}
+
+export function parseMessageReportId(subjectId: string): { conversationId: string; messageId: string } | null {
+  const i = subjectId.lastIndexOf(":");
+  if (i <= 0 || i === subjectId.length - 1) return null;
+  return { conversationId: subjectId.slice(0, i), messageId: subjectId.slice(i + 1) };
+}
 /** Subjects staff can take down and restore. Series are never reported, so they are taken down by id. */
 export const ModeratedKind = v.picklist(["post", "story", "episode", "series"]);
 export type ModeratedKind = v.InferOutput<typeof ModeratedKind>;
@@ -180,3 +191,24 @@ export const SetConfig = v.object({ value: v.unknown() });
 
 export interface CreatorApplication { accountId: string; username: string | null; appliedAt: number }
 export const DecideCreator = v.object({ approve: v.boolean(), note: v.optional(v.pipe(v.string(), v.maxLength(500))) });
+
+// ---------- Audit log ----------
+
+/** GET /admin/audit: newest first. `actor` is an account ID or @username; `action` is exact ("config.set") or an area ("config"). */
+export const AuditQuery = v.object({
+  actor: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
+  action: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))),
+  cursor: v.optional(v.string()),
+  limit: v.optional(v.pipe(v.string(), v.transform(Number), v.integer(), v.minValue(1), v.maxValue(100)), "50"),
+});
+
+export interface AuditEntryView {
+  id: string;
+  actorId: string;
+  actorUsername: string | null;
+  action: string;
+  target: string | null;
+  /** JSON as recorded; shown verbatim */
+  detail: string | null;
+  createdAt: number;
+}

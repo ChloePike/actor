@@ -1,4 +1,4 @@
-import type { Job } from "@app/core";
+import { exportKey, type Job } from "@app/core";
 import { privateIdsPage } from "@app/domain/accounts";
 import { syncAuthorPrivacy } from "@app/domain/posts";
 import { forgetAuthor } from "@app/domain/recommend";
@@ -27,16 +27,16 @@ export async function deleteAccount(env: Env, job: Extract<Job, { type: "delete.
   await env.USER_HUB.getByName(job.accountId).destroy();
 }
 
-/** Data export: writes a JSON archive to R2 and notifies the user with its key. */
+/** Data export: writes a JSON archive to the private bucket; the user downloads it through a signed URL (GET /me/exports/:id/url). */
 export async function exportAccount(env: Env, job: Extract<Job, { type: "export.account" }>): Promise<void> {
   const [account, posts, ledger] = await Promise.all([
     env.DB_CORE.prepare("SELECT id, username, display_name, bio, created_at FROM accounts WHERE id = ?").bind(job.accountId).first(),
     env.DB_CONTENT.prepare("SELECT id, text, media, created_at FROM posts WHERE author_id = ? AND status = 'published' ORDER BY id").bind(job.accountId).all(),
     env.DB_COMMERCE.prepare("SELECT id, delta, bucket, reason, created_at FROM points_ledger WHERE account_id = ? ORDER BY id").bind(job.accountId).all(),
   ]);
-  const key = `exports/${job.accountId}/${Date.now()}.json`;
-  await env.MEDIA.put(key, JSON.stringify({ account, posts: posts.results, points: ledger.results }), { httpMetadata: { contentType: "application/json" } });
-  await env.JOBS.send({ type: "notify", accountId: job.accountId, kind: "system", actorId: job.accountId, subjectId: key }, { contentType: "json" });
+  const exportId = String(Date.now());
+  await env.EPISODES.put(exportKey(job.accountId, exportId), JSON.stringify({ account, posts: posts.results, points: ledger.results }), { httpMetadata: { contentType: "application/json" } });
+  await env.JOBS.send({ type: "notify", accountId: job.accountId, kind: "export_ready", actorId: job.accountId, subjectId: exportId }, { contentType: "json" });
 }
 
 /** Privacy toggle: rewrite posts.author_private in bounded chunks, re-enqueueing until none differ */

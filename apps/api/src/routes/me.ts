@@ -1,5 +1,5 @@
-import { CreateOrder, InviteMember, type LedgerEntry, type NotificationView, type PayoutList } from "@app/contracts";
-import { AppError } from "@app/core";
+import { CreateOrder, InviteMember, NotificationPrefsPatch, type ExportDownloadView, type LedgerEntry, type NotificationView, type PayoutList } from "@app/contracts";
+import { AppError, EXPORT_URL_TTL_SEC, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
 import * as auth from "@app/domain/auth";
@@ -20,6 +20,13 @@ export const meRoutes = router()
     const items = await c.env.USER_HUB.getByName(me.id).notifications(c.req.query("before") ?? null, limitOf(c, 30, 100));
     const actors = await accounts.summaries(c.get("ctx"), items.map((i) => i.actor_id));
     return c.json({ items: items.map((i): NotificationView => ({ id: i.id, kind: i.kind, actor: actors.get(i.actor_id) ?? null, subjectId: i.subject_id, createdAt: i.created_at, read: !!i.read })) });
+  })
+  .get("/notification-prefs", async (c) => c.json(await accounts.notificationPrefs(c.get("ctx"), viewerOf(c).id)))
+  .put("/notification-prefs", async (c) => {
+    const me = viewerOf(c);
+    const mask = await accounts.updateNotificationPrefs(c.get("ctx"), me.id, await body(c, NotificationPrefsPatch));
+    await c.env.USER_HUB.getByName(me.id).setNotificationPrefs(mask);
+    return c.json(accounts.prefsFromMask(mask));
   })
   .post("/notifications/read", async (c) => {
     await c.env.USER_HUB.getByName(viewerOf(c).id).markNotificationsRead();
@@ -46,7 +53,12 @@ export const meRoutes = router()
     await Promise.all(revoked.map((sid) => hub.disconnectSession(sid)));
     return c.body(null, 204);
   })
-  .get("/points", async (c) => c.json(await commerce.balance(c.get("ctx"), viewerOf(c).id)))
+  .get("/points", async (c) => {
+    const ctx = c.get("ctx");
+    const me = viewerOf(c);
+    await commerce.grantFreeMonthly(ctx, me.id);
+    return c.json(await commerce.balance(ctx, me.id));
+  })
   .get("/points/ledger", async (c) => {
     const me = viewerOf(c);
     const before = c.req.query("before");
@@ -161,6 +173,15 @@ export const meRoutes = router()
   .post("/export", async (c) => {
     await c.get("ctx").jobs.dispatch({ type: "export.account", accountId: viewerOf(c).id });
     return c.body(null, 202);
+  })
+  // Signed for the requesting account only; the web edge Worker checks the token and reads the private bucket.
+  .get("/exports/:id/url", async (c) => {
+    const id = c.req.param("id");
+    if (!isExportId(id)) throw new AppError("not_found");
+    const expiresAt = Math.floor(Date.now() / 1000) + EXPORT_URL_TTL_SEC;
+    const me = viewerOf(c);
+    const token = await signExport(c.env.PLAYBACK_SECRET, me.id, id, expiresAt);
+    return c.json({ url: c.env.PUBLIC_ORIGIN + exportPath(me.id, id, token), expiresAt: expiresAt * 1000 } satisfies ExportDownloadView);
   })
   .delete("/account", async (c) => {
     const me = viewerOf(c);

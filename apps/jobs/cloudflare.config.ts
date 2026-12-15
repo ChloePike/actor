@@ -40,7 +40,7 @@ export const worker = defineWorker({
     MEDIA: bindings.r2({ name: R2.media }),
     MEDIA_BUCKET: bindings.text(R2.media),
     EPISODES_BUCKET: bindings.text(R2.episodes),
-    // Private episodes bucket, read for poster moderation
+    // Private bucket: poster moderation reads it; account data exports are written here, never to the public media bucket
     EPISODES: bindings.r2({ name: R2.episodes }),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     JOBS: bindings.queue<import("@app/core").Job>({ name: QUEUES.jobs }),

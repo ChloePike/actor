@@ -1,4 +1,4 @@
-import { CreateHighlight, CreatePost, CreateStory, EditPost, PollVote, ReorderHighlights, StoryReply, UpdateHighlight } from "@app/contracts";
+import { CreateHighlight, CreatePost, CreateStory, EditPost, parseMessageReportId, PollVote, ReorderHighlights, StoryReply, UpdateHighlight } from "@app/contracts";
 import { ErrorCode } from "@app/contracts/realtime";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -78,6 +78,7 @@ export const contentRoutes = router()
   .post("/reports", async (c) => {
     const me = viewerOf(c);
     const input = await body(c, v.object({ subject: v.picklist(["post", "account", "story", "episode", "message"]), id: v.string(), reason: v.pipe(v.string(), v.maxLength(500)) }));
+    if (input.subject === "message" && !parseMessageReportId(input.id)) throw new AppError("bad_request");
     await moderation.report(c.get("ctx"), me.id, input.subject, input.id, input.reason);
     return c.body(null, 204);
   })

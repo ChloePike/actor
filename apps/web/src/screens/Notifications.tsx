@@ -1,7 +1,8 @@
-import type { NotificationView } from "@app/contracts";
+import type { ExportDownloadView, NotificationView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Tabs } from "@app/ui";
+import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
@@ -34,22 +35,39 @@ export default function Notifications() {
   const q = useApi<{ items: NotificationView[] }>(["notifications"], "/me/notifications");
   useEffect(() => void api("/me/notifications/read", { method: "POST" }).catch(() => {}), []);
   const kinds = TABS[tab]!.kinds;
+  const download = useMutation({
+    mutationFn: (exportId: string) => api<ExportDownloadView>(`/me/exports/${exportId}/url`),
+    onSuccess: (r) => void (location.href = r.url),
+  });
   return (
     <>
       <PageHeader title={t("notifications.title")}>
         <Tabs items={TABS.map((x) => t(x.label))} active={tab} onChange={setTab} />
       </PageHeader>
+      {download.error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t("notifications.exportFailed")}</div> : null}
       <QueryView query={q} skeleton={<ListSkeleton />} empty={(d) => (d.items.some((i) => !kinds || kinds.includes(i.kind)) ? null : <Empty icon="bell" title="notifications.empty.title" />)}>
         {(d) =>
           d.items
             .filter((i) => !kinds || kinds.includes(i.kind))
-            .map((i) => (
-              <Link key={i.id} to={target(i)} className="list-row" style={{ fontWeight: i.read ? 400 : 600 }}>
-                <Avatar src={i.actor?.avatar} size={40} alt={i.actor?.displayName} />
-                <span className="grow">{t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor?.displayName ?? "" })}</span>
-                <span className="muted" style={{ fontSize: 13 }}>{relativeTime(i.createdAt)}</span>
-              </Link>
-            ))
+            .map((i) => {
+              const body = (
+                <>
+                  <Avatar src={i.actor?.avatar} size={40} alt={i.actor?.displayName} />
+                  <span className="grow">{t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor?.displayName ?? "" })}</span>
+                  <span className="muted" style={{ fontSize: 13 }}>{relativeTime(i.createdAt)}</span>
+                </>
+              );
+              const style = { fontWeight: i.read ? 400 : 600 };
+              // Exports sit in a private bucket: the row asks for a fresh signed link instead of linking to a page
+              if (i.kind === "export_ready") {
+                return (
+                  <button key={i.id} type="button" className="list-row" style={{ ...style, width: "100%", textAlign: "start" }} disabled={download.isPending} onClick={() => download.mutate(i.subjectId)}>
+                    {body}
+                  </button>
+                );
+              }
+              return <Link key={i.id} to={target(i)} className="list-row" style={style}>{body}</Link>;
+            })
         }
       </QueryView>
     </>

@@ -62,6 +62,7 @@ const routes: RouteObject[] = [
           { path: "/settings/messaging", lazy: named(() => import("../screens/Settings.tsx"), "MessagingSettings") },
           { path: "/settings/account", lazy: named(() => import("../screens/Settings.tsx"), "AccountSettings") },
           { path: "/settings/sessions", lazy: screen(() => import("../screens/Sessions.tsx")) },
+          { path: "/settings/notifications", lazy: screen(() => import("../screens/NotificationSettings.tsx")) },
           { path: "/settings/privacy", lazy: named(() => import("../screens/Privacy.tsx"), "PrivacySettings") },
           { path: "/settings/follow-requests", lazy: named(() => import("../screens/Privacy.tsx"), "FollowRequests") },
           { path: "/settings/blocked", lazy: named(() => import("../screens/Privacy.tsx"), "BlockedAccounts") },
