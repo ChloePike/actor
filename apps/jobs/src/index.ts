@@ -7,7 +7,7 @@ import * as creation from "./handlers/creation.ts";
 import * as social from "./handlers/character-social.ts";
 import { sendOtp, staffAlert } from "./handlers/email.ts";
 import { fanoutPost } from "./handlers/fanout.ts";
-import { deleteObjects, image, refreshSeries, transcode } from "./handlers/media.ts";
+import { deleteObjects, hold, image, refreshSeries, transcode } from "./handlers/media.ts";
 import { scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
 import { pushDigest, pushSend } from "./handlers/push.ts";
@@ -42,6 +42,7 @@ const handlers: Handlers = {
   "media.transcode": transcode,
   "media.image": image,
   "media.delete": deleteObjects,
+  "media.hold": hold,
   "character.reply": character.reply,
   "character.comment": social.comment,
   "character.engage": social.engage,

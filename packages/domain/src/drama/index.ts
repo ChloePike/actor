@@ -234,9 +234,12 @@ export async function adminList(ctx: Ctx, status: SeriesStatus | "all" | "report
 const REFUND_PAGE = 100;
 
 /**
- * drama.refund job: refunds the open unlocks of a taken-down series (all of them) or episode (its per-episode
- * unlocks; whole-series unlocks still cover the rest of the series). Does nothing if the takedown was reverted
- * before the job ran. Refunded unlocks drop out of openUnlocks, so a full page re-dispatches the job for the rest.
+ * drama.refund job: refunds the open unlocks of a taken-down series (all of them, per-episode and whole-series) or
+ * episode (its per-episode unlocks; whole-series unlocks still cover the rest of the series). Each refund marks its
+ * unlock refunded in the same batch, which revokes it: if the series or episode is restored later (staff restore or an
+ * appeal), refunded viewers unlock again to watch. Free episodes and "free for tippers" access involve no unlock and
+ * are untouched. Each refunded viewer is told once per page. Does nothing if the takedown was reverted before the job
+ * ran. Refunded unlocks drop out of openUnlocks, so a full page re-dispatches the job for the rest.
  */
 export async function refundTakedown(ctx: Ctx, seriesId: string, episodeIdx: number | null): Promise<void> {
   const db = ctx.db.primary("content");
@@ -247,6 +250,8 @@ export async function refundTakedown(ctx: Ctx, seriesId: string, episodeIdx: num
   if (!removed) return;
   const page = await commerce.openUnlocks(ctx, seriesId, episodeIdx, REFUND_PAGE);
   for (const u of page) await commerce.refundUnlock(ctx, seriesId, s.owner_id, u);
+  const viewers = [...new Set(page.map((u) => u.account_id))];
+  if (viewers.length) await ctx.jobs.dispatchMany(viewers.map((accountId) => ({ type: "notify" as const, accountId, kind: "unlock_refunded", actorId: "", subjectId: seriesId })));
   if (page.length === REFUND_PAGE) await ctx.jobs.dispatch({ type: "drama.refund", seriesId, episodeIdx });
 }
 

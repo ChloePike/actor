@@ -41,7 +41,7 @@ describe("admin route permissions", () => {
       [
         "GET /accounts", "GET /accounts/:id", "PUT /accounts/:id/status", "GET /accounts/:id/penalties", "POST /accounts/:id/penalties",
         "GET /characters", "PUT /characters/:id/paused",
-        "GET /reports", "POST /reports/:id", "GET /moderation/blocks", "GET /content", "POST /content/group/:id", "POST /content/:kind/:id", "PUT /content/:kind/:id/nsfw",
+        "GET /reports", "POST /reports/:id", "GET /moderation/blocks", "POST /moderation/blocks/:id", "GET /content", "POST /content/group/:id", "POST /content/:kind/:id", "PUT /content/:kind/:id/nsfw",
         "GET /series", "GET /series/rules", "GET /appeals", "POST /appeals/:id", "GET /boosts",
         "GET /inbox", "GET /inbox/unread", "POST /inbox/read",
       ].sort(),

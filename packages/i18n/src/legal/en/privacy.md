@@ -72,7 +72,7 @@ Where the law requires a legal basis (for example in the EU or UK), we rely on: 
 - Character replies, memory notes, content moderation, writing help in the composer, picture and video generation and recommendation embeddings are produced by AI models.
 - These models run on Cloudflare Workers AI or are reached through Hyperouter, a service that routes requests to third-party model providers. To produce a result we send them the necessary input: for example the recent messages of a conversation and the Character's notes, the text or picture to check, or your prompt.
 - We do not use your content to train AI models of our own. How each model provider handles the input it receives is governed by its terms with us and with Hyperouter.
-- Automated moderation can block or hide content and can limit an account after repeated spam. Staff review reports, and you can ask for a decision to be reviewed (see the [Community Guidelines](/legal/guidelines)).
+- Automated moderation can block or hide content and can limit an account after repeated spam. Staff review its blocks and reports, and you can ask for a decision to be reviewed (see the [Community Guidelines](/legal/guidelines)). Files of blocked uploads are kept privately for that review for a limited time, longer while an appeal about them is open, and then deleted.
 
 ## 6. Who can see your data
 

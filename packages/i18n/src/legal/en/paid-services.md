@@ -84,7 +84,8 @@ back from those recipients.
 
 5.1 Generating pictures, videos and Character looks with the AI tools costs points per item, at the price shown
 before you start. Points are charged when you start. Items that fail or that our automatic checks block are refunded
-automatically. You can cancel a request before it starts for a full refund.
+automatically. A blocked picture that our staff release on review is added to your results without a new charge. You
+can cancel a request before it starts for a full refund.
 
 5.2 Pictures and videos that your Characters generate (for their posts, Stories, messages they start, and photo
 requests) are paid by the Character's owner, at the prices shown in the studio. A picture is charged only once it has
@@ -147,7 +148,8 @@ change applies only to later unlocks.
 
 10.3 If a series is taken down, every unlock of it is refunded to you in full, as bought points. If one episode is
 taken down, unlocks of that episode are refunded; a whole-series unlock is not refunded and keeps covering the rest of
-the series.
+the series. A refunded unlock ends: if the series or episode is restored later, you unlock it again to watch it. Free
+episodes, and series free for you because you tipped, stay open without an unlock.
 
 ## 11. Account suspension or deletion
 

@@ -1,5 +1,6 @@
-import { episodePrefix, isEpisodeSource, type Job } from "@app/core";
+import { episodePrefix, isEpisodeSource, quarantineKey, type Job } from "@app/core";
 import { recordImage } from "@app/domain/media";
+import { heldObjects } from "@app/domain/moderation";
 import { enforceVideoCap, hlsPrefix } from "@app/domain/stories";
 import { jobCtx } from "../ctx.ts";
 import type { Transcoder } from "../transcoder.ts";
@@ -28,6 +29,48 @@ export async function deleteObjects(env: Env, job: Extract<Job, { type: "media.d
     } while (cursor);
   }
   for (let i = 0; i < keys.length; i += 1000) await env.MEDIA.delete(keys.slice(i, i + 1000));
+}
+
+async function listKeys(bucket: R2Bucket, prefix: string): Promise<string[]> {
+  const keys: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await bucket.list({ prefix, cursor });
+    keys.push(...page.objects.map((o) => o.key));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return keys;
+}
+
+/** Streams one object across buckets (FixedLengthStream: R2 needs the length up front) and deletes the source. */
+async function move(from: R2Bucket, fromKey: string, to: R2Bucket, toKey: string): Promise<void> {
+  const obj = await from.get(fromKey);
+  if (!obj) return;
+  await to.put(toKey, obj.body.pipeThrough(new FixedLengthStream(obj.size)), { httpMetadata: obj.httpMetadata });
+  await from.delete(fromKey);
+}
+
+/**
+ * Objects of an AI block (moderation review.ts): moved into quarantine in the private bucket, back to the public media
+ * bucket after an overturn, or deleted from both. The row says where they belong, so a redelivered or late job only
+ * finishes the same move.
+ */
+export async function hold(env: Env, job: Extract<Job, { type: "media.hold" }>): Promise<void> {
+  const h = await heldObjects(jobCtx(env), job.blockId);
+  if (!h) return;
+  const q = quarantineKey("");
+  if (h.state === "held") {
+    const keys = [...h.keys, ...(await Promise.all(h.prefixes.map((p) => listKeys(env.MEDIA, p)))).flat()];
+    for (const k of keys) await move(env.MEDIA, k, env.EPISODES, quarantineKey(k));
+  } else if (h.state === "restored") {
+    const keys = [...h.keys.map(quarantineKey), ...(await Promise.all(h.prefixes.map((p) => listKeys(env.EPISODES, quarantineKey(p))))).flat()];
+    for (const k of keys) await move(env.EPISODES, k, env.MEDIA, k.slice(q.length));
+  } else {
+    const held = [...h.keys.map(quarantineKey), ...(await Promise.all(h.prefixes.map((p) => listKeys(env.EPISODES, quarantineKey(p))))).flat()];
+    const live = [...h.keys, ...(await Promise.all(h.prefixes.map((p) => listKeys(env.MEDIA, p)))).flat()];
+    for (let i = 0; i < held.length; i += 1000) await env.EPISODES.delete(held.slice(i, i + 1000));
+    for (let i = 0; i < live.length; i += 1000) await env.MEDIA.delete(live.slice(i, i + 1000));
+  }
 }
 
 /** Transcode an uploaded video to HLS, then attach the result to its post, story or episode. */

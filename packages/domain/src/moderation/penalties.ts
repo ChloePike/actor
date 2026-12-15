@@ -131,12 +131,12 @@ export async function recordSuspension(ctx: Ctx, actorId: string, accountId: str
  * decided (null = automated). The owner gets the statement of reasons. Automated spam blocks also count toward an
  * automatic rate limit: antispam.auto_restrict_after of them within a day restricts the account.
  */
-export async function recordTakedown(ctx: Ctx, ownerId: string, t: { reason: string; subject: string; subjectId: string; actorId: string | null }): Promise<void> {
+export async function recordTakedown(ctx: Ctx, ownerId: string, t: { reason: string; subject: string; subjectId: string; actorId: string | null }): Promise<string> {
   const id = await record(ctx, ownerId, "takedown", t.reason, null, null, t.actorId, t);
   await notice(ctx, ownerId, "content_removed", id);
-  if (t.reason !== "spam" || t.actorId !== null) return;
+  if (t.reason !== "spam" || t.actorId !== null) return id;
   const after = await ctx.config.get<number>("antispam.auto_restrict_after", CONFIG_DEFAULTS["antispam.auto_restrict_after"]);
-  if (after <= 0) return;
+  if (after <= 0) return id;
   const core = ctx.db.get("core");
   const [n, a] = await Promise.all([
     one<{ n: number }>(
@@ -147,6 +147,7 @@ export async function recordTakedown(ctx: Ctx, ownerId: string, t: { reason: str
     one<{ restricted_until: number | null }>(core, "SELECT restricted_until FROM accounts WHERE id = ?", ownerId),
   ]);
   if ((n?.n ?? 0) >= after && !((a?.restricted_until ?? 0) > ctx.now)) await penalize(ctx, null, ownerId, { kind: "restrict", reason: "spam" });
+  return id;
 }
 
 /** The account's own view: the current rate limit and its penalty history, newest first */

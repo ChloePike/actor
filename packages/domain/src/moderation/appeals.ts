@@ -11,6 +11,7 @@ import type { Ctx } from "../context.ts";
 import * as system from "../system/index.ts";
 import { setRemoved } from "./index.ts";
 import { decision, noticeRecipient, type PenaltyRow } from "./penalties.ts";
+import { appealDecided, type Restored } from "./review.ts";
 
 /** Takedown subjects the domain restores; a group lives in its Conversation object and is restored by the caller */
 const RESTORABLE = new Set(["post", "story", "comment", "episode", "series", "sound"]);
@@ -67,8 +68,9 @@ export async function adminAppeals(ctx: Ctx, f: { status: AppealStatus; accountI
 
 /**
  * Uphold or reverse an open appeal. Staff cannot decide an appeal about their own decision. Reversing marks the decision
- * reversed and undoes it: the item is restored (a group is left to the caller: `restoreGroup`), a rate limit or
- * suspension is lifted. The appellant is told the outcome either way.
+ * reversed and undoes it: the item is restored (a group or a chat image is left to the caller: `restoreGroup`,
+ * `restoreMessage`), a rate limit or suspension is lifted. An AI block behind the decision follows the outcome
+ * (review.appealDecided). The appellant is told the outcome either way.
  */
 export async function decideAppeal(
   ctx: Ctx,
@@ -76,7 +78,7 @@ export async function decideAppeal(
   appealId: string,
   outcome: "upheld" | "reversed",
   note: string | null,
-): Promise<{ accountId: string; penaltyId: string; restoreGroup: string | null }> {
+): Promise<{ accountId: string; penaltyId: string; restoreGroup: string | null; restoreMessage: Restored["message"] }> {
   const core = ctx.db.primary("core");
   const a = await one<{ penalty_id: string; status: AppealStatus } & PenaltyRow>(
     core,
@@ -92,13 +94,15 @@ export async function decideAppeal(
   let restoreGroup: string | null = null;
   if (outcome === "reversed") {
     await run(core, "UPDATE account_penalties SET reversed_at = ? WHERE id = ?", ctx.now, a.id);
-    restoreGroup = await undo(ctx, a);
+    restoreGroup = await undoDecision(ctx, a);
   }
+  const { message } = await appealDecided(ctx, staffId, a.id, outcome);
   await ctx.jobs.dispatch({ type: "notify", accountId: await noticeRecipient(ctx, a.account_id), kind: `appeal_${outcome}`, actorId: "", subjectId: a.id });
-  return { accountId: a.account_id, penaltyId: a.id, restoreGroup };
+  return { accountId: a.account_id, penaltyId: a.id, restoreGroup, restoreMessage: message };
 }
 
-async function undo(ctx: Ctx, p: PenaltyRow): Promise<string | null> {
+/** Undoes a reversed decision; returns a group for the caller to restore in its Conversation object */
+export async function undoDecision(ctx: Ctx, p: PenaltyRow): Promise<string | null> {
   const core = ctx.db.primary("core");
   if (p.kind === "restrict") {
     // The rate limit that is left: the longest running one set after the last lift, other than reversed ones
@@ -146,6 +150,6 @@ async function undo(ctx: Ctx, p: PenaltyRow): Promise<string | null> {
   if (p.subject === "character") {
     await run(core, "UPDATE characters SET review_status = 'approved', review_note = NULL, updated_at = ? WHERE account_id = ? AND review_status = 'rejected'", ctx.now, p.subject_id);
   }
-  // A blocked upload's objects are deleted at once: the reversal clears the record but has nothing to restore.
+  // A blocked upload ("media") is put back from quarantine by review.appealDecided / reviewBlock.
   return null;
 }

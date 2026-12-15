@@ -391,11 +391,25 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   (`/me/decisions/:id[/appeal]`); a staff notice goes to the moderation area. Console Moderation > Appeals
   (`/admin/appeals`): uphold or reverse with a note, never one's own decision; reversal sets `reversed_at` (no longer
   counted by creator eligibility or auto-restrict) and restores through `setRemoved` (groups through the Conversation
-  object, answers and Character reviews directly; deleted uploads cannot come back), recomputes a rate limit or ends
-  a suspension; the outcome is `appeal_upheld` / `appeal_reversed`. A suspended account can sign in: its token carries
+  object, answers and Character reviews directly, AI-blocked uploads from quarantine, see below), recomputes a rate
+  limit or ends a suspension; the outcome is `appeal_upheld` / `appeal_reversed`. A suspended account can sign in: its token carries
   `sus` and reaches only `/accounts/me`, standing, decisions, appeals and logout (`SUSPENDED_ROUTES`, api context),
-  other signed-in routes answer `account_suspended`; the web keeps it on `/settings/standing`. Generated pictures
-  that fail the scan are logged without a takedown record (they never went live).
+  other signed-in routes answer `account_suspended`; the web keeps it on `/settings/standing`.
+- AI block review (content/0027, `moderation/review.ts`): an AI block of live content (uploads, post texts, episode
+  comments, Q&A answers, Character profiles, episode posters) hides the item at once and is `pending` in Moderation >
+  AI blocks (`GET/POST /admin/moderation/blocks[/:id]`). `moderation_blocks.held` records what it changed (posts and
+  their status, Stories hidden instead of purged, avatars/banners, the chat message, the library asset row, the
+  generation); a blocked upload's objects move to `quarantine/<key>` in the private bucket (job `media.hold`, which
+  reconciles to `moderation_blocks.objects`: held / restored / deleted), served to staff only through `/q/<token>/<key>`
+  on the web edge Worker (`MediaStore.quarantineUrl`, 15 min). Confirm: the decision stands (appealable), objects are
+  deleted unless an appeal is open. Overturn: everything comes back, the takedown record is reversed (an open appeal is
+  closed as reversed), the owner gets `content_restored`; a chat image goes back into its message (Conversation
+  `held_media`, `restoreMedia`). An appeal reversal overturns the block, an upheld appeal confirms it. Unreviewed objects
+  are deleted after `moderation.quarantine_days` (30) by the 10-minute cron unless an open appeal refers to them; then
+  an overturn only clears the record. `child_sexual_exploitation` is never kept: deleted at once, not pending.
+  Pictures from the AI creation tools that fail the scan are quarantined and pending without a takedown record
+  (refunded as before; released, they join the generation free, `ai_images_restored`); generated video thumbnails and
+  Character-generated media that fail are only logged (they never went live).
 - Anti-spam and penalties: per-action limits (`antispam.limits`, counted in the UserHub `rate_hits` table via
   `ctx.rate`) on posts, replies, comments, messages and follows; restricted accounts get `antispam.restricted_factor`
   of each limit. Texts get a rule-based spam score (`antispam.text`: links, listed domains, phrases, repetition) plus
@@ -432,7 +446,10 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 - Granted points (`point_grants`) expire at the end of their month and are spent before bought points. The free tier
   gets its monthly grant lazily on sign-in and on `GET /me/points` (`commerce.grantFreeMonthly`).
 - Refunds: admin `POST /admin/orders/:id/refund` -> `order.refund` job -> provider `refund`; the order is revoked
-  when the provider confirms. Drama takedowns refund unlocks (`drama.refund`).
+  when the provider confirms. Drama takedowns refund unlocks (`drama.refund`: a series all of them, an episode its
+  per-episode ones); each refund sets `unlocks.refunded_at` in the same batch, which revokes it, so after a restore
+  (staff or appeal) refunded viewers unlock again; free episodes and tipper access need no unlock. Refunded viewers get
+  `unlock_refunded`.
 - Catalog: plans in the `plans` table (admin `PUT /admin/plans/:id`), packs in config `points.packs`.
 - Payouts (commerce/0010, `commerce/payouts.ts`): USDC/USDT only, on the networks in config `payout.crypto.networks`
   (per network: tokens, `minPoints`, flat `feeMinor`, explorer URL with `{tx}`; edited in admin Pricing). The payout

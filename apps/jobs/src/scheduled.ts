@@ -4,6 +4,7 @@ import { dueDeletions } from "@app/domain/accounts";
 import { settle as settleBoosts } from "@app/domain/boost";
 import { dueAutoposts, dueRounds, slotTick } from "@app/domain/characters";
 import { subscriptionTick } from "@app/domain/commerce";
+import { expireQuarantine } from "@app/domain/moderation";
 import { refreshGrowth } from "@app/domain/graph";
 import { publishDue } from "@app/domain/posts";
 import { sweepExpired } from "@app/domain/stories";
@@ -54,6 +55,7 @@ export async function everyTenMinutes(env: Env): Promise<void> {
   }
   await costAlerts(env);
   await sweepStories(env);
+  await expireQuarantine(jobCtx(env));
   await subscriptionTick(jobCtx(env));
   const due = await dueDeletions(jobCtx(env), 100);
   if (due.length) await env.JOBS.sendBatch(due.map((accountId) => ({ body: { type: "delete.account" as const, accountId }, contentType: "json" as const })));

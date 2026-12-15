@@ -1,7 +1,7 @@
 import * as v from "valibot";
 import type { MeView } from "./account.ts";
 import type { CreatorStatus, OrderView, PayoutView, Plan, PointsBalance } from "./commerce.ts";
-import type { Verified } from "./common.ts";
+import { PageQuery, type Verified } from "./common.ts";
 import type { DramaPricing, SeriesStatus } from "./drama.ts";
 
 export const STAFF_ROLES = ["admin", "moderator", "finance", "config"] as const;
@@ -167,8 +167,33 @@ export interface ReportView {
   target: ModerationTarget | null;
 }
 
-/** GET /admin/moderation/blocks: uploads the AI scan blocked, newest first */
-export interface ModerationBlockView { id: string; subject: string; subject_id: string; owner_id: string | null; labels: string[]; created_at: number }
+/** Review state of an AI block of live content; null for blocks only logged (never live, or never kept for review) */
+export type BlockStatus = "pending" | "confirmed" | "overturned";
+export const BLOCK_STATUSES = ["pending", "confirmed", "overturned"] as const satisfies readonly BlockStatus[];
+
+/**
+ * GET /admin/moderation/blocks: what the AI scan blocked, newest first. held: the objects are in quarantine;
+ * preview_url is a short-lived staff link to them (a video's poster frame), or the public object once restored.
+ * excerpt: the blocked text of posts, comments and Character profiles.
+ */
+export interface ModerationBlockView {
+  id: string;
+  subject: string;
+  subject_id: string;
+  owner_id: string | null;
+  labels: string[];
+  created_at: number;
+  status: BlockStatus | null;
+  held: boolean;
+  preview_url: string | null;
+  excerpt: string | null;
+  reviewed_by: string | null;
+  reviewed_at: number | null;
+}
+
+export const BlockQuery = v.object({ ...PageQuery.entries, status: v.optional(v.picklist([...BLOCK_STATUSES, "all"]), "pending") });
+/** POST /admin/moderation/blocks/:id: confirm keeps the block (still appealable); overturn restores the item */
+export const ReviewBlock = v.object({ action: v.picklist(["confirm", "overturn"]) });
 
 export const ResolveReport = v.object({ action: v.picklist(["actioned", "dismissed"]) });
 /** reason: the takedown's reason code; without it the open reports' most common reason (else "other") */

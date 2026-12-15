@@ -55,7 +55,7 @@ describe("appeals of takedowns", () => {
     env.jobs.length = 0;
     env.bumps.length = 0;
     const r = await decideAppeal(staff("mod2", NOW + DAY), "mod2", filed.appeal!.id, "reversed", "Context makes it fine");
-    expect(r).toEqual({ accountId: "mira", penaltyId: id, restoreGroup: null });
+    expect(r).toEqual({ accountId: "mira", penaltyId: id, restoreGroup: null, restoreMessage: null });
     await expect(decideAppeal(staff("mod2"), "mod2", filed.appeal!.id, "upheld", null)).rejects.toMatchObject({ code: "conflict" });
 
     // Restored through the staff path: published again, the parent's count back, the owner told the outcome

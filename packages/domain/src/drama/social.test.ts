@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { balance } from "../commerce/index.ts";
 import type { Ctx } from "../context.ts";
-import { episodeScanSource, markEpisodeClean, setRemoved, takeDownEpisode } from "../moderation/index.ts";
+import { decideAppeal, episodeScanSource, fileAppeal, markEpisodeClean, setRemoved, takeDownEpisode } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import { comment, comments, deleteComment, like, refundTakedown, search, series, takeDown, tip, unlock, upsertSeries } from "./index.ts";
 
@@ -165,6 +165,46 @@ describe("takedown refunds", () => {
     await drainRefunds();
     expect(points("fan").balance).toBe(100);
     expect((await balance(as("fan"), "fan")).balance).toBe(100);
+  });
+
+  it("revokes refunded whole-series and per-episode unlocks, so a restore by appeal leaves them locked", async () => {
+    env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, created_at, updated_at) VALUES ('fan2', 'human', 'fan2', 'Fan 2', 0, 0), ('mod', 'human', 'mod', 'Mod', 0, 0), ('mod2', 'human', 'mod2', 'Mod 2', 0, 0)").run();
+    fund("fan2", 100);
+    env.content.prepare("UPDATE series SET pricing = ? WHERE id = ?").run(JSON.stringify({ mode: "per_episode", freeEpisodes: 1, pricePerEpisode: 30, seriesPrice: 50 }), seriesId);
+    await unlock(as("fan"), "fan", seriesId, 0);
+    await unlock(as("fan2"), "fan2", seriesId, 2);
+    const open = async (who: string) => (await series(as(who), seriesId))!.episodeList.map((e) => [e.idx, e.locked, e.hls !== null]);
+    expect(await open("fan")).toEqual([[1, false, true], [2, false, true]]);
+    expect(await open("fan2")).toEqual([[1, false, true], [2, false, true]]);
+
+    await setRemoved({ ...as("mod"), viewer: { id: "mod", tier: 0, role: "moderator" } }, "series", seriesId, true);
+    await drainRefunds();
+    expect([points("fan").balance, points("fan2").balance]).toEqual([100, 100]);
+    expect(env.commerce.prepare("SELECT account_id, episode_idx FROM unlocks WHERE refunded_at IS NOT NULL ORDER BY account_id").all()).toEqual([
+      { account_id: "fan", episode_idx: 0 },
+      { account_id: "fan2", episode_idx: 2 },
+    ]);
+
+    const decision = (env.core.prepare("SELECT id FROM account_penalties WHERE subject = 'series'").get() as { id: string }).id;
+    const appeal = await fileAppeal(as("op"), "op", decision, "Nothing wrong with it");
+    env.jobs.length = 0;
+    await decideAppeal(as("mod2"), "mod2", appeal.appeal!.id, "reversed", null);
+    // Back on the shelf with the free episode open; what was refunded has to be unlocked again
+    expect(await open("fan")).toEqual([[1, false, true], [2, true, false]]);
+    expect(await open("fan2")).toEqual([[1, false, true], [2, true, false]]);
+    expect(env.jobs.some((j) => j.type === "drama.refund")).toBe(false);
+    await unlock(as("fan2", NOW + 10), "fan2", seriesId, 2);
+    expect(points("fan2").balance).toBe(70);
+    expect(await open("fan2")).toEqual([[1, false, true], [2, false, true]]);
+  });
+
+  it("tells each refunded viewer once", async () => {
+    await unlock(as("fan"), "fan", seriesId, 2);
+    await setRemoved(as(null), "episode", "ep2", true);
+    env.jobs.length = 0;
+    await refundTakedown(as(null), seriesId, 2);
+    await refundTakedown(as(null), seriesId, 2);
+    expect(env.jobs.filter((j) => j.type === "notify" && j.kind === "unlock_refunded")).toEqual([{ type: "notify", accountId: "fan", kind: "unlock_refunded", actorId: "", subjectId: seriesId }]);
   });
 
   it("scans each episode poster once", async () => {

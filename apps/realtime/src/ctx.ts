@@ -16,6 +16,7 @@ const noMedia: MediaStore = {
   publicUrl: (key) => key,
   episodePlaybackUrl: () => Promise.reject(new Error("not available in realtime")),
   episodePosterUrl: posterPath,
+  quarantineUrl: () => Promise.reject(new Error("not available in realtime")),
 };
 /** Rate limits counted in each account's UserHub */
 export function hubRateLimiter(hubs: DurableObjectNamespace<UserHub>): RateLimiter {

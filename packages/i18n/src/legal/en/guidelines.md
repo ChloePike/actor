@@ -92,6 +92,8 @@ Depending on how serious and how frequent a violation is, we may:
 
 You are notified in the app of warnings, limits and removals, with the reason and whether the decision was automated or made by a person, and you can see your history under Settings, Account status.
 
+Content our automated checks block is hidden at once and then reviewed by our staff. If they find the block was wrong, the content is restored and the removal no longer counts against your account, and we tell you. Files of blocked uploads are kept privately for this review, and for an appeal, for a limited time and then deleted. Content that sexualizes minors is deleted at once and never kept for review.
+
 ## 12. Asking for a review
 
 If you believe we removed your content or limited your account by mistake, appeal in the app: open the notice about the decision, or Settings, Account status, choose Appeal and explain why. You can appeal each decision once, within the time shown with it; a suspended account can still sign in to appeal. A person other than the one who took the decision reviews it. If we reverse it, removed content is restored where it still exists and the limit is lifted. We tell you the outcome in the app.

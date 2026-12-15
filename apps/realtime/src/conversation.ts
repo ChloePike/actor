@@ -8,7 +8,7 @@ import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
 import { CHAT_REACTIONS, type ChatMessageView, type ChatSearchMessage, type GroupRole, type MessageQuote } from "@app/contracts";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import { MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
+import { MediaRefSchema, MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
 import { AppError, boostChatKey, counterShardOf, newId, statCounterKey, type ErrorCode as ApiErrorCode } from "@app/core";
 import { one } from "@app/db";
 import { utcDay } from "@app/domain/analytics";
@@ -114,6 +114,8 @@ export class Conversation extends DurableObject<RealtimeEnv> {
         ${REPLY_QUEUE_SCHEMA}
         -- One reaction per member and message
         CREATE TABLE IF NOT EXISTS reactions (message_id TEXT NOT NULL, account_id TEXT NOT NULL, emoji TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (message_id, account_id));
+        -- Media an AI block took out of a message (MediaRef bytes and its place), put back if staff overturn the block
+        CREATE TABLE IF NOT EXISTS held_media (message_id TEXT NOT NULL, key TEXT NOT NULL, item BLOB NOT NULL, pos INTEGER NOT NULL, PRIMARY KEY (message_id, key));
       `);
       this.migrate();
     });
@@ -797,14 +799,33 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     return null;
   }
 
-  /** Moderation blocked an image of this message: drop it from the stored content (the object itself is deleted by a job) */
+  /**
+   * Moderation blocked an image of this message: it leaves the stored content and is kept aside until staff review
+   * the block (the object itself is moved to quarantine by a job).
+   */
   removeMedia(messageId: string, key: string): void {
     const row = this.sql.exec("SELECT content FROM messages WHERE id = ?", messageId).toArray()[0];
     if (!row) return;
     const c = fromBytes(row.content as ArrayBuffer);
-    const kept = c.media.filter((m) => m.key !== key);
-    if (kept.length === c.media.length) return;
-    const next = toBinary(MessageContentSchema, create(MessageContentSchema, { ...c, media: kept, mediaRemoved: true }));
+    const pos = c.media.findIndex((m) => m.key === key);
+    if (pos < 0) return;
+    const next = toBinary(MessageContentSchema, create(MessageContentSchema, { ...c, media: c.media.filter((m) => m.key !== key), mediaRemoved: true }));
+    this.sql.exec("INSERT OR REPLACE INTO held_media (message_id, key, item, pos) VALUES (?, ?, ?, ?)", messageId, key, toBinary(MediaRefSchema, c.media[pos]!), pos);
+    this.sql.exec("UPDATE messages SET content = ? WHERE id = ?", next, messageId);
+  }
+
+  /** Staff overturned the block: the media goes back where it was; members see it when they next load the chat. */
+  restoreMedia(messageId: string, key: string): void {
+    const h = this.sql.exec("SELECT item, pos FROM held_media WHERE message_id = ? AND key = ?", messageId, key).toArray()[0];
+    if (!h) return;
+    this.sql.exec("DELETE FROM held_media WHERE message_id = ? AND key = ?", messageId, key);
+    const row = this.sql.exec("SELECT content, unsent FROM messages WHERE id = ?", messageId).toArray()[0];
+    if (!row || row.unsent) return;
+    const c = fromBytes(row.content as ArrayBuffer);
+    const media = [...c.media];
+    media.splice(Math.min(Number(h.pos), media.length), 0, fromBinary(MediaRefSchema, new Uint8Array(h.item as ArrayBuffer)));
+    const stillHeld = this.sql.exec("SELECT 1 FROM held_media WHERE message_id = ? LIMIT 1", messageId).toArray().length > 0;
+    const next = toBinary(MessageContentSchema, create(MessageContentSchema, { ...c, media, mediaRemoved: stillHeld }));
     this.sql.exec("UPDATE messages SET content = ? WHERE id = ?", next, messageId);
   }
 

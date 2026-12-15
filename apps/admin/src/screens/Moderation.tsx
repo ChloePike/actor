@@ -1,4 +1,4 @@
-import { AI_LABELS, REPORT_REASONS, type AdminAppealView, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
+import { AI_LABELS, BLOCK_STATUSES, REPORT_REASONS, type AdminAppealView, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
 import { Button, Chip, DataTable, SearchField, Tag } from "@app/ui";
@@ -16,7 +16,7 @@ import { usePaged } from "../lib/paged.ts";
 import { useSession } from "../lib/session.tsx";
 
 const REASONS = new Set<string>(REPORT_REASONS);
-const BLOCK_SUBJECTS = new Set(["post", "comment", "character", "media"]);
+const BLOCK_SUBJECTS = new Set(["post", "comment", "character", "media", "answer"]);
 
 export default function Moderation() {
   const { tab } = useParams();
@@ -76,30 +76,92 @@ function Queue() {
   );
 }
 
-/** Uploads the AI scan blocked, newest first (read-only; restoring happens from the report queue). */
+const BLOCK_FILTERS = [...BLOCK_STATUSES, "all"] as const;
+type BlockFilter = (typeof BLOCK_FILTERS)[number];
+
+/**
+ * Board AdminModAi: what the AI scan blocked, pending review first. Staff open the held file (a short-lived link to the
+ * quarantine) or the blocked text, then confirm the block or release the item.
+ */
 function Blocks() {
   const t = useT();
   const locale = useLocale();
-  const list = usePaged(["moderation-blocks"], (cursor) => adminApi<Page<ModerationBlockView>>("/moderation/blocks", { query: { cursor, limit: 50 } }));
+  const qc = useQueryClient();
+  const [params, setParams] = useSearchParams();
+  const status = (BLOCK_FILTERS as readonly string[]).includes(params.get("status") ?? "") ? (params.get("status") as BlockFilter) : "pending";
+  const list = usePaged(["moderation-blocks", status], (cursor) => adminApi<Page<ModerationBlockView>>("/moderation/blocks", { query: { status, cursor, limit: 50 } }));
+  const [acting, setActing] = useState<{ id: string; action: "confirm" | "overturn" } | null>(null);
+  const review = useMutation({
+    mutationFn: (v: { id: string; action: "confirm" | "overturn" }) => adminApi(`/moderation/blocks/${v.id}`, { method: "POST", body: { action: v.action } }),
+    onSuccess: () => {
+      setActing(null);
+      void qc.invalidateQueries({ queryKey: ["moderation-blocks"] });
+    },
+  });
+  const label = (l: string) => (LABELS.has(l) ? t(`moderation.label.${l as (typeof AI_LABELS)[number]}`) : l);
   return (
     <>
       <PageHeader />
-      <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={4} />} empty={<Empty icon="shield" title="admin.blocks.empty" />}>
+      <div className="adm-toolbar">
+        {BLOCK_FILTERS.map((s) => (
+          <Chip key={s} selected={status === s} onClick={() => setParams(s === "pending" ? {} : { status: s }, { replace: true })}>{t(`admin.blocks.status.${s}`)}</Chip>
+        ))}
+      </div>
+      <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={6} />} empty={<Empty icon="shield" title={status === "pending" ? "admin.blocks.emptyPending" : "admin.blocks.empty"} />}>
         {(items) => (
-          <div className="adm-table-pad" style={{ marginTop: 16 }}>
+          <div className="adm-table-pad">
             <DataTable
               rows={items}
               rowKey={(b) => b.id}
               columns={[
                 { key: "created", header: t("admin.col.time"), render: (b) => dateTime(b.created_at, locale) },
                 { key: "account", header: t("admin.col.account"), render: (b) => (b.owner_id ? <Link to={`/accounts?id=${b.owner_id}`} className="adm-mono">{b.owner_id}</Link> : "—") },
-                { key: "subject", header: t("admin.report.subject"), render: (b) => (BLOCK_SUBJECTS.has(b.subject) ? t(`admin.blocks.subject.${b.subject as "post" | "comment" | "character" | "media"}`) : b.subject) },
-                { key: "labels", header: t("admin.blocks.labels"), render: (b) => b.labels.join(", ") || "—" },
+                {
+                  key: "subject",
+                  header: t("admin.report.subject"),
+                  render: (b) => (
+                    <span className="adm-ellipsis" style={{ display: "block", maxWidth: 280 }} title={b.excerpt ?? undefined}>
+                      {BLOCK_SUBJECTS.has(b.subject) ? t(`admin.blocks.subject.${b.subject as "post" | "comment" | "character" | "media" | "answer"}`) : b.subject}
+                      {b.excerpt ? <span className="muted"> · {b.excerpt}</span> : null}
+                    </span>
+                  ),
+                },
+                { key: "labels", header: t("admin.blocks.labels"), render: (b) => b.labels.map(label).join(", ") || "—" },
+                { key: "status", header: t("admin.blocks.result"), render: (b) => <Tag>{t(`admin.blocks.status.${b.status ?? "none"}`)}</Tag> },
+                {
+                  key: "actions",
+                  header: t("admin.blocks.actions"),
+                  render: (b) => (
+                    <span className="row" style={{ gap: 12 }}>
+                      {b.preview_url ? <a href={b.preview_url} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>{t("admin.blocks.view")}</a> : null}
+                      {b.status === "pending" ? (
+                        <>
+                          <Button size="sm" onClick={() => setActing({ id: b.id, action: "overturn" })}>{t("admin.blocks.overturn")}</Button>
+                          <Button size="sm" variant="secondary" className="adm-btn" onClick={() => setActing({ id: b.id, action: "confirm" })}>{t("admin.blocks.confirm")}</Button>
+                        </>
+                      ) : null}
+                    </span>
+                  ),
+                },
               ]}
             />
           </div>
         )}
       </PagedView>
+      {acting ? (
+        <Confirm
+          title={t(acting.action === "overturn" ? "admin.blocks.overturnTitle" : "admin.blocks.confirmTitle")}
+          text={t(acting.action === "overturn" ? "admin.blocks.overturnText" : "admin.blocks.confirmText")}
+          confirmLabel={t(acting.action === "overturn" ? "admin.blocks.overturn" : "admin.blocks.confirm")}
+          pending={review.isPending}
+          error={review.error}
+          onConfirm={() => review.mutate(acting)}
+          onClose={() => {
+            setActing(null);
+            review.reset();
+          }}
+        />
+      ) : null}
     </>
   );
 }

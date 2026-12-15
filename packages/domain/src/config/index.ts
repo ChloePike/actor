@@ -145,6 +145,8 @@ export const CONFIG_DEFAULTS = {
   "antispam.restrict_hours": 24,
   /** Days after a takedown or penalty during which the affected account can appeal it */
   "moderation.appeal_days": 180,
+  /** Days objects of an AI block stay in quarantine for review; then they are deleted unless an open appeal needs them */
+  "moderation.quarantine_days": 30,
   /** Spam blocks within a day that rate-limit the account automatically; 0 = never */
   "antispam.auto_restrict_after": 3,
   /** Spam and ad text check (moderation/spam.ts) */

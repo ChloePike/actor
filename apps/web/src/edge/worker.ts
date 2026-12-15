@@ -1,9 +1,10 @@
 import { serveExport } from "./download.ts";
 import { servePlayback } from "./playback.ts";
+import { serveQuarantine } from "./quarantine.ts";
 
 /**
- * Runs only for share links (/u/:username, /p/:id, /s/:id), episode media (/play/*, see playback.ts) and account
- * exports (/dl/*, see download.ts). Fetches the static index.html,
+ * Runs only for share links (/u/:username, /p/:id, /s/:id), episode media (/play/*, see playback.ts), account
+ * exports (/dl/*, see download.ts) and objects held for AI block review (/q/*, see quarantine.ts). Fetches the static index.html,
  * injects meta tags and a plain-text summary for crawlers, and caches the result at the edge.
  * The SPA still boots normally on top of it; nothing is hydrated server-side.
  */
@@ -63,6 +64,7 @@ export default {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/play/")) return servePlayback(request, env, ctx);
     if (url.pathname.startsWith("/dl/")) return serveExport(request, env);
+    if (url.pathname.startsWith("/q/")) return serveQuarantine(request, env);
     const cache = caches.default;
     const cacheKey = new Request(url.origin + url.pathname, { method: "GET" });
     const hit = await cache.match(cacheKey);

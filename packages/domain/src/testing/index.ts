@@ -81,6 +81,7 @@ export function testCtx(env: TestEnv, viewer: Ctx["viewer"], now: number): Ctx {
       publicUrl: (k: string) => `https://m.test/${k}`,
       episodePosterUrl: (id: string) => `https://m.test/poster/${id}`,
       episodePlaybackUrl: async (id: string) => `https://m.test/play/${id}`,
+      quarantineUrl: async (k: string) => `https://m.test/q/${k}`,
     } as MediaStore,
     jobs,
     realtime: { bumpCounter: async (key, field, delta) => void env.bumps.push([key, field, delta]) } as RealtimePort,

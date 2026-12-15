@@ -226,9 +226,15 @@ export async function removeAsset(ctx: Ctx, actorId: string, characterId: string
   await run(ctx.db.get("core"), "DELETE FROM character_assets WHERE id = ? AND character_id = ?", assetId, characterId);
 }
 
-/** Moderation blocked the object: it leaves the library (the caller deletes the object). */
-export async function dropBlockedAsset(ctx: Ctx, key: string): Promise<void> {
-  await run(ctx.db.get("core"), "DELETE FROM character_assets WHERE media_key = ?", key);
+/** Moderation blocked the object: it leaves the library. Returns the row, so an overturned block can put it back. */
+export async function dropBlockedAsset(ctx: Ctx, key: string): Promise<Record<string, unknown> | null> {
+  return one<Record<string, unknown>>(ctx.db.get("core"), "DELETE FROM character_assets WHERE media_key = ? RETURNING *", key);
+}
+
+/** An overturned block returns the asset to the library as it was; sends already recorded still count. */
+export async function restoreAsset(ctx: Ctx, row: Record<string, unknown>): Promise<void> {
+  const cols = ["id", "character_id", "media_key", "kind", "width", "height", "duration_ms", "tags", "created_at"];
+  await run(ctx.db.get("core"), `INSERT OR IGNORE INTO character_assets (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, ...cols.map((c) => row[c] ?? null));
 }
 
 /** Library rows read when matching a request; newest first */

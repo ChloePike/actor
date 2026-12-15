@@ -230,7 +230,7 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
       const r = await run(db, "UPDATE posts SET ai_status = 'flagged', ai_labels = ?, updated_at = ? WHERE id = ? AND ai_status = 'pending'", JSON.stringify(labels), ctx.now, postId);
       if (!r.meta.changes) return null;
       const owner = (await accounts.byId(ctx, p.author_id))?.owner_id ?? p.author_id;
-      await moderation.logBlock(ctx, "post", postId, owner, labels, false);
+      await moderation.logBlock(ctx, "post", postId, owner, labels, { strike: false });
       await ctx.jobs.dispatch({ type: "notify", accountId: owner, kind: "post_flagged", actorId: p.author_id, subjectId: postId });
       return "flagged";
     }

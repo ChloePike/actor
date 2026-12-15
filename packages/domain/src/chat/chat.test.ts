@@ -114,7 +114,7 @@ describe("asset library", () => {
     env.jobs.length = 0;
     await takeDownMedia(ctx(), "u/mira/bad.jpg", ["hate"]);
     expect(env.core.prepare("SELECT COUNT(*) AS n FROM character_assets").get()).toEqual({ n: 0 });
-    expect(env.jobs).toContainEqual({ type: "media.delete", keys: ["u/mira/bad.jpg"], prefixes: [] });
+    expect(env.jobs).toContainEqual({ type: "media.hold", blockId: expect.any(String) });
   });
 });
 

@@ -1,4 +1,4 @@
-import { AdminAppealQuery, AdminSeriesQuery, ContentAction, DecideAppeal, ModeratedKind, PageQuery, ResolveReport, parseMessageReportId, type AdminAppealView, type AdminSeriesView, type DramaPriceBounds, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
+import { AdminAppealQuery, AdminSeriesQuery, BlockQuery, ContentAction, DecideAppeal, ModeratedKind, PageQuery, ResolveReport, ReviewBlock, parseMessageReportId, type AdminAppealView, type AdminSeriesView, type DramaPriceBounds, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
 import { MediaKind } from "@app/contracts/realtime";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -65,8 +65,19 @@ export const adminModerationRoutes = router()
   })
   .get("/moderation/blocks", async (c) => {
     staffOf(c);
-    const { cursor, limit } = query(c, PageQuery);
-    return c.json((await moderation.blocks(c.get("ctx"), cursor, limit)) satisfies Page<ModerationBlockView>);
+    const { status, cursor, limit } = query(c, BlockQuery);
+    return c.json((await moderation.blocks(c.get("ctx"), status === "all" ? null : status, cursor, limit)) satisfies Page<ModerationBlockView>);
+  })
+  .post("/moderation/blocks/:id", async (c) => {
+    const me = staffOf(c);
+    const { action } = await body(c, ReviewBlock);
+    const ctx = c.get("ctx");
+    const id = c.req.param("id");
+    const r = await moderation.reviewBlock(ctx, me.id, id, action);
+    // A chat image waits in its Conversation object until the block is overturned
+    if (r.message) await c.env.CONVERSATION.getByName(r.message.conversationId).restoreMedia(r.message.messageId, r.message.key);
+    await audit(ctx.db.primary("core"), me.id, `block.${action}`, id, null);
+    return c.body(null, 204);
   })
   .post("/reports/:id", async (c) => {
     const me = staffOf(c);
@@ -125,6 +136,7 @@ export const adminModerationRoutes = router()
     const r = await moderation.decideAppeal(ctx, me.id, id, outcome, note?.trim() || null);
     // A group lives in its Conversation object; restoring it there does not record a new takedown.
     if (r.restoreGroup) await c.env.CONVERSATION.getByName(r.restoreGroup).setRemoved(false);
+    if (r.restoreMessage) await c.env.CONVERSATION.getByName(r.restoreMessage.conversationId).restoreMedia(r.restoreMessage.messageId, r.restoreMessage.key);
     await audit(ctx.db.primary("core"), me.id, `appeal.${outcome}`, id, { decision: r.penaltyId, account: r.accountId, note: note?.trim() || null });
     return c.body(null, 204);
   });

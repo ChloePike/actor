@@ -6,8 +6,9 @@ import * as entrypoint from "./src/edge/worker.ts" with { type: "cf-worker" };
  * The web app is a static SPA served by Workers Static Assets: asset and navigation requests never
  * invoke the Worker (no CPU billed). The Worker only runs first for public share links, where it
  * injects title / Open Graph tags / plain text into the static HTML for crawlers and link previews,
- * for /play/*, where it serves episode HLS from the private bucket after checking the playback token, and for /dl/*,
- * where it serves account data exports from the same bucket after checking the download token.
+ * for /play/*, where it serves episode HLS from the private bucket after checking the playback token, for /dl/*,
+ * where it serves account data exports from the same bucket after checking the download token, and for /q/*, where
+ * staff see objects held for AI block review (same bucket, short-lived token).
  */
 export const worker = defineWorker({
   name: WORKERS.web,
@@ -17,7 +18,7 @@ export const worker = defineWorker({
   domains: [HOST],
   assets: {
     notFoundHandling: "single-page-application",
-    runWorkerFirst: ["/u/*", "/p/*", "/s/*", "/play/*", "/dl/*"],
+    runWorkerFirst: ["/u/*", "/p/*", "/s/*", "/play/*", "/dl/*", "/q/*"],
   },
   limits: { cpuMs: 20 },
   observability: {

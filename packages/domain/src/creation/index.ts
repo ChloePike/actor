@@ -293,6 +293,20 @@ export async function finish(ctx: Ctx, id: string, stored: StoredItem[]): Promis
 }
 
 /**
+ * A picture the AI check blocked and staff released (moderation review): it joins the generation's results. Its points
+ * were refunded when it was blocked, so it comes free.
+ */
+export async function restorePicture(ctx: Ctx, id: string, item: StoredItem): Promise<void> {
+  await run(
+    ctx.db.primary("core"),
+    "UPDATE ai_generations SET items = json_insert(items, '$[#]', json(?)), status = 'done' WHERE id = ? AND status IN ('done', 'failed') AND instr(items, ?) = 0",
+    JSON.stringify(item),
+    id,
+    JSON.stringify(item.key),
+  );
+}
+
+/**
  * A generated video whose transcode failed for good (the queue gave up): it can never be used, so the generation
  * becomes `failed`, its points come back and the requester is told.
  */

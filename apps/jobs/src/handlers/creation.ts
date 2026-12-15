@@ -1,11 +1,12 @@
 import { MediaKind } from "@app/contracts/realtime";
-import type { Job } from "@app/core";
+import { quarantineKey, type Job } from "@app/core";
 import { one } from "@app/db";
 import * as characters from "@app/domain/characters";
 import * as chat from "@app/domain/chat";
 import * as creation from "@app/domain/creation";
+import { holdGenerated, keptForReview, logBlock } from "@app/domain/moderation";
 import { mediaFor } from "../adapters/ai.ts";
-import { fileBytes, generateImage, imageAllowed, type Look, lookPrompt, storeMedia } from "../adapters/generate.ts";
+import { fileBytes, generateImage, generatedKey, imageAllowed, imageLabels, type Look, lookPrompt, storeMedia } from "../adapters/generate.ts";
 import { jobCtx } from "../ctx.ts";
 import { lookOf, renderVideo } from "./character-content.ts";
 import { persona } from "./character.ts";
@@ -29,16 +30,28 @@ const sceneOf = (g: creation.GenerationRow) =>
     ? `A reference picture of one character, face and upper body clearly visible, plain background. ${g.prompt}`
     : `${g.nsfw ? "" : "Keep it safe for work. "}${g.prompt}`;
 
-/** A generated picture, scanned like any upload and stored as the requester's own; null when it failed or was blocked */
-async function picture(env: Env, ctx: Ctx, g: creation.GenerationRow, look: Look | null, references: string[], size: string, idem: string): Promise<creation.StoredItem | null> {
+/**
+ * A generated picture, scanned like any upload and stored as the requester's own; null when it failed or was blocked.
+ * A blocked picture the requester asked for (not a video's first frame) goes to quarantine for staff review
+ * (moderation.holdGenerated): released, it joins the results without a new charge.
+ */
+async function picture(env: Env, ctx: Ctx, g: creation.GenerationRow, look: Look | null, references: string[], size: string, idem: string, reviewable = true): Promise<creation.StoredItem | null> {
   const scene = sceneOf(g);
   try {
     const media = await mediaFor(env, ctx.config, g.character_id ?? undefined);
     const file = await media.image({ purpose: references.length ? "image_ref" : "image", prompt: look ? lookPrompt(look, scene) : scene, references, size, idempotencyKey: idem });
     const bytes = await fileBytes(file);
-    if (!(await imageAllowed(env, ctx, bytes, idem, g.account_id))) return null;
-    const info = await env.IMAGES.info(new Response(bytes).body!).catch(() => null);
+    const labels = await imageLabels(env, ctx, bytes);
+    const info = labels.length && !(reviewable && keptForReview(labels)) ? null : await env.IMAGES.info(new Response(bytes).body!).catch(() => null);
     const dims = info && "width" in info ? { width: info.width, height: info.height } : { width: 0, height: 0 };
+    if (labels.length) {
+      if (reviewable && keptForReview(labels)) {
+        const key = generatedKey(g.account_id, "image", file.contentType, ctx.now);
+        await env.EPISODES.put(quarantineKey(key), bytes, { httpMetadata: { contentType: file.contentType } });
+        await holdGenerated(ctx, { generationId: g.id, ownerId: g.account_id, item: { key, ...dims }, bytes: bytes.length }, labels);
+      } else await logBlock(ctx, "media", idem, g.account_id, labels, { strike: false });
+      return null;
+    }
     return { key: await storeMedia(env, ctx, g.account_id, bytes, "image", file.contentType, dims), ...dims };
   } catch (e) {
     ctx.log.warn("creation.image_failed", { id: g.id, idem, err: String(e) });
@@ -109,7 +122,7 @@ async function startVideo(env: Env, ctx: Ctx, id: string): Promise<void> {
   if (!g) return;
   try {
     const look = await lookFor(env, g);
-    const frameKey = g.source_key ?? (await picture(env, ctx, g, look, (look?.refImages ?? []).map((k) => ctx.media.publicUrl(k)), creation.ASPECT_SIZE[g.aspect], `ai:${g.id}:frame`))?.key;
+    const frameKey = g.source_key ?? (await picture(env, ctx, g, look, (look?.refImages ?? []).map((k) => ctx.media.publicUrl(k)), creation.ASPECT_SIZE[g.aspect], `ai:${g.id}:frame`, false))?.key;
     if (!frameKey) return creation.finish(ctx, g.id, []);
     const opts = await videoOptions(ctx);
     const media = await mediaFor(env, ctx.config, g.character_id ?? undefined);

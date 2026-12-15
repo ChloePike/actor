@@ -113,7 +113,8 @@ wallet you use, or for changes in the value of a stablecoin.
 6.1 When a drama series or episode is taken down, by you or by us, every unlock of it that has not been refunded is
 refunded in full to the viewer who paid, and the Earnings credited for that unlock are deducted from your earnings
 balance. If an episode is taken down, unlocks of the whole series are not refunded and keep covering the rest of the
-series.
+series. A refunded unlock ends; if the series or episode is restored later, viewers who were refunded pay again to
+watch it.
 
 6.2 Tips and paid messages are not refunded through the platform once they are sent.
 

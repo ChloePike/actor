@@ -6,6 +6,7 @@ import * as chat from "../chat/index.ts";
 import type { Ctx } from "../context.ts";
 import * as stories from "../stories/index.ts";
 import { recordTakedown } from "./penalties.ts";
+import { keptForReview, type Held } from "./review.ts";
 import { spamLabels } from "./spam.ts";
 
 /** reporter_id of reports filed by the AI scan, so its blocks land in the same queue as user reports */
@@ -283,29 +284,45 @@ export async function textLabels(ctx: Ctx, mod: Moderator, text: string): Promis
   return [...new Set([...ai, ...spam])];
 }
 
+export interface BlockOptions {
+  /** Live content: the block counts as a takedown on the owner's record (default true) */
+  strike?: boolean;
+  /** Filed for staff review as pending (default: when it strikes) */
+  review?: boolean;
+  /** What the block changed, for an overturn; its keys are moved to quarantine (media.hold job) */
+  held?: Held;
+  /** The takedown record, when the caller wrote it itself */
+  penaltyId?: string;
+}
+
 /**
  * AI moderation block log entry, for the admin console. Blocks of live content count as a takedown on the owner's
- * record (penalties.recordTakedown); `strike: false` for content that never went live (generated drafts in the AI gate).
+ * record (penalties.recordTakedown) and wait for staff review (review.ts); `strike: false` for content that never went
+ * live (generated drafts in the AI gate). Returns the block id.
  */
-export async function logBlock(ctx: Ctx, subject: "post" | "character" | "media" | "comment" | "answer", subjectId: string, ownerId: string | null, labels: string[], strike = true): Promise<void> {
-  await run(ctx.db.get("content"), "INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(ctx.now), subject, subjectId, ownerId, JSON.stringify(labels), ctx.now);
-  if (strike && ownerId) await recordTakedown(ctx, ownerId, { reason: blockReason(labels), subject, subjectId, actorId: null });
+export async function logBlock(
+  ctx: Ctx,
+  subject: "post" | "character" | "media" | "comment" | "answer",
+  subjectId: string,
+  ownerId: string | null,
+  labels: string[],
+  opts: BlockOptions = {},
+): Promise<string> {
+  const strike = opts.strike ?? true;
+  const penaltyId = opts.penaltyId ?? (strike && ownerId ? await recordTakedown(ctx, ownerId, { reason: blockReason(labels), subject, subjectId, actorId: null }) : null);
+  const id = newId(ctx.now);
+  const objects = opts.held?.keys?.length ? "held" : null;
+  await run(
+    ctx.db.get("content"),
+    "INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, status, penalty_id, held, objects, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    id, subject, subjectId, ownerId, JSON.stringify(labels), (opts.review ?? strike) ? "pending" : null, penaltyId, opts.held ? JSON.stringify(opts.held) : null, objects, ctx.now,
+  );
+  if (objects) await ctx.jobs.dispatch({ type: "media.hold", blockId: id });
+  return id;
 }
 
 /** The label a block's statement of reasons names: spam first (it drives the automatic rate limit), else the first */
 export const blockReason = (labels: string[]) => (labels.includes("spam") ? "spam" : (labels[0] ?? "other"));
-
-export async function blocks(ctx: Ctx, cursor: string | undefined, limit: number) {
-  const c = decodeCursor(cursor);
-  const rows = await many<{ id: string; subject: string; subject_id: string; owner_id: string | null; labels: string; created_at: number }>(
-    ctx.db.get("content"),
-    `SELECT id, subject, subject_id, owner_id, labels, created_at FROM moderation_blocks ${c ? "WHERE id < ?" : ""} ORDER BY id DESC LIMIT ?`,
-    ...(c ? [c[0], limit + 1] : [limit + 1]),
-  );
-  const page = rows.slice(0, limit);
-  const last = page[page.length - 1];
-  return { items: page.map((r) => ({ ...r, labels: JSON.parse(r.labels) as string[] })), next: rows.length > limit && last ? encodeCursor([last.id]) : null };
-}
 
 /** Image key to classify for an upload: the image itself, or a transcoded video's poster frame. null = nothing to scan. */
 export async function scanSource(ctx: Ctx, key: string): Promise<{ imageKey: string; ownerId: string } | null> {
@@ -321,64 +338,85 @@ export async function markMediaClean(ctx: Ctx, key: string): Promise<void> {
 }
 
 /**
- * Take down a blocked upload: the Story that claimed it; or the chat message that claimed it (the caller strips the
- * media from the message, which lives in its conversation's Durable Object); or the Character asset library; or the
- * post that claimed it; or else the uploader's (and their
- * Characters') published posts, Stories that reused it from the library, and avatars or banners that use it. The
- * objects are deleted by a media.delete job; the uploader gets the takedown notice (logBlock).
+ * Take down a blocked upload: the Story that claimed it; or the chat message that claimed it (the caller takes the
+ * media out of the message, which lives in its conversation's Durable Object); or the Character asset library; or the
+ * post that claimed it; or else the uploader's (and their Characters') published posts, Stories that reused it from
+ * the library, and avatars or banners that use it. Everything is hidden, not deleted, and recorded in the block's
+ * `held` so staff can overturn it (review.ts); the objects go to quarantine. Labels that are never kept for review
+ * (NOT_KEPT_LABELS) delete the objects and the Story at once. The uploader gets the takedown notice.
  */
 export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Promise<{ message: { conversationId: string; messageId: string } | null }> {
   const content = ctx.db.get("content");
   const m = await one<{ kind: string; owner_id: string; ref: string | null }>(content, "SELECT kind, owner_id, ref FROM media WHERE key = ?", key);
   if (!m) return { message: null };
-  await logBlock(ctx, "media", key, m.owner_id, labels);
+  const keep = keptForReview(labels);
+  const objects = { keys: [key], prefixes: m.kind === "video" ? [`${stories.hlsPrefix(key)}/`] : [] };
+  const held: Held = { ...objects };
+  const blocked = stmt(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key);
   const story = await stories.byMedia(ctx, key);
   let message: { conversationId: string; messageId: string } | null = null;
-  if (story) {
+  if (story && !keep) {
+    // purge deletes the objects too
     await stories.purge(ctx, [story.id]);
+    await logBlock(ctx, "media", key, m.owner_id, labels, { review: false });
+    return { message: null };
+  }
+  if (story) {
+    await batch(content, [blocked, stmt(content, "UPDATE stories SET removed_at = ? WHERE id = ? AND removed_at IS NULL", ctx.now, story.id)]);
+    held.stories = [story.id];
   } else if (m.ref?.startsWith("message:")) {
     const [, conversationId = "", messageId = ""] = m.ref.split(":");
     message = { conversationId, messageId };
-    await run(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key);
-    await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [stories.hlsPrefix(key)] : [] });
+    held.message = message;
+    await batch(content, [blocked]);
   } else if (m.ref?.startsWith("asset:")) {
     // A Character's library asset: it leaves the library; chats it was already sent to lose the object.
-    await run(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key);
-    await chat.dropBlockedAsset(ctx, key);
-    await ctx.jobs.dispatch({ type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [stories.hlsPrefix(key)] : [] });
+    await batch(content, [blocked]);
+    const row = await chat.dropBlockedAsset(ctx, key);
+    if (row) held.asset = row;
   } else if (m.ref?.startsWith("post:")) {
     // A post image (claimed by the post, whatever its status). A reply's parent count is corrected in D1, only when
     // this takedown unpublished it.
     const postId = m.ref.slice("post:".length);
     const p = await one<{ status: string; reply_to: string | null }>(content, "SELECT status, reply_to FROM posts WHERE id = ?", postId);
+    const take = p && p.status !== "removed";
     await batch(content, [
-      stmt(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key),
-      ...(p && p.status !== "removed"
+      blocked,
+      ...(take
         ? [
             stmt(content, "UPDATE posts SET status = 'removed', updated_at = ? WHERE id = ? AND status = ?", ctx.now, postId, p.status),
             ...(p.status === "published" && p.reply_to ? [stmt(content, "UPDATE posts SET replies = MAX(replies - 1, 0) WHERE id = ? AND changes() = 1", p.reply_to)] : []),
           ]
         : []),
     ]);
+    if (take) held.posts = [{ id: postId, status: p.status, replyTo: p.reply_to }];
     await ctx.jobs.dispatchMany([
-      { type: "media.delete", keys: [key], prefixes: [] },
       { type: "recommend.index", subject: "post", id: postId },
       { type: "search.index", postId },
     ]);
   } else {
     const core = ctx.db.get("core");
-    const owned = await many<{ id: string }>(core, "SELECT id FROM accounts WHERE id = ? UNION ALL SELECT id FROM accounts WHERE owner_id = ? LIMIT 90", m.owner_id, m.owner_id);
+    const owned = await many<{ id: string; avatar_key: string | null; banner_key: string | null }>(
+      core,
+      "SELECT id, avatar_key, banner_key FROM accounts WHERE id = ? UNION ALL SELECT id, avatar_key, banner_key FROM accounts WHERE owner_id = ? LIMIT 90",
+      m.owner_id,
+      m.owner_id,
+    );
     const ids = owned.map((a) => a.id);
     // posts_author only covers published top-level posts; replies and scheduled posts are not searched here.
     const affected = `author_id IN (${placeholders(ids.length)}) AND status = 'published' AND kind <> 'reply' AND instr(media, ?) > 0`;
-    // Read before the update so the recommendation vectors of the posts taken down can be dropped.
-    const removed = await many<{ id: string }>(content, `SELECT id FROM posts WHERE ${affected}`, ...ids, JSON.stringify(key));
+    const libraryPicks = `author_id IN (${placeholders(ids.length)}) AND removed_at IS NULL AND json_extract(media, '$.key') = ?`;
+    // Read before the update: what is taken down is what an overturn puts back
+    const [removed, picks] = await Promise.all([
+      many<{ id: string }>(content, `SELECT id FROM posts WHERE ${affected}`, ...ids, JSON.stringify(key)),
+      many<{ id: string }>(content, `SELECT id FROM stories WHERE ${libraryPicks}`, ...ids, key),
+    ]);
     await Promise.all([
       batch(content, [
-        stmt(content, "UPDATE media SET moderation = 'blocked' WHERE key = ?", key),
+        blocked,
         stmt(content, `UPDATE posts SET status = 'removed', updated_at = ? WHERE ${affected}`, ctx.now, ...ids, JSON.stringify(key)),
         // Library picks reference the key without claiming it
-        stmt(content, `UPDATE stories SET removed_at = ? WHERE author_id IN (${placeholders(ids.length)}) AND removed_at IS NULL AND json_extract(media, '$.key') = ?`, ctx.now, ...ids, key),
+        stmt(content, `UPDATE stories SET removed_at = ? WHERE ${libraryPicks}`, ctx.now, ...ids, key),
       ]),
       run(
         core,
@@ -391,12 +429,29 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
         key,
       ),
     ]);
-    await ctx.jobs.dispatchMany([
-      { type: "media.delete", keys: [key], prefixes: m.kind === "video" ? [`${stories.hlsPrefix(key)}/`] : [] },
-      ...removed.map((p) => ({ type: "recommend.index" as const, subject: "post" as const, id: p.id })),
-    ]);
+    held.posts = removed.map((p) => ({ id: p.id, status: "published", replyTo: null }));
+    held.stories = picks.map((x) => x.id);
+    held.avatars = owned.filter((a) => a.avatar_key === key).map((a) => a.id);
+    held.banners = owned.filter((a) => a.banner_key === key).map((a) => a.id);
+    if (removed.length) await ctx.jobs.dispatchMany(removed.map((p) => ({ type: "recommend.index" as const, subject: "post" as const, id: p.id })));
   }
+  if (!keep) await ctx.jobs.dispatch({ type: "media.delete", ...objects });
+  await logBlock(ctx, "media", key, m.owner_id, labels, keep ? { held } : { review: false });
   return { message };
+}
+
+/**
+ * A generated picture from the AI creation tools that the scan blocked: the jobs Worker already wrote it to quarantine.
+ * It is registered as the requester's upload (blocked) and filed for review without a takedown record (it never went
+ * live); an overturn adds it to the generation's results.
+ */
+export async function holdGenerated(ctx: Ctx, g: { generationId: string; ownerId: string; item: { key: string; width: number; height: number }; bytes: number }, labels: string[]): Promise<void> {
+  await run(
+    ctx.db.get("content"),
+    "INSERT OR IGNORE INTO media (key, owner_id, kind, bytes, width, height, status, moderation, created_at) VALUES (?, ?, 'image', ?, ?, ?, 'ready', 'blocked', ?)",
+    g.item.key, g.ownerId, g.bytes, g.item.width, g.item.height, ctx.now,
+  );
+  await logBlock(ctx, "media", g.item.key, g.ownerId, labels, { strike: false, review: true, held: { keys: [g.item.key], generation: { id: g.generationId, item: g.item } } });
 }
 
 /** Poster frame of a transcoded episode, in the private episodes bucket. null = nothing to scan, or already scanned. */
@@ -414,8 +469,8 @@ export async function markEpisodeClean(ctx: Ctx, episodeId: string): Promise<voi
 }
 
 /**
- * Take down an episode whose poster was blocked. Unlike a blocked upload the objects are kept: the block is filed as a
- * report so staff can restore a false positive from the queue. Buyers are refunded as for any episode takedown.
+ * Take down an episode whose poster was blocked. Its objects stay in the private episodes bucket; the block waits for
+ * review (and is filed as a report too). Buyers are refunded as for any episode takedown.
  */
 export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: string[]): Promise<void> {
   const db = ctx.db.primary("content");
@@ -431,13 +486,14 @@ export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: strin
     episodeCount(ctx, e.series_id),
     stmt(db, "INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, 'episode', ?, ?, ?)", newId(ctx.now), SYSTEM_REPORTER, episodeId, `ai: ${labels.join(", ")}`.slice(0, 500), ctx.now),
   ]);
-  // The record names the episode, so reversing an appeal restores it
-  await logBlock(ctx, "media", e.poster_key ?? episodeId, e.owner_id, labels, false);
-  await recordTakedown(ctx, e.owner_id, { reason: blockReason(labels), subject: "episode", subjectId: episodeId, actorId: null });
+  // The record names the episode, so reversing an appeal or overturning the block restores it
+  const penaltyId = await recordTakedown(ctx, e.owner_id, { reason: blockReason(labels), subject: "episode", subjectId: episodeId, actorId: null });
+  await logBlock(ctx, "media", e.poster_key ?? episodeId, e.owner_id, labels, { penaltyId, held: { episode: episodeId } });
   await ctx.jobs.dispatch({ type: "drama.refund", seriesId: e.series_id, episodeIdx: e.idx });
 }
 export * from "./appeals.ts";
 export * from "./content.ts";
+export * from "./review.ts";
 
 export * from "./limits.ts";
 export * from "./penalties.ts";

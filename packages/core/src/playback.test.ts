@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXPORT_RETENTION_DAYS, exportExpired, exportKey, exportPath, parseExportPath, parsePlaybackPath, playbackPath, posterPath, signExport, signPlayback, verifyExport, verifyPlayback } from "./playback.ts";
+import { EXPORT_RETENTION_DAYS, exportExpired, exportKey, exportPath, parseExportPath, parsePlaybackPath, parseQuarantinePath, playbackPath, posterPath, quarantineKey, quarantinePath, signExport, signPlayback, signQuarantine, verifyExport, verifyPlayback, verifyQuarantine } from "./playback.ts";
 
 const EP = "0000abcdef0123456789";
 const OTHER = "0000abcdef0123456780";
@@ -74,5 +74,22 @@ describe("export download URLs", () => {
     expect(await verifyExport("secret", `e/${EP}`, play, NOW)).toBe(false);
     expect(parseExportPath(`/dl/a.b/${ACCOUNT}/../x.json`)).toBeNull();
     expect(parseExportPath(`/dl/a.b/${ACCOUNT}/${EXPORT}.txt`)).toBeNull();
+  });
+});
+
+describe("quarantine links", () => {
+  it("serve one held upload to whoever holds its short-lived token, and nothing else", async () => {
+    const key = "u/0123456789abcdefghij/0123456789abcdefghij.jpg";
+    const tok = await signQuarantine("secret", key, NOW + 60);
+    const parsed = parseQuarantinePath(quarantinePath(key, tok));
+    expect(parsed).toEqual({ token: tok, key });
+    expect(quarantineKey(key)).toBe(`quarantine/${key}`);
+    expect(await verifyQuarantine("secret", key, tok, NOW)).toBe(true);
+    expect(await verifyQuarantine("secret", key, tok, NOW + 61)).toBe(false);
+    expect(await verifyQuarantine("secret", "u/x/other.jpg", tok, NOW)).toBe(false);
+    expect(await verifyExport("secret", key, tok, NOW)).toBe(false);
+    expect(parseQuarantinePath(`/q/${tok}/u/x/../exports/a.json`)).toBeNull();
+    expect(parseQuarantinePath(`/q/${tok}/exports/a/b.json`)).toBeNull();
+    expect(parseQuarantinePath(`/q/${tok}/u/x/v/hls/poster.jpg`)).toEqual({ token: tok, key: "u/x/v/hls/poster.jpg" });
   });
 });

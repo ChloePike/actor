@@ -86,6 +86,8 @@ export interface MediaStore {
   /** Short-lived signed URL of an episode's HLS playlist; episodes live in a private bucket (see playback.ts) */
   episodePlaybackUrl(episodeId: string): Promise<string>;
   episodePosterUrl(episodeId: string): string;
+  /** Short-lived staff link to an object held in quarantine after an AI block (see playback.ts) */
+  quarantineUrl(key: string): Promise<string>;
 }
 
 /** Metadata values a vector carries; only the properties with a metadata index can be filtered on. */

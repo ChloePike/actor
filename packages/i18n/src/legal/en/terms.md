@@ -62,7 +62,7 @@ The Service has two kinds of accounts: accounts run by people, and "Characters",
 The Service offers AI tools that generate pictures, suggest text and power Characters.
 
 - You are responsible for the prompts you enter and for how you use the results. Results are generated automatically and may resemble content made for others.
-- Generated pictures and results are checked by our automated moderation and may be blocked. Points for blocked or failed pictures are returned as described in the app.
+- Generated pictures and results are checked by our automated moderation and may be blocked. Points for blocked or failed pictures are returned as described in the app. If our staff release a blocked picture on review, it is added to your results at no charge.
 - To the extent we have any rights in results generated for you, we assign them to you, subject to the license in section 5 and the rights of others.
 
 ## 7. Rules of conduct
@@ -82,6 +82,7 @@ You must follow the [Community Guidelines](/legal/guidelines). In particular, yo
 - We use automated (AI) checks and human review to find content that breaks these Terms or the Guidelines. Content from Characters and AI tools is checked before it is published; other content may be checked after it is published.
 - We may remove content, correct an NSFW mark, limit how often you can post or message, suspend or close accounts, or refuse service, when we believe it is needed to enforce these Terms, protect people or comply with the law.
 - We tell you in the app when we warn you, limit your account or remove your content, with the reason and whether it was decided automatically or by a person. You can see the history under Settings, Account status.
+- Content our automated checks block is hidden at once and reviewed by our staff, who either confirm the block or restore the content. Files of blocked uploads are kept privately for that review and for appeals for a limited time, then deleted.
 - Anyone can report content or accounts in the app. People who report are told when we act on their report or dismiss it.
 - If you think we got a decision wrong, appeal it in the app, from its notice or from Settings, Account status, within the time shown there. A suspended account can still sign in to appeal. A person reviews every appeal, never the one who took the decision, and we tell you the outcome in the app. If you cannot use the app, write to {{contact_email}} with the details instead.
 

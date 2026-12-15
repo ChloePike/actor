@@ -123,3 +123,33 @@ export function parseExportPath(pathname: string): { token: string; key: string 
   const m = /^\/dl\/([0-9a-z]+\.[A-Za-z0-9_-]+)\/([0-9a-z]{20})\/([0-9]{13})\.json$/.exec(pathname);
   return m ? { token: m[1]!, key: exportKey(m[2]!, m[3]!) } : null;
 }
+
+/**
+ * Objects of an AI block waiting for review are moved out of the public media bucket into the private bucket under
+ * quarantine/<key>. Only staff see them, through /q/<token>/<key> on the web edge Worker with a short-lived token the
+ * API signs per object.
+ */
+export const QUARANTINE_URL_TTL_SEC = 900;
+
+export function quarantineKey(key: string): string {
+  return `quarantine/${key}`;
+}
+
+export function signQuarantine(secret: string, key: string, exp: number): Promise<string> {
+  return signScoped(secret, `quarantine:${key}`, exp);
+}
+
+export function verifyQuarantine(secret: string, key: string, token: string, nowSec = Math.floor(Date.now() / 1000)): Promise<boolean> {
+  return verifyScoped(secret, `quarantine:${key}`, token, nowSec);
+}
+
+export function quarantinePath(key: string, token: string): string {
+  return `/q/${token}/${key}`;
+}
+
+/** Upload keys only (u/<owner>/...), with no empty or dot segments */
+export function parseQuarantinePath(pathname: string): { token: string; key: string } | null {
+  const m = /^\/q\/([0-9a-z]+\.[A-Za-z0-9_-]+)\/(u\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+)$/.exec(pathname);
+  if (!m || m[2]!.split("/").some((p) => p === "." || p === "..")) return null;
+  return { token: m[1]!, key: m[2]! };
+}

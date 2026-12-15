@@ -15,6 +15,7 @@ export function mediaStore(env: Env): MediaStore {
     publicUrl: (key) => `${env.MEDIA_ORIGIN}/${key}`,
     episodePlaybackUrl: () => Promise.reject(new Error("playback URLs are not issued from jobs")),
     episodePosterUrl: posterPath,
+    quarantineUrl: () => Promise.reject(new Error("quarantine links are not issued from jobs")),
   };
 }
 

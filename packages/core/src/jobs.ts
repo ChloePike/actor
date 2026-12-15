@@ -15,6 +15,11 @@ export type Job =
   | { type: "media.image"; key: string; ownerId: string }
   /** R2 objects of removed content: exact keys, and prefixes (HLS output) to list and delete */
   | { type: "media.delete"; keys: string[]; prefixes: string[] }
+  /**
+   * Move an AI block's objects to where moderation_blocks.objects says they belong (quarantine, back to the public
+   * bucket, or deleted). It reads the row, so jobs that run out of order end in the same place.
+   */
+  | { type: "media.hold"; blockId: string }
   /** "episode" scans the episode's poster frame; "comment" is an episode comment; "answer" a Q&A answer ("<storyId>:<responderId>") */
   | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode" | "comment" | "answer"; id: string }
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }

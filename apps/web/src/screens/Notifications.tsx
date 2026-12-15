@@ -45,7 +45,8 @@ function target(i: NotificationView, username: string | null | undefined): strin
   if (i.kind.startsWith("ai_images_") || i.kind.startsWith("ai_video_")) return `/ai/images/${i.subjectId}`;
   if (i.kind === "asset_request_failed") return `/messages/${i.subjectId}`;
   // Decisions and appeal outcomes name the decision: its statement of reasons and appeal
-  if (i.kind.startsWith("penalty_") || i.kind === "content_removed" || i.kind.startsWith("appeal_")) return `/settings/standing/${i.subjectId}`;
+  if (i.kind.startsWith("penalty_") || i.kind === "content_removed" || i.kind === "content_restored" || i.kind.startsWith("appeal_")) return `/settings/standing/${i.subjectId}`;
+  if (i.kind === "unlock_refunded") return `/s/${i.subjectId}`;
   if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;
   if (i.kind === "story_too_long") return "/compose/story";
   if (i.kind === "media_blocked" || i.kind === "comment_flagged" || i.kind === "report_actioned" || i.kind === "report_dismissed") return "/notifications";

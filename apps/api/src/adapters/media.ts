@@ -1,4 +1,4 @@
-import { PLAYBACK_TTL_SEC, playbackPath, posterPath, signPlayback, type MediaStore } from "@app/core";
+import { PLAYBACK_TTL_SEC, QUARANTINE_URL_TTL_SEC, playbackPath, posterPath, quarantinePath, signPlayback, signQuarantine, type MediaStore } from "@app/core";
 import { AwsClient } from "aws4fetch";
 
 let client: AwsClient | null = null;
@@ -26,6 +26,10 @@ export function r2MediaStore(env: Env): MediaStore {
     },
     episodePosterUrl(episodeId) {
       return env.PUBLIC_ORIGIN + posterPath(episodeId);
+    },
+    async quarantineUrl(key) {
+      const token = await signQuarantine(env.PLAYBACK_SECRET, key, Math.floor(Date.now() / 1000) + QUARANTINE_URL_TTL_SEC);
+      return env.PUBLIC_ORIGIN + quarantinePath(key, token);
     },
   };
 }
