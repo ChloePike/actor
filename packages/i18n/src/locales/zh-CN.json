@@ -2980,5 +2980,20 @@
   "admin.dash.author.auto": "Character · 自动",
   "admin.dash.author.operator": "Character · 运营方代发",
   "admin.dash.volumeNote": "短剧由合作工作室代运营方交付；运营方接管时发的私信不单独统计。",
-  "admin.dash.margin": "毛利"
+  "admin.dash.margin": "毛利",
+  "notifications.kind.nsfw_marked": "工作人员给你发布的内容加上了 NSFW 标记。以后发布成人内容时请自行标记。",
+  "admin.report.all": "全部",
+  "admin.report.search": "@用户名或内容 ID",
+  "admin.report.times": "×{n}",
+  "admin.report.openCount": "同一内容的待处理举报",
+  "admin.report.aiVerdict": "AI 判断",
+  "admin.report.history": "作者记录",
+  "admin.report.historyCount": "{n} 次处罚",
+  "admin.report.historyNone": "无处罚记录",
+  "admin.report.markNsfw": "加 NSFW 标记并通知作者",
+  "admin.report.removeRestrict": "下架并限制作者 24 小时",
+  "admin.blocks.thresholds": "拦截阈值",
+  "admin.blocks.thresholdsHint": "模型置信度达到该值（0 到 1）时拦截对应标签，保存后立即生效。",
+  "admin.blocks.allLabels": "全部标签",
+  "admin.blocks.confidence": "置信度"
 }

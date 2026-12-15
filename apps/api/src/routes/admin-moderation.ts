@@ -1,4 +1,4 @@
-import { AdminAppealQuery, AdminSeriesQuery, BlockQuery, ContentAction, DecideAppeal, DoneReportQuery, ModeratedKind, PageQuery, ResolveReport, ReviewBlock, parseMessageReportId, type AdminAppealView, type AdminSeriesView, type DoneReportView, type DramaPriceBounds, type ModerationBlockView, type ModerationCounts, type Page, type ReportView } from "@app/contracts";
+import { AdminAppealQuery, AdminSeriesQuery, BlockQuery, ContentAction, ReportQuery, DecideAppeal, DoneReportQuery, ModeratedKind, PageQuery, ResolveReport, ReviewBlock, parseMessageReportId, type AdminAppealView, type AdminSeriesView, type DoneReportView, type DramaPriceBounds, type ModerationBlockView, type ModerationCounts, type Page, type ReportView } from "@app/contracts";
 import { MediaKind } from "@app/contracts/realtime";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -66,8 +66,8 @@ async function withChats(c: Context<AppEnv>, items: ReportView[]): Promise<Repor
 export const adminModerationRoutes = router()
   .get("/reports", async (c) => {
     staffOf(c);
-    const { cursor, limit } = query(c, PageQuery);
-    const page = await moderation.queue(c.get("ctx"), cursor, limit);
+    const { cursor, limit, reason, q } = query(c, ReportQuery);
+    const page = await moderation.queue(c.get("ctx"), cursor, limit, { reason, q: q || undefined });
     return c.json({ ...page, items: await withChats(c, page.items) });
   })
   // Closed reports; chat targets are not loaded from their Conversation objects here
@@ -82,8 +82,8 @@ export const adminModerationRoutes = router()
   })
   .get("/moderation/blocks", async (c) => {
     staffOf(c);
-    const { status, cursor, limit } = query(c, BlockQuery);
-    return c.json((await moderation.blocks(c.get("ctx"), status === "all" ? null : status, cursor, limit)) satisfies Page<ModerationBlockView>);
+    const { status, label, cursor, limit } = query(c, BlockQuery);
+    return c.json((await moderation.blocks(c.get("ctx"), status === "all" ? null : status, cursor, limit, label)) satisfies Page<ModerationBlockView>);
   })
   .post("/moderation/blocks/:id", async (c) => {
     const me = staffOf(c);

@@ -148,7 +148,8 @@ export interface AdminContentRow {
   createdAt: number;
 }
 
-export const SetNsfw = v.object({ nsfw: v.boolean() });
+/** notify: tell the author the mark was added (a report of unmarked NSFW content) */
+export const SetNsfw = v.object({ nsfw: v.boolean(), notify: v.optional(v.boolean()) });
 
 export const FEATURED_PLACEMENTS = ["explore", "drama"] as const;
 export type FeaturedPlacement = (typeof FEATURED_PLACEMENTS)[number];

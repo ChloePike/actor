@@ -27,7 +27,9 @@ describe("blockingLabels", () => {
   it("blocks only configured labels at or above their threshold; NSFW alone never blocks", async () => {
     const c = ctx();
     expect(await blockingLabels(c, { labels: ["sexual"], scores: { sexual: 0.99 } })).toEqual([]);
-    expect(await blockingLabels(c, { labels: ["sexual", "child_sexual_exploitation"], scores: { sexual: 0.9, child_sexual_exploitation: 0.4 } })).toEqual(["child_sexual_exploitation"]);
+    const blocked = await blockingLabels(c, { labels: ["sexual", "child_sexual_exploitation"], scores: { sexual: 0.9, child_sexual_exploitation: 0.4 } });
+    expect([...blocked]).toEqual(["child_sexual_exploitation"]);
+    expect(blocked.scores).toEqual({ child_sexual_exploitation: 0.4 });
     expect(await blockingLabels(c, { labels: ["real_person_sexual"], scores: { real_person_sexual: 0.5 } })).toEqual([]);
     // Text verdicts have no scores and count as certain.
     expect(await blockingLabels(c, { labels: ["hate", "privacy"] })).toEqual(["hate"]);

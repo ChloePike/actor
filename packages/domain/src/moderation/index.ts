@@ -19,28 +19,94 @@ export async function report(ctx: Ctx, reporterId: string, subject: ReportSubjec
 interface ReportRow { id: string; reporter_id: string; subject: ReportSubject; subject_id: string; reason: string; created_at: number }
 interface Media { key: string; kind: "image" | "video"; poster?: string | null }
 
+export interface ReportFilter {
+  /** A report reason code, or "ai" for reports the AI scan filed */
+  reason?: string;
+  /** A subject id, or @username: reports on that account and on its posts */
+  q?: string;
+}
+
 /** Open reports, oldest first, each with a preview of what was reported. Cursor = report id. */
-export async function queue(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<ReportView>> {
+export async function queue(ctx: Ctx, cursor: string | undefined, limit: number, f: ReportFilter = {}): Promise<Page<ReportView>> {
   const c = decodeCursor(cursor);
   const db = ctx.db.primary("content");
-  const rows = await many<ReportRow>(
-    db,
-    `SELECT id, reporter_id, subject, subject_id, reason, created_at FROM reports WHERE status = 'open' ${c ? "AND id > ?" : ""} ORDER BY id LIMIT ?`,
-    ...(c ? [c[0], limit + 1] : [limit + 1]),
-  );
+  const where = ["status = 'open'"];
+  const args: unknown[] = [];
+  if (f.reason === "ai") {
+    where.push("reporter_id = ?");
+    args.push(SYSTEM_REPORTER);
+  } else if (f.reason) {
+    where.push("reason = ?");
+    args.push(f.reason);
+  }
+  if (f.q) {
+    if (f.q.startsWith("@")) {
+      const a = await one<{ id: string }>(ctx.db.get("core"), "SELECT id FROM accounts WHERE username = ?", f.q.slice(1).toLowerCase());
+      if (!a) return { items: [], next: null };
+      where.push("((subject = 'account' AND subject_id = ?) OR (subject = 'post' AND subject_id IN (SELECT id FROM posts WHERE author_id = ?)))");
+      args.push(a.id, a.id);
+    } else {
+      where.push("subject_id = ?");
+      args.push(f.q);
+    }
+  }
+  if (c) {
+    where.push("id > ?");
+    args.push(c[0]);
+  }
+  const rows = await many<ReportRow>(db, `SELECT id, reporter_id, subject, subject_id, reason, created_at FROM reports WHERE ${where.join(" AND ")} ORDER BY id LIMIT ?`, ...args, limit + 1);
   const page = rows.slice(0, limit);
   const targets = await loadTargets(ctx, page);
+  const subjects = [...new Set(page.map((r) => `${r.subject}:${r.subject_id}`))];
+  const authors = [...new Set(page.flatMap((r) => targets.get(`${r.subject}:${r.subject_id}`)?.author?.id ?? []))];
+  const blockable = page.filter((r) => r.subject === "post" || r.subject === "comment");
+  const [counts, blocks, strikes] = await Promise.all([
+    subjects.length
+      ? many<{ k: string; n: number }>(
+          db,
+          `SELECT r.subject || ':' || r.subject_id AS k, COUNT(*) AS n FROM json_each(?) j
+           JOIN reports r ON r.subject = json_extract(j.value, '$[0]') AND r.subject_id = json_extract(j.value, '$[1]') AND r.status = 'open'
+           GROUP BY k`,
+          JSON.stringify(subjects.map((k) => [k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1)])),
+        )
+      : [],
+    blockable.length
+      ? many<{ k: string; labels: string; scores: string | null }>(
+          db,
+          "SELECT subject || ':' || subject_id AS k, labels, scores FROM moderation_blocks WHERE subject IN ('post', 'comment') AND subject_id IN (SELECT value FROM json_each(?)) ORDER BY id",
+          JSON.stringify(blockable.map((r) => r.subject_id)),
+        )
+      : [],
+    authors.length
+      ? many<{ account_id: string; n: number }>(
+          ctx.db.get("core"),
+          "SELECT account_id, COUNT(*) AS n FROM account_penalties WHERE account_id IN (SELECT value FROM json_each(?)) AND kind IN ('takedown', 'restrict', 'suspend') AND reversed_at IS NULL GROUP BY account_id",
+          JSON.stringify(authors),
+        )
+      : [],
+  ]);
+  const countOf = new Map(counts.map((r) => [r.k, r.n]));
+  // Ordered by id, so the latest block of a subject wins
+  const aiOf = new Map(blocks.map((b) => [b.k, { labels: JSON.parse(b.labels) as string[], scores: b.scores ? (JSON.parse(b.scores) as Record<string, number>) : null }]));
+  const strikesOf = new Map(strikes.map((r) => [r.account_id, r.n]));
   const last = page[page.length - 1];
   return {
-    items: page.map((r) => ({
-      id: r.id,
-      reporterId: r.reporter_id === SYSTEM_REPORTER ? null : r.reporter_id,
-      subject: r.subject,
-      subjectId: r.subject_id,
-      reason: r.reason,
-      createdAt: r.created_at,
-      target: targets.get(`${r.subject}:${r.subject_id}`) ?? null,
-    })),
+    items: page.map((r) => {
+      const k = `${r.subject}:${r.subject_id}`;
+      const target = targets.get(k) ?? null;
+      return {
+        id: r.id,
+        reporterId: r.reporter_id === SYSTEM_REPORTER ? null : r.reporter_id,
+        subject: r.subject,
+        subjectId: r.subject_id,
+        reason: r.reason,
+        createdAt: r.created_at,
+        target,
+        openCount: countOf.get(k) ?? 1,
+        ai: aiOf.get(k) ?? null,
+        history: target?.author ? (strikesOf.get(target.author.id) ?? 0) : 0,
+      };
+    }),
     next: rows.length > limit && last ? encodeCursor([last.id]) : null,
   };
 }
@@ -373,15 +439,25 @@ function episodeCount(ctx: Ctx, seriesId: string): D1PreparedStatement {
  * and flagged by the publisher, so only the configured illegal or abusive labels ever block. A label without a score
  * counts as certain.
  */
-export async function blockingLabels(ctx: Ctx, verdict: { labels: string[]; scores?: Record<string, number> }): Promise<string[]> {
+/**
+ * Blocking labels that carry the model's confidence along to logBlock (the console shows it). Copying the array
+ * drops the scores, which then show as unknown.
+ */
+export type ScoredLabels = string[] & { scores?: Record<string, number> };
+
+export async function blockingLabels(ctx: Ctx, verdict: { labels: string[]; scores?: Record<string, number> }): Promise<ScoredLabels> {
   const thresholds = await ctx.config.get<Record<string, number>>("moderation.thresholds", {});
-  return verdict.labels.filter((l) => thresholds[l] !== undefined && (verdict.scores?.[l] ?? 1) >= thresholds[l]!);
+  const labels: ScoredLabels = verdict.labels.filter((l) => thresholds[l] !== undefined && (verdict.scores?.[l] ?? 1) >= thresholds[l]!);
+  if (verdict.scores && labels.length) labels.scores = Object.fromEntries(labels.map((l) => [l, verdict.scores![l] ?? 1]));
+  return labels;
 }
 
 /** Labels that block a text: the AI verdict over the thresholds plus the rule-based spam check, once each */
-export async function textLabels(ctx: Ctx, mod: Moderator, text: string): Promise<string[]> {
+export async function textLabels(ctx: Ctx, mod: Moderator, text: string): Promise<ScoredLabels> {
   const [ai, spam] = await Promise.all([mod.check({ kind: "text", content: text }).then((v) => blockingLabels(ctx, v)), spamLabels(ctx, text)]);
-  return [...new Set([...ai, ...spam])];
+  const labels: ScoredLabels = [...new Set([...ai, ...spam])];
+  if (ai.scores) labels.scores = ai.scores;
+  return labels;
 }
 
 export interface BlockOptions {
@@ -407,7 +483,7 @@ export async function logBlock(
   subject: "post" | "character" | "media" | "comment" | "answer",
   subjectId: string,
   ownerId: string | null,
-  labels: string[],
+  labels: ScoredLabels,
   opts: BlockOptions = {},
 ): Promise<string> {
   const strike = opts.strike ?? true;
@@ -416,8 +492,8 @@ export async function logBlock(
   const objects = opts.held?.keys?.length || opts.held?.privateKeys?.length ? (opts.objects ?? "held") : null;
   await run(
     ctx.db.get("content"),
-    "INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, status, penalty_id, held, objects, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    id, subject, subjectId, ownerId, JSON.stringify(labels), (opts.review ?? strike) ? "pending" : null, penaltyId, opts.held ? JSON.stringify(opts.held) : null, objects, ctx.now,
+    "INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, scores, status, penalty_id, held, objects, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    id, subject, subjectId, ownerId, JSON.stringify(labels), labels.scores ? JSON.stringify(labels.scores) : null, (opts.review ?? strike) ? "pending" : null, penaltyId, opts.held ? JSON.stringify(opts.held) : null, objects, ctx.now,
   );
   if (objects) await ctx.jobs.dispatch({ type: "media.hold", blockId: id });
   return id;

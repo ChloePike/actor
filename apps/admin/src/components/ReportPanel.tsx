@@ -1,4 +1,4 @@
-import type { ReportView } from "@app/contracts";
+import { AI_LABELS, type ReportView } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
 import { Button } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
@@ -7,6 +7,16 @@ import { adminApi } from "../lib/api.ts";
 import { useEscape } from "../lib/escape.ts";
 import { dateTime } from "../lib/format.ts";
 import { ErrorLine } from "./States.tsx";
+
+const LABELS = new Set<string>(AI_LABELS);
+/** Subjects that carry the publisher's NSFW mark, by their /content kind */
+const NSFW_KIND: Partial<Record<ReportView["subject"], string>> = { post: "post", story: "story", series: "series" };
+
+/** Highest model confidence among the labels, as a percentage; rule-based and older blocks have none */
+export function confidence(labels: string[], scores: Record<string, number> | null): string {
+  const top = Math.max(...labels.map((l) => scores?.[l] ?? -1));
+  return top >= 0 ? `${Math.round(top * 100)}%` : "\u2014";
+}
 
 /** Group chats are taken down through the same endpoint (/content/group/:id), held by their Conversation object */
 const MODERATED = new Set(["post", "story", "episode", "series", "comment", "sound", "group"]);
@@ -20,9 +30,27 @@ export function ReportPanel({ report: r, reason, onClose, onDone }: { report: Re
   const locale = useLocale();
   useEscape(onClose);
   const content = useMutation({ mutationFn: (action: "remove" | "restore") => adminApi(`/content/${r.subject}/${r.subjectId}`, { method: "POST", body: { action } }), onSuccess: () => onDone(false) });
+  const author = r.target?.author ?? null;
+  const nsfwKind = NSFW_KIND[r.subject];
+  // Marking unmarked adult content is a lighter outcome than a takedown: the item stays and the author is told
+  const markNsfw = useMutation({
+    mutationFn: async () => {
+      await adminApi(`/content/${nsfwKind}/${r.subjectId}/nsfw`, { method: "PUT", body: { nsfw: true, notify: true } });
+      await adminApi(`/reports/${r.id}`, { method: "POST", body: { action: "actioned" } });
+    },
+    onSuccess: () => onDone(true),
+  });
+  const removeRestrict = useMutation({
+    mutationFn: async () => {
+      if (!r.target?.removed) await adminApi(`/content/${r.subject}/${r.subjectId}`, { method: "POST", body: { action: "remove" } });
+      await adminApi(`/accounts/${author!.id}/penalties`, { method: "POST", body: { kind: "restrict", reason: r.reason.slice(0, 40), hours: 24 } });
+    },
+    onSuccess: () => onDone(false),
+  });
   const resolve = useMutation({ mutationFn: (action: "actioned" | "dismissed") => adminApi(`/reports/${r.id}`, { method: "POST", body: { action } }), onSuccess: () => onDone(true) });
   const target = r.target;
-  const busy = content.isPending || resolve.isPending;
+  const busy = content.isPending || resolve.isPending || markNsfw.isPending || removeRestrict.isPending;
+  const label = (l: string) => (LABELS.has(l) ? t(`moderation.label.${l as (typeof AI_LABELS)[number]}`) : l);
   return (
     <aside aria-label={t("admin.report.title")}>
       <div className="adm-panel__head">
@@ -64,6 +92,24 @@ export function ReportPanel({ report: r, reason, onClose, onDone }: { report: Re
           ) : null}
           <dt>{t("admin.report.reason")}</dt>
           <dd>{reason}</dd>
+          {r.openCount > 1 ? (
+            <>
+              <dt>{t("admin.report.openCount")}</dt>
+              <dd>{r.openCount}</dd>
+            </>
+          ) : null}
+          {r.ai ? (
+            <>
+              <dt>{t("admin.report.aiVerdict")}</dt>
+              <dd>{r.ai.labels.map((l) => (r.ai?.scores?.[l] != null ? `${label(l)} ${Math.round(r.ai.scores[l] * 100)}%` : label(l))).join(", ") || "\u2014"}</dd>
+            </>
+          ) : null}
+          {author ? (
+            <>
+              <dt>{t("admin.report.history")}</dt>
+              <dd>{r.history ? <Link to={`/accounts?id=${author.id}`}>{t("admin.report.historyCount", { n: r.history })}</Link> : t("admin.report.historyNone")}</dd>
+            </>
+          ) : null}
           <dt>{t("admin.report.source")}</dt>
           <dd>{t(r.reporterId ? "admin.report.byUser" : "admin.report.byAi")}</dd>
           <dt>{t("admin.col.time")}</dt>
@@ -78,9 +124,11 @@ export function ReportPanel({ report: r, reason, onClose, onDone }: { report: Re
             <Button size="sm" block disabled={busy} onClick={() => content.mutate("remove")}>{t("admin.report.takeDown")}</Button>
           )
         ) : null}
+        {target && nsfwKind && !target.removed ? <Button size="sm" variant="secondary" block disabled={busy} onClick={() => markNsfw.mutate()}>{t("admin.report.markNsfw")}</Button> : null}
+        {target && author && MODERATED.has(r.subject) ? <Button size="sm" variant="secondary" block disabled={busy} onClick={() => removeRestrict.mutate()}>{t("admin.report.removeRestrict")}</Button> : null}
         <Button size="sm" variant="secondary" block disabled={busy} onClick={() => resolve.mutate("actioned")}>{t("admin.report.resolve")}</Button>
         <Button size="sm" variant="secondary" block disabled={busy} onClick={() => resolve.mutate("dismissed")}>{t("admin.report.dismiss")}</Button>
-        <ErrorLine error={content.error ?? resolve.error} />
+        <ErrorLine error={content.error ?? resolve.error ?? markNsfw.error ?? removeRestrict.error} />
       </div>
     </aside>
   );

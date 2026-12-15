@@ -1,9 +1,10 @@
 /** Admin content search and NSFW mark correction across posts, Shorts, Stories and series. */
 import type { AdminContentKind, AdminContentRow, Page } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
-import { ftsQuery, many, run } from "@app/db";
+import { ftsQuery, many, one, run } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
+import { noticeRecipient } from "./penalties.ts";
 
 interface Media { key: string; kind: "image" | "video"; poster?: string | null; cover?: string }
 type Row = { id: string; author_id: string; text: string; media: string | null; nsfw: number; removed: number; views: number; created_at: number };
@@ -74,7 +75,12 @@ export async function searchContent(ctx: Ctx, f: { kind: AdminContentKind; q: st
 }
 
 /** Staff correction of the publisher's NSFW mark */
-export async function setNsfw(ctx: Ctx, kind: AdminContentKind, id: string, nsfw: boolean): Promise<void> {
-  const r = await run(ctx.db.primary("content"), `UPDATE ${SOURCES[kind].table} SET nsfw = ? WHERE id = ?`, nsfw ? 1 : 0, id);
+/** notify: an added mark is told to the author (a Character's owner), as after a report of unmarked NSFW content */
+export async function setNsfw(ctx: Ctx, kind: AdminContentKind, id: string, nsfw: boolean, notify = false): Promise<void> {
+  const db = ctx.db.primary("content");
+  const r = await run(db, `UPDATE ${SOURCES[kind].table} SET nsfw = ? WHERE id = ?`, nsfw ? 1 : 0, id);
   if (!r.meta.changes) throw new AppError("not_found");
+  if (!nsfw || !notify) return;
+  const row = await one<{ author_id: string }>(db, `SELECT ${kind === "series" ? "owner_id" : "author_id"} AS author_id FROM ${SOURCES[kind].table} WHERE id = ?`, id);
+  if (row) await ctx.jobs.dispatch({ type: "notify", accountId: await noticeRecipient(ctx, row.author_id), kind: "nsfw_marked", actorId: "", subjectId: id });
 }

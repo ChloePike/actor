@@ -236,6 +236,12 @@ export interface ReportView {
   createdAt: number;
   /** null when the subject no longer exists */
   target: ModerationTarget | null;
+  /** Open reports on the same subject, this one included */
+  openCount: number;
+  /** The latest AI block of the subject (posts, comments), with confidence where known */
+  ai: { labels: string[]; scores: Record<string, number> | null } | null;
+  /** Takedowns and restrictions on the author's record that stand (not reversed) */
+  history: number;
 }
 
 /** Review state of an AI block of live content; null for blocks only logged (never live, or never kept for review) */
@@ -253,6 +259,8 @@ export interface ModerationBlockView {
   subject_id: string;
   owner_id: string | null;
   labels: string[];
+  /** Model confidence per label (0..1); null when unknown (rule-based labels, older blocks) */
+  scores: Record<string, number> | null;
   created_at: number;
   status: BlockStatus | null;
   held: boolean;
@@ -262,7 +270,10 @@ export interface ModerationBlockView {
   reviewed_at: number | null;
 }
 
-export const BlockQuery = v.object({ ...PageQuery.entries, status: v.optional(v.picklist([...BLOCK_STATUSES, "all"]), "pending") });
+export const BlockQuery = v.object({ ...PageQuery.entries, status: v.optional(v.picklist([...BLOCK_STATUSES, "all"]), "pending"), label: v.optional(v.pipe(v.string(), v.regex(/^[a-z_]{1,40}$/))) });
+
+/** GET /admin/reports: open reports, oldest first; reason "ai" = filed by the AI scan; q = a subject id or @username */
+export const ReportQuery = v.object({ ...PageQuery.entries, reason: v.optional(v.pipe(v.string(), v.regex(/^[a-z_]{1,40}$/))), q: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(64))) });
 /** POST /admin/moderation/blocks/:id: confirm keeps the block (still appealable); overturn restores the item */
 export const ReviewBlock = v.object({ action: v.picklist(["confirm", "overturn"]) });
 
@@ -273,7 +284,7 @@ export interface ModerationCounts { reports: number; blocks: number; appeals: nu
 
 /** GET /admin/reports/done: closed reports, latest closed first */
 export const DoneReportQuery = v.object({ ...PageQuery.entries, status: v.optional(v.picklist(["all", "actioned", "dismissed"]), "all") });
-export interface DoneReportView extends ReportView {
+export interface DoneReportView extends Omit<ReportView, "openCount" | "ai" | "history"> {
   status: "actioned" | "dismissed";
   /** null for reports closed before this was recorded */
   resolvedAt: number | null;

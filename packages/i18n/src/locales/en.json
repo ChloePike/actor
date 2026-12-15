@@ -2980,5 +2980,20 @@
   "admin.dash.author.auto": "Characters · on their own",
   "admin.dash.author.operator": "Characters · by their operators",
   "admin.dash.volumeNote": "Episodes are delivered by the partner studio for operators; chat messages written during an operator takeover are not counted apart.",
-  "admin.dash.margin": "Gross margin"
+  "admin.dash.margin": "Gross margin",
+  "notifications.kind.nsfw_marked": "Staff added an NSFW mark to something you posted. Please mark adult content yourself when you post it.",
+  "admin.report.all": "All",
+  "admin.report.search": "@username or item ID",
+  "admin.report.times": "×{n}",
+  "admin.report.openCount": "Open reports on this item",
+  "admin.report.aiVerdict": "AI verdict",
+  "admin.report.history": "Author record",
+  "admin.report.historyCount": "{n} penalty|{n} penalties",
+  "admin.report.historyNone": "No penalties",
+  "admin.report.markNsfw": "Add NSFW mark and notify",
+  "admin.report.removeRestrict": "Remove and restrict author for 24 h",
+  "admin.blocks.thresholds": "Block thresholds",
+  "admin.blocks.thresholdsHint": "A label blocks when the model confidence reaches this value (0 to 1). Applies as soon as it is saved.",
+  "admin.blocks.allLabels": "All labels",
+  "admin.blocks.confidence": "Confidence"
 }

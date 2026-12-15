@@ -1,19 +1,20 @@
 import { AI_LABELS, BLOCK_STATUSES, REPORT_REASONS, type AdminAppealView, type DoneReportView, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Tag } from "@app/ui";
+import { Button, Chip, DataTable, SearchField, Tag, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Confirm } from "../components/Confirm.tsx";
-import { ReportPanel } from "../components/ReportPanel.tsx";
+import { confidence, ReportPanel } from "../components/ReportPanel.tsx";
 import { PageHeader, useModerationCounts } from "../components/Shell.tsx";
-import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
+import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
+import { useConfigValues, useSaveConfig } from "../lib/config.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
-import { useSession } from "../lib/session.tsx";
+import { useCan, useSession } from "../lib/session.tsx";
 
 const REASONS = new Set<string>(REPORT_REASONS);
 const BLOCK_SUBJECTS = new Set(["post", "comment", "character", "media", "answer"]);
@@ -38,15 +39,33 @@ function Queue() {
   const short = useShortDate();
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
-  const list = usePaged(["reports"], (cursor) => adminApi<Page<ReportView>>("/reports", { query: { cursor, limit: 30 } }));
+  const filter = params.get("reason") ?? "";
+  const qInput = params.get("q") ?? "";
+  const q = useDebounced(qInput.trim());
+  const list = usePaged(["reports", filter, q], (cursor) => adminApi<Page<ReportView>>("/reports", { query: { cursor, limit: 30, reason: filter || undefined, q: q || undefined } }));
   const selected = params.get("id");
   const open = list.items?.find((r) => r.id === selected) ?? null;
-  const select = (id: string | null) => setParams(id ? { id } : {}, { replace: true });
-  const reason = (r: ReportView) => (REASONS.has(r.reason) ? t(`report.reason.${r.reason as (typeof REPORT_REASONS)[number]}`) : r.reason);
+  const setParam = (key: "id" | "reason" | "q", value: string | null) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    if (key !== "id") next.delete("id");
+    setParams(next, { replace: true });
+  };
+  const select = (id: string | null) => setParam("id", id);
+  const reason = (r: ReportView) => (REASONS.has(r.reason) ? t(`report.reason.${r.reason as (typeof REPORT_REASONS)[number]}`) : LABELS.has(r.reason) ? t(`moderation.label.${r.reason as (typeof AI_LABELS)[number]}`) : r.reason);
   return (
     <div className={open ? "adm-split adm-split--open" : "adm-split"}>
       <div>
         <PageHeader meta={<Pending of="reports" />} />
+        <div className="adm-toolbar">
+          <SearchField placeholder={t("admin.report.search")} value={qInput} onChange={(v) => setParam("q", v)} />
+          <Chip selected={!filter} onClick={() => setParam("reason", null)}>{t("admin.report.all")}</Chip>
+          <Chip selected={filter === "ai"} onClick={() => setParam("reason", "ai")}>{t("admin.report.byAi")}</Chip>
+          {REPORT_REASONS.map((r) => (
+            <Chip key={r} selected={filter === r} onClick={() => setParam("reason", r)}>{t(`report.reason.${r}`)}</Chip>
+          ))}
+        </div>
         <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={5} />} empty={<Empty icon="shield" title="admin.moderation.empty" text="admin.moderation.emptyText" />}>
           {(items) => (
             <div className="adm-table-pad" style={{ marginTop: 16 }}>
@@ -58,7 +77,7 @@ function Queue() {
                 columns={[
                   { key: "subject", header: t("admin.report.subject"), render: (r) => t(`admin.subject.${r.subject}`) },
                   { key: "account", header: t("admin.col.account"), render: (r) => (r.target?.author ? (r.target.author.username ? `@${r.target.author.username}` : r.target.author.id) : "—") },
-                  { key: "reason", header: t("admin.report.reason"), render: (r) => <span className="adm-ellipsis" style={{ display: "block", maxWidth: 280 }}>{reason(r)}</span> },
+                  { key: "reason", header: t("admin.report.reason"), render: (r) => <span className="adm-ellipsis" style={{ display: "block", maxWidth: 280 }}>{reason(r)}{r.openCount > 1 ? <span className="muted"> {t("admin.report.times", { n: r.openCount })}</span> : null}</span> },
                   { key: "source", header: t("admin.report.source"), render: (r) => t(r.reporterId ? "admin.report.byUser" : "admin.report.byAi") },
                   { key: "created", header: t("admin.col.time"), render: (r) => short(r.createdAt) },
                 ]}
@@ -100,7 +119,16 @@ function Blocks() {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const status = (BLOCK_FILTERS as readonly string[]).includes(params.get("status") ?? "") ? (params.get("status") as BlockFilter) : "pending";
-  const list = usePaged(["moderation-blocks", status], (cursor) => adminApi<Page<ModerationBlockView>>("/moderation/blocks", { query: { status, cursor, limit: 50 } }));
+  const labelFilter = LABELS.has(params.get("label") ?? "") ? params.get("label")! : "";
+  const setParam = (key: "status" | "label", value: string | null) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  };
+  const canConfig = useCan("config");
+  const [thresholds, setThresholds] = useState(false);
+  const list = usePaged(["moderation-blocks", status, labelFilter], (cursor) => adminApi<Page<ModerationBlockView>>("/moderation/blocks", { query: { status, label: labelFilter || undefined, cursor, limit: 50 } }));
   const [acting, setActing] = useState<{ id: string; action: "confirm" | "overturn" } | null>(null);
   const review = useMutation({
     mutationFn: (v: { id: string; action: "confirm" | "overturn" }) => adminApi(`/moderation/blocks/${v.id}`, { method: "POST", body: { action: v.action } }),
@@ -113,10 +141,19 @@ function Blocks() {
   const label = (l: string) => (LABELS.has(l) ? t(`moderation.label.${l as (typeof AI_LABELS)[number]}`) : l);
   return (
     <>
-      <PageHeader meta={<Pending of="blocks" />} />
+      <PageHeader meta={<Pending of="blocks" />}>
+        {canConfig ? <Button size="sm" variant="secondary" className="adm-btn" onClick={() => setThresholds((x) => !x)}>{t("admin.blocks.thresholds")}</Button> : null}
+      </PageHeader>
+      {thresholds ? <Thresholds onClose={() => setThresholds(false)} /> : null}
       <div className="adm-toolbar">
         {BLOCK_FILTERS.map((s) => (
-          <Chip key={s} selected={status === s} onClick={() => setParams(s === "pending" ? {} : { status: s }, { replace: true })}>{t(`admin.blocks.status.${s}`)}</Chip>
+          <Chip key={s} selected={status === s} onClick={() => setParam("status", s === "pending" ? null : s)}>{t(`admin.blocks.status.${s}`)}</Chip>
+        ))}
+      </div>
+      <div className="adm-toolbar">
+        <Chip selected={!labelFilter} onClick={() => setParam("label", null)}>{t("admin.blocks.allLabels")}</Chip>
+        {AI_LABELS.map((l) => (
+          <Chip key={l} selected={labelFilter === l} onClick={() => setParam("label", l)}>{label(l)}</Chip>
         ))}
       </div>
       <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={6} />} empty={<Empty icon="shield" title={status === "pending" ? "admin.blocks.emptyPending" : "admin.blocks.empty"} />}>
@@ -139,6 +176,7 @@ function Blocks() {
                   ),
                 },
                 { key: "labels", header: t("admin.blocks.labels"), render: (b) => b.labels.map(label).join(", ") || "—" },
+                { key: "confidence", header: t("admin.blocks.confidence"), render: (b) => confidence(b.labels, b.scores) },
                 { key: "status", header: t("admin.blocks.result"), render: (b) => <Tag>{t(`admin.blocks.status.${b.status ?? "none"}`)}</Tag> },
                 {
                   key: "actions",
@@ -179,6 +217,44 @@ function Blocks() {
 }
 
 const LABELS = new Set<string>(AI_LABELS);
+
+/** Editor for moderation.thresholds: the confidence from which each AI label blocks (config role) */
+function Thresholds({ onClose }: { onClose: () => void }) {
+  const t = useT();
+  const q = useConfigValues<{ "moderation.thresholds": Record<string, number> }>(["moderation.thresholds"]);
+  const save = useSaveConfig(onClose);
+  const [draft, setDraft] = useState<Record<string, string>>({});
+  return (
+    <section className="adm-section">
+      <h2>{t("admin.blocks.thresholds")}</h2>
+      <p className="muted">{t("admin.blocks.thresholdsHint")}</p>
+      <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={2} />}>
+        {(v) => {
+          const current = v["moderation.thresholds"];
+          const keys = Object.keys(current);
+          const value = (k: string) => draft[k] ?? String(current[k]);
+          const ok = keys.every((k) => value(k).trim() !== "" && Number(value(k)) >= 0 && Number(value(k)) <= 1);
+          return (
+            <>
+              <div className="row" style={{ flexWrap: "wrap", gap: 12 }}>
+                {keys.map((k) => (
+                  <span key={k} className="adm-num">
+                    <TextField label={LABELS.has(k) ? t(`moderation.label.${k as (typeof AI_LABELS)[number]}`) : k} inputMode="text" value={value(k)} onChange={(x) => setDraft({ ...draft, [k]: x })} />
+                  </span>
+                ))}
+              </div>
+              <div className="row" style={{ gap: 8, marginTop: 12 }}>
+                <Button size="sm" disabled={!ok || save.isPending || !Object.keys(draft).length} onClick={() => save.mutate({ key: "moderation.thresholds", value: Object.fromEntries(keys.map((k) => [k, Number(value(k))])) })}>{t("common.save")}</Button>
+                <Button size="sm" variant="secondary" className="adm-btn" onClick={onClose}>{t("common.cancel")}</Button>
+              </div>
+              <ErrorLine error={save.error} />
+            </>
+          );
+        }}
+      </QueryView>
+    </section>
+  );
+}
 const APPEAL_STATUSES = ["open", "upheld", "reversed"] as const;
 const SUBJECTS = new Set(["post", "account", "story", "episode", "message", "comment", "sound", "group", "series", "media", "answer", "character"]);
 

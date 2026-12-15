@@ -53,7 +53,7 @@ function target(i: NotificationView, username: string | null | undefined): strin
   if (i.kind === "unlock_refunded") return `/s/${i.subjectId}`;
   if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;
   if (i.kind === "story_too_long") return "/compose/story";
-  if (i.kind === "media_blocked" || i.kind === "comment_flagged" || i.kind === "report_actioned" || i.kind === "report_dismissed") return "/notifications";
+  if (i.kind === "media_blocked" || i.kind === "nsfw_marked" || i.kind === "comment_flagged" || i.kind === "report_actioned" || i.kind === "report_dismissed") return "/notifications";
   if (i.kind === "post_flagged" || i.kind === "queue_pending") return i.actor ? `/studio/queue?c=${encodeURIComponent(i.actor.id)}` : "/studio";
   if (i.kind === "character_posted") return i.count && i.actor ? `/u/${i.actor.username}` : `/p/${i.subjectId}`;
   if (i.kind === "membership_expiring") return "/membership";

@@ -193,9 +193,9 @@ export const adminConsoleRoutes = router()
   .put("/content/:kind/:id/nsfw", async (c) => {
     const me = staffOf(c);
     const kind = param(c, "kind", v.picklist(ADMIN_CONTENT_KINDS));
-    const { nsfw } = await body(c, SetNsfw);
+    const { nsfw, notify } = await body(c, SetNsfw);
     const ctx = c.get("ctx");
-    await moderation.setNsfw(ctx, kind, c.req.param("id"), nsfw);
+    await moderation.setNsfw(ctx, kind, c.req.param("id"), nsfw, notify);
     await audit(ctx.db.primary("core"), me.id, `${kind}.nsfw`, c.req.param("id"), nsfw);
     return c.body(null, 204);
   })

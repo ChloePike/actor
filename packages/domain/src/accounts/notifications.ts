@@ -42,6 +42,7 @@ const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   comment_flagged: "system",
   story_too_long: "system",
   report_actioned: "system",
+  nsfw_marked: "system",
   report_dismissed: "system",
   boost_ended: "system",
   creator_approved: "system",

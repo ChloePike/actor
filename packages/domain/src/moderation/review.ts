@@ -54,6 +54,7 @@ interface BlockRow {
   subject_id: string;
   owner_id: string | null;
   labels: string;
+  scores: string | null;
   status: BlockStatus | null;
   penalty_id: string | null;
   held: string | null;
@@ -69,14 +70,15 @@ export interface Restored {
 }
 
 /** Console list, newest first; status null lists every block. Cursor = block id. */
-export async function blocks(ctx: Ctx, status: BlockStatus | null, cursor: string | undefined, limit: number): Promise<Page<ModerationBlockView>> {
+export async function blocks(ctx: Ctx, status: BlockStatus | null, cursor: string | undefined, limit: number, label?: string): Promise<Page<ModerationBlockView>> {
   const c = decodeCursor(cursor);
-  const where = [status ? "status = ?" : "", c ? "id < ?" : ""].filter(Boolean);
+  const where = [status ? "status = ?" : "", label ? "EXISTS (SELECT 1 FROM json_each(labels) WHERE value = ?)" : "", c ? "id < ?" : ""].filter(Boolean);
   const content = ctx.db.get("content");
   const rows = await many<BlockRow>(
     content,
     `SELECT * FROM moderation_blocks ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY id DESC LIMIT ?`,
     ...(status ? [status] : []),
+    ...(label ? [label] : []),
     ...(c ? [c[0]] : []),
     limit + 1,
   );
@@ -94,6 +96,7 @@ export async function blocks(ctx: Ctx, status: BlockStatus | null, cursor: strin
     subject_id: b.subject_id,
     owner_id: b.owner_id,
     labels: JSON.parse(b.labels) as string[],
+    scores: b.scores ? (JSON.parse(b.scores) as Record<string, number>) : null,
     created_at: b.created_at,
     status: b.status,
     held: b.objects === "held",
