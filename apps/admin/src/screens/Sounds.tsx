@@ -1,4 +1,5 @@
 import type { OfficialSoundView, Page } from "@app/contracts";
+import { ConfirmButton } from "../components/Confirm.tsx";
 import { useLocale, useT } from "@app/i18n/react";
 import { Button, DataTable, IconButton, Sheet, Tag, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -95,7 +96,7 @@ export default function Sounds() {
                     <span className="row" style={{ gap: 6 }}>
                       <IconButton icon={playing === s.id ? "volume" : "play"} label={t(playing === s.id ? "admin.sounds.pause" : "admin.sounds.play")} onClick={() => play(s)} />
                       <Button size="sm" variant="secondary" onClick={() => setEditing(s)}>{t("admin.sounds.edit")}</Button>
-                      <Button size="sm" variant="secondary" disabled={toggle.isPending} onClick={() => toggle.mutate(s)}>{t(s.removed ? "admin.sounds.restore" : "admin.sounds.remove")}</Button>
+                      {s.removed ? <Button size="sm" variant="secondary" disabled={toggle.isPending} onClick={() => toggle.mutate(s)}>{t("admin.sounds.restore")}</Button> : <ConfirmButton size="sm" variant="secondary" disabled={toggle.isPending} label={t("admin.sounds.remove")} title={t("admin.confirm.sound.title")} text={t("admin.confirm.sound.text")} onConfirm={() => toggle.mutate(s)} />}
                     </span>
                   ),
                 },

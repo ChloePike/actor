@@ -4,7 +4,7 @@ import { Button, Chip, DataTable } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Confirm } from "../components/Confirm.tsx";
+import { Confirm, ConfirmButton } from "../components/Confirm.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
@@ -58,7 +58,7 @@ function Applications() {
                   render: (a) => (
                     <span className="row" style={{ gap: 6 }}>
                       <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.accountId, approve: true })}>{t("admin.approve")}</Button>
-                      <Button size="sm" variant="secondary" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.accountId, approve: false })}>{t("admin.reject")}</Button>
+                      <ConfirmButton size="sm" variant="secondary" disabled={decide.isPending} label={t("admin.reject")} title={t("admin.confirm.rejectCreator.title")} text={t("admin.confirm.rejectCreator.text")} onConfirm={() => decide.mutate({ id: a.accountId, approve: false })} />
                     </span>
                   ),
                 },

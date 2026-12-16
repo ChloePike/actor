@@ -1,4 +1,5 @@
 import { FEATURED_PLACEMENTS, FEATURED_SUBJECT, RANKED_CHARTS, type AdminContentKind, type AdminContentRow, type ChartEntryView, type ChartHiddenView, type RankedChart, type FeaturedPlacement, type FeaturedSlotView, type FeaturedSubject, type Page } from "@app/contracts";
+import { ConfirmButton } from "../components/Confirm.tsx";
 import { useLocale, useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, DataTable, SearchField, Switch, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -93,7 +94,7 @@ function Search() {
                   header: t("admin.col.actions"),
                   render: (r) => (
                     <div className="row">
-                      <Button size="sm" variant="secondary" disabled={removal.isPending} onClick={() => removal.mutate(r)}>{t(r.removed ? "admin.content.restore" : "admin.content.remove")}</Button>
+                      {r.removed ? <Button size="sm" variant="secondary" disabled={removal.isPending} onClick={() => removal.mutate(r)}>{t("admin.content.restore")}</Button> : <ConfirmButton size="sm" variant="secondary" disabled={removal.isPending} label={t("admin.content.remove")} title={t("admin.confirm.takeDown.title")} text={t("admin.confirm.takeDown.text")} onConfirm={() => removal.mutate(r)} />}
                       <Button size="sm" variant="secondary" disabled={nsfw.isPending} onClick={() => nsfw.mutate(r)}>{t(r.nsfw ? "admin.content.unmarkNsfw" : "admin.content.markNsfw")}</Button>
                       {curate && !r.removed && r.kind !== "story" ? <Button size="sm" variant="secondary" onClick={() => feature(r)}>{t("admin.content.feature")}</Button> : null}
                       {standing && r.author ? <Button size="sm" variant="secondary" onClick={() => navigate(`/accounts?id=${r.author!.id}`)}>{t("admin.content.banAuthor")}</Button> : null}

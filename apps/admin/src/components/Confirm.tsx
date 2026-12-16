@@ -1,5 +1,5 @@
 import { useT } from "@app/i18n/react";
-import { Button, Dialog, TextField } from "@app/ui";
+import { Button, Dialog, TextField, type ButtonProps } from "@app/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { ErrorLine } from "./States.tsx";
 
@@ -35,5 +35,23 @@ export function Confirm({ title, text, confirmLabel, withNote, field, pending, e
       <Button block disabled={pending || (!!field && !value.trim())} onClick={() => onConfirm(note.trim(), value.trim())}>{confirmLabel}</Button>
       <Button block variant="secondary" onClick={onClose}>{t("common.cancel")}</Button>
     </Dialog>
+  );
+}
+
+/** A button that asks first: the dialog says what will happen, and the action runs only after confirming. */
+export function ConfirmButton({ label, title, text, confirmLabel, withNote, onConfirm, ...button }: Omit<ButtonProps, "onClick" | "children" | "title"> & {
+  label: string;
+  title: string;
+  text: string;
+  confirmLabel?: string;
+  withNote?: boolean;
+  onConfirm: (note: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button {...button} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>{label}</Button>
+      {open ? <Confirm title={title} text={text} confirmLabel={confirmLabel ?? label} withNote={withNote} onConfirm={(note) => { setOpen(false); onConfirm(note); }} onClose={() => setOpen(false)} /> : null}
+    </>
   );
 }

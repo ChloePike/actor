@@ -1,4 +1,5 @@
 import { AI_LABELS, type ReportView } from "@app/contracts";
+import { ConfirmButton } from "../components/Confirm.tsx";
 import { useLocale, useT } from "@app/i18n/react";
 import { Button, Tag } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
@@ -124,11 +125,11 @@ export function ReportPanel({ report: r, reason, onClose, onDone }: { report: Re
           target.removed ? (
             <Button size="sm" variant="secondary" block disabled={busy} onClick={() => content.mutate("restore")}>{t("admin.content.restore")}</Button>
           ) : (
-            <Button size="sm" block disabled={busy} onClick={() => content.mutate("remove")}>{t("admin.report.takeDown")}</Button>
+            <ConfirmButton size="sm" block disabled={busy} label={t("admin.report.takeDown")} title={t("admin.confirm.takeDown.title")} text={t("admin.confirm.takeDown.text")} onConfirm={() => content.mutate("remove")} />
           )
         ) : null}
         {target && nsfwKind && !target.removed ? <Button size="sm" variant="secondary" block disabled={busy} onClick={() => markNsfw.mutate()}>{t("admin.report.markNsfw")}</Button> : null}
-        {target && author && MODERATED.has(r.subject) ? <Button size="sm" variant="secondary" block disabled={busy} onClick={() => removeRestrict.mutate()}>{t("admin.report.removeRestrict")}</Button> : null}
+        {target && author && MODERATED.has(r.subject) ? <ConfirmButton size="sm" variant="secondary" block disabled={busy} label={t("admin.report.removeRestrict")} title={t("admin.confirm.removeRestrict.title")} text={t("admin.confirm.removeRestrict.text")} onConfirm={() => removeRestrict.mutate()} /> : null}
         <Button size="sm" variant="secondary" block disabled={busy} onClick={() => resolve.mutate("actioned")}>{t("admin.report.resolve")}</Button>
         <Button size="sm" variant="secondary" block disabled={busy} onClick={() => resolve.mutate("dismissed")}>{t("admin.report.dismiss")}</Button>
         <ErrorLine error={content.error ?? resolve.error ?? markNsfw.error ?? removeRestrict.error} />

@@ -56,6 +56,7 @@ test.describe("outbound links", () => {
     const row = page.getByRole("row").filter({ hasText: host });
     await expect(row).toBeVisible();
     await row.getByRole("button", { name: t("admin.links.block"), exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: t("admin.links.block"), exact: true }).click();
     await expect(row.getByRole("button", { name: t("admin.links.unblock"), exact: true })).toBeVisible();
 
     const res = await request.get(short, { maxRedirects: 0, headers: { "accept-language": "en" } });
