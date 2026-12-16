@@ -13,25 +13,47 @@ import { CodeBoxes } from "./Onboard.tsx";
 import { GoogleButton } from "./GoogleButton.tsx";
 
 declare global {
-  interface Window { turnstile?: { render: (el: HTMLElement, opts: { sitekey: string; callback: (token: string) => void }) => void } }
+  interface Window {
+    turnstile?: {
+      render: (el: HTMLElement, opts: { sitekey: string; appearance: "interaction-only"; callback: (token: string) => void; "expired-callback": () => void; "error-callback": () => void }) => string;
+      reset: (id: string) => void;
+      remove: (id: string) => void;
+    };
+  }
 }
 
 export function useTurnstile(siteKey: string | undefined) {
   const ref = useRef<HTMLDivElement>(null);
   const [token, setToken] = useState("");
+  const widget = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!siteKey || !ref.current) return;
     const el = ref.current;
-    const render = () => window.turnstile?.render(el, { sitekey: siteKey, callback: setToken });
-    if (window.turnstile) return render();
-    const s = document.createElement("script");
-    s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
-    s.async = true;
-    s.onload = render;
-    document.head.appendChild(s);
+    // Invisible unless Cloudflare wants an interaction (managed mode), like reCAPTCHA v3 falling back to v2
+    const render = () => {
+      if (!window.turnstile || widget.current !== undefined) return;
+      widget.current = window.turnstile.render(el, { sitekey: siteKey, appearance: "interaction-only", callback: setToken, "expired-callback": () => setToken(""), "error-callback": () => setToken("") });
+    };
+    if (window.turnstile) render();
+    else {
+      const s = document.createElement("script");
+      s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js";
+      s.async = true;
+      s.onload = render;
+      document.head.appendChild(s);
+    }
+    return () => {
+      if (widget.current !== undefined) window.turnstile?.remove(widget.current);
+      widget.current = undefined;
+    };
   }, [siteKey]);
+  // A token passes siteverify once: after each send the widget gets a new one
+  const consume = () => {
+    setToken("");
+    if (widget.current !== undefined) window.turnstile?.reset(widget.current);
+  };
   // An empty site key (config loaded) turns the check off; undefined means the config is still loading
-  return { ref, token, ready: siteKey === "" || !!token };
+  return { ref, token, ready: siteKey === "" || !!token, consume };
 }
 
 /** Only same-origin relative paths are accepted as a post-login destination. */
@@ -71,6 +93,7 @@ export function useSignIn(stay = false) {
   const [wait, setWait] = useState(0);
   const start = useMutation({
     mutationFn: () => api("/auth/email/start", { method: "POST", body: { email, turnstileToken: turnstile.token } }),
+    onSettled: turnstile.consume,
     onSuccess: () => {
       setStage("code");
       setCode("");
@@ -104,30 +127,34 @@ export function SignInForm() {
   const t = useT();
   const s = useSignIn(true);
   const alert = s.err ? <div role="alert" className="onb__error">{t(s.err.messageKey)}</div> : null;
-  if (s.stage === "code")
-    return (
+  // The Turnstile slot stays mounted across both steps (it sits after them), so a resend gets a fresh token
+  const step =
+    s.stage === "code" ? (
       <div className="signin__body">
         <h2 className="lg__title">{t("login.codeTitle")}</h2>
         <div className="lg__lead">{t("login.codeSent", { email: s.email })}</div>
         <CodeBoxes label={t("login.codeLabel")} value={s.code} onChange={s.onCode} disabled={s.verify.isPending} />
         {alert}
         <div className="lg__links">
-          {s.wait > 0 ? t("login.resendIn", { n: s.wait }) : <button type="button" disabled={s.start.isPending} onClick={() => s.start.mutate()}>{t("login.resend")}</button>}
+          {s.wait > 0 ? t("login.resendIn", { n: s.wait }) : <button type="button" disabled={!s.canSend} onClick={() => s.start.mutate()}>{t("login.resend")}</button>}
           <button type="button" onClick={() => s.setStage("email")}>{t("common.back")}</button>
         </div>
-        {s.captcha}
       </div>
+    ) : (
+      <form className="signin__body" onSubmit={s.send}>
+        <GoogleButton clientId={s.clientId} onCredential={s.google} />
+        <div className="lg__or">{t("login.or")}</div>
+        <EmailField value={s.email} onChange={s.setEmail} />
+        <button type="submit" className="lg__btn lg__btn--primary" disabled={!s.canSend}>{t("login.next")}</button>
+        {alert}
+        <div className="lg__fine">{t("login.fine")}</div>
+      </form>
     );
   return (
-    <form className="signin__body" onSubmit={s.send}>
-      <GoogleButton clientId={s.clientId} onCredential={s.google} />
-      <div className="lg__or">{t("login.or")}</div>
-      <EmailField value={s.email} onChange={s.setEmail} />
-      {s.captcha}
-      <button type="submit" className="lg__btn lg__btn--primary" disabled={!s.canSend}>{t("login.next")}</button>
-      {alert}
-      <div className="lg__fine">{t("login.fine")}</div>
-    </form>
+    <>
+      {step}
+      <div className="signin__captcha">{s.captcha}</div>
+    </>
   );
 }
 

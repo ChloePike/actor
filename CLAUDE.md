@@ -149,7 +149,7 @@ transcoding and no direct uploads (they need real R2). The jobs build needs Dock
 
 ## Status / next work
 
-Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts (asynchronous publish through the author's hub and a queue, see Global performance; likes, bookmarks, boost, edits
+Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation; code sends limited per hashed IP and per email in core `otp_limits`, core/0039, `auth.OTP_LIMITS`; Turnstile in managed mode, invisible unless Cloudflare asks for an interaction, off with an empty `TURNSTILE_SITE_KEY`), posts (asynchronous publish through the author's hub and a queue, see Global performance; likes, bookmarks, boost, edits
 with an "edited" mark; up to 4 images claimed in the media registry as `post:<id>` so an image block takes the post
 down; image replies; location as a typed label or, with admin config `geo.provider` = `photon` (off by default), a place
 picked from suggestions (`GET /places`: `Geocoder` port in core, Photon adapter `core/geo.ts` with a generic

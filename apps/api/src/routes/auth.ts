@@ -46,6 +46,12 @@ async function turnstile(c: Context<AppEnv>, token: string): Promise<void> {
   if (!j.success) throw new AppError("forbidden", "turnstile");
 }
 
+/** The caller's IP, hashed with the token secret like referral IPs, for the sign-in code quota */
+async function ipHash(c: Context<AppEnv>): Promise<string | undefined> {
+  const ip = c.req.header("cf-connecting-ip");
+  return ip ? referrals.hashIp(ip, c.env.TOKEN_SECRET) : undefined;
+}
+
 async function signIn(c: Context<AppEnv>, accountId: string, timeZone: string | undefined) {
   const ctx = c.get("ctx");
   if (timeZone) await accounts.adoptTimeZone(ctx, accountId, timeZone);
@@ -63,7 +69,7 @@ export const authRoutes = router()
     await limit(c, c.env.RL_AUTH);
     const input = await body(c, EmailOtpStart);
     await turnstile(c, input.turnstileToken);
-    await auth.startEmailOtp(c.get("ctx"), input.email, c.req.header("accept-language")?.split(",")[0] ?? "zh-CN");
+    await auth.startEmailOtp(c.get("ctx"), input.email, c.req.header("accept-language")?.split(",")[0] ?? "zh-CN", await ipHash(c));
     return c.body(null, 204);
   })
   .post("/email/verify", async (c) => {
@@ -170,7 +176,7 @@ export const adminAuthRoutes = router()
     await limit(c, c.env.RL_AUTH);
     const input = await body(c, EmailOtpStart);
     await turnstile(c, input.turnstileToken);
-    await auth.startEmailOtp(c.get("ctx"), input.email, c.req.header("accept-language")?.split(",")[0] ?? "zh-CN");
+    await auth.startEmailOtp(c.get("ctx"), input.email, c.req.header("accept-language")?.split(",")[0] ?? "zh-CN", await ipHash(c));
     return c.body(null, 204);
   })
   .post("/email/verify", async (c) => {

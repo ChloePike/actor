@@ -40,7 +40,7 @@ export default function Login() {
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const [second, setSecond] = useState<AdminTwoFactorChallenge["twoFactor"] | null>(null);
-  const start = useMutation({ mutationFn: () => adminApi("/auth/email/start", { method: "POST", body: { email, turnstileToken: turnstile.token } }), onSuccess: () => setSent(true) });
+  const start = useMutation({ mutationFn: () => adminApi("/auth/email/start", { method: "POST", body: { email, turnstileToken: turnstile.token } }), onSettled: turnstile.consume, onSuccess: () => setSent(true) });
   const verify = useMutation({ mutationFn: () => adminApi<AdminSignInResponse>("/auth/email/verify", { method: "POST", body: { email, code } }), onSuccess: (r) => afterFirstStep(r, navigate, setSecond) });
   if (!ready) return <PanelSkeleton />;
   if (account) return <Navigate to={safeNext()} replace />;

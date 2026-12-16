@@ -96,3 +96,5 @@
   .sui-overlay:has(.signin) { align-items: stretch; }
   .sui-sheet:has(.signin) { height: 100dvh; max-width: none; border-radius: 0; overflow-y: auto; }
 }
+.signin__captcha { display: flex; justify-content: center; max-width: 364px; margin: 0 auto; }
+.signin__captcha:has(iframe) { margin-top: 12px; }

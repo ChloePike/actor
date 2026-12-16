@@ -18,10 +18,38 @@ const OTP_TTL_MS = 10 * 60 * 1000;
 const OTP_RESEND_MS = 60 * 1000;
 const OTP_MAX_ATTEMPTS = 5;
 
-export async function startEmailOtp(ctx: Ctx, email: string, locale: string): Promise<void> {
+/** Code sends allowed per hashed IP and per email address in their windows (on top of one per minute per email) */
+export const OTP_LIMITS = { ip: { max: 20, windowMs: 60 * 60 * 1000 }, email: { max: 10, windowMs: 24 * 60 * 60 * 1000 } };
+
+/** Counts a send for each key and says whether all of them are still within their limit */
+async function otpQuota(ctx: Ctx, keys: Array<{ key: string; max: number; windowMs: number }>): Promise<boolean> {
+  const db = ctx.db.primary("core");
+  const day = 24 * 60 * 60 * 1000;
+  const res = await batch(db, [
+    stmt(db, "DELETE FROM otp_limits WHERE window_start < ?", ctx.now - day),
+    ...keys.map((k) =>
+      stmt(
+        db,
+        `INSERT INTO otp_limits (key, window_start, n) VALUES (?1, ?2, 1)
+         ON CONFLICT(key) DO UPDATE SET n = CASE WHEN window_start <= ?2 - ?3 THEN 1 ELSE n + 1 END,
+           window_start = CASE WHEN window_start <= ?2 - ?3 THEN ?2 ELSE window_start END
+         RETURNING n`,
+        k.key,
+        ctx.now,
+        k.windowMs,
+      ),
+    ),
+  ]);
+  return keys.every((k, i) => ((res[i + 1]?.results[0] as { n: number } | undefined)?.n ?? 0) <= k.max);
+}
+
+/** `ipHash`: the caller's IP, hashed (referrals.hashIp); without it only the email is counted */
+export async function startEmailOtp(ctx: Ctx, email: string, locale: string, ipHash?: string): Promise<void> {
   const db = ctx.db.get("core");
   const prev = await one<{ sent_at: number }>(db, "SELECT sent_at FROM email_otps WHERE email = ?", email);
   if (prev && ctx.now - prev.sent_at < OTP_RESEND_MS) throw new AppError("rate_limited", "try again later");
+  const keys = [{ key: `e:${email}`, ...OTP_LIMITS.email }, ...(ipHash ? [{ key: `i:${ipHash}`, ...OTP_LIMITS.ip }] : [])];
+  if (!(await otpQuota(ctx, keys))) throw new AppError("rate_limited", "too many codes");
   const code = numericCode(6);
   await run(
     db,
