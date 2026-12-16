@@ -152,40 +152,6 @@ export function ActingIn({ username, onAll }: { username: string; onAll: () => v
   );
 }
 
-/** Posts as a three-column grid (boards Profile and Explore); text-only posts show their opening lines. */
-export function PostGrid({ queryKey, path, pinned = null, empty }: { queryKey: unknown[]; path: string; pinned?: PostView | null; empty?: { title: MessageKey; text?: MessageKey } }) {
-  const t = useT();
-  const { me } = useSession();
-  const q = usePaged<PostView>(queryKey, path);
-  if (q.isPending) {
-    return <div className="post-grid" aria-hidden>{Array.from({ length: 6 }, (_, i) => <span key={i} className="post-tile" />)}</div>;
-  }
-  if (q.error) return <ErrorView error={q.error} onRetry={() => void q.refetch()} />;
-  const items = pinned ? [pinned, ...q.items.filter((x) => x.id !== pinned.id)] : q.items;
-  if (!items.length) return <EmptyState title={t(empty?.title ?? "profile.empty.posts")} text={empty ? (empty.text ? t(empty.text) : undefined) : t("profile.empty.postsText")} />;
-  const tile = (post: PostView) => {
-    const m = post.media[0];
-    const src = m ? (m.kind === "video" ? m.poster : m.url) : undefined;
-    const mark = post.id === pinned?.id ? ["pin", "post.pinned"] as const : post.media.length > 1 ? ["images", "profile.multiImage"] as const : m?.kind === "video" ? ["play", "profile.video"] as const : null;
-    const body = (
-      <Link to={`/p/${post.id}`} className="post-tile" style={{ backgroundImage: src ? `url("${src}")` : undefined }} aria-label={post.text.slice(0, 80) || t("post.title")}>
-        {!m && post.text ? <span className="post-tile__text" dir="auto">{post.text}</span> : null}
-        {mark ? <span className="post-tile__mark"><Icon name={mark[0]} size={16} label={t(mark[1])} /></span> : null}
-      </Link>
-    );
-    if (post.nsfw && me?.nsfwDisplay !== "show") {
-      return <div key={post.id} style={{ aspectRatio: "1 / 1" }}><NsfwMask>{body}</NsfwMask></div>;
-    }
-    return <span key={post.id} style={{ display: "contents" }}>{body}</span>;
-  };
-  return (
-    <>
-      <div className="post-grid">{items.map(tile)}</div>
-      <div ref={q.sentinel} />
-    </>
-  );
-}
-
 /** Board ProfileNsfw: an account marked NSFW asks before opening; under-age and signed-out viewers can only go back. */
 export function NsfwGate({ allowed, onContinue }: { allowed: boolean; onContinue: () => void }) {
   const t = useT();

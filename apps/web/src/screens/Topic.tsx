@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router";
 import { shareLink } from "../components/AccountActions.tsx";
-import { PostGrid } from "../components/ProfileParts.tsx";
+import { PostList } from "../components/PostList.tsx";
 import { Empty } from "../components/States.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { compactNumber } from "../lib/format.ts";
@@ -84,7 +84,7 @@ export default function Topic() {
       ) : (
         <>
           <Tabs items={TABS.map((x) => t(x.label))} active={tab} onChange={setTab} />
-          <PostGrid key={path} queryKey={["topic", tag, path]} path={`/topics/${enc}/${path}`} empty={{ title: "topic.empty.title", text: "topic.empty.text" }} />
+          <PostList key={path} queryKey={["topic", tag, path]} path={`/topics/${enc}/${path}`} emptyTitle="topic.empty.title" emptyText="topic.empty.text" />
         </>
       )}
     </>

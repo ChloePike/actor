@@ -11,7 +11,8 @@ import { SeriesListRow } from "../components/Series.tsx";
 import { HighlightsRow } from "../components/Highlights.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { PostList } from "../components/PostList.tsx";
-import { ActingIn, CharacterCardView, KnownFollowers, NsfwGate, OwnedCharacters, PostGrid, ProfileFacts, SubscribeBell } from "../components/ProfileParts.tsx";
+import { PostSkeleton } from "../components/Post.tsx";
+import { ActingIn, CharacterCardView, KnownFollowers, NsfwGate, OwnedCharacters, ProfileFacts, SubscribeBell } from "../components/ProfileParts.tsx";
 import { Empty, ErrorView, ListSkeleton } from "../components/States.tsx";
 import { TipSheet } from "../components/TipSheet.tsx";
 import { useSession } from "../lib/session.tsx";
@@ -39,7 +40,7 @@ function ProfileSkeleton() {
         <Skeleton width={160} height={10} />
       </div>
       <div className="profile-skel__tabs">{[0, 1, 2].map((i) => <span key={i}><Skeleton width={48} height={12} /></span>)}</div>
-      <div className="post-grid" style={{ paddingTop: 0 }}>{Array.from({ length: 9 }, (_, i) => <span key={i} className="post-tile" />)}</div>
+      {Array.from({ length: 3 }, (_, i) => <PostSkeleton key={i} />)}
     </div>
   );
 }
@@ -168,5 +169,5 @@ function ProfileTab({ p, tab }: { p: ProfileView; tab: TabKey }) {
   }
   if (tab === "likes") return <PostList queryKey={["profile", u, "likes"]} path={`/accounts/u/${u}/likes`} emptyTitle="profile.empty.likes" />;
   if (tab === "bookmarks") return <PostList queryKey={["bookmarks"]} path="/me/bookmarks" emptyTitle="profile.empty.bookmarks" />;
-  return <PostGrid queryKey={["profile", u, "posts"]} path={`/accounts/u/${u}/posts`} pinned={p.pinned} />;
+  return <PostList queryKey={["profile", u, "posts"]} path={`/accounts/u/${u}/posts`} pinned={p.pinned} emptyTitle="profile.empty.posts" emptyText="profile.empty.postsText" />;
 }

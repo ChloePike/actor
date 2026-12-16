@@ -5,7 +5,6 @@ import { Avatar, Button, Chip, EmptyState, NameLine, SearchField, Skeleton, Tabs
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { FollowButton } from "../components/AccountRow.tsx";
-import { PostGrid } from "../components/ProfileParts.tsx";
 import { AccountCardRow, SeriesRankRow, TopicRow } from "../components/Explore.tsx";
 import { SeriesListRow } from "../components/Series.tsx";
 import { FeaturedExplore } from "../components/Featured.tsx";
@@ -145,7 +144,7 @@ function ForYou({ onMore }: { onMore: () => void }) {
         </section>
       ) : null}
       <SectionHead title="explore.discover" />
-      <PostGrid queryKey={["explore", "posts"]} path="/explore/posts" />
+      <PostList queryKey={["explore", "posts"]} path="/explore/posts" emptyTitle="profile.empty.posts" />
     </>
   );
 }
@@ -171,7 +170,7 @@ function ForYouSkeleton() {
         ))}
       </div>
       {head}
-      <div className="post-grid">{Array.from({ length: 6 }, (_, i) => <span key={i} className="post-tile" />)}</div>
+      {Array.from({ length: 3 }, (_, i) => <PostSkeleton key={i} />)}
     </div>
   );
 }
@@ -232,7 +231,7 @@ function Nearby() {
     );
   };
   useEffect(locate, []);
-  if (spot === "asking") return <div className="post-grid" aria-hidden>{Array.from({ length: 6 }, (_, i) => <span key={i} className="post-tile" />)}</div>;
+  if (spot === "asking") return <>{Array.from({ length: 3 }, (_, i) => <PostSkeleton key={i} />)}</>;
   if (typeof spot === "string") {
     return (
       <Empty icon="location" title="explore.nearby.off.title" text={spot === "denied" ? "explore.nearby.off.text" : "explore.nearby.unsupported"}>
@@ -241,7 +240,7 @@ function Nearby() {
     );
   }
   const path = `/explore/nearby?lat=${spot.lat}&lng=${spot.lng}`;
-  return <PostGrid key={path} queryKey={["explore", "nearby", spot.lat, spot.lng]} path={path} empty={{ title: "explore.nearby.empty.title", text: "explore.nearby.empty.text" }} />;
+  return <PostList key={path} queryKey={["explore", "nearby", spot.lat, spot.lng]} path={path} emptyTitle="explore.nearby.empty.title" emptyText="explore.nearby.empty.text" />;
 }
 
 const RANKINGS = [
