@@ -1,6 +1,6 @@
 import { effectiveTier, type LinkMap, type PostView, type PostVisibility, type ProfileView, type PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Icon, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, TextField, type IconName } from "@app/ui";
+import { Avatar, Button, Icon, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, TextField, sizedImage, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -78,10 +78,11 @@ function Media({ post, onDoubleTap }: { post: PostView; onDoubleTap?: () => void
       m.kind === "video" ? (
         <video src={m.hls && hlsNative() ? m.hls : m.url} poster={m.poster} controls playsInline preload="none" />
       ) : (
-        <img src={m.url} alt="" loading="lazy" decoding="async" width={m.width} height={m.height} onClick={() => onTap(0)} style={{ cursor: "zoom-in" }} />
+        <img src={sizedImage(m.url, 1080)} srcSet={`${sizedImage(m.url, 640)} 640w, ${sizedImage(m.url, 1080)} 1080w`} sizes="(max-width: 600px) 100vw, 568px" alt="" loading="lazy" decoding="async" width={m.width} height={m.height} onClick={() => onTap(0)} style={{ cursor: "zoom-in" }} />
       );
     return (
-      <div className="post__media" style={{ aspectRatio: `${m.width || 4} / ${m.height || 3}`, maxHeight: 640 }}>
+      // Full column width, like x.com: a portrait picture is cropped to 4:5 at most, never narrowed
+      <div className="post__media" style={{ aspectRatio: Math.max((m.width || 4) / (m.height || 3), 4 / 5) }}>
         {masked ? <NsfwMask>{body}</NsfwMask> : body}
         {overlay}
       </div>
@@ -90,7 +91,7 @@ function Media({ post, onDoubleTap }: { post: PostView; onDoubleTap?: () => void
   const grid = (
     <div className={`post__grid post__grid--${post.media.length}`}>
       {post.media.map((x, i) => (
-        <img key={x.url} src={x.url} alt="" loading="lazy" decoding="async" onClick={() => onTap(i)} style={{ cursor: "zoom-in" }} />
+        <img key={x.url} src={sizedImage(x.url, 640)} alt="" loading="lazy" decoding="async" onClick={() => onTap(i)} style={{ cursor: "zoom-in" }} />
       ))}
     </div>
   );

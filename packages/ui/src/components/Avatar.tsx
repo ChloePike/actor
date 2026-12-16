@@ -1,3 +1,4 @@
+import { sizedImage } from "../image.ts";
 export interface AvatarProps {
   src?: string | null;
   alt?: string;
@@ -11,7 +12,7 @@ export interface AvatarProps {
 export function Avatar({ src, alt = "", size = 52, stories = 0, unseen = 0 }: AvatarProps) {
   const n = Math.min(stories, 20);
   const u = Math.min(unseen, n);
-  const img = { backgroundImage: src ? `url("${src}")` : undefined };
+  const img = { backgroundImage: src ? `url("${sizedImage(src, size * 2)}")` : undefined };
   if (!n) {
     return (
       <span className="sui-avatar" style={{ width: size, height: size }} role="img" aria-label={alt}>

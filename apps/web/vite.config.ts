@@ -8,7 +8,11 @@ const api = `http://localhost:${DEV_PORTS.api}`;
 export default defineConfig(({ command }) => ({
   plugins: [react(), cloudflare(cloudflareDev(command))],
   // The Workers plugin handles every WebSocket upgrade on the dev server, so the SPA connects to realtime directly
-  define: command === "serve" ? { "import.meta.env.VITE_REALTIME_ORIGIN": JSON.stringify(`ws://localhost:${DEV_PORTS.realtime}`) } : {},
+  // MEDIA_ORIGIN (a build variable) lets the app ask for resized pictures (sizedImage in @app/ui)
+  define: {
+    "import.meta.env.VITE_MEDIA_ORIGIN": JSON.stringify(process.env.MEDIA_ORIGIN ?? ""),
+    ...(command === "serve" ? { "import.meta.env.VITE_REALTIME_ORIGIN": JSON.stringify(`ws://localhost:${DEV_PORTS.realtime}`) } : {}),
+  },
   server: {
     port: DEV_PORTS.web,
     strictPort: true,
