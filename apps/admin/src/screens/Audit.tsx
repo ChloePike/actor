@@ -1,4 +1,5 @@
 import { AUDIT_CATEGORIES, type AuditCategory, type AuditEntryView, type Page } from "@app/contracts";
+import type { MessageKey } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
@@ -30,6 +31,12 @@ function change(detail: string | null): { from: string; to: string } | null {
 /** Read-only: every staff change, newest first, filtered by who did it and what kind of change. */
 export default function Audit() {
   const t = useT();
+  // Known codes read as a sentence; a code without a name (a new action) shows as recorded
+  const actionName = (code: string) => {
+    const key = `admin.audit.act.${code}` as MessageKey;
+    const name = t(key);
+    return name === key ? code : name;
+  };
   const short = useShortDate();
   const locale = useLocale();
   const [params, setParams] = useSearchParams();
@@ -73,7 +80,7 @@ export default function Audit() {
               columns={[
                 { key: "created", header: t("admin.col.created"), render: (e) => short(e.createdAt) },
                 { key: "actor", header: t("admin.col.actor"), render: (e) => <Link to={`/accounts?id=${e.actorId}`}>{e.actorUsername ? `@${e.actorUsername}` : e.actorId}</Link> },
-                { key: "action", header: t("admin.col.action"), render: (e) => <span className="adm-mono">{e.action}</span> },
+                { key: "action", header: t("admin.col.action"), render: (e) => <span title={e.action}>{actionName(e.action)}</span> },
                 { key: "target", header: t("admin.col.target"), render: (e) => <span className="adm-mono">{e.target ?? ""}</span> },
                 { key: "before", header: t("admin.audit.before"), render: (e) => { const d = change(e.detail); return d ? <span className="adm-mono">{d.from}</span> : null; } },
                 { key: "after", header: t("admin.audit.after"), render: (e) => { const d = change(e.detail); return d ? <span className="adm-mono">{d.to}</span> : e.detail && e.detail !== "null" ? <span className="adm-mono">{e.detail}</span> : null; } },
