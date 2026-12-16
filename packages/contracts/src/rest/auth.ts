@@ -15,9 +15,14 @@ export const EmailOtpVerify = v.object({
   timeZone: SignInTimeZone,
 });
 
+/** The ID token from Google's redirect (`response_type=id_token`) and the nonce this tab sent with it */
+export const GoogleIdToken = v.object({
+  idToken: v.pipe(v.string(), v.maxLength(4096)),
+  nonce: v.pipe(v.string(), v.minLength(16), v.maxLength(64)),
+});
+
 export const GoogleSignIn = v.object({
-  code: v.string(),
-  redirectUri: v.pipe(v.string(), v.url()),
+  ...GoogleIdToken.entries,
   timeZone: SignInTimeZone,
 });
 

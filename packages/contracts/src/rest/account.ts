@@ -361,4 +361,4 @@ export const SetInterests = v.object({ tags: v.pipe(v.array(v.pipe(v.string(), v
 export interface IdentityView { provider: "google" | "email"; email: string | null; createdAt: string }
 
 /** POST /me/identities/google: the authorization code from Google's redirect */
-export const LinkGoogle = v.object({ code: v.string(), redirectUri: v.pipe(v.string(), v.url()) });
+export { GoogleIdToken as LinkGoogle } from "./auth.ts";
