@@ -136,7 +136,8 @@ export function RuleSections({ sections, extraKeys = [], intro, after }: { secti
     const s = shown(r, value);
     if (r.kind === "bool") return t(s ? "admin.rules.on" : "admin.rules.off");
     if (r.kind === "choice") return t(`admin.rules.${r.id}.${s}` as MessageKey);
-    return s === "" ? "-" : `${s} ${unitOf(r)}`.trim();
+    if (s === "") return "-";
+    return r.kind === "number" && r.unit && r.unit !== "count" ? t(`admin.rules.amount.${r.unit}` as MessageKey, { n: Number(s) }) : String(s);
   };
   return (
     <QueryView query={q} skeleton={<TableSkeleton rows={8} cols={3} />}>
@@ -178,7 +179,7 @@ export function RuleSections({ sections, extraKeys = [], intro, after }: { secti
                           const def = shown(r, raw);
                           return (
                             <span className="adm-default">
-                              <span className="muted">{display(r, raw)}</span>
+                              <span className="muted ellipsis" style={{ maxWidth: 220, display: "inline-block" }} title={display(r, raw)}>{display(r, raw)}</span>
                               {String(draft[r.id] ?? shown(r, read(v, r))) !== String(def) ? <Button size="sm" variant="secondary" className="adm-btn" onClick={() => setDraft((d) => ({ ...d, [r.id]: def }))}>{t("admin.rules.reset")}</Button> : null}
                             </span>
                           );
