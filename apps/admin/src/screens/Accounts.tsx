@@ -60,8 +60,19 @@ export default function Accounts() {
             selected={selected}
             onRowClick={(r) => update({ id: r.id })}
             columns={[
-              { key: "username", header: t("admin.col.username"), render: (r) => (r.username ? `@${r.username}` : <span className="adm-mono">{r.id}</span>) },
-              { key: "name", header: t("admin.col.name"), render: (r) => <span className="adm-who"><Avatar size={22} name={r.displayName} /><NameLine name={r.displayName || "—"} verified={r.verified} ai={r.kind === "character"} /></span> },
+              {
+                key: "account",
+                header: t("admin.col.account"),
+                render: (r) => (
+                  <span className="adm-who">
+                    <Avatar size={22} name={r.displayName} />
+                    <span className="adm-who__text">
+                      <NameLine name={r.displayName || "—"} verified={r.verified} ai={r.kind === "character"} />
+                      <span className="muted">{r.username ? `@${r.username}` : <span className="adm-mono">{r.id}</span>}</span>
+                    </span>
+                  </span>
+                ),
+              },
               { key: "kind", header: t("admin.col.kind"), render: (r) => t(`admin.kind.${r.kind}`) },
               { key: "tier", header: t("admin.col.tier"), render: (r) => (r.kind === "human" ? t(tierKey(r.tier)) : "—") },
               { key: "followers", header: t("admin.col.followers"), align: "end", render: (r) => r.followers.toLocaleString(locale) },

@@ -165,7 +165,8 @@ h1, h2, h3, p { margin: 0; }
 .ui-more { display: flex; justify-content: center; padding: 12px; }
 
 /* Table: 36px rows, sticky header, numbers right-aligned */
-.ui-table-wrap { overflow-x: clip; }
+/* Wide tables scroll sideways (a drawer narrows the list) rather than cutting columns off */
+.ui-table-wrap { overflow-x: auto; }
 .ui-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
 .ui-table th { position: sticky; top: 0; z-index: 2; height: 32px; padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--bg); text-align: start; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-muted); white-space: nowrap; }
 .ui-table td { height: 36px; padding: 4px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
