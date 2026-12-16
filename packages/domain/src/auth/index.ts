@@ -54,30 +54,56 @@ export async function verifyEmailOtp(ctx: Ctx, email: string, code: string, crea
   return linkIdentity(ctx, "email", email, email, create);
 }
 
-interface GoogleCode {
-  code: string;
-  redirectUri: string;
+/** An ID token the browser got from Google's redirect (`response_type=id_token`), with the nonce that tab sent. */
+export interface GoogleIdToken {
+  idToken: string;
+  nonce: string;
   clientId: string;
-  clientSecret: string;
 }
 
-/** Exchange the authorization code from the client for an id_token and validate it */
-async function googleIdentity(ctx: Ctx, input: GoogleCode): Promise<{ subject: string; email: string | null }> {
-  const res = await fetch("https://oauth2.googleapis.com/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ code: input.code, client_id: input.clientId, client_secret: input.clientSecret, redirect_uri: input.redirectUri, grant_type: "authorization_code" }),
-  });
-  if (!res.ok) throw new AppError("unauthorized", "Google sign-in failed");
-  const tok = (await res.json()) as { id_token?: string };
-  if (!tok.id_token) throw new AppError("unauthorized");
-  // The id_token comes straight from Google's TLS response, so only aud/iss/exp are checked
-  const payload = JSON.parse(atob(tok.id_token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { sub: string; email?: string; aud: string; iss: string; exp: number; email_verified?: boolean };
-  if (payload.aud !== input.clientId || !payload.iss.endsWith("accounts.google.com") || payload.exp * 1000 < ctx.now) throw new AppError("unauthorized");
+const GOOGLE_CERTS = "https://www.googleapis.com/oauth2/v3/certs";
+const GOOGLE_ISSUERS = new Set(["accounts.google.com", "https://accounts.google.com"]);
+let googleKeys: { at: number; keys: Array<JsonWebKey & { kid: string }> } | null = null;
+
+const b64url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
+
+/** Google's signing keys, kept per isolate for an hour; a kid not in the set refetches once (Google rotates them). */
+async function googleKey(kid: string, now: number): Promise<JsonWebKey | null> {
+  const find = () => googleKeys?.keys.find((k) => k.kid === kid) ?? null;
+  if (googleKeys && now - googleKeys.at < 3_600_000 && find()) return find();
+  const res = await fetch(GOOGLE_CERTS);
+  if (!res.ok) throw new AppError("unauthorized", "Google keys unavailable");
+  googleKeys = { at: now, keys: ((await res.json()) as { keys: Array<JsonWebKey & { kid: string }> }).keys };
+  return find();
+}
+
+/**
+ * Verifies the ID token's RS256 signature against Google's keys, then aud, iss, exp and the nonce. No client secret:
+ * the browser gets the token straight from Google, and the signature is what makes it trustworthy here.
+ */
+export async function googleIdentity(ctx: Ctx, input: GoogleIdToken): Promise<{ subject: string; email: string | null }> {
+  const [h, p, s] = input.idToken.split(".");
+  if (!h || !p || !s || !input.clientId) throw new AppError("unauthorized");
+  let header: { alg?: string; kid?: string };
+  let payload: { sub: string; email?: string; email_verified?: boolean; aud: string; iss: string; exp: number; nonce?: string };
+  try {
+    header = JSON.parse(new TextDecoder().decode(b64url(h)));
+    payload = JSON.parse(new TextDecoder().decode(b64url(p)));
+  } catch {
+    throw new AppError("unauthorized");
+  }
+  if (header.alg !== "RS256" || !header.kid) throw new AppError("unauthorized");
+  const jwk = await googleKey(header.kid, ctx.now);
+  if (!jwk) throw new AppError("unauthorized");
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64url(s), new TextEncoder().encode(`${h}.${p}`));
+  if (!ok || payload.aud !== input.clientId || !GOOGLE_ISSUERS.has(payload.iss) || payload.exp * 1000 < ctx.now || !input.nonce || payload.nonce !== input.nonce) {
+    throw new AppError("unauthorized");
+  }
   return { subject: payload.sub, email: payload.email_verified ? payload.email ?? null : null };
 }
 
-export async function signInWithGoogle(ctx: Ctx, input: GoogleCode, create = true): Promise<string> {
+export async function signInWithGoogle(ctx: Ctx, input: GoogleIdToken, create = true): Promise<string> {
   const g = await googleIdentity(ctx, input);
   return linkIdentity(ctx, "google", g.subject, g.email, create);
 }
@@ -93,12 +119,12 @@ export async function identities(ctx: Ctx, accountId: string): Promise<IdentityV
 }
 
 /** Link a Google account to a signed-in account; one already linked to another account is refused. */
-export async function linkGoogle(ctx: Ctx, accountId: string, input: GoogleCode): Promise<void> {
+export async function linkGoogle(ctx: Ctx, accountId: string, input: GoogleIdToken): Promise<void> {
   const g = await googleIdentity(ctx, input);
   await addIdentity(ctx, accountId, "google", g.subject, g.email);
 }
 
-/** Exported for tests: linkGoogle after the code exchange */
+/** Exported for tests: linkGoogle after the token check */
 export async function addIdentity(ctx: Ctx, accountId: string, provider: IdentityView["provider"], subject: string, email: string | null): Promise<void> {
   const db = ctx.db.primary("core");
   const owner = await one<{ account_id: string }>(db, "SELECT account_id FROM identities WHERE provider = ? AND subject = ?", provider, subject);

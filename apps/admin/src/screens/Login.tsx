@@ -65,11 +65,14 @@ export default function Login() {
   const google = () => {
     if (!cfg.data) return;
     const state = crypto.randomUUID();
+    const nonce = crypto.randomUUID();
     sessionStorage.setItem("oauth_state", state);
+    sessionStorage.setItem("oauth_nonce", nonce);
     const next = new URLSearchParams(location.search).get("next");
     if (next) sessionStorage.setItem("login_next", next);
+    // A signed ID token comes back in the fragment; the API checks its signature and nonce (no client secret)
     const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-    u.search = new URLSearchParams({ client_id: cfg.data.googleClientId, redirect_uri: `${location.origin}/auth/google`, response_type: "code", scope: "openid email", state, prompt: "select_account" }).toString();
+    u.search = new URLSearchParams({ client_id: cfg.data.googleClientId, redirect_uri: `${location.origin}/auth/google`, response_type: "id_token", scope: "openid email", state, nonce, prompt: "select_account" }).toString();
     location.assign(u.toString());
   };
   return (

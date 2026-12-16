@@ -56,7 +56,7 @@ realtime, `PLAYBACK_SECRET` between api and web. The examples already do.
   the jobs terminal and writes the body to `apps/jobs/.cloudflare/tmp/email/**`. The code is in the subject line.
 - Turnstile: the example `.dev.vars` uses Cloudflare's always-pass test keys. With that test secret the api skips the
   siteverify call, so sign-in works offline; any token string is accepted.
-- Google sign-in needs real OAuth credentials (`GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.dev.vars`).
+- Google sign-in needs real OAuth credentials (`GOOGLE_CLIENT_ID` in `.dev.vars`; the OAuth client lists `<origin>/auth/google` as a redirect URI).
 - Auth endpoints are rate limited (10 per minute per IP), also locally.
 - Console two-step sign-in: `STAFF_2FA_KEY` must be in `apps/api/.dev.vars` (the example has one; without it TOTP and
   recovery codes answer `internal`). `staff.require_2fa` is on by default, so the first console sign-in asks to set up

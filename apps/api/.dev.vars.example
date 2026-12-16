@@ -14,7 +14,6 @@ PLAYBACK_SECRET=local-dev-playback-secret-change-me
 OIDC_PRIVATE_JWK=
 # Turnstile test keys (always pass, see developers.cloudflare.com/turnstile/troubleshooting/testing). Google sign-in is optional.
 TURNSTILE_SITE_KEY=1x00000000000000000000AA
-GOOGLE_CLIENT_SECRET=
 TURNSTILE_SECRET=1x0000000000000000000000000000000AA
 # Presigned uploads go to real R2 over S3; leave empty unless testing uploads against a dev bucket
 R2_ACCOUNT_ID=

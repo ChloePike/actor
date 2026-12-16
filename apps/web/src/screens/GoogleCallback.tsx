@@ -12,7 +12,7 @@ export default function GoogleCallback() {
   const navigate = useNavigate();
   useEffect(() => {
     const r = takeGoogleRedirect();
-    const body = r && { code: r.code, redirectUri: `${location.origin}/auth/google` };
+    const body = r && { idToken: r.idToken, nonce: r.nonce };
     if (r?.mode === "link") {
       void api("/me/identities/google", { method: "POST", body })
         .then(() => navigate("/settings/account", { replace: true }))

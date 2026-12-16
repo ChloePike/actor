@@ -128,7 +128,7 @@ export interface StaffSecurityView {
   recoveryCodesLeft: number;
 }
 
-export const AdminGoogleSignIn = v.object({ code: v.string(), redirectUri: v.pipe(v.string(), v.url()) });
+export { GoogleIdToken as AdminGoogleSignIn } from "./auth.ts";
 
 // ---------- Accounts and Characters ----------
 

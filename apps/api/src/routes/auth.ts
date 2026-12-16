@@ -72,8 +72,7 @@ export const authRoutes = router()
   .post("/google", async (c) => {
     await limit(c, c.env.RL_AUTH);
     const input = await body(c, GoogleSignIn);
-    if (!input.redirectUri.startsWith(c.env.PUBLIC_ORIGIN)) throw new AppError("bad_request");
-    const id = await auth.signInWithGoogle(c.get("ctx"), { code: input.code, redirectUri: input.redirectUri, clientId: c.env.GOOGLE_CLIENT_ID, clientSecret: c.env.GOOGLE_CLIENT_SECRET });
+    const id = await auth.signInWithGoogle(c.get("ctx"), { idToken: input.idToken, nonce: input.nonce, clientId: c.env.GOOGLE_CLIENT_ID });
     return signIn(c, id, input.timeZone);
   })
   .post("/refresh", async (c) => {
@@ -179,8 +178,7 @@ export const adminAuthRoutes = router()
   .post("/google", async (c) => {
     await limit(c, c.env.RL_AUTH);
     const input = await body(c, AdminGoogleSignIn);
-    if (!input.redirectUri.startsWith(c.env.ADMIN_ORIGIN)) throw new AppError("bad_request");
-    const id = await auth.signInWithGoogle(c.get("ctx"), { code: input.code, redirectUri: input.redirectUri, clientId: c.env.GOOGLE_CLIENT_ID, clientSecret: c.env.GOOGLE_CLIENT_SECRET }, false);
+    const id = await auth.signInWithGoogle(c.get("ctx"), { ...input, clientId: c.env.GOOGLE_CLIENT_ID }, false);
     return staffSignIn(c, id);
   })
   // ---------- second factor ----------

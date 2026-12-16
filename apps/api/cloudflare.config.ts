@@ -55,7 +55,6 @@ export const worker = defineWorker({
     MODEL_PROVIDER: bindings.text(process.env.MODEL_PROVIDER ?? "routes"),
     // Secrets: set with `cf workers secrets update`, never committed
     TOKEN_SECRET: bindings.secret(),
-    GOOGLE_CLIENT_SECRET: bindings.secret(),
     TURNSTILE_SECRET: bindings.secret(),
     OIDC_PRIVATE_JWK: bindings.secret(),
     R2_ACCESS_KEY_ID: bindings.secret(),

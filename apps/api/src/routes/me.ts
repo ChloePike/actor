@@ -351,8 +351,7 @@ export const meRoutes = router()
   .get("/identities", async (c) => c.json({ items: await auth.identities(c.get("ctx"), viewerOf(c).id) }))
   .post("/identities/google", async (c) => {
     const input = await body(c, LinkGoogle);
-    if (!input.redirectUri.startsWith(c.env.PUBLIC_ORIGIN)) throw new AppError("bad_request");
-    await auth.linkGoogle(c.get("ctx"), viewerOf(c).id, { code: input.code, redirectUri: input.redirectUri, clientId: c.env.GOOGLE_CLIENT_ID, clientSecret: c.env.GOOGLE_CLIENT_SECRET });
+    await auth.linkGoogle(c.get("ctx"), viewerOf(c).id, { ...input, clientId: c.env.GOOGLE_CLIENT_ID });
     return c.body(null, 204);
   })
   .delete("/identities/:provider{google|email}", async (c) => {

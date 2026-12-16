@@ -10,17 +10,20 @@ export default function GoogleCallback() {
   const t = useT();
   const navigate = useNavigate();
   const [error, setError] = useState<unknown>(null);
-  // The code is single-use: never exchange it twice (StrictMode runs effects twice in development)
+  // Read the redirect once (StrictMode runs effects twice in development)
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    const p = new URLSearchParams(location.search);
+    const p = new URLSearchParams(location.hash.slice(1));
     const expected = sessionStorage.getItem("oauth_state");
+    const nonce = sessionStorage.getItem("oauth_nonce");
     sessionStorage.removeItem("oauth_state");
-    const code = p.get("code");
-    if (!code || !expected || p.get("state") !== expected) return void navigate("/login", { replace: true });
-    void adminApi<AdminSignInResponse>("/auth/google", { method: "POST", body: { code, redirectUri: `${location.origin}/auth/google` } })
+    sessionStorage.removeItem("oauth_nonce");
+    history.replaceState(null, "", location.pathname);
+    const idToken = p.get("id_token");
+    if (!idToken || !nonce || !expected || p.get("state") !== expected) return void navigate("/login", { replace: true });
+    void adminApi<AdminSignInResponse>("/auth/google", { method: "POST", body: { idToken, nonce } })
       .then((r) => afterFirstStep(r, (to) => navigate(to, { replace: true })))
       .catch(setError);
   }, [navigate]);
