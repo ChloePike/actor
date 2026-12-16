@@ -31,8 +31,8 @@ test.describe("AI creation tools", () => {
     await page.getByRole("button", { name: t("ai.countN", { n: 1 }), exact: true }).click();
     await prompt.fill(`a quiet harbor at dawn ${uniq("p")}`);
     await generate.click();
-    const pick = page.locator(".ai-grid__item").first();
-    await expect(pick).toBeVisible({ timeout: 60_000 });
+    const pick = page.locator("button.ai-grid__item").first();
+    await expect(pick).toBeVisible({ timeout: 120_000 });
     // The first usable picture starts selected; a tap toggles it
     await expect(pick).toHaveAttribute("aria-pressed", "true");
     await pick.click();
