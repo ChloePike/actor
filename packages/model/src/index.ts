@@ -36,7 +36,7 @@ export function createMedia(config: ModelConfig, deps: { apiKey?: string; onCall
     routes: config.mediaRoutes,
     onCall: deps.onCall,
     backends: {
-      hyperouter: config.hyperouter.baseUrl && deps.apiKey ? new HyperouterMediaBackend({ baseUrl: config.hyperouter.baseUrl, apiKey: deps.apiKey }) : undefined,
+      hyperouter: config.hyperouter.baseUrl && deps.apiKey ? new HyperouterMediaBackend({ baseUrl: config.hyperouter.baseUrl, apiKey: deps.apiKey, moderation: config.hyperouter.moderation }) : undefined,
     },
   });
 }

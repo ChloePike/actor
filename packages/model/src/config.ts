@@ -45,8 +45,12 @@ export const DEFAULT_MEDIA_ROUTES: Record<MediaPurpose, Route> = {
   video: { provider: "hyperouter", model: "bytedance/seedance-2.0-fast", seconds: [4, 15] },
 };
 
-/** `ai.hyperouter`: the media endpoint, keyed by the `LLM_API_KEY` secret; with no key images and video are off. */
-export const DEFAULT_HYPEROUTER = { baseUrl: "https://api.hyperouter.app/v1" };
+/**
+ * `ai.hyperouter`: the media endpoint, keyed by the `LLM_API_KEY` secret; with no key images and video are off.
+ * `moderation`, when set, is sent as is with every image and video request (Hyperouter takes a string there and
+ * answers 400 to anything else); unset, the field is left out.
+ */
+export const DEFAULT_HYPEROUTER: { baseUrl: string; moderation?: string } = { baseUrl: "https://api.hyperouter.app/v1" };
 
 /** `ai.openai`: the OpenAI-compatible endpoint (Hyperouter). Its key is the `LLM_API_KEY` secret; with no key the backend is off. */
 export const DEFAULT_OPENAI = { baseUrl: "https://api.hyperouter.app/v1", retries: 1 };

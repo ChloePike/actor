@@ -57,16 +57,15 @@ export interface MediaBackend {
 
 /** Hyperouter (https://hyperouter.app/docs): OpenAI-style images and asynchronous videos, keyed by `LLM_API_KEY`. */
 export class HyperouterMediaBackend implements MediaBackend {
-  constructor(private readonly opts: { baseUrl: string; apiKey: string; fetchImpl?: typeof fetch }) {}
+  constructor(private readonly opts: { baseUrl: string; apiKey: string; moderation?: string; fetchImpl?: typeof fetch }) {}
 
   async image(req: ImageRequest, model: string): Promise<GeneratedFile> {
-    // Six reference pictures of a Character plus an image-to-image source. `moderation: false` turns Hyperouter's own
-    // filter off (NSFW is allowed here); our scan still reads every result before it is used.
+    // Six reference pictures of a Character plus an image-to-image source. Our scan reads every result before it is used.
     const refs = req.references?.slice(0, 7) ?? [];
     const res = await this.call(refs.length ? "/images/edits" : "/images/generations", {
       method: "POST",
       idempotencyKey: req.idempotencyKey,
-      body: { model, prompt: req.prompt, size: req.size ?? "1024x1024", moderation: false, ...(refs.length ? { images: refs.map((image_url) => ({ image_url })) } : {}) },
+      body: { model, prompt: req.prompt, size: req.size ?? "1024x1024", ...this.moderation(), ...(refs.length ? { images: refs.map((image_url) => ({ image_url })) } : {}) },
     });
     const out = (await res.json()) as { data?: Array<{ url?: string }>; usage?: { cost?: number } };
     const url = out.data?.[0]?.url;
@@ -78,7 +77,7 @@ export class HyperouterMediaBackend implements MediaBackend {
     const res = await this.call("/videos", {
       method: "POST",
       idempotencyKey: req.idempotencyKey,
-      body: { model, prompt: req.prompt, seconds: req.seconds, resolution: req.resolution, moderation: false, ...(req.firstFrame ? { input_reference: { image_url: req.firstFrame } } : {}) },
+      body: { model, prompt: req.prompt, seconds: req.seconds, resolution: req.resolution, ...this.moderation(), ...(req.firstFrame ? { input_reference: { image_url: req.firstFrame } } : {}) },
     });
     return videoJob(await res.json());
   }
@@ -90,6 +89,10 @@ export class HyperouterMediaBackend implements MediaBackend {
   async videoContent(id: string, variant: "video" | "thumbnail"): Promise<GeneratedFile> {
     const res = await this.call(`/videos/${encodeURIComponent(id)}/content?variant=${variant}`, { method: "GET" });
     return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get("content-type") ?? (variant === "video" ? "video/mp4" : "image/jpeg") };
+  }
+
+  private moderation(): { moderation?: string } {
+    return this.opts.moderation ? { moderation: this.opts.moderation } : {};
   }
 
   private async call(path: string, init: { method: string; body?: Record<string, unknown>; idempotencyKey?: string }): Promise<Response> {
