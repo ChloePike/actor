@@ -78,10 +78,11 @@ test.describe("commerce and creator tools", () => {
     await expect(page.getByRole("button", { name: t("membership.cancel") })).toBeVisible();
 
     // A renewal adds a billing record; a declined one shows the notice until a later charge succeeds
-    const records = async () => (await me.api<{ items: unknown[] }>("GET", "/me/orders?limit=50")).items.length;
-    const before = await records();
+    // The newest record, not a count: a reused test account can hold more orders than one page
+    const newest = async () => (await me.api<{ items: { id: string }[] }>("GET", "/me/orders?limit=1")).items[0]?.id;
+    const before = await newest();
     expect((await me.api<{ result: string }>("POST", "/payments/sandbox/renew", {})).result).toBe("renewed");
-    expect(await records()).toBe(before + 1);
+    expect(await newest()).not.toBe(before);
     await me.api("POST", "/payments/sandbox/renew", { outcome: "failed" });
     await page.reload();
     await expect(page.getByRole("alert")).toBeVisible();
