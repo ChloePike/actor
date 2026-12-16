@@ -109,20 +109,6 @@ test.describe("admin console", () => {
     }
   });
 
-  // Last, so the resend cooldown of its code does not hold up the API sign-in of the staff session above
-  test("staff sign in with an emailed code and sign out", async ({ page, staff }) => {
-    // The API session enrols the authenticator the console then asks for
-    await staff();
-    await uiSignIn(page, ADMIN_EMAIL, `${ADMIN}/login`);
-    await page.getByLabel(t("admin.2fa.code")).fill(await staffTotp(ADMIN_EMAIL));
-    await page.getByRole("button", { name: t("login.verify"), exact: true }).click();
-    const nav = page.getByRole("navigation", { name: t("admin.title") });
-    await expect(nav.getByRole("link", { name: t("admin.nav.moderation"), exact: true })).toBeVisible();
-    await expect(nav.getByText(t("admin.role.admin"), { exact: true })).toBeVisible();
-    await page.getByRole("button", { name: t("admin.signOut") }).click();
-    await expect(page.getByRole("heading", { name: t("admin.login.title") })).toBeVisible();
-  });
-
   test("drama list: search by title or @operator, dismiss a series' reports together", async ({ as, user, staff, uniq }) => {
     const maker = await user("maker");
     const fan = await user("reporter");
@@ -144,5 +130,19 @@ test.describe("admin console", () => {
     await row.getByRole("button", { name: t("admin.drama.dismiss") }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: t("admin.drama.dismiss") }).click();
     await expect(row).toHaveCount(0);
+  });
+
+  // Last, so the resend cooldown of its code does not hold up the API sign-in of the staff session above
+  test("staff sign in with an emailed code and sign out", async ({ page, staff }) => {
+    // The API session enrols the authenticator the console then asks for
+    await staff();
+    await uiSignIn(page, ADMIN_EMAIL, `${ADMIN}/login`);
+    await page.getByLabel(t("admin.2fa.code")).fill(await staffTotp(ADMIN_EMAIL));
+    await page.getByRole("button", { name: t("login.verify"), exact: true }).click();
+    const nav = page.getByRole("navigation", { name: t("admin.title") });
+    await expect(nav.getByRole("link", { name: t("admin.nav.moderation"), exact: true })).toBeVisible();
+    await expect(nav.getByText(t("admin.role.admin"), { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: t("admin.signOut") }).click();
+    await expect(page.getByRole("heading", { name: t("admin.login.title") })).toBeVisible();
   });
 });
