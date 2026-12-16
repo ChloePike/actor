@@ -5,13 +5,14 @@
  * - Reconnects with jittered backoff and resumes chats from the last seen seq.
  * - Compression (permessage-deflate) is negotiated by the browser automatically.
  */
-import { REALTIME_SUBPROTOCOL, decodeServer, encodeClient, type ServerFrame } from "@app/contracts/realtime";
 import type { MessageInitShape } from "@bufbuild/protobuf";
-import type { ClientFrameSchema } from "@app/contracts/realtime";
+import type { ClientFrameSchema, ServerFrame } from "@app/contracts/realtime";
 import { api } from "./api.ts";
 
 type Body = NonNullable<MessageInitShape<typeof ClientFrameSchema>["body"]>;
 type Listener = (frame: ServerFrame) => void;
+// The protobuf codec loads with the first connection, so signed-out visitors never download it
+type Codec = typeof import("@app/contracts/realtime");
 
 export class RealtimeClient {
   private ws: WebSocket | null = null;
@@ -22,6 +23,7 @@ export class RealtimeClient {
   private pending = new Map<number, { resolve: (f: ServerFrame) => void; reject: (e: Error) => void }>();
   private cursors = new Map<string, bigint>();
   private stopped = true;
+  private codec: Codec | null = null;
 
   start(): void {
     if (!this.stopped) return;
@@ -57,27 +59,32 @@ export class RealtimeClient {
         },
         reject,
       });
-      this.ws.send(encodeClient({ seq, body }));
+      this.ws.send(this.codec!.encodeClient({ seq, body }));
     });
   }
 
   /** Fire-and-forget frame (typing, read receipts). */
   send(body: Body): void {
-    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(encodeClient({ seq: ++this.seq, body }));
+    if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(this.codec!.encodeClient({ seq: ++this.seq, body }));
   }
 
   private async connect(): Promise<void> {
     if (this.stopped) return;
     let ticket: string;
+    let codec: Codec;
     try {
-      ticket = (await api<{ ticket: string }>("/auth/realtime-ticket", { method: "POST" })).ticket;
+      [ticket, codec] = await Promise.all([
+        api<{ ticket: string }>("/auth/realtime-ticket", { method: "POST" }).then((r) => r.ticket),
+        this.codec ?? import("@app/contracts/realtime"),
+      ]);
     } catch {
       return this.retry();
     }
+    this.codec = codec;
     const proto = location.protocol === "https:" ? "wss" : "ws";
     // Set only by the dev server (see vite.config.ts): its Workers plugin owns WebSocket upgrades, so /rt cannot be proxied
     const origin = import.meta.env.VITE_REALTIME_ORIGIN ?? `${proto}://${location.host}`;
-    const ws = new WebSocket(`${origin}/rt/connect?t=${encodeURIComponent(ticket)}`, [REALTIME_SUBPROTOCOL]);
+    const ws = new WebSocket(`${origin}/rt/connect?t=${encodeURIComponent(ticket)}`, [codec.REALTIME_SUBPROTOCOL]);
     ws.binaryType = "arraybuffer";
     this.ws = ws;
     ws.onopen = () => {
@@ -88,7 +95,7 @@ export class RealtimeClient {
     };
     ws.onmessage = (ev) => {
       if (typeof ev.data === "string") return; // heartbeat reply
-      const frame = decodeServer(new Uint8Array(ev.data as ArrayBuffer));
+      const frame = codec.decodeServer(new Uint8Array(ev.data as ArrayBuffer));
       if (frame.body.case === "chatMessage") {
         const m = frame.body.value;
         const prev = this.cursors.get(m.conversationId) ?? 0n;
