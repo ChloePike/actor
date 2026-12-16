@@ -30,7 +30,8 @@ export function useTurnstile(siteKey: string | undefined) {
     s.onload = render;
     document.head.appendChild(s);
   }, [siteKey]);
-  return { ref, token };
+  // An empty site key (config loaded) turns the check off; undefined means the config is still loading
+  return { ref, token, ready: siteKey === "" || !!token };
 }
 
 /** Only same-origin relative paths are accepted as a post-login destination. */
@@ -102,7 +103,7 @@ export function useSignIn(stay = false) {
     if (next) sessionStorage.setItem("login_next", next);
     startGoogle(cfg.data.googleClientId, "signin");
   };
-  const canSend = /^\S+@\S+\.\S+$/.test(email) && !!turnstile.token && !start.isPending;
+  const canSend = /^\S+@\S+\.\S+$/.test(email) && turnstile.ready && !start.isPending;
   const send = (e?: FormEvent) => {
     e?.preventDefault();
     if (canSend) start.mutate();

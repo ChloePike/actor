@@ -86,7 +86,7 @@ export default function Login() {
           <>
             <TextField label={t("login.email")} type="email" inputMode="email" autoComplete="email" placeholder={t("login.emailPlaceholder")} value={email} onChange={setEmail} />
             <div ref={turnstile.ref} />
-            <Button block icon="mail" loading={start.isPending} disabled={!email || !turnstile.token} onClick={() => start.mutate()}>{t("login.sendCode")}</Button>
+            <Button block icon="mail" loading={start.isPending} disabled={!email || !turnstile.ready} onClick={() => start.mutate()}>{t("login.sendCode")}</Button>
           </>
         ) : (
           <>

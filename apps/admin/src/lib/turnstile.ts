@@ -4,7 +4,8 @@ declare global {
   interface Window { turnstile?: { render: (el: HTMLElement, opts: { sitekey: string; callback: (token: string) => void }) => void } }
 }
 
-/** Renders the Turnstile widget into `ref` once the site key is known; the email OTP start requires its token. */
+/** Renders the Turnstile widget into `ref` once the site key is known; the email OTP start requires its token
+ * unless the site key is empty (Turnstile off). */
 export function useTurnstile(siteKey: string | undefined) {
   const ref = useRef<HTMLDivElement>(null);
   const [token, setToken] = useState("");
@@ -19,5 +20,6 @@ export function useTurnstile(siteKey: string | undefined) {
     s.onload = render;
     document.head.appendChild(s);
   }, [siteKey]);
-  return { ref, token };
+  // An empty site key (config loaded) turns the check off; undefined means the config is still loading
+  return { ref, token, ready: siteKey === "" || !!token };
 }
