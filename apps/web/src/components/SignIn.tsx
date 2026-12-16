@@ -55,8 +55,7 @@ export function EmailField({ value, onChange }: { value: string; onChange: (v: s
   const t = useT();
   return (
     <label className="lg-field">
-      <input type="email" inputMode="email" autoComplete="email" placeholder=" " value={value} onChange={(e) => onChange(e.target.value.trim())} />
-      <span>{t("login.emailPlaceholder")}</span>
+      <input type="email" inputMode="email" autoComplete="email" aria-label={t("login.emailPlaceholder")} placeholder={t("login.emailPlaceholder")} value={value} onChange={(e) => onChange(e.target.value.trim())} />
     </label>
   );
 }
@@ -105,11 +104,9 @@ export function SignInForm() {
   const t = useT();
   const s = useSignIn(true);
   const alert = s.err ? <div role="alert" className="onb__error">{t(s.err.messageKey)}</div> : null;
-  const mark = <span className="lg__logo" role="img" aria-label={t("login.logo")} />;
   if (s.stage === "code")
     return (
       <div className="signin__body">
-        {mark}
         <h2 className="lg__title">{t("login.codeTitle")}</h2>
         <div className="lg__lead">{t("login.codeSent", { email: s.email })}</div>
         <CodeBoxes label={t("login.codeLabel")} value={s.code} onChange={s.onCode} disabled={s.verify.isPending} />
@@ -123,8 +120,6 @@ export function SignInForm() {
     );
   return (
     <form className="signin__body" onSubmit={s.send}>
-      {mark}
-      <h2 className="lg__title">{t("login.title")}</h2>
       <GoogleButton clientId={s.clientId} onCredential={s.google} />
       <div className="lg__or">{t("login.or")}</div>
       <EmailField value={s.email} onChange={s.setEmail} />

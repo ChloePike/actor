@@ -34,11 +34,13 @@
 /* Login (boards Login, LoginMobile, LoginError): art + brand on the left, the form panel on the right */
 .lg { container-type: inline-size; min-height: 100dvh; background: var(--bg); color: var(--text); font-size: 15px; line-height: 22px; }
 .lg__form { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 24px 20px; }
-.lg__logo { display: block; flex: none; align-self: center; width: 40px; height: 40px; border-radius: 12px; background: var(--text); }
 .lg__title { margin: 8px 0 12px; text-align: center; font-size: 31px; line-height: 36px; font-weight: 800; }
 .lg__lead { margin-bottom: 8px; text-align: center; color: var(--text-muted); }
-.lg__google { display: flex; justify-content: center; align-items: center; width: 100%; height: 40px; overflow: hidden; border-radius: 999px; }
-.lg__google--wait { background: var(--placeholder); }
+.lg__google { position: relative; height: 40px; }
+.lg__google > .lg__btn { height: 100%; gap: 10px; pointer-events: none; }
+.lg__google:hover > .lg__btn { opacity: 0.9; }
+/* Google's iframe over our button: it takes the click, ours is what shows */
+.lg__google-gis { position: absolute; inset: 0; opacity: 0.01; overflow: hidden; border-radius: 999px; }
 .lg__btn { display: flex; align-items: center; justify-content: center; height: 40px; box-sizing: border-box; border-radius: 999px; border: 1px solid var(--primary); background: var(--primary); color: var(--on-primary); font: inherit; font-weight: 700; cursor: pointer; }
 .lg__btn:disabled { opacity: 0.4; cursor: default; }
 .lg__btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
@@ -49,11 +51,10 @@
 .lg__links button:disabled { opacity: 0.5; cursor: default; }
 .lg__fine { margin-top: 12px; text-align: center; font-size: 13px; line-height: 16px; color: var(--text-muted); }
 .lg__legal { display: flex; justify-content: center; padding-top: 8px; }
-.lg-field { position: relative; display: block; height: 56px; }
-.lg-field input { width: 100%; height: 100%; box-sizing: border-box; padding: 22px 12px 6px; border-radius: 4px; border: 1px solid var(--border); background: none; outline: 0; color: var(--text); font: inherit; font-size: 17px; }
-.lg-field input:focus { border: 2px solid var(--text); padding: 21px 11px 5px; }
-.lg-field span { position: absolute; left: 13px; top: 18px; color: var(--text-muted); font-size: 17px; line-height: 20px; pointer-events: none; transition: transform var(--motion-fast) var(--ease-out); transform-origin: left top; }
-.lg-field input:focus + span, .lg-field input:not(:placeholder-shown) + span { transform: translateY(-11px) scale(0.76); }
+.lg-field { display: block; }
+.lg-field input { width: 100%; height: 40px; box-sizing: border-box; padding: 0 18px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); outline: 0; color: var(--text); font: inherit; font-size: 16px; transition: border-color var(--motion-fast) var(--ease-out); }
+.lg-field input::placeholder { color: var(--text-muted); }
+.lg-field input:focus { border-color: var(--text-muted); }
 .lg__row { display: flex; flex-direction: column; max-width: 1240px; min-height: 100dvh; margin: 0 auto; }
 .lg__art { display: none; position: relative; overflow: hidden; }
 .lg__tiles { position: absolute; inset: 0; display: flex; gap: 8px; padding: 0 8px; }

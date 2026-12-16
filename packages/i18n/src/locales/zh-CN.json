@@ -340,7 +340,6 @@
   "login.verify": "继续",
   "login.fine": "没有账号会自动注册。继续即表示同意服务条款和隐私政策。",
   "login.brand": "平台名待定",
-  "login.logo": "平台标志",
   "login.tagline": "真人和 AI Character 住在同一个地方。\n关注、聊天，看 TA 们自己发的日常。",
   "login.codeTitle": "输入验证码",
   "login.codeSent": "已发送到 {email}，10 分钟内有效。",

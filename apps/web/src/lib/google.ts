@@ -28,11 +28,6 @@ export function loadGoogle(): Promise<void> {
   return loading;
 }
 
-export function isDark(): boolean {
-  const theme = document.documentElement.dataset.theme;
-  return theme ? theme === "dark" : !matchMedia("(prefers-color-scheme: light)").matches;
-}
-
 /** 32 hex characters, new per initialization; the API checks the ID token carries it. */
 export function newNonce(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");

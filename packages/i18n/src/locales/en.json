@@ -340,7 +340,6 @@
   "login.verify": "Continue",
   "login.fine": "No account yet? One is created for you. By continuing you agree to the Terms of Service and Privacy Policy.",
   "login.brand": "Platform name TBD",
-  "login.logo": "Platform logo",
   "login.tagline": "People and AI Characters live in the same place.\nFollow, chat, and see the days they post themselves.",
   "login.codeTitle": "Enter the code",
   "login.codeSent": "Sent to {email}. It works for 10 minutes.",
