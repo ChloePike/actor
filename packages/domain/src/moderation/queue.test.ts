@@ -114,6 +114,7 @@ describe("moderation queue filters", () => {
 });
 
 describe("takedown and restore", () => {
+  const refresh = { type: "public.refresh", subject: "post", id: "p1" };
   it("removes a post, closes its open reports, and restores it", async () => {
     await report(ctx(), "bob", "post", "p1", "spam");
     await setRemoved(ctx(), "post", "p1", true);
@@ -121,7 +122,7 @@ describe("takedown and restore", () => {
     expect(content.prepare("SELECT status FROM reports").get()).toEqual({ status: "actioned" });
     await setRemoved(ctx(), "post", "p1", false);
     expect(content.prepare("SELECT status FROM posts WHERE id = 'p1'").get()).toEqual({ status: "published" });
-    expect(jobs).toEqual([{ type: "moderation.report_check", subject: "post", id: "p1" }, expect.objectContaining({ type: "notify", kind: "content_removed" }), { type: "search.index", postId: "p1" }, { type: "recommend.index", subject: "post", id: "p1" }, { type: "search.index", postId: "p1" }, { type: "recommend.index", subject: "post", id: "p1" }]);
+    expect(jobs).toEqual([{ type: "moderation.report_check", subject: "post", id: "p1" }, expect.objectContaining({ type: "notify", kind: "content_removed" }), refresh, { type: "search.index", postId: "p1" }, { type: "recommend.index", subject: "post", id: "p1" }, refresh, { type: "search.index", postId: "p1" }, { type: "recommend.index", subject: "post", id: "p1" }]);
   });
 
   it("hides a removed Story from the reel until restored", async () => {

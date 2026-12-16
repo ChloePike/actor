@@ -28,6 +28,11 @@ export type Job =
    * Drop edge-cached copies of objects that were quarantined or deleted (at most PURGE_MAX_URLS keys per job): public
    * media by its MEDIA_ORIGIN URL, episode objects by the web Worker's Cache API path (episodeCachePath)
    */
+  /**
+   * Rebuild or drop the public snapshot of a post or profile after a change (edit, takedown, restore, audience,
+   * profile edit). `dropName` is a username the account left. Recomputed from D1, so out-of-order jobs end the same.
+   */
+  | { type: "public.refresh"; subject: "post" | "profile"; id: string; dropName?: string }
   | { type: "cache.purge"; media: string[]; episodes: string[] }
   /**
    * "episode" scans the episode's poster frame; "comment" is an episode comment; "answer" a Q&A answer ("<storyId>:<responderId>").

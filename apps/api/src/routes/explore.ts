@@ -1,10 +1,11 @@
-import { ACCOUNT_SEARCH_FILTERS, GROWTH_PERIODS, TopicTag, type AccountCard, type Chart, type Page, type RisingCharacterCard, type SeriesView, type TopicView, type EpisodeSearchHit } from "@app/contracts";
+import { ACCOUNT_SEARCH_FILTERS, GROWTH_PERIODS, TopicTag, type AccountCard, type Page, type RisingCharacterCard, type SeriesView, type TopicView, type EpisodeSearchHit } from "@app/contracts";
 import { AppError } from "@app/core";
 import type { Context } from "hono";
 import * as accounts from "@app/domain/accounts";
 import * as drama from "@app/domain/drama";
 import * as featured from "@app/domain/featured";
 import * as posts from "@app/domain/posts";
+import * as publiccache from "@app/domain/publiccache";
 import * as stories from "@app/domain/stories";
 import * as topics from "@app/domain/topics";
 import * as v from "valibot";
@@ -22,11 +23,6 @@ export function tagOf(c: Context<AppEnv>): string {
   const r = v.safeParse(TopicTag, c.req.param("tag"));
   if (!r.success) throw new AppError("bad_request", "invalid tag");
   return r.output;
-}
-
-/** Staff curation (admin console): hidden entries drop out (the page may come back short), pinned ones lead page one */
-function curated<T extends { id: string }>(c: Context<AppEnv>, chart: Chart, page: Page<T>, pinnedItems: (ids: string[]) => Promise<T[]>): Promise<Page<T>> {
-  return featured.curate(c.get("ctx"), chart, page, !c.req.query("cursor"), pinnedItems);
 }
 
 const AccountSearch = v.object({
@@ -59,31 +55,31 @@ const TextSearch = v.object({ q: v.pipe(v.string(), v.maxLength(100)) });
 export const exploreRoutes = router()
   .get("/explore/characters", async (c) => {
     const ctx = c.get("ctx");
-    const page = await curated(c, "characters", await accounts.popularCharacters(ctx, c.req.query("cursor"), limitOf(c)), (ids) => accounts.cardsByIds(ctx, ids));
+    const page = await publiccache.exploreCharacters(ctx, c.req.query("cursor"), limitOf(c));
     cacheFor(c, 60, true);
     return c.json(page);
   })
   .get("/explore/topics", async (c) => {
-    const page = await topics.trending(c.get("ctx"), c.req.query("cursor"), limitOf(c));
+    const page = await publiccache.exploreTopics(c.get("ctx"), c.req.query("cursor"), limitOf(c));
     cacheFor(c, 60, false);
     return c.json(page);
   })
   .get("/explore/characters/rising", async (c) => {
     const { period, rings } = query(c, Rising);
     const ctx = c.get("ctx");
-    const page = await curated(c, "rising", await accounts.risingCharacters(ctx, c.req.query("cursor"), limitOf(c), period), (ids) => accounts.risingByIds(ctx, ids, period));
+    const page = await publiccache.exploreRisingCharacters(ctx, period, c.req.query("cursor"), limitOf(c));
     cacheFor(c, 60, true);
     return c.json(rings ? await withRings(c, page) : page);
   })
   .get("/explore/people/rising", async (c) => {
     const { period } = query(c, Rising);
-    const page = await accounts.risingAccounts(c.get("ctx"), "human", c.req.query("cursor"), limitOf(c), period);
+    const page = await publiccache.exploreRisingPeople(c.get("ctx"), period, c.req.query("cursor"), limitOf(c));
     cacheFor(c, 60, true);
     return c.json(page);
   })
   // Trending posts by score (the 10-minute cron); the same public list anonymous home feeds get.
   .get("/explore/posts", async (c) => {
-    const page = await posts.trending(c.get("ctx"), c.req.query("cursor"), limitOf(c));
+    const page = await publiccache.explorePosts(c.get("ctx"), c.req.query("cursor"), limitOf(c));
     cacheFor(c, 60, true);
     return c.json(page);
   })
@@ -98,21 +94,25 @@ export const exploreRoutes = router()
   .get("/explore/suggested", async (c) => {
     const ctx = c.get("ctx");
     const viewer = ctx.viewer?.id;
-    const seeds = viewer ? await topics.topAuthors(ctx, await accounts.interests(ctx, viewer), 30) : [];
-    const pinned = (await featured.liveIds(ctx, "onboarding")).filter((i) => i.subject === "account").map((i) => i.id);
-    const items = await accounts.suggestions(ctx, seeds, limitOf(c, 5, 30), pinned);
+    const size = limitOf(c, 5, 30);
+    let items: AccountCard[];
+    if (viewer) {
+      const seeds = await topics.topAuthors(ctx, await accounts.interests(ctx, viewer), 30);
+      const pinned = (await featured.liveIds(ctx, "onboarding")).filter((i) => i.subject === "account").map((i) => i.id);
+      items = await accounts.suggestions(ctx, seeds, size, pinned);
+    } else items = await publiccache.suggestedSignedOut(ctx, size);
     cacheFor(c, 60, true);
     return c.json({ items } satisfies { items: AccountCard[] });
   })
   .get("/explore/drama", async (c) => {
     const ctx = c.get("ctx");
-    const page = await curated(c, "drama", await drama.ranking(ctx, c.req.query("cursor"), limitOf(c)), (ids) => drama.viewsByIds(ctx, ids));
+    const page = await publiccache.exploreDrama(ctx, c.req.query("cursor"), limitOf(c));
     // Series whose lead blocked the viewer are left out, so a signed-in viewer's list is their own.
     cacheFor(c, 60, true);
     return c.json(page);
   })
   .get("/topics/:tag", async (c) => {
-    const t = await topics.topic(c.get("ctx"), tagOf(c));
+    const t = await publiccache.topic(c.get("ctx"), tagOf(c));
     cacheFor(c, 60, true);
     return c.json(t);
   })
@@ -125,7 +125,7 @@ export const exploreRoutes = router()
     return c.body(null, 204);
   })
   .get("/topics/:tag/posts", async (c) => c.json(await topics.latestPosts(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))
-  .get("/topics/:tag/top", async (c) => c.json(await topics.topPosts(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))
+  .get("/topics/:tag/top", async (c) => c.json(await publiccache.topicTop(c.get("ctx"), tagOf(c), c.req.query("cursor"), limitOf(c))))
   .get("/search/series", async (c) => {
     const { q } = query(c, TextSearch);
     const items = await drama.search(c.get("ctx"), q, limitOf(c));

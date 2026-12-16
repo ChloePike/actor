@@ -55,6 +55,12 @@ export const ANALYTICS = {
   recommend: "sp_recommend",
 } as const;
 
+/**
+ * One KV namespace for the public snapshots (signed-out lists, post pages, profiles; domain/publiccache). Its id is
+ * printed by scripts/provision.sh and passed as PUBLIC_CACHE_KV_ID.
+ */
+export const KV = { publicCache: "sp-public-cache" } as const;
+
 export const QUEUES = {
   jobs: "sp-jobs",
   jobsDlq: "sp-jobs-dlq",

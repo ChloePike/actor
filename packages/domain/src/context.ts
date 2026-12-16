@@ -1,5 +1,5 @@
 import type { StaffRole } from "@app/contracts";
-import { AppError, type ConfigCache, type DbSessions, type EventLog, type JobBus, type Logger, type MediaStore, type PaymentProvider, type StablecoinPayouts, type VectorIndex } from "@app/core";
+import { AppError, type ConfigCache, type DbSessions, type EventLog, type JobBus, type Logger, type MediaStore, type PaymentProvider, type PublicCache, type StablecoinPayouts, type VectorIndex } from "@app/core";
 import type { ModelProvider } from "@app/model";
 import type { RateLimiter } from "./moderation/limits.ts";
 import type { RecommendStore } from "./recommend/state.ts";
@@ -51,6 +51,8 @@ export interface Ctx {
   stablecoins: StablecoinPayouts;
   log: Logger;
   recommend?: RecommendPorts;
+  /** Public snapshots (KV); unset in tests and local runs without the binding, where every read goes to D1 */
+  publicCache?: PublicCache;
   /** Per-account action counters (UserHub); without it actions are not rate-limited */
   rate?: RateLimiter;
   now: number;

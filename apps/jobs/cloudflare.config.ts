@@ -56,6 +56,7 @@ export const worker = defineWorker({
     CF_ZONE_ID: bindings.text(process.env.CF_ZONE_ID ?? ""),
     CF_PURGE_TOKEN: bindings.secret(),
     JOBS: bindings.queue<import("@app/core").Job>({ name: QUEUES.jobs }),
+    PUBLIC_CACHE: bindings.kv({ id: process.env.PUBLIC_CACHE_KV_ID }),
     // Recommendations: content vectors and the impression/interaction log
     VECTORS: bindings.vectorize({ name: VECTORIZE.content }),
     RECOMMEND_EVENTS: bindings.analyticsEngineDataset({ name: ANALYTICS.recommend }),

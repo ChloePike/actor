@@ -1,8 +1,8 @@
 import { SERIES_STATS_PERIODS, EpisodeComment, EpisodeTip, RecordWatch, SeriesSettings, ShelfQuery, StudioEpisodeAction, UpsertSeries, type DramaShelfSections, type EpisodeCommentTarget, type EpisodeCommentView, type EpisodePlayback, type Page, type SeriesAnalytics, type SeriesDetail, type SeriesView, type StudioEpisodes, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as drama from "@app/domain/drama";
-import * as featured from "@app/domain/featured";
 import * as moderation from "@app/domain/moderation";
+import * as publiccache from "@app/domain/publiccache";
 import * as recommend from "@app/domain/recommend";
 import { resolveLocale } from "@app/i18n";
 import * as v from "valibot";
@@ -13,19 +13,15 @@ import { body, limitOf, query } from "../lib/validate.ts";
 export const dramaRoutes = router()
   .get("/shelf", async (c) => {
     const q = query(c, ShelfQuery);
-    return c.json((await drama.shelf(c.get("ctx"), q.cursor, limitOf(c), q.genre)) satisfies Page<SeriesView>);
+    return c.json((await publiccache.dramaShelf(c.get("ctx"), q.genre, q.cursor, limitOf(c))) satisfies Page<SeriesView>);
   })
   // Weekly chart; series staff took off the drama chart are left out
   .get("/chart", async (c) => {
-    const ctx = c.get("ctx");
-    const page = await drama.weeklyChart(ctx, c.req.query("cursor"), limitOf(c));
-    return c.json((await featured.curate(ctx, "drama", page, !c.req.query("cursor"), (ids) => drama.viewsByIds(ctx, ids))) satisfies Page<SeriesView>);
+    return c.json((await publiccache.dramaChart(c.get("ctx"), c.req.query("cursor"), limitOf(c))) satisfies Page<SeriesView>);
   })
   // Theater rows above the full ranking; the featured row is the "drama" featured placement
   .get("/sections", async (c) => {
-    const ctx = c.get("ctx");
-    const ids = (await featured.liveIds(ctx, "drama")).map((i) => i.id);
-    return c.json((await drama.sections(ctx, resolveLocale(c.req.query("locale")), ids)) satisfies DramaShelfSections);
+    return c.json((await publiccache.dramaSections(c.get("ctx"), resolveLocale(c.req.query("locale")))) satisfies DramaShelfSections);
   })
   .get("/feed", async (c) => c.json(await recommend.dramaForYou(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
   // Series menu "don't recommend this series": it and ones like it drop out of the drama For you feed
