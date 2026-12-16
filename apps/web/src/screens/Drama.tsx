@@ -7,10 +7,11 @@ import { DramaFeed, DramaFeedFrame, DramaFeedSkeleton } from "../components/Dram
 import { FollowingList, SeriesGridSkeleton } from "../components/Series.tsx";
 import { Empty, ErrorView, QueryView } from "../components/States.tsx";
 import { useApi, usePaged } from "../lib/hooks.ts";
+import { DRAMA_FEED_PAGE } from "../lib/queries.ts";
 import { useRequireAccount } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-const FEED_PAGE = 6;
+const FEED_PAGE = DRAMA_FEED_PAGE;
 
 export default function Drama() {
   // The "caught up" board links here with the theater tab open.

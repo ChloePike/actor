@@ -1,6 +1,7 @@
 import { createBrowserRouter, type RouteObject } from "react-router";
 import { AppShell } from "../layout/AppShell.tsx";
 import { RequireAuth } from "./guards.tsx";
+import * as loaders from "./loaders.ts";
 import { RouteError } from "./RouteError.tsx";
 
 /**
@@ -27,20 +28,20 @@ const routes: RouteObject[] = [
     errorElement: <RouteError />,
     children: [
       // Public: readable without signing in.
-      { path: "/u/:username", lazy: screen(() => import("../screens/Profile.tsx")) },
+      { path: "/u/:username", loader: loaders.profileLoader, lazy: screen(() => import("../screens/Profile.tsx")) },
       { path: "/u/:username/followers", lazy: named(() => import("../screens/Follows.tsx"), "Followers") },
       { path: "/u/:username/following", lazy: named(() => import("../screens/Follows.tsx"), "Following") },
       { path: "/u/:username/known", lazy: named(() => import("../screens/Follows.tsx"), "Known") },
       { path: "/u/:username/mutual", lazy: named(() => import("../screens/Follows.tsx"), "Mutual") },
-      { path: "/p/:id", lazy: screen(() => import("../screens/PostDetail.tsx")) },
+      { path: "/p/:id", loader: loaders.postLoader, lazy: screen(() => import("../screens/PostDetail.tsx")) },
       { path: "/s/:id", lazy: screen(() => import("../screens/Series.tsx")) },
-      { path: "/explore", lazy: screen(() => import("../screens/Explore.tsx")) },
+      { path: "/explore", loader: loaders.exploreLoader, lazy: screen(() => import("../screens/Explore.tsx")) },
       { path: "/t/:tag", lazy: screen(() => import("../screens/Topic.tsx")) },
       { path: "/legal", lazy: named(() => import("../screens/Legal.tsx"), "LegalIndex") },
       { path: "/legal/:doc", lazy: named(() => import("../screens/Legal.tsx"), "LegalScreen") },
-      { index: true, lazy: screen(() => import("../screens/Home.tsx")) },
-      { path: "/drama", lazy: screen(() => import("../screens/Drama.tsx")) },
-      { path: "/shorts", lazy: screen(() => import("../screens/Shorts.tsx")) },
+      { index: true, loader: loaders.homeLoader, lazy: screen(() => import("../screens/Home.tsx")) },
+      { path: "/drama", loader: loaders.dramaLoader, lazy: screen(() => import("../screens/Drama.tsx")) },
+      { path: "/shorts", loader: loaders.shortsLoader, lazy: screen(() => import("../screens/Shorts.tsx")) },
       { path: "/shorts/:id", lazy: screen(() => import("../screens/Shorts.tsx")) },
       { path: "/drama/chart", lazy: named(() => import("../screens/Drama.tsx"), "DramaChart") },
       {
@@ -52,6 +53,7 @@ const routes: RouteObject[] = [
           {
             // The inbox stays beside the open chat on wide screens (the shell's split layout)
             path: "/messages",
+            loader: loaders.inboxLoader,
             lazy: screen(() => import("../screens/Messages.tsx")),
             children: [
               { index: true, lazy: named(() => import("../screens/Messages.tsx"), "NoChatOpen") },

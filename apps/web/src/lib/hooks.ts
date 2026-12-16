@@ -1,17 +1,11 @@
 import type { Page } from "@app/contracts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api.ts";
+import { apiQuery, pagedQuery } from "./queries.ts";
 
 /** Cursor-paginated list with an intersection-observer sentinel. */
 export function usePaged<T>(key: unknown[], path: string, enabled = true) {
-  const q = useInfiniteQuery({
-    queryKey: key,
-    enabled,
-    initialPageParam: null as string | null,
-    queryFn: ({ pageParam, signal }) => api<Page<T>>(pageParam ? `${path}${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(pageParam)}` : path, { signal }),
-    getNextPageParam: (last) => last.next,
-  });
+  const q = useInfiniteQuery({ ...pagedQuery<T>(key, path), enabled });
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const el = sentinel.current;
@@ -34,7 +28,7 @@ export function usePaged<T>(key: unknown[], path: string, enabled = true) {
 }
 
 export function useApi<T>(key: unknown[], path: string, enabled = true) {
-  return useQuery({ queryKey: key, queryFn: ({ signal }) => api<T>(path, { signal }), enabled });
+  return useQuery({ ...apiQuery<T>(key, path), enabled });
 }
 
 /** `value` once it has stopped changing for `ms` */

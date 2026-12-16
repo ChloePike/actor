@@ -3,11 +3,13 @@ import { Avatar, BottomNav, Button, Icon, IconButton, UnreadBadge, type BottomNa
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router";
 import { InstallPrompt } from "../components/Onboard.tsx";
+import { SignInDialog } from "../components/SignIn.tsx";
 import { Toaster } from "../components/Toast.tsx";
 import { AccountSwitcher } from "../components/AccountSwitcher.tsx";
 import { AnnouncementBar } from "../components/AnnouncementBar.tsx";
 import { useUnread } from "../components/Unread.ts";
 import { RightRail } from "../components/RightRail.tsx";
+import { openSignIn } from "../lib/api.ts";
 import { useActing } from "../lib/acting.ts";
 import { useSession } from "../lib/session.tsx";
 import { PRIMARY_NAV, SECONDARY_NAV, type NavItem } from "./nav.ts";
@@ -56,7 +58,7 @@ function Sidebar() {
       </div>
       {!me && ready ? (
         <div className="shell__wide" style={{ flexDirection: "column", marginTop: "auto" }}>
-          <Button variant="secondary" onClick={() => navigate("/login")}>{t("login.title")}</Button>
+          <Button variant="secondary" onClick={openSignIn}>{t("login.title")}</Button>
         </div>
       ) : null}
       {who ? (
@@ -137,6 +139,7 @@ export function AppShell() {
       </div>
       <Toaster />
       <InstallPrompt />
+      <SignInDialog />
       <div className="shell__bottom">
         <BottomNav
           active={activeBottom(pathname)}

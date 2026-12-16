@@ -1,11 +1,12 @@
 import type { TokenResponse } from "@app/contracts";
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
+import { finishSignIn } from "../components/SignIn.tsx";
 import { ListSkeleton } from "../components/States.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { takeGoogleRedirect } from "../lib/google.ts";
 import { deviceTimeZone } from "../lib/timezone.ts";
-import { finishSignIn } from "./Login.tsx";
+
 
 /** Google's redirect: signs in, or (started from Settings, Account) links Google to the signed-in account. */
 export default function GoogleCallback() {

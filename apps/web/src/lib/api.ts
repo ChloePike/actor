@@ -61,6 +61,18 @@ export function setAccessToken(token: string | null): void {
   for (const l of listeners) l(!!token);
 }
 
+const OPEN_SIGN_IN = "open-sign-in";
+
+/** Ask the shell to show the sign-in dialog over the current page. */
+export function openSignIn(): void {
+  window.dispatchEvent(new Event(OPEN_SIGN_IN));
+}
+
+export function onOpenSignIn(fn: () => void): () => void {
+  window.addEventListener(OPEN_SIGN_IN, fn);
+  return () => window.removeEventListener(OPEN_SIGN_IN, fn);
+}
+
 export function onAuthChange(fn: (signedIn: boolean) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
@@ -68,6 +80,18 @@ export function onAuthChange(fn: (signedIn: boolean) => void): () => void {
 
 export function isSignedIn(): boolean {
   return !!accessToken;
+}
+
+/** The refresh that starts the app: the session and the route loaders share this one call */
+let initial: Promise<boolean> | null = null;
+export function initialRefresh(): Promise<boolean> {
+  return (initial ??= refresh());
+}
+
+let seedMe: (me: unknown) => void = () => {};
+/** The query cache registers itself here, so a refresh that returns the account view fills it */
+export function onMeFromRefresh(fn: (me: unknown) => void): void {
+  seedMe = fn;
 }
 
 export async function refresh(): Promise<boolean> {
@@ -83,7 +107,8 @@ export async function refresh(): Promise<boolean> {
         setAccessToken(null);
         return false;
       }
-      const j = (await r.json()) as { accessToken: string };
+      const j = (await r.json()) as { accessToken: string; me?: unknown };
+      if (j.me) seedMe(j.me);
       setAccessToken(j.accessToken);
       return true;
     } finally {
@@ -133,9 +158,9 @@ export async function request<T>(url: string, opts: RequestOptions = {}, retried
     }
   }
   if (res.status === 401 && !retried && (await refresh())) return request<T>(url, opts, true);
-  // A visitor acting on something that needs an account goes to sign-in and comes back
+  // A visitor acting on something that needs an account gets the sign-in dialog over the page
   if (res.status === 401 && !accessToken && (opts.method ?? "GET") !== "GET" && !location.pathname.startsWith("/login")) {
-    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+    openSignIn();
   }
   if (!res.ok) {
     let err: { code: string; message: string; details?: unknown } = { code: "internal", message: res.statusText };

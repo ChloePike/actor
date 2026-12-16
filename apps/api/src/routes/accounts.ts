@@ -14,6 +14,7 @@ import * as stories from "@app/domain/stories";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
 import { limit, viewerOf, wantsPending } from "../lib/guards.ts";
+import { meView } from "../lib/me.ts";
 import { body, limitOf } from "../lib/validate.ts";
 
 /** Names shown in "followed by x, y and N others you follow" */
@@ -27,35 +28,7 @@ async function resolve(ctx: Parameters<typeof accounts.byUsername>[0], username:
 }
 
 export const accountRoutes = router()
-  .get("/me", async (c) => {
-    const me = viewerOf(c);
-    const ctx = c.get("ctx");
-    const [a, minAge, days] = await Promise.all([accounts.byId(ctx, me.id), ctx.config.get<number>("age.min_nsfw", 18), accounts.usernameChangeDays(ctx)]);
-    if (!a) throw new AppError("not_found");
-    const changeAt = accounts.usernameChangeableAt(a.username_changed_at, days);
-    return c.json({
-      id: a.id,
-      username: a.username,
-      displayName: a.display_name,
-      tier: a.tier,
-      verified: a.verified,
-      status: a.status,
-      role: a.role,
-      isPrivate: !!a.is_private,
-      avatar: a.avatar_key ? ctx.media.publicUrl(a.avatar_key) : null,
-      nsfwAllowed: accounts.nsfwAllowed(a.birthday, minAge, ctx.now),
-      nsfwDisplay: accounts.nsfwDisplayOf(a.birthday, a.nsfw_display, minAge, ctx.now),
-      nsfwAccount: !!a.nsfw_account,
-      likesPrivate: !!a.likes_private,
-      deleteAfter: a.status === "deleting" && a.delete_after ? new Date(a.delete_after).toISOString() : null,
-      usernameChangeableAt: changeAt && changeAt > ctx.now ? new Date(changeAt).toISOString() : null,
-      usernameChangeDays: days,
-      birthday: a.birthday,
-      timeZone: a.time_zone,
-      textFirst: !!a.text_first,
-      textFirstRate: a.text_first_rate,
-    } satisfies MeView);
-  })
+  .get("/me", async (c) => c.json(await meView(c.get("ctx"), viewerOf(c).id)))
   .put("/:id/username", async (c) => {
     const { username } = await body(c, ChangeUsername);
     await accounts.changeUsername(c.get("ctx"), viewerOf(c).id, c.req.param("id"), username);

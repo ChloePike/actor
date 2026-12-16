@@ -1,5 +1,6 @@
 import * as v from "valibot";
 import { TimeZone, Username } from "./common.ts";
+import type { MeView } from "./account.ts";
 
 export const EmailOtpStart = v.object({
   email: v.pipe(v.string(), v.trim(), v.toLowerCase(), v.email(), v.maxLength(254)),
@@ -41,4 +42,6 @@ export interface TokenResponse {
   accessToken: string;
   expiresIn: number;
   account: { id: string; username: string | null; needsSignup: boolean };
+  /** Sent by a refresh, so the app can skip `GET /accounts/me` on start */
+  me?: MeView;
 }

@@ -10,9 +10,10 @@ import "../components/chat.css";
 import { api, ApiError } from "../lib/api.ts";
 import { clockTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
+import { INBOX_PAGE, inboxQuery } from "../lib/queries.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 
-const PAGE = 30;
+const PAGE = INBOX_PAGE;
 const TABS: Array<{ filter: ConversationFilter | null; label: "messages.tab.all" | "messages.tab.humans" | "messages.tab.characters" | "messages.tab.groups" }> = [
   { filter: null, label: "messages.tab.all" },
   { filter: "humans", label: "messages.tab.humans" },
@@ -22,16 +23,7 @@ const TABS: Array<{ filter: ConversationFilter | null; label: "messages.tab.all"
 
 /** The inbox, newest first with pinned chats on top; paged by the update time of the last unpinned row. */
 function useInbox(filter: ConversationFilter | null) {
-  return useInfiniteQuery({
-    queryKey: ["conversations", filter],
-    initialPageParam: null as number | null,
-    queryFn: ({ pageParam, signal }) =>
-      api<ConversationList>(`/chat/conversations?limit=${PAGE}${filter ? `&filter=${filter}` : ""}${pageParam ? `&before=${pageParam}` : ""}`, { signal }),
-    getNextPageParam: (last) => {
-      const rest = last.items.filter((i) => !i.pinned);
-      return rest.length >= PAGE ? rest.at(-1)!.updatedAt : undefined;
-    },
-  });
+  return useInfiniteQuery(inboxQuery(filter));
 }
 
 function InboxList({ filter, emptyTitle, emptyText, active }: { filter: ConversationFilter | null; emptyTitle: "messages.empty.title" | "messages.requests.empty"; emptyText?: "messages.empty.text"; active?: string }) {
