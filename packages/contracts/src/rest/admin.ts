@@ -472,7 +472,7 @@ export const SuspendCreator = v.object({ reason: v.pipe(v.string(), v.trim(), v.
 export const AUDIT_CATEGORIES = {
   config: ["config", "plan", "copy", "featured", "announcement", "maintenance", "oidc"],
   accounts: ["account", "staff", "username", "creator", "character", "appeal"],
-  content: ["post", "story", "series", "episode", "comment", "answer", "review", "report", "block", "group", "topic", "chart", "sound"],
+  content: ["post", "story", "series", "episode", "comment", "answer", "review", "report", "block", "group", "topic", "link", "chart", "sound"],
   payouts: ["payout", "order", "membership", "boost", "cost_alert", "heat_pool"],
 } as const;
 export type AuditCategory = keyof typeof AUDIT_CATEGORIES;

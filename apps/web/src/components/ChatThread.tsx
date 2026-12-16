@@ -1,4 +1,4 @@
-import type { AccountSummary, ChatHistory, ChatMessageView, ChatPlace, ChatReaction, ChatReplyRef, ChatSystemEvent, ConversationSummary, PostView, SoundView } from "@app/contracts";
+import type { AccountSummary, LinkMap, ChatHistory, ChatMessageView, ChatPlace, ChatReaction, ChatReplyRef, ChatSystemEvent, ConversationSummary, PostView, SoundView } from "@app/contracts";
 import { CHAT_REACTIONS, messageReportId } from "@app/contracts";
 import { MediaKind, type ChatMessage } from "@app/contracts/realtime";
 import { useT } from "@app/i18n/react";
@@ -12,6 +12,7 @@ import { StoryQuote, type StoryRef } from "./StoryQuote.tsx";
 import { ReportSheet } from "./Report.tsx";
 import { SoundCardBody } from "./SoundCard.tsx";
 import "./chat.css";
+import { Linkify } from "./Linkify.tsx";
 
 export interface ChatMedia { url: string; width: number; height: number; kind: "image" | "video" | "audio"; durationMs?: number; posterUrl?: string | null; nsfw?: boolean }
 
@@ -306,6 +307,7 @@ export function MessageList({
   actions,
   intro,
   typing,
+  links,
 }: {
   conversationId: string;
   messages: ChatMsg[];
@@ -316,6 +318,8 @@ export function MessageList({
   group?: boolean;
   members?: Map<string, AccountSummary>;
   actions?: MessageActions;
+  /** Short URLs of the links in the loaded history; live messages go through /l?u= */
+  links?: LinkMap;
   intro?: React.ReactNode;
   typing?: string | null;
 }) {
@@ -371,7 +375,7 @@ export function MessageList({
                 {m.media?.map((x) => <ChatMediaItem key={x.url} media={x} />)}
                 {m.processing ? <span className="chat__muted">{t("chat.videoProcessing")} </span> : null}
                 {m.mediaRemoved ? <span className="chat__muted">{t("chat.mediaRemoved")} </span> : null}
-                {m.text}
+                {m.text ? <Linkify text={m.text} links={links} /> : null}
               </>
             )}
           </MessageBubble>

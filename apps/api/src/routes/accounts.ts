@@ -6,6 +6,7 @@ import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as drama from "@app/domain/drama";
 import * as graph from "@app/domain/graph";
+import * as links from "@app/domain/links";
 import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
 import * as recommend from "@app/domain/recommend";
@@ -93,8 +94,10 @@ export const accountRoutes = router()
     // Each visit adds to the viewer's affinity with the account, so revisits count; sent after the response.
     const viewer = ctx.viewer;
     if (viewer && viewer.id !== a.id) c.executionCtx.waitUntil(ctx.jobs.dispatch({ type: "recommend.signal", accountId: viewer.id, signal: "visit", subject: "account", id: a.id }));
+    const linksOf = await links.lookup(ctx, [{ text: a.bio, by: a.id }, { text: a.link_url ?? "", by: a.id }]);
     return c.json({
       ...summary,
+      ...links.withLinks({ ...linksOf(a.bio), ...linksOf(a.link_url ?? "") }),
       bio: a.bio,
       banner: a.banner_key ? ctx.media.publicUrl(a.banner_key) : null,
       link: a.link_url,

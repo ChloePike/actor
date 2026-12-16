@@ -550,6 +550,33 @@ fees only (`analytics.platformFees`, from `stats_daily` `points:*`); ad revenue 
   one are pruned by the 10-minute cron once computed. `/me/creator/rates`, `/config` (`heatPoolShare`), the wallet
   summary and the creator dashboard show it.
 
+### Outbound links
+
+`packages/domain/src/links`, contracts `rest/links.ts` (`normalizeUrl`, `linkSpans`, `linkHref`, shared by API, jobs, edge
+and web), edge `apps/web/src/edge/link.ts`, web `components/Linkify.tsx`, admin `/links`.
+- Links in post texts (replies, Shorts included), episode comments, profile bio and link field (Characters too) and chat
+  history go through `/l/<code>`; the stored text is never changed. Not covered: Story overlays and Q&A answers, quoted
+  post excerpts and Short comments (inside a card link). Our own origins (`ctx.ownHosts`: `PUBLIC_ORIGIN`,
+  `MEDIA_ORIGIN`, `ADMIN_ORIGIN`) are never wrapped.
+- `short_links` (content/0042): random base62 `code` (7), normalized `url`, `url_hash` unique (one URL, one code),
+  `host`, first `creator_id`, `clicks`, `blocked_at`. Only http/https, no credentials, a dotted host, at most 2048
+  characters (`normalizeUrl`), so `javascript:` and `https://our.host@evil.example` never become links.
+- Codes are made off the request path: `links.shorten` (`domain/links.shorten`, `INSERT OR IGNORE`, retried on a code
+  clash) runs from `search.index` for published and edited posts, and `links.lookup` queues it for any link it finds
+  without a code on a read. Views carry `links` (normalized URL -> `/l/<code>`) on `PostView`, `ProfileView`,
+  `EpisodeCommentView` and `ChatHistory` (one query per page by URL hash, omitted when empty); the web renders a link
+  without an entry through `/l?u=<url>`.
+- Edge `/l/<code>` and `/l?u=` (web Worker, `runWorkerFirst`): the code's answer is cached 60 s in the Cache API
+  (unknown codes 15 s; no KV namespace exists yet, so a miss reads the D1 replica), config (`antispam.text.domains`,
+  `links.interstitial`) 30 s per isolate. 302 to the target; a staff-blocked link or a domain on `antispam.text.domains`
+  (subdomains included) gets the "blocked" page (403); `links.interstitial` (default false) a "you are leaving" page.
+  `/l?u=` always shows that page (it is typeable, so it never redirects by itself) except for our own hosts. Clicks:
+  `COUNTERS` bump `l:<code>` (views field) from the edge, flushed into `short_links.clicks` by CounterShard; HEAD and
+  blocked answers are not counted. Pages use the app tokens and `links.*` copy, language from `Accept-Language`.
+- Console (Moderation > Links, area moderation, `adminLinkRoutes`): search by code or domain prefix, top clicked,
+  recent, blocked; block or unblock a link, block or unblock a domain (edits `antispam.text.domains`, so the spam check
+  scores it too). Audited as `link.blocked` / `link.domain_blocked`.
+
 ### Recommendations
 
 `packages/domain/src/recommend`: candidates from Vectorize (near the viewer's interest vector), affinity authors,

@@ -19,6 +19,7 @@ import { api } from "../lib/api.ts";
 import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { Linkify } from "../components/Linkify.tsx";
 import { ShortGrid } from "../components/Shorts.tsx";
 
 /** Board SkProfile: banner, avatar and button, the name block, three tabs and the post grid */
@@ -114,7 +115,7 @@ export default function Profile() {
           {v.followsYou && !v.isSelf ? <Tag>{t(v.following ? "profile.mutual" : "profile.followsYou")}</Tag> : null}
           {p.nsfw ? <Tag>{t("profile.nsfwAccount")}</Tag> : null}
         </div>
-        {p.bio && !v.blocking && !gated ? <p className="profile__bio" dir="auto">{p.bio}</p> : null}
+        {p.bio && !v.blocking && !gated ? <p className="profile__bio" dir="auto"><Linkify text={p.bio} links={p.links} /></p> : null}
         <ProfileFacts p={p} />
         <div className="profile__counts">
           {(["following", "followers"] as const).map((dir) => {

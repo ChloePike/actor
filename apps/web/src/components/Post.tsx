@@ -1,4 +1,4 @@
-import { effectiveTier, type PostView, type PostVisibility, type ProfileView, type PublicConfig } from "@app/contracts";
+import { effectiveTier, type LinkMap, type PostView, type PostVisibility, type ProfileView, type PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Icon, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, TextField, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -13,6 +13,7 @@ import { useViewRef } from "../lib/views.ts";
 import { VISIBILITY_ICON } from "./ComposeExtras.tsx";
 import { FollowButton } from "./AccountRow.tsx";
 import { ImageViewer } from "./ImageViewer.tsx";
+import { Linkify } from "./Linkify.tsx";
 import { LikeButton, useLikeState } from "./Like.tsx";
 import { SharePost } from "./SharePost.tsx";
 import { PostSound } from "./SoundCard.tsx";
@@ -98,8 +99,12 @@ function Media({ post, onDoubleTap }: { post: PostView; onDoubleTap?: () => void
 
 const TOKEN = /(^|[^\p{L}\p{N}_@.&])([@#])([\p{L}\p{M}\p{N}_]{1,50})/gu;
 
-/** Post text with @mentions linked to profiles and #topics to topic pages */
-function RichText({ text }: { text: string }) {
+/** Post text with links, @mentions linked to profiles and #topics to topic pages */
+function RichText({ text, links }: { text: string; links?: LinkMap }) {
+  return <Linkify text={text} links={links} plain={(s) => <Tokens text={s} />} />;
+}
+
+function Tokens({ text }: { text: string }) {
   const out: React.ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(TOKEN)) {
@@ -311,7 +316,7 @@ export function PostCard({
     />
   ) : text ? (
     <p className="post__text" style={variant === "detail" ? undefined : { cursor: "pointer" }} dir="auto" onClick={variant === "detail" ? undefined : () => navigate(`/p/${post.id}`)}>
-      <RichText text={text} />
+      <RichText text={text} links={post.links} />
     </p>
   ) : null;
   const like = <LikeButton path={`/posts/${post.id}/like`} liked={post.viewer.liked} count={post.counts.likes} showZero state={likeState} />;

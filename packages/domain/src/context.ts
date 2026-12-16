@@ -53,6 +53,8 @@ export interface Ctx {
   recommend?: RecommendPorts;
   /** Per-account action counters (UserHub); without it actions are not rate-limited */
   rate?: RateLimiter;
+  /** Hostnames of our own origins (site, media, admin): links to them are not shortened */
+  ownHosts?: string[];
   now: number;
   /** Signed-in account, or null */
   viewer: { id: string; tier: number; role?: StaffRole } | null;

@@ -17,6 +17,7 @@ import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
 import { runHeatPool } from "@app/domain/creator";
 import { refundTakedown, searchBackfill } from "@app/domain/drama";
+import { shorten } from "@app/domain/links";
 import { recordViews } from "@app/domain/posts";
 import { flushModelUsage } from "./adapters/ai.ts";
 import { purge } from "./adapters/edge-cache.ts";
@@ -68,6 +69,10 @@ const handlers: Handlers = {
   "memory.conversation_backfill": conversationBackfill,
   "export.account": exportAccount,
   "delete.account": deleteAccount,
+  "links.shorten": async (env, job) => {
+    const ctx = jobCtx(env);
+    await shorten(ctx, job.urls, job.creatorId, ctx.ownHosts ?? []);
+  },
   "posts.privacy": postPrivacy,
   "posts.privacy_backfill": postPrivacyBackfill,
   "payout.process": (env, job) => processPayout(jobCtx(env), job.payoutId),

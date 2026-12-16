@@ -27,6 +27,7 @@ export const router = createBrowserRouter([
           { path: "/content/sounds", lazy: screen(() => import("../screens/Sounds.tsx")) },
           { path: "/content/:tab?", lazy: screen(() => import("../screens/Content.tsx")) },
           { path: "/drama", lazy: screen(() => import("../screens/Drama.tsx")) },
+          { path: "/links", lazy: screen(() => import("../screens/Links.tsx")) },
           { path: "/topics", lazy: screen(() => import("../screens/Topics.tsx")) },
           { path: "/orders", lazy: screen(() => import("../screens/Orders.tsx")) },
           { path: "/subscriptions", lazy: screen(() => import("../screens/Subscriptions.tsx")) },

@@ -5,6 +5,7 @@ import { one } from "@app/db";
 import { CONFIG_DEFAULTS } from "@app/domain/config";
 import * as accounts from "@app/domain/accounts";
 import * as chat from "@app/domain/chat";
+import * as links from "@app/domain/links";
 import * as posts from "@app/domain/posts";
 import * as stories from "@app/domain/stories";
 import type { Context } from "hono";
@@ -121,6 +122,7 @@ export async function chatHistory(c: Context<AppEnv>, accountId: string, convers
     stories.soundCards(ctx, soundIds),
   ]);
   const peer = peerId ? (people.get(peerId) ?? null) : null;
+  const linksOf = await links.lookup(ctx, page.messages.map((m) => ({ text: m.text, by: m.senderId })));
   const byPost = new Map(cards.map((p) => [p.id, p]));
   const messages = page.messages.map(({ postId, contactId, soundId, ...m }) => ({
     ...m,
@@ -132,7 +134,7 @@ export async function chatHistory(c: Context<AppEnv>, accountId: string, convers
       return { ...x, url: v?.url ?? ctx.media.publicUrl(x.key), posterUrl: v?.posterUrl ?? null };
     }),
   }));
-  return { messages, readUpTo: chat.visibleReads(page.readUpTo, accountId, receiptsOff), peer };
+  return { messages, readUpTo: chat.visibleReads(page.readUpTo, accountId, receiptsOff), peer, ...links.withLinks(Object.assign({}, ...page.messages.map((m) => linksOf(m.text)))) };
 }
 
 /** The chat itself as the member sees it: members, settings, and for a DM the price of the next message and presence. */

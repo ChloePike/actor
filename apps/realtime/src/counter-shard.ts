@@ -5,13 +5,13 @@
  * Keys are post ids, "e:<episodeId>" (episodeCounterKey) for episodes, whose comment count is the replies field, or
  * "c:<commentId>" (commentCounterKey) for episode comments, which only count likes,, "s:<day>:<metric>"
  * (statCounterKey) for a dashboard metric, whose count rides the views field and is flushed into core stats_daily,
- * "b:<postId>:<day>" (boostCounterKey) for promoted impressions, flushed (views field) into the post's running
+ * "l:<code>" (linkClickKey) for short link clicks (views field, flushed into content short_links), "b:<postId>:<day>" (boostCounterKey) for promoted impressions, flushed (views field) into the post's running
  * boost in DB_COMMERCE, or "m:<accountId>" (boostChatKey) for new chats with an account, flushed (views field) into
  * its running boost.
  */
 import type { RealtimeEnv } from "./env.ts";
 import { DurableObject } from "cloudflare:workers";
-import { boostChatKey, boostCounterKey, commentCounterKey, createLogger, episodeCounterKey, statCounterKey } from "@app/core";
+import { boostChatKey, boostCounterKey, commentCounterKey, createLogger, episodeCounterKey, linkClickKey, statCounterKey } from "@app/core";
 
 const FLUSH_MS = 5_000;
 const log = createLogger({ do: "CounterShard" });
@@ -19,6 +19,7 @@ type Field = "likes" | "replies" | "reposts" | "views";
 const FIELDS: Field[] = ["likes", "replies", "reposts", "views"];
 const EPISODE = episodeCounterKey("");
 const COMMENT = commentCounterKey("");
+const LINK = linkClickKey("");
 const STAT = statCounterKey("", "").slice(0, 2);
 const BOOST = boostCounterKey("", 0).slice(0, 2);
 const CHATS = boostChatKey("");
@@ -70,6 +71,7 @@ function flush(db: D1Database, r: { post_id: string } & Record<Field, number>): 
     }
     return out;
   }
+  if (r.post_id.startsWith(LINK)) return r.views > 0 ? [db.prepare("UPDATE short_links SET clicks = clicks + ? WHERE code = ?").bind(r.views, r.post_id.slice(LINK.length))] : [];
   if (r.post_id.startsWith(COMMENT)) return [db.prepare("UPDATE episode_comments SET likes = MAX(likes + ?, 0) WHERE id = ?").bind(r.likes, r.post_id.slice(COMMENT.length))];
   return [db.prepare("UPDATE posts SET likes = MAX(likes + ?, 0), replies = MAX(replies + ?, 0), reposts = MAX(reposts + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.reposts, r.views, r.post_id)];
 }

@@ -1,5 +1,6 @@
 import * as v from "valibot";
 import type { AccountSummary } from "./common.ts";
+import type { LinkMap } from "./links.ts";
 
 /**
  * Pricing is chosen by the creator. `freeForTippers`: anyone who has ever tipped the series owner or its lead
@@ -282,6 +283,7 @@ export interface EpisodeCommentView {
   likes: number;
   /** false for signed-out viewers */
   liked: boolean;
+  links?: LinkMap;
 }
 
 /** GET /drama/comments/:id/target: where an episode comment lives, for notifications that name only the comment */

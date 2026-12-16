@@ -167,6 +167,8 @@ export const CONFIG_DEFAULTS = {
     maxRepeat: 0.5,
     threshold: 1,
   },
+  /** Links in user content: true = every /l/<code> click first shows a "you are leaving" page with the target domain */
+  "links.interstitial": false,
   /** During quiet hours: true = one summary push when the window ends, false = drop the pushes */
   "push.quiet_digest": true,
   /** Creator program requirements (functional spec "Creator program") */

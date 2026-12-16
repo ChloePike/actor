@@ -4,6 +4,7 @@ import type { TierEntitlements } from "./commerce.ts";
 import type { ChatSystemEvent, ConversationKind } from "./chat.ts";
 import type { PostView, SoundView } from "./content.ts";
 import type { CharacterStyle } from "./studio.ts";
+import type { LinkMap } from "./links.ts";
 import type { BoostSettings, DecisionSummary } from "./growth.ts";
 import type { DramaPriceBounds } from "./drama.ts";
 import type { StaffRole } from "./admin.ts";
@@ -78,6 +79,8 @@ export interface ProfileView extends AccountSummary {
   bio: string;
   banner: string | null;
   link: string | null;
+  /** Short URLs of the links in `bio` and `link` */
+  links?: LinkMap;
   location: string | null;
   counts: { followers: number; following: number; posts: number };
   isPrivate: boolean;
@@ -287,6 +290,8 @@ export interface ChatHistory {
   messages: ChatMessageView[];
   readUpTo: Record<string, number>;
   peer: AccountSummary | null;
+  /** Short URLs of the links in the messages' texts (one map for the page) */
+  links?: LinkMap;
 }
 
 /**

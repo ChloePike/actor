@@ -10,6 +10,7 @@ import * as commerce from "../commerce/index.ts";
 import * as creator from "../creator/index.ts";
 import type { Ctx } from "../context.ts";
 import * as graph from "../graph/index.ts";
+import * as links from "../links/index.ts";
 import * as moderation from "../moderation/index.ts";
 import { checkPricing } from "./studio.ts";
 
@@ -790,9 +791,10 @@ async function toComments(ctx: Ctx, rows: CommentRow[]): Promise<EpisodeCommentV
       : Promise.resolve([]),
   ]);
   const likedSet = new Set(liked.map((r) => r.comment_id));
+  const linksOf = await links.lookup(ctx, rows.map((r) => ({ text: r.text, by: r.author_id })));
   return rows.flatMap((r) => {
     const author = authors.get(r.author_id);
-    return author ? [{ id: r.id, author, text: r.text, createdAt: r.created_at, mine: r.author_id === viewer, likes: r.likes, liked: likedSet.has(r.id) }] : [];
+    return author ? [{ id: r.id, author, text: r.text, createdAt: r.created_at, mine: r.author_id === viewer, likes: r.likes, liked: likedSet.has(r.id), ...links.withLinks(linksOf(r.text)) }] : [];
   });
 }
 

@@ -7,6 +7,7 @@ import type { Ctx } from "../context.ts";
 import * as commerce from "../commerce/index.ts";
 import * as creator from "../creator/index.ts";
 import * as graph from "../graph/index.ts";
+import * as links from "../links/index.ts";
 import * as media from "../media/index.ts";
 import * as moderation from "../moderation/index.ts";
 import * as stories from "../stories/index.ts";
@@ -541,6 +542,7 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
     accounts.contentFilter(ctx),
     soundIds.length ? stories.soundCards(ctx, soundIds) : Promise.resolve(new Map<string, SoundView>()),
   ]);
+  const linksOf = await links.lookup(ctx, all.map((r) => ({ text: r.text, by: r.author_id })));
   const likedSet = new Set(liked.map((r) => r.post_id));
   const savedSet = new Set(saved.map((r) => r.post_id));
   const repostedSet = new Set(reposted.map((r) => r.post_id));
@@ -583,6 +585,7 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
       place: placeOf(r),
       repostedBy: entry === r ? null : authors.get(entry.author_id)!,
       quote: r.quote_of ? quoteView(r.quote_of) : null,
+      ...links.withLinks(linksOf(r.text)),
       ...(r.short ? { short: shortInfo(ctx, r, sounds, vis.followed.has(r.author_id)) } : {}),
     });
   }

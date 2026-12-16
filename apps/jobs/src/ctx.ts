@@ -1,3 +1,4 @@
+import { originHosts } from "@app/contracts";
 import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, createLogger, manualStablecoinPayouts, paymentProvider, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
@@ -71,6 +72,7 @@ export function jobCtx(env: Env): Ctx {
     log,
     recommend: { vectors: vectorizeIndex(env.VECTORS), store: hubRecommendStore(env), events: analyticsEventLog(env.RECOMMEND_EVENTS), model: embedder(env, config) },
     rate: hubRateLimiter(env),
+    ownHosts: originHosts([env.PUBLIC_ORIGIN, env.MEDIA_ORIGIN]),
     now: Date.now(),
     viewer: null,
   };

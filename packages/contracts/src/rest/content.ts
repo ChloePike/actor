@@ -1,5 +1,6 @@
 import * as v from "valibot";
 import type { AccountSummary } from "./common.ts";
+import type { LinkMap } from "./links.ts";
 import { EpisodeTip } from "./drama.ts";
 
 export const MediaInput = v.object({
@@ -243,6 +244,8 @@ export interface PostView {
   thread?: PostView[];
   /** Set on a Short (media holds its one video) */
   short?: ShortInfo;
+  /** Short URLs of the links in `text`; absent when there are none */
+  links?: LinkMap;
 }
 
 export type QuotedPostView =

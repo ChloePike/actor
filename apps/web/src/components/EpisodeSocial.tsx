@@ -12,6 +12,7 @@ import { useSession } from "../lib/session.tsx";
 import { LikeButton } from "./Like.tsx";
 import { ReportMenu } from "./Report.tsx";
 import { Empty, ErrorView, ListSkeleton } from "./States.tsx";
+import { Linkify } from "./Linkify.tsx";
 import { TipSheet } from "./TipSheet.tsx";
 
 /** Like, comment and tip buttons of the player rail. Likes are optimistic; counts merge through CounterShard. */
@@ -115,7 +116,7 @@ function CommentsSheet({ episode, count, onCount, onClose }: { episode: EpisodeV
                     <NameLine name={c.author.displayName} verified={c.author.verified} ai={c.author.kind === "character"} />
                     <span className="muted">{relativeTime(c.createdAt)}</span>
                   </div>
-                  <div dir="auto">{c.text}</div>
+                  <div dir="auto"><Linkify text={c.text} links={c.links} /></div>
                 </div>
                 <LikeButton path={`/drama/comments/${c.id}/like`} liked={c.liked} count={c.likes} size={18} />
                 {c.mine ? (

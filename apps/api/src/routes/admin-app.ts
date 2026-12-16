@@ -5,6 +5,7 @@ import { adminAccountRoutes } from "./admin-accounts.ts";
 import { adminAuditRoutes } from "./admin-audit.ts";
 import { adminConsoleRoutes } from "./admin-console.ts";
 import { adminGrowthRoutes } from "./admin-growth.ts";
+import { adminLinkRoutes } from "./admin-links.ts";
 import { adminModerationRoutes } from "./admin-moderation.ts";
 import { adminOidcRoutes } from "./admin-oidc.ts";
 import { adminSecurityRoutes } from "./admin-security.ts";
@@ -19,6 +20,7 @@ export const adminApp = router()
   .route("/", adminModerationRoutes)
   .route("/", adminOidcRoutes)
   .route("/", adminTopicRoutes)
+  .route("/", adminLinkRoutes)
   .route("/", adminAuditRoutes)
   .route("/", adminConsoleRoutes)
   .route("/", adminGrowthRoutes)

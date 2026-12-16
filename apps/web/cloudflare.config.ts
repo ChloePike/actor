@@ -1,5 +1,6 @@
 import { bindings, defineConfig, defineWorker } from "cf/config";
 import { COMPAT_DATE, COMPAT_FLAGS, D1, HOST, R2, SAMPLING, WORKERS } from "../../infra/resources.ts";
+import { worker as realtime } from "../realtime/cloudflare.config.ts";
 import * as entrypoint from "./src/edge/worker.ts" with { type: "cf-worker" };
 
 /**
@@ -7,7 +8,7 @@ import * as entrypoint from "./src/edge/worker.ts" with { type: "cf-worker" };
  * invoke the Worker (no CPU billed). The Worker only runs first for public share links, where it
  * injects title / Open Graph tags / plain text into the static HTML for crawlers and link previews,
  * for /play/*, where it serves episode HLS from the private bucket after checking the playback token, for /dl/*,
- * where it serves account data exports from the same bucket after checking the download token, and for /q/*, where
+ * where it serves account data exports from the same bucket after checking the download token, for /l and /l/*, where outbound links in user content redirect after a block check, and for /q/*, where
  * staff see objects held for AI block review (same bucket, short-lived token).
  */
 export const worker = defineWorker({
@@ -18,7 +19,7 @@ export const worker = defineWorker({
   domains: [HOST],
   assets: {
     notFoundHandling: "single-page-application",
-    runWorkerFirst: ["/u/*", "/p/*", "/s/*", "/play/*", "/dl/*", "/q/*"],
+    runWorkerFirst: ["/u/*", "/p/*", "/s/*", "/play/*", "/dl/*", "/q/*", "/l", "/l/*"],
   },
   limits: { cpuMs: 20 },
   observability: {
@@ -31,6 +32,8 @@ export const worker = defineWorker({
     DB_CORE: bindings.d1({ name: D1.core }),
     DB_CONTENT: bindings.d1({ name: D1.content }),
     EPISODES: bindings.r2({ name: R2.episodes }),
+    // Link clicks (/l/<code>) are counted here and flushed into D1 by the shard
+    COUNTERS: bindings.durableObject({ worker: realtime, exportName: "CounterShard" }),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     SITE_NAME: bindings.text(process.env.SITE_NAME ?? "Social"),
     PLAYBACK_SECRET: bindings.secret(),

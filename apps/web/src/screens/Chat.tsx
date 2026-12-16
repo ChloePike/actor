@@ -383,6 +383,7 @@ export default function Chat() {
             actions={actions}
             intro={notice}
             typing={typingLine}
+            links={history.data?.links}
           />
         </div>
       )}

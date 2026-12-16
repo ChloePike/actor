@@ -1,4 +1,4 @@
-import type { AccountCard, ActingInView, PostView, ProfileView } from "@app/contracts";
+import { linkHref, normalizeUrl, type AccountCard, type ActingInView, type LinkMap, type PostView, type ProfileView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, CreatorLine, EmptyState, Icon, IconButton, NsfwMask, Tag } from "@app/ui";
@@ -12,6 +12,13 @@ import { useSession } from "../lib/session.tsx";
 import { ErrorView } from "./States.tsx";
 
 /** "Created by", location, link and join date under the bio */
+/** A link the user typed, through our redirect (links to this site open as they are) */
+function outboundHref(link: string, links?: LinkMap): string {
+  const url = normalizeUrl(link);
+  if (!url) return "#";
+  return new URL(url).host === window.location.host ? url : linkHref(url, links);
+}
+
 export function ProfileFacts({ p }: { p: ProfileView }) {
   const t = useT();
   return (
@@ -24,7 +31,7 @@ export function ProfileFacts({ p }: { p: ProfileView }) {
       ) : null}
       {p.location ? <span dir="auto"><Icon name="location" size={16} />{p.location}</span> : null}
       {p.link ? (
-        <a style={{ color: "var(--accent-link)" }} href={p.link} target="_blank" rel="noopener noreferrer nofollow ugc">
+        <a style={{ color: "var(--accent-link)" }} href={outboundHref(p.link, p.links)} target="_blank" rel="noopener noreferrer nofollow ugc">
           <Icon name="link" size={16} />
           {p.link.replace(/^https?:\/\//, "").replace(/\/$/, "")}
         </a>
