@@ -2592,7 +2592,7 @@
   "admin.payouts.stat.cut": "Platform cut",
   "admin.payouts.stat.pending": "Payouts to review",
   "admin.payouts.stat.sent": "Paid out this month",
-  "admin.saved.live": "Applies at once",
+  "admin.saved.live": "Applies once saved",
   "admin.saved.at": "Last saved {at}",
   "admin.boost.stat.active": "Running boosts",
   "admin.boost.stat.spent": "Used today",

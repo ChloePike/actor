@@ -2592,7 +2592,7 @@
   "admin.payouts.stat.cut": "平台抽成",
   "admin.payouts.stat.pending": "待审核提现",
   "admin.payouts.stat.sent": "本月已结算",
-  "admin.saved.live": "修改后立即生效",
+  "admin.saved.live": "保存后立即生效",
   "admin.saved.at": "上次保存 {at}",
   "admin.boost.stat.active": "投放中的订单",
   "admin.boost.stat.spent": "今日消耗",
