@@ -1,6 +1,5 @@
 import type { CreatorApplication, CreatorMember, Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -10,6 +9,7 @@ import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../compon
 import { adminApi } from "../lib/api.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { Button, Chip, Table, IconButton, RowActions } from "../ui/index.ts";
 
 const TABS = ["applications", "approved", "suspended"] as const;
 type Tab = (typeof TABS)[number];
@@ -43,10 +43,10 @@ function Applications() {
   return (
     <>
       <ErrorLine error={decide.error} />
-      <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={3} />} isEmpty={(d) => !d.items.length} empty={<Empty icon="sparkle" title="admin.creators.empty" />}>
+      <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={3} />} isEmpty={(d) => !d.items.length} empty={<Empty icon="characters" title="admin.creators.empty" />}>
         {(d) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={d.items}
               rowKey={(a) => a.accountId}
               columns={[
@@ -56,10 +56,10 @@ function Applications() {
                   key: "actions",
                   header: t("admin.col.actions"),
                   render: (a) => (
-                    <span className="row" style={{ gap: 6 }}>
-                      <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.accountId, approve: true })}>{t("admin.approve")}</Button>
-                      <ConfirmButton size="sm" variant="secondary" disabled={decide.isPending} label={t("admin.reject")} title={t("admin.confirm.rejectCreator.title")} text={t("admin.confirm.rejectCreator.text")} onConfirm={() => decide.mutate({ id: a.accountId, approve: false })} />
-                    </span>
+                    <RowActions>
+                      <IconButton icon="check" label={t("admin.approve")} size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ id: a.accountId, approve: true })} />
+                      <ConfirmButton iconOnly danger icon="close" disabled={decide.isPending} label={t("admin.reject")} title={t("admin.confirm.rejectCreator.title")} text={t("admin.confirm.rejectCreator.text")} onConfirm={() => decide.mutate({ id: a.accountId, approve: false })} />
+                    </RowActions>
                   ),
                 },
               ]}
@@ -89,10 +89,10 @@ function Members({ status }: { status: "approved" | "suspended" }) {
   });
   return (
     <>
-      <PagedView query={list} skeleton={<TableSkeleton rows={4} cols={4} />} empty={<Empty icon="sparkle" title={`admin.creators.empty.${status}`} />}>
+      <PagedView query={list} skeleton={<TableSkeleton rows={4} cols={4} />} empty={<Empty icon="characters" title={`admin.creators.empty.${status}`} />}>
         {(rows) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={rows}
               rowKey={(m) => m.accountId}
               columns={[
@@ -103,9 +103,7 @@ function Members({ status }: { status: "approved" | "suspended" }) {
                   key: "actions",
                   header: t("admin.col.actions"),
                   render: (m) => (
-                    <Button size="sm" className="adm-btn" variant={action === "suspend" ? "secondary" : "primary"} onClick={() => { act.reset(); setTarget(m); }}>
-                      {t(`admin.creators.${action}`)}
-                    </Button>
+                    <IconButton icon="shield" label={t(`admin.creators.${action}`)} size="sm" onClick={() => { act.reset(); setTarget(m); }} />
                   ),
                 },
               ]}

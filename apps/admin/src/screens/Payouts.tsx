@@ -1,6 +1,5 @@
 import type { AdminPayoutView, PayoutStats, PayoutStatus } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, Points, Tag } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -11,6 +10,7 @@ import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { money, useShortDate } from "../lib/format.ts";
 import { idPage, usePaged } from "../lib/paged.ts";
+import { Badge, Button, Chip, Points, Table, RowActions } from "../ui/index.ts";
 
 const STATUSES: PayoutStatus[] = ["requested", "approved", "processing", "sent", "rejected", "failed"];
 type Action = "approve" | "reject" | "sent" | "failed";
@@ -27,7 +27,7 @@ function PayoutStatCards() {
   const locale = useLocale();
   const s = useQuery({ queryKey: ["payouts-stats"], queryFn: () => adminApi<PayoutStats>("/payouts/stats") }).data;
   if (!s) return null;
-  const pts = (n: number) => <Points value={n.toLocaleString(locale)} size={20} label={t("common.points")} />;
+  const pts = (n: number) => <Points value={n.toLocaleString(locale)} label={t("common.points")} />;
   return (
     <div className="adm-stats">
       <Stat label={t("admin.payouts.stat.tips")} value={pts(s.tips)} />
@@ -64,15 +64,15 @@ export default function Payouts() {
       <div className="adm-toolbar">
         {STATUSES.map((s) => <Chip key={s} selected={status === s} onClick={() => setParams({ status: s }, { replace: true })}>{t(`admin.payout.status.${s}`)}</Chip>)}
       </div>
-      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="wallet" title="admin.payouts.empty" />}>
+      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="payouts" title="admin.payouts.empty" />}>
         {(rows) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={rows}
               rowKey={(p) => p.id}
               columns={[
                 { key: "account", header: t("admin.col.account"), render: (p) => <Link to={`/accounts?id=${p.accountId}`}>{p.username ? `@${p.username}` : p.accountId}</Link> },
-                { key: "points", header: t("common.points"), align: "end", render: (p) => <Points value={p.points.toLocaleString(locale)} size={15} label={t("common.points")} /> },
+                { key: "points", header: t("common.points"), align: "end", render: (p) => <Points value={p.points.toLocaleString(locale)} label={t("common.points")} /> },
                 { key: "amount", header: t("admin.col.amount"), align: "end", render: (p) => money(p.amountMinor, p.currency, locale) },
                 { key: "fee", header: t("admin.payout.fee"), align: "end", render: (p) => money(p.feeMinor, p.currency, locale) },
                 {
@@ -86,7 +86,7 @@ export default function Payouts() {
                   ) : "",
                 },
                 { key: "created", header: t("admin.col.created"), render: (p) => short(p.createdAt) },
-                { key: "status", header: t("admin.col.status"), render: (p) => <Tag strong={p.status === "failed"}>{t(`admin.payout.status.${p.status}`)}</Tag> },
+                { key: "status", header: t("admin.col.status"), render: (p) => <Badge tone={p.status === "failed" ? "warning" : "neutral"}>{t(`admin.payout.status.${p.status}`)}</Badge> },
                 {
                   key: "tx",
                   header: t("admin.payout.tx"),
@@ -97,13 +97,13 @@ export default function Payouts() {
                   key: "actions",
                   header: t("admin.col.actions"),
                   render: (p) => (
-                    <span className="row" style={{ gap: 6 }}>
+                    <RowActions>
                       {(ACTIONS[p.status] ?? []).map((a) => (
-                        <Button key={a} size="sm" className="adm-btn" variant={a === "approve" || a === "sent" ? "primary" : "secondary"} onClick={() => { act.reset(); setPending({ payout: p, action: a }); }}>
+                        <Button key={a} size="sm" variant={a === "approve" || a === "sent" ? "primary" : "secondary"} onClick={() => { act.reset(); setPending({ payout: p, action: a }); }}>
                           {t(`admin.payout.action.${a}`)}
                         </Button>
                       ))}
-                    </span>
+                    </RowActions>
                   ),
                 },
               ]}

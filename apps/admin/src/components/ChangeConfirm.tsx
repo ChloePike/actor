@@ -1,8 +1,8 @@
 import { useT } from "@app/i18n/react";
-import { Tag } from "@app/ui";
 import { useState } from "react";
 import { useSaveConfig } from "../lib/config.ts";
 import { Confirm } from "./Confirm.tsx";
+import { Badge } from "../ui/index.ts";
 
 export interface Change {
   label: string;
@@ -23,7 +23,7 @@ export function ChangeConfirm({ changes, pending, error, onConfirm, onClose }: {
             <strong>{c.label}</strong>
             {c.mark ? (
               <>
-                <Tag strong={c.mark === "removed"}>{t(c.mark === "added" ? "admin.change.added" : "admin.change.removed")}</Tag>
+                <Badge tone={c.mark === "removed" ? "warning" : "neutral"}>{t(c.mark === "added" ? "admin.change.added" : "admin.change.removed")}</Badge>
                 <span className="muted">{c.to}</span>
               </>
             ) : (

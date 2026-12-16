@@ -1,6 +1,5 @@
 import type { Page, StaffNoticeView } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { DataTable, Tag, UnreadBadge } from "@app/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { Link } from "react-router";
@@ -9,6 +8,7 @@ import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { money, useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { Badge, CountBadge, Table } from "../ui/index.ts";
 
 /** Staff alerts of the viewer's areas, newest first. Opening the inbox marks everything read; this visit still shows what was new. */
 export default function Inbox() {
@@ -35,15 +35,15 @@ export default function Inbox() {
   return (
     <>
       <PageHeader />
-      <PagedView query={list} skeleton={<TableSkeleton cols={3} />} empty={<Empty icon="bell" title="admin.inbox.empty" />}>
+      <PagedView query={list} skeleton={<TableSkeleton cols={3} />} empty={<Empty icon="inbox" title="admin.inbox.empty" />}>
         {(rows) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={rows}
               rowKey={(n) => n.id}
               columns={[
-                { key: "new", header: "", render: (n) => (n.unread ? <UnreadBadge label={t("admin.inbox.new")} /> : null) },
-                { key: "kind", header: t("admin.inbox.kind"), render: (n) => <Tag>{t(`admin.inbox.kind.${n.kind}`)}</Tag> },
+                { key: "new", header: "", render: (n) => (n.unread ? <CountBadge label={t("admin.inbox.new")} /> : null) },
+                { key: "kind", header: t("admin.inbox.kind"), render: (n) => <Badge>{t(`admin.inbox.kind.${n.kind}`)}</Badge> },
                 { key: "text", header: t("admin.inbox.text"), render: (n) => <Link to={n.kind === "appeal" ? "/moderation/appeals" : n.kind === "payout_overdue" ? "/payouts" : `/${n.area}`}>{text(n)}</Link> },
                 { key: "at", header: t("admin.col.created"), render: (n) => short(n.createdAt) },
               ]}

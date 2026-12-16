@@ -1,18 +1,12 @@
 import { useT } from "@app/i18n/react";
 import type { MessageKey } from "@app/i18n";
-import { Chip } from "@app/ui";
 import { useState, type ReactNode } from "react";
 import { utcDay } from "../lib/config.ts";
+import { Input, SegmentedControl, StatCard } from "../ui/index.ts";
 
 /** Headline number with a short caption (dashboard and cost pages) */
 export function Stat({ label, value, note }: { label: string; value: ReactNode; note?: ReactNode }) {
-  return (
-    <div className="adm-stat">
-      <div className="adm-stat__label">{label}</div>
-      <div className="adm-stat__value">{value}</div>
-      {note ? <div className="adm-stat__note">{note}</div> : null}
-    </div>
-  );
+  return <StatCard label={label} value={value} note={note} />;
 }
 
 /**
@@ -68,13 +62,16 @@ export function useDayRange(maxDays: number) {
   const range = preset === "custom" ? (customOk ? custom : null) : { from: utcDay(Date.now() - (preset - 1) * DAY_MS), to: today };
   const picker = (
     <>
-      {RANGES.map((r) => <Chip key={r.days} selected={preset === r.days} onClick={() => setPreset(r.days)}>{t(r.label)}</Chip>)}
-      <Chip selected={preset === "custom"} onClick={() => setPreset("custom")}>{t("admin.range.custom")}</Chip>
+      <SegmentedControl
+        items={[...RANGES.map((r) => ({ key: String(r.days), label: t(r.label) })), { key: "custom", label: t("admin.range.custom") }]}
+        value={String(preset)}
+        onChange={(k) => setPreset(k === "custom" ? "custom" : (Number(k) as 1 | 7 | 30))}
+      />
       {preset === "custom" ? (
         <span className="adm-dates">
-          <input type="date" className="adm-date" aria-label={t("admin.export.from")} value={custom.from} max={custom.to} onChange={(e) => setCustom({ ...custom, from: e.target.value })} />
+          <Input type="date" aria-label={t("admin.export.from")} value={custom.from} max={custom.to} onChange={(v) => setCustom({ ...custom, from: v })} />
           <span aria-hidden>–</span>
-          <input type="date" className="adm-date" aria-label={t("admin.export.to")} value={custom.to} min={custom.from} max={today} onChange={(e) => setCustom({ ...custom, to: e.target.value })} />
+          <Input type="date" aria-label={t("admin.export.to")} value={custom.to} min={custom.from} max={today} onChange={(v) => setCustom({ ...custom, to: v })} />
         </span>
       ) : null}
     </>

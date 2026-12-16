@@ -1,6 +1,5 @@
 import type { AdminSubscriptionView, Page, SubscriptionSummary } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Tag } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -13,6 +12,7 @@ import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { date } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { Badge, Button, Chip, SearchInput, Table, IconButton } from "../ui/index.ts";
 
 type Renewal = NonNullable<AdminSubscriptionView["membership"]>;
 const renewalKey = (m: Renewal) => (m.status === "active" && m.cancelAtEnd ? "ending" : m.status);
@@ -57,31 +57,31 @@ export default function Subscriptions() {
         </div>
       ) : null}
       <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.subs.account")} value={account} onChange={(v) => set({ account: v })} />
+        <SearchInput placeholder={t("admin.subs.account")} value={account} onChange={(v) => set({ account: v })} />
         {STATUSES.map((s) => <Chip key={s} selected={status === s} onClick={() => set({ status: s })}>{t(`admin.subs.status.${s}`)}</Chip>)}
         {PROVIDERS.map((p) => <Chip key={p || "any"} selected={provider === p} onClick={() => set({ provider: p })}>{p ? t(`admin.subs.provider.${p}`) : t("admin.subs.provider.any")}</Chip>)}
       </div>
-      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="member" title="admin.subs.empty" />}>
+      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="accounts" title="admin.subs.empty" />}>
         {(rows) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={rows}
               rowKey={(s) => s.id}
               columns={[
                 { key: "account", header: t("admin.col.account"), render: (s) => <Link to={`/accounts?id=${s.account.id}`}>{accountLabel(s)}</Link> },
                 { key: "plan", header: t("admin.subs.plan"), render: (s) => <span className="adm-mono">{s.planId}</span> },
                 { key: "tier", header: t("admin.col.tier"), render: (s) => t(tierKey(s.tier)) },
-                { key: "status", header: t("admin.col.status"), render: (s) => <Tag strong={s.status !== "active"}>{t(`admin.subs.status.${s.status}`)}</Tag> },
+                { key: "status", header: t("admin.col.status"), render: (s) => <Badge tone={s.status !== "active" ? "warning" : "neutral"}>{t(`admin.subs.status.${s.status}`)}</Badge> },
                 { key: "period", header: t("admin.subs.period"), render: (s) => `${date(s.start, locale)} - ${date(s.end, locale)}` },
                 { key: "provider", header: t("admin.subs.providerCol"), render: (s) => s.provider },
-                { key: "renew", header: t("admin.subs.renew"), render: (s) => (s.membership ? <Tag strong={s.membership.status === "past_due"}>{t(`admin.subs.renew.${renewalKey(s.membership)}`)}</Tag> : "—") },
+                { key: "renew", header: t("admin.subs.renew"), render: (s) => (s.membership ? <Badge tone={s.membership.status === "past_due" ? "warning" : "neutral"}>{t(`admin.subs.renew.${renewalKey(s.membership)}`)}</Badge> : "—") },
                 { key: "ref", header: t("admin.subs.ref"), render: (s) => (s.membership?.providerRef ? <span className="adm-mono">{s.membership.providerRef}</span> : "—") },
                 { key: "created", header: t("admin.col.created"), render: (s) => date(s.createdAt, locale) },
                 {
                   key: "actions",
                   header: t("admin.col.actions"),
                   render: (s) => (s.membership && (s.membership.status === "active" || s.membership.status === "past_due")
-                    ? <Button size="sm" variant="secondary" onClick={() => { stop.reset(); setStopping(s); }}>{t("admin.subs.stop")}</Button>
+                    ? <IconButton icon="stop" label={t("admin.subs.stop")} size="sm" onClick={() => { stop.reset(); setStopping(s); }} />
                     : "—"),
                 },
               ]}

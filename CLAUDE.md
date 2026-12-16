@@ -14,6 +14,7 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 - **All user-facing copy lives in `packages/i18n/src/locales/*.json`** (zh-CN is the reference; en must have the same keys).
   Code calls `t("key")` (`useT()` from `@app/i18n/react`, `createT()` on the server). Add keys to every locale.
   The API never returns display text: it returns an error `code`; the client shows `t("error.<code>")`.
+- **The admin console has its own component set** in `apps/admin/src/ui` (dense, desktop-first, Lucide icons from `ui/icons.ts`) and never imports `@app/ui` except `tokens.css` (`check:boundaries` enforces it). The admin design boards are outdated in this respect (user decision).
 - **Componentized UI in three layers**: `packages/ui` (presentational, no router, no copy defaults beyond i18n),
   `apps/web/src/components` (app components), `apps/web/src/screens` (composition only). Screens always handle
   loading (skeleton), empty and error states (`components/States.tsx`).

@@ -1,6 +1,5 @@
 import { HEAT_KINDS, type HeatPoolAllocationView, type HeatPoolRunView, type Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, DataTable, Points, Tag } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { Stat } from "../components/Charts.tsx";
@@ -9,6 +8,7 @@ import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../compon
 import { adminApi, adminDownload } from "../lib/api.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { Badge, Button, Points, Table } from "../ui/index.ts";
 
 /** Creator heat pool: monthly runs, and one month's allocations (?month=) with CSV and a rerun of a failed month */
 export default function HeatPool() {
@@ -23,7 +23,7 @@ export default function HeatPool() {
 
 function StatusTag({ status }: { status: HeatPoolRunView["status"] }) {
   const t = useT();
-  return <Tag strong={status === "failed"}>{t(`admin.heat.status.${status}`)}</Tag>;
+  return <Badge tone={status === "failed" ? "warning" : "neutral"}>{t(`admin.heat.status.${status}`)}</Badge>;
 }
 
 function Runs() {
@@ -33,17 +33,17 @@ function Runs() {
   const list = usePaged(["heat-runs"], (cursor) => adminApi<Page<HeatPoolRunView>>("/heat-pool/runs", { query: { cursor } }));
   const n = (v: number) => v.toLocaleString(locale);
   return (
-    <PagedView query={list} skeleton={<TableSkeleton rows={6} cols={7} />} empty={<Empty icon="cash" title="admin.heat.empty" text="admin.heat.emptyText" />}>
+    <PagedView query={list} skeleton={<TableSkeleton rows={6} cols={7} />} empty={<Empty icon="orders" title="admin.heat.empty" text="admin.heat.emptyText" />}>
       {(rows) => (
         <div className="adm-table-pad">
-          <DataTable
+          <Table
             rows={rows}
             rowKey={(r) => r.month}
             columns={[
               { key: "month", header: t("admin.heat.month"), render: (r) => <Link to={`/heat-pool?month=${r.month}`}>{r.month}</Link> },
               { key: "status", header: t("admin.col.status"), render: (r) => <StatusTag status={r.status} /> },
               { key: "revenue", header: t("admin.heat.revenue"), align: "end", render: (r) => n(r.revenue) },
-              { key: "pool", header: t("admin.heat.pool"), render: (r) => <Points value={n(r.pool)} size={15} label={t("common.points")} /> },
+              { key: "pool", header: t("admin.heat.pool"), render: (r) => <Points value={n(r.pool)} label={t("common.points")} /> },
               { key: "recipients", header: t("admin.heat.recipients"), align: "end", render: (r) => n(r.recipients) },
               { key: "paid", header: t("admin.heat.paid"), align: "end", render: (r) => n(r.paid) },
               { key: "finished", header: t("admin.heat.finished"), render: (r) => (r.finishedAt ? short(r.finishedAt) : "—") },
@@ -92,17 +92,17 @@ function Run({ month }: { month: string }) {
           </>
         )}
       </QueryView>
-      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="cash" title="admin.heat.noAllocations" />}>
+      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="orders" title="admin.heat.noAllocations" />}>
         {(rows) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={rows}
               rowKey={(a) => a.account.id}
               columns={[
                 { key: "account", header: t("admin.col.account"), render: (a) => <Link to={`/accounts?id=${a.account.id}`}>{a.account.username ? `@${a.account.username}` : a.account.id}</Link> },
                 ...HEAT_KINDS.map((k) => ({ key: k, header: t(`admin.heat.kind.${k}`), render: (a: HeatPoolAllocationView) => n(a.counts[k] ?? 0) })),
                 { key: "score", header: t("admin.heat.score"), align: "end", render: (a) => (a.weight === 1 ? n(a.score) : `${n(a.score)} × ${a.weight}`) },
-                { key: "points", header: t("common.points"), align: "end", render: (a) => <Points value={n(a.points)} size={15} label={t("common.points")} /> },
+                { key: "points", header: t("common.points"), align: "end", render: (a) => <Points value={n(a.points)} label={t("common.points")} /> },
                 { key: "paid", header: t("admin.heat.paidAt"), align: "end", render: (a) => (a.paidAt ? short(a.paidAt) : "—") },
               ]}
             />

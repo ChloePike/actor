@@ -1,6 +1,5 @@
 import type { AdminAccountRow, Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, DataTable, NameLine, SearchField, Tag } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useDebounced } from "../lib/debounce.ts";
 import { useSearchParams } from "react-router";
@@ -8,8 +7,9 @@ import { AccountPanel, tierKey } from "../components/AccountPanel.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi, adminDownload } from "../lib/api.ts";
-import { date } from "../lib/format.ts";
+import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { Avatar, Badge, Button, IconButton, NameLine, RowActions, SearchInput, SegmentedControl, SplitView, Table, Toolbar, ToolbarSpacer, useToast, type Tone } from "../ui/index.ts";
 
 const FILTERS = [
   { key: "all", label: "admin.filter.all", query: {} },
@@ -24,6 +24,7 @@ const FILTERS = [
 export default function Accounts() {
   const t = useT();
   const locale = useLocale();
+  const short = useShortDate();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const filter = FILTERS.find((f) => f.key === params.get("filter")) ?? FILTERS[0];
@@ -37,49 +38,52 @@ export default function Accounts() {
       return p;
     }, { replace: true });
 
+  const toast = useToast();
+  const copyId = (id: string) => void navigator.clipboard.writeText(id).then(() => toast(t("admin.copied")));
+  const statusTone = (status: AdminAccountRow["status"]): Tone => (status === "active" ? "success" : status === "suspended" ? "danger" : "warning");
+
   return (
-    <>
-      <div className={selected ? "adm-split adm-split--open" : "adm-split"}>
-        <div>
-          <PageHeader />
-          <div className="adm-toolbar">
-            <SearchField placeholder={t("admin.accounts.search")} value={q} onChange={(v) => update({ q: v || null })} />
-            {FILTERS.map((f) => (
-              <Chip key={f.key} selected={f.key === filter.key} onClick={() => update({ filter: f.key === "all" ? null : f.key })}>{t(f.label)}</Chip>
-            ))}
-            <Button size="sm" variant="secondary" disabled={exporting.isPending} onClick={() => exporting.mutate()}>{t("admin.export.open")}</Button>
-          </div>
-          <ErrorLine error={exporting.error} />
-          <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="search" title="admin.accounts.empty" />}>
-            {(rows) => (
-              <div className="adm-table-pad">
-                <DataTable
-                  rows={rows}
-                  rowKey={(r) => r.id}
-                  selected={selected}
-                  onRowClick={(r) => update({ id: r.id })}
-                  columns={[
-                    { key: "username", header: t("admin.col.username"), render: (r) => (r.username ? `@${r.username}` : <span className="adm-mono">{r.id}</span>) },
-                    { key: "name", header: t("admin.col.name"), render: (r) => <span className="adm-who"><Avatar size={28} /><NameLine name={r.displayName || "—"} verified={r.verified} ai={r.kind === "character"} /></span> },
-                    { key: "kind", header: t("admin.col.kind"), render: (r) => t(`admin.kind.${r.kind}`) },
-                    { key: "tier", header: t("admin.col.tier"), render: (r) => (r.kind === "human" ? t(tierKey(r.tier)) : "—") },
-                    { key: "followers", header: t("admin.col.followers"), align: "end", render: (r) => r.followers.toLocaleString(locale) },
-                    { key: "points", header: t("admin.col.points"), align: "end", render: (r) => (r.kind === "human" ? r.points.toLocaleString(locale) : "—") },
-                    { key: "characters", header: t("admin.col.characters"), align: "end", render: (r) => (r.kind === "human" ? r.characters.toLocaleString(locale) : "—") },
-                    { key: "status", header: t("admin.col.status"), render: (r) => <Tag strong={r.status !== "active"}>{t(`admin.status.${r.status}`)}</Tag> },
-                    { key: "created", header: t("admin.col.created"), render: (r) => date(r.createdAt, locale) },
-                  ]}
-                />
-              </div>
-            )}
-          </PagedView>
-        </div>
-        {selected ? (
-          <div className="adm-split__panel">
-            <AccountPanel key={selected} id={selected} onClose={() => update({ id: null })} />
-          </div>
-        ) : null}
-      </div>
-    </>
+    <SplitView drawer={selected ? <AccountPanel key={selected} id={selected} onClose={() => update({ id: null })} /> : undefined}>
+      <PageHeader />
+      <Toolbar>
+        <SearchInput placeholder={t("admin.accounts.search")} value={q} onChange={(v) => update({ q: v || null })} />
+        <SegmentedControl label={t("admin.col.kind")} items={FILTERS.map((f) => ({ key: f.key, label: t(f.label) }))} value={filter.key} onChange={(k) => update({ filter: k === "all" ? null : k })} />
+        <ToolbarSpacer />
+        <Button size="sm" variant="secondary" icon="export" loading={exporting.isPending} onClick={() => exporting.mutate()}>{t("admin.export.open")}</Button>
+      </Toolbar>
+      <ErrorLine error={exporting.error} />
+      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="search" title="admin.accounts.empty" />}>
+        {(rows) => (
+          <Table
+            rows={rows}
+            rowKey={(r) => r.id}
+            selected={selected}
+            onRowClick={(r) => update({ id: r.id })}
+            columns={[
+              { key: "username", header: t("admin.col.username"), render: (r) => (r.username ? `@${r.username}` : <span className="adm-mono">{r.id}</span>) },
+              { key: "name", header: t("admin.col.name"), render: (r) => <span className="adm-who"><Avatar size={22} name={r.displayName} /><NameLine name={r.displayName || "—"} verified={r.verified} ai={r.kind === "character"} /></span> },
+              { key: "kind", header: t("admin.col.kind"), render: (r) => t(`admin.kind.${r.kind}`) },
+              { key: "tier", header: t("admin.col.tier"), render: (r) => (r.kind === "human" ? t(tierKey(r.tier)) : "—") },
+              { key: "followers", header: t("admin.col.followers"), align: "end", render: (r) => r.followers.toLocaleString(locale) },
+              { key: "points", header: t("admin.col.points"), align: "end", render: (r) => (r.kind === "human" ? r.points.toLocaleString(locale) : "—") },
+              { key: "characters", header: t("admin.col.characters"), align: "end", render: (r) => (r.kind === "human" ? r.characters.toLocaleString(locale) : "—") },
+              { key: "status", header: t("admin.col.status"), render: (r) => <Badge tone={statusTone(r.status)}>{t(`admin.status.${r.status}`)}</Badge> },
+              { key: "created", header: t("admin.col.created"), render: (r) => short(r.createdAt) },
+              {
+                key: "actions",
+                header: t("admin.col.actions"),
+                align: "end",
+                render: (r) => (
+                  <RowActions>
+                    <IconButton icon="copy-id" size="sm" label={t("admin.copyId")} onClick={() => copyId(r.id)} />
+                    <IconButton icon="view" size="sm" label={t("admin.view")} onClick={() => update({ id: r.id })} />
+                  </RowActions>
+                ),
+              },
+            ]}
+          />
+        )}
+      </PagedView>
+    </SplitView>
   );
 }

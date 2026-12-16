@@ -1,9 +1,9 @@
 import { useT } from "@app/i18n/react";
-import { Button } from "@app/ui";
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useSaveConfig } from "../lib/config.ts";
 import { ChangeConfirm, type Change } from "./ChangeConfirm.tsx";
 import { ErrorLine } from "./States.tsx";
+import { Button } from "../ui/index.ts";
 
 /** What one editor on the page has pending: the lines of the review, the keys to write and whether its draft is valid */
 export interface PageEdit {

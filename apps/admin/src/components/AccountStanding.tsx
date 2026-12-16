@@ -1,11 +1,11 @@
 import { AI_LABELS, CUT_CATEGORIES, REPORT_REASONS, type CutCategory, type PenaltyView } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, Sheet, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { adminApi } from "../lib/api.ts";
 import { dateTime } from "../lib/format.ts";
 import { ErrorLine } from "./States.tsx";
+import { Badge, Button, Field, SegmentedControl, Modal, Select, TextField } from "../ui/index.ts";
 
 type Standing = { restrictedUntil: number | null; items: PenaltyView[]; next: string | null };
 
@@ -20,7 +20,7 @@ export function Penalties({ id }: { id: string }) {
   return (
     <div className="stack" style={{ gap: 8 }}>
       <div className="adm-strong">{t("admin.penalty.title")}</div>
-      {q.data?.restrictedUntil ? <div><Tag strong>{t("admin.penalty.restrictedUntil", { time: dateTime(q.data.restrictedUntil, locale) })}</Tag></div> : null}
+      {q.data?.restrictedUntil ? <div><Badge tone="warning">{t("admin.penalty.restrictedUntil", { time: dateTime(q.data.restrictedUntil, locale) })}</Badge></div> : null}
       {q.error ? <ErrorLine error={q.error} /> : null}
       {q.data && !q.data.items.length ? <div className="muted">{t("admin.penalty.none")}</div> : null}
       {q.data?.items.map((p) => (
@@ -33,9 +33,9 @@ export function Penalties({ id }: { id: string }) {
       ))}
       <ErrorLine error={lift.error} />
       <div className="row" style={{ gap: 8 }}>
-        <Button size="sm" variant="secondary" onClick={() => setOpen("warn")}>{t("admin.penalty.warn")}</Button>
-        <Button size="sm" variant="secondary" onClick={() => setOpen("restrict")}>{t("admin.penalty.restrict")}</Button>
-        {q.data?.restrictedUntil ? <Button size="sm" variant="secondary" disabled={lift.isPending} onClick={() => lift.mutate()}>{t("admin.penalty.lift")}</Button> : null}
+        <Button size="sm" variant="secondary" icon="warning" onClick={() => setOpen("warn")}>{t("admin.penalty.warn")}</Button>
+        <Button size="sm" variant="secondary" icon="block" onClick={() => setOpen("restrict")}>{t("admin.penalty.restrict")}</Button>
+        {q.data?.restrictedUntil ? <Button size="sm" variant="secondary" icon="restore" loading={lift.isPending} onClick={() => lift.mutate()}>{t("admin.penalty.lift")}</Button> : null}
       </div>
       {open ? <PenaltySheet id={id} kind={open} onClose={() => setOpen(null)} onDone={() => { setOpen(null); void qc.invalidateQueries({ queryKey: ["penalties", id] }); }} /> : null}
     </div>
@@ -50,17 +50,14 @@ function PenaltySheet({ id, kind, onClose, onDone }: { id: string; kind: "warn" 
   const valid = kind === "warn" || (/^\d+$/.test(hours) && Number(hours) >= 1 && Number(hours) <= 24 * 365);
   const save = useMutation({ mutationFn: () => adminApi(`/accounts/${id}/penalties`, { method: "POST", body: { kind, reason, note: note.trim() || undefined, hours: kind === "restrict" ? Number(hours) : undefined } }), onSuccess: onDone });
   return (
-    <Sheet title={t(kind === "warn" ? "admin.penalty.warn" : "admin.penalty.restrict")} onClose={onClose}>
-      <div className="adm-form">
-        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-          {REPORT_REASONS.map((r) => <Chip key={r} selected={reason === r} onClick={() => setReason(r)}>{t(`report.reason.${r}`)}</Chip>)}
-        </div>
+    <Modal title={t(kind === "warn" ? "admin.penalty.warn" : "admin.penalty.restrict")} onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button><Button disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button></>}>
+        <Field label={t("admin.report.reason")}>
+          {(id) => <Select id={id} value={reason} onChange={setReason}>{REPORT_REASONS.map((r) => <option key={r} value={r}>{t(`report.reason.${r}`)}</option>)}</Select>}
+        </Field>
         {kind === "restrict" ? <TextField label={t("admin.penalty.hours")} hint={t("admin.penalty.hoursHint")} inputMode="numeric" value={hours} onChange={setHours} /> : null}
         <TextField label={t("admin.note")} value={note} onChange={setNote} multiline />
         <ErrorLine error={save.error} />
-        <Button block disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
-      </div>
-    </Sheet>
+    </Modal>
   );
 }
 
@@ -84,18 +81,12 @@ export function CutSheet({ id, onClose, onDone }: { id: string; onClose: () => v
     onSuccess: onDone,
   });
   return (
-    <Sheet title={t("admin.cut.title")} onClose={onClose}>
-      <div className="adm-form">
-        <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
-          <Chip selected={category === "all"} onClick={() => setCategory("all")}>{t("admin.cut.all")}</Chip>
-          {CUT_CATEGORIES.map((c) => <Chip key={c} selected={category === c} onClick={() => setCategory(c)}>{t(`admin.cut.${c}`)}</Chip>)}
-        </div>
+    <Modal title={t("admin.cut.title")} onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button><Button disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button></>}>
+        <SegmentedControl items={[{ key: "all" as const, label: t("admin.cut.all") }, ...CUT_CATEGORIES.map((c) => ({ key: c, label: t(`admin.cut.${c}`) }))]} value={category} onChange={setCategory} />
         <TextField label={t("admin.cut.pct")} hint={t("admin.cut.pctHint")} inputMode="numeric" value={pct} onChange={setPct} />
         <TextField label={t("admin.cut.until")} hint={t("admin.cut.untilHint")} value={until} onChange={(v) => setUntil(v.trim())} />
         <TextField label={t("admin.note")} value={note} onChange={setNote} multiline />
         <ErrorLine error={save.error} />
-        <Button block disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
-      </div>
-    </Sheet>
+    </Modal>
   );
 }

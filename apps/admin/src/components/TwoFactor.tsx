@@ -1,12 +1,12 @@
 import type { AdminEnrolled, AdminTokenResponse, AdminTwoFactorChallenge, PasskeyOptions, TotpSetup, TwoFactorMethod } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, TextField } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import qrcode from "qrcode-generator";
 import { useState } from "react";
 import { adminApi } from "../lib/api.ts";
 import { createPasskey, getPasskey, passkeysSupported } from "../lib/passkey.ts";
 import { ErrorLine } from "./States.tsx";
+import { Button, SegmentedControl, TextField } from "../ui/index.ts";
 
 /** A cancelled or timed-out browser passkey dialog is reported as its own message, not a server error */
 const PASSKEY_ERRORS = { two_factor_invalid: "admin.2fa.invalid" } as const;
@@ -37,7 +37,7 @@ export function RecoveryCodesView({ codes }: { codes: string[] }) {
     <div className="stack">
       <p className="adm-hint">{t("admin.2fa.codesText")}</p>
       <ol className="adm-codes adm-mono">{codes.map((c) => <li key={c}>{c}</li>)}</ol>
-      <Button variant="secondary" onClick={() => void navigator.clipboard.writeText(codes.join("\n")).then(() => setCopied(true))}>
+      <Button variant="secondary" icon={copied ? "check" : "copy-id"} onClick={() => void navigator.clipboard.writeText(codes.join("\n")).then(() => setCopied(true))}>
         {t(copied ? "admin.2fa.copied" : "admin.2fa.copyCodes")}
       </Button>
     </div>
@@ -56,7 +56,7 @@ export function TotpEnrol({ setup, pending, error, onConfirm }: { setup: TotpSet
       <div className="adm-mono">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</div>
       <TextField label={t("admin.2fa.code")} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(v) => setCode(v.replace(/\D/g, "").slice(0, 6))} />
       <ErrorLine error={error} overrides={PASSKEY_ERRORS} />
-      <Button block disabled={code.length !== 6 || pending} onClick={() => onConfirm(code)}>{t("admin.2fa.confirm")}</Button>
+      <Button block loading={pending} disabled={code.length !== 6} onClick={() => onConfirm(code)}>{t("admin.2fa.confirm")}</Button>
     </div>
   );
 }
@@ -85,7 +85,7 @@ export function PasskeyEnrol({ options, pending, error, onDone }: { options: () 
       <p className="adm-hint">{t("admin.2fa.passkeyText")}</p>
       <TextField label={t("admin.2fa.passkeyName")} placeholder={t("admin.2fa.passkeyNamePlaceholder")} value={name} onChange={(v) => setName(v.slice(0, 40))} />
       {local ? <div role="alert" className="adm-error">{t(local)}</div> : <ErrorLine error={failed ?? error} overrides={PASSKEY_ERRORS} />}
-      <Button block disabled={!name.trim() || busy || pending || !passkeysSupported()} onClick={() => void start()}>{t("admin.2fa.passkeyAdd")}</Button>
+      <Button block icon="fingerprint" loading={busy || pending} disabled={!name.trim() || !passkeysSupported()} onClick={() => void start()}>{t("admin.2fa.passkeyAdd")}</Button>
     </div>
   );
 }
@@ -121,12 +121,10 @@ function Verify({ ticket, methods, onDone }: { ticket: string; methods: TwoFacto
   const ready = method === "passkey" || (method === "totp" ? code.length === 6 : code.replace(/[\s-]/g, "").length === 8);
   return (
     <>
-      <h1 style={{ margin: 0, fontSize: 26 }}>{t("admin.2fa.title")}</h1>
-      <p className="muted" style={{ margin: 0 }}>{t(`admin.2fa.verify.${method}`)}</p>
+      <h1 className="adm-login__title">{t("admin.2fa.title")}</h1>
+      <p className="muted">{t(`admin.2fa.verify.${method}`)}</p>
       {methods.length > 1 ? (
-        <div className="row" style={{ gap: 8 }}>
-          {methods.map((m) => <Chip key={m} selected={m === method} onClick={() => pick(m)}>{t(`admin.2fa.method.${m}`)}</Chip>)}
-        </div>
+        <SegmentedControl items={methods.map((m) => ({ key: m, label: t(`admin.2fa.method.${m}`) }))} value={method} onChange={pick} />
       ) : null}
       {method === "totp" ? (
         <TextField label={t("admin.2fa.code")} inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(v) => setCode(v.replace(/\D/g, "").slice(0, 6))} />
@@ -134,7 +132,7 @@ function Verify({ ticket, methods, onDone }: { ticket: string; methods: TwoFacto
         <TextField label={t("admin.2fa.recoveryCode")} autoComplete="off" value={code} onChange={(v) => setCode(v.slice(0, 20))} />
       ) : null}
       {local ? <div role="alert" className="adm-error">{t(local)}</div> : <ErrorLine error={verify.error} overrides={{ ...PASSKEY_ERRORS, unauthorized: "admin.2fa.expired" }} />}
-      <Button block disabled={!ready || verify.isPending} onClick={() => verify.mutate()}>{t(method === "passkey" ? "admin.2fa.usePasskey" : "login.verify")}</Button>
+      <Button block loading={verify.isPending} disabled={!ready} onClick={() => verify.mutate()}>{t(method === "passkey" ? "admin.2fa.usePasskey" : "login.verify")}</Button>
     </>
   );
 }
@@ -149,7 +147,7 @@ function Enrol({ ticket, onDone }: { ticket: string; onDone: (r: AdminTokenRespo
   if (done) {
     return (
       <>
-        <h1 style={{ margin: 0, fontSize: 26 }}>{t("admin.2fa.codesTitle")}</h1>
+        <h1 className="adm-login__title">{t("admin.2fa.codesTitle")}</h1>
         {done.recoveryCodes ? <RecoveryCodesView codes={done.recoveryCodes} /> : null}
         <Button block onClick={() => onDone(done)}>{t("admin.2fa.codesSaved")}</Button>
       </>
@@ -157,12 +155,9 @@ function Enrol({ ticket, onDone }: { ticket: string; onDone: (r: AdminTokenRespo
   }
   return (
     <>
-      <h1 style={{ margin: 0, fontSize: 26 }}>{t("admin.2fa.enrolTitle")}</h1>
-      <p className="muted" style={{ margin: 0 }}>{t("admin.2fa.enrolText")}</p>
-      <div className="row" style={{ gap: 8 }}>
-        {passkeysSupported() ? <Chip selected={kind === "passkey"} onClick={() => setKind("passkey")}>{t("admin.2fa.method.passkey")}</Chip> : null}
-        <Chip selected={kind === "totp"} onClick={() => setKind("totp")}>{t("admin.2fa.method.totp")}</Chip>
-      </div>
+      <h1 className="adm-login__title">{t("admin.2fa.enrolTitle")}</h1>
+      <p className="muted">{t("admin.2fa.enrolText")}</p>
+      <SegmentedControl items={[...(passkeysSupported() ? [{ key: "passkey" as const, label: t("admin.2fa.method.passkey") }] : []), { key: "totp" as const, label: t("admin.2fa.method.totp") }]} value={kind} onChange={setKind} />
       {kind === "passkey" ? (
         <PasskeyEnrol
           options={() => adminApi<PasskeyOptions>("/auth/2fa/enrol/passkey/options", { method: "POST", body: { ticket } })}
@@ -176,7 +171,7 @@ function Enrol({ ticket, onDone }: { ticket: string; onDone: (r: AdminTokenRespo
         <>
           <p className="adm-hint">{t("admin.2fa.totpText")}</p>
           <ErrorLine error={totp.error} overrides={{ unauthorized: "admin.2fa.expired" }} />
-          <Button block disabled={totp.isPending} onClick={() => totp.mutate()}>{t("admin.2fa.totpStart")}</Button>
+          <Button block loading={totp.isPending} onClick={() => totp.mutate()}>{t("admin.2fa.totpStart")}</Button>
         </>
       )}
     </>

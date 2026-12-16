@@ -33,6 +33,11 @@ for (const file of walk(root)) {
   if (!/\.(ts|tsx|mjs|sql|proto|css)$/.test(rel)) continue;
   const src = readFileSync(file, "utf8");
   if (CJK.test(src)) errors.push(`${rel}: CJK text outside packages/i18n/src/locales`);
+  if (rel.startsWith("apps/admin/src/")) {
+    for (const [, spec] of src.matchAll(/(?:from|import)\s+"(@app\/ui[^"]*)"/g)) {
+      if (spec !== "@app/ui/tokens.css") errors.push(`${rel}: imports ${spec} (the console has its own components in apps/admin/src/ui)`);
+    }
+  }
   const m = rel.match(/^packages\/domain\/src\/([^/]+)\//);
   if (m) {
     for (const [, spec] of src.matchAll(/from "(\.\.\/[^"]+)"/g)) {

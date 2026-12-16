@@ -1,6 +1,5 @@
 import type { AdminLinkView, BlockedDomainsView, Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
@@ -11,6 +10,7 @@ import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { dateTime } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { Badge, Button, Chip, SearchInput, Table, TextField, IconButton, RowActions } from "../ui/index.ts";
 
 const SORTS = [
   { key: "clicks", label: "admin.links.clicks" },
@@ -57,14 +57,14 @@ export default function Links() {
     <>
       <PageHeader />
       <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.links.search")} value={q} onChange={(v) => update({ q: v || null })} />
+        <SearchInput placeholder={t("admin.links.search")} value={q} onChange={(v) => update({ q: v || null })} />
         {SORTS.map((s) => (
           <Chip key={s.key} selected={!term && s.key === sort.key} onClick={() => update({ sort: s.key === "clicks" ? null : s.key, q: null })}>{t(s.label)}</Chip>
         ))}
       </div>
       <div className="adm-toolbar adm-bar">
         <span className="adm-wide"><TextField label={t("admin.links.domainField")} placeholder={t("admin.links.domainField")} value={domain} onChange={setDomain} /></span>
-        <Button size="sm" variant="secondary" disabled={!domain.trim()} onClick={() => { setDomainBlocked.reset(); setConfirm({ domain: domain.trim(), blocked: true }); }}>{t("admin.links.blockDomain")}</Button>
+        <Button size="sm" variant="secondary" icon="domain" disabled={!domain.trim()} onClick={() => { setDomainBlocked.reset(); setConfirm({ domain: domain.trim(), blocked: true }); }}>{t("admin.links.blockDomain")}</Button>
       </div>
       {domains.data?.domains.length ? (
         <div className="adm-toolbar" aria-label={t("admin.links.blockedDomains")}>
@@ -74,10 +74,10 @@ export default function Links() {
         </div>
       ) : null}
       {confirm ? null : <ErrorLine error={setLink.error ?? setDomainBlocked.error} />}
-      <PagedView query={list} skeleton={<TableSkeleton cols={6} />} empty={<Empty icon="link" title={sort.key === "blocked" && !term ? "admin.links.emptyBlocked" : "admin.links.empty"} />}>
+      <PagedView query={list} skeleton={<TableSkeleton cols={6} />} empty={<Empty icon="links" title={sort.key === "blocked" && !term ? "admin.links.emptyBlocked" : "admin.links.empty"} />}>
         {(rows) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={rows}
               rowKey={(r) => r.code}
               columns={[
@@ -90,8 +90,8 @@ export default function Links() {
                   header: t("admin.col.status"),
                   render: (r) => (
                     <span className="row" style={{ gap: 4 }}>
-                      {r.blockedAt ? <Tag strong>{t("admin.links.blockedAt", { at: dateTime(r.blockedAt, locale) })}</Tag> : <Tag>{t("admin.links.active")}</Tag>}
-                      {r.domainBlocked ? <Tag strong>{t("admin.links.domainBlocked")}</Tag> : null}
+                      {r.blockedAt ? <Badge tone="warning">{t("admin.links.blockedAt", { at: dateTime(r.blockedAt, locale) })}</Badge> : <Badge>{t("admin.links.active")}</Badge>}
+                      {r.domainBlocked ? <Badge tone="warning">{t("admin.links.domainBlocked")}</Badge> : null}
                     </span>
                   ),
                 },
@@ -99,10 +99,10 @@ export default function Links() {
                   key: "actions",
                   header: t("admin.col.actions"),
                   render: (r) => (
-                    <span className="row" style={{ gap: 8 }}>
-                      {r.blockedAt ? <Button size="sm" variant="secondary" disabled={setLink.isPending} onClick={() => setLink.mutate({ code: r.code, blocked: false })}>{t("admin.links.unblock")}</Button> : <ConfirmButton size="sm" variant="secondary" disabled={setLink.isPending} label={t("admin.links.block")} title={t("admin.confirm.blockLink.title")} text={t("admin.confirm.blockLink.text")} onConfirm={() => setLink.mutate({ code: r.code, blocked: true })} />}
-                      <Button size="sm" variant="secondary" onClick={() => { setDomainBlocked.reset(); setConfirm({ domain: r.host, blocked: !r.domainBlocked }); }}>{t(r.domainBlocked ? "admin.links.unblockDomain" : "admin.links.blockDomain")}</Button>
-                    </span>
+                    <RowActions>
+                      {r.blockedAt ? <IconButton icon="restore" label={t("admin.links.unblock")} size="sm" disabled={setLink.isPending} onClick={() => setLink.mutate({ code: r.code, blocked: false })} /> : <ConfirmButton iconOnly danger icon="block" disabled={setLink.isPending} label={t("admin.links.block")} title={t("admin.confirm.blockLink.title")} text={t("admin.confirm.blockLink.text")} onConfirm={() => setLink.mutate({ code: r.code, blocked: true })} />}
+                      <IconButton icon="domain" label={t(r.domainBlocked ? "admin.links.unblockDomain" : "admin.links.blockDomain")} size="sm" onClick={() => { setDomainBlocked.reset(); setConfirm({ domain: r.host, blocked: !r.domainBlocked }); }} />
+                    </RowActions>
                   ),
                 },
               ]}

@@ -1,7 +1,6 @@
 import { ANNOUNCEMENT_AUDIENCES, STAFF_ROLES, type AnnouncementView, type AuditEntryView, type CopyOverrideView, type FeatureFlags, type Page, type ReferralStats, type ReservedUsernameView, type StaffList, type StaffRole, type StaffView } from "@app/contracts";
 import { LOCALES, type Locale } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Sheet, Switch, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
@@ -19,6 +18,7 @@ import { useDebounced } from "../lib/debounce.ts";
 import { dateTime, useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan, useSession } from "../lib/session.tsx";
+import { Badge, Button, FormRow, IconButton, Modal, RowActions, SearchInput, SegmentedControl, Select, Table, TextField, Toggle } from "../ui/index.ts";
 
 const FLAGS: Array<keyof FeatureFlags> = ["signupOpen", "paidMessages", "characterComments", "autopost", "textFirst", "groupSpeak", "boost", "nsfwGeneration"];
 const LOCALE_KEYS = Object.keys(LOCALES) as Locale[];
@@ -50,7 +50,7 @@ function Flags() {
           <h2>{t("admin.sys.recent")}</h2>
           <QueryView query={recent} skeleton={<TableSkeleton rows={4} cols={3} />} isEmpty={(d) => !d.items.length} empty={<p className="muted">{t("admin.audit.empty")}</p>}>
             {(d) => (
-              <DataTable
+              <Table
                 rows={d.items}
                 rowKey={(e) => e.id}
                 columns={[
@@ -77,13 +77,9 @@ function FlagSwitches({ stored }: { stored: FeatureFlags }) {
   return (
     <div className="adm-switches">
       {FLAGS.map((f) => (
-        <div key={f} className="adm-switch-row">
-          <div>
-            <div>{t(`admin.flag.${f}`)}</div>
-            <div className="adm-switch-row__hint">{t(`admin.flag.${f}.hint`)}</div>
-          </div>
-          <Switch label={t(`admin.flag.${f}`)} checked={on(f)} onChange={(x) => setDraft({ ...draft, [f]: x })} />
-        </div>
+        <FormRow key={f} label={t(`admin.flag.${f}`)} hint={t(`admin.flag.${f}.hint`)}>
+          <Toggle label={t(`admin.flag.${f}`)} checked={on(f)} onChange={(x) => setDraft({ ...draft, [f]: x })} />
+        </FormRow>
       ))}
     </div>
   );
@@ -156,38 +152,34 @@ function Staff() {
   return (
     <>
       <PageHeader>
-        <Button size="sm" variant="secondary" onClick={() => { set.reset(); setAdding(true); }}>{t("admin.staff.addTitle")}</Button>
+        <Button size="sm" variant="secondary" icon="add" onClick={() => { set.reset(); setAdding(true); }}>{t("admin.staff.addTitle")}</Button>
       </PageHeader>
       <ErrorLine error={adding || editing ? null : (set.error ?? require2fa.error)} />
-      <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="people" title="admin.staff.empty" />}>
+      <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="accounts" title="admin.staff.empty" />}>
         {(d) => (
           <div className="adm-table-pad" style={{ marginTop: 16 }}>
-            <div className="adm-switch-row">
-              <span>
-                <span>{t("admin.staff.require2fa")}</span>
-                <span className="adm-switch-row__hint" style={{ display: "block" }}>{t("admin.staff.require2faHint")}</span>
-              </span>
-              <Switch label={t("admin.staff.require2fa")} checked={d.require2fa} disabled={require2fa.isPending} onChange={(on) => require2fa.mutate(on)} />
-            </div>
-            <DataTable
+            <FormRow label={t("admin.staff.require2fa")} hint={t("admin.staff.require2faHint")}>
+              <Toggle label={t("admin.staff.require2fa")} checked={d.require2fa} disabled={require2fa.isPending} onChange={(on) => require2fa.mutate(on)} />
+            </FormRow>
+            <Table
               rows={d.items}
               rowKey={(s) => s.id}
               columns={[
                 { key: "name", header: t("admin.staff.member"), render: (s) => <Link to={`/accounts?id=${s.id}`}>{s.username ?? (s.displayName || s.id)}</Link> },
-                { key: "role", header: t("admin.staff.role"), render: (s) => <Tag>{t(`admin.role.${s.role}`)}</Tag> },
+                { key: "role", header: t("admin.staff.role"), render: (s) => <Badge>{t(`admin.role.${s.role}`)}</Badge> },
                 { key: "areas", header: t("admin.staff.areas"), render: (s) => <span className="adm-wrap">{t(`admin.staff.areas.${s.role}`)}</span> },
-                { key: "tfa", header: t("admin.staff.2fa"), render: (s) => <Tag>{t(s.twoFactor ? "admin.staff.2faOn" : "admin.staff.2faOff")}</Tag> },
+                { key: "tfa", header: t("admin.staff.2fa"), render: (s) => <Badge>{t(s.twoFactor ? "admin.staff.2faOn" : "admin.staff.2faOff")}</Badge> },
                 { key: "active", header: t("admin.staff.lastActive"), render: (s) => (s.lastActiveAt ? short(s.lastActiveAt) : "—") },
                 {
                   key: "actions",
                   header: t("admin.col.actions"),
                   render: (s) =>
                     s.id === me?.id ? "—" : (
-                      <div className="row">
-                        <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => { set.reset(); setEditing(s); }}>{t("admin.staff.changeRole")}</Button>
-                        <ConfirmButton size="sm" variant="secondary" disabled={set.isPending} label={t("admin.staff.remove")} title={t("admin.confirm.staffRemove.title")} text={t("admin.confirm.staffRemove.text")} onConfirm={() => set.mutate({ account: s.id, role: null })} />
-                        {s.twoFactor ? <Button size="sm" variant="secondary" onClick={() => { reset.reset(); setResetting(s); }}>{t("admin.staff.reset2fa")}</Button> : null}
-                      </div>
+                      <RowActions>
+                        <IconButton icon="edit" label={t("admin.staff.changeRole")} size="sm" disabled={set.isPending} onClick={() => { set.reset(); setEditing(s); }} />
+                        <ConfirmButton iconOnly danger icon="remove" label={t("admin.staff.remove")} title={t("admin.confirm.staffRemove.title")} text={t("admin.confirm.staffRemove.text")} onConfirm={() => set.mutate({ account: s.id, role: null })} />
+                        {s.twoFactor ? <IconButton icon="key" label={t("admin.staff.reset2fa")} size="sm" onClick={() => { reset.reset(); setResetting(s); }} /> : null}
+                      </RowActions>
                     ),
                 },
               ]}
@@ -208,28 +200,19 @@ function Staff() {
         />
       ) : null}
       {adding ? (
-        <Sheet title={t("admin.staff.addTitle")} onClose={() => setAdding(false)}>
-          <div className="adm-form">
+        <Modal title={t("admin.staff.addTitle")} onClose={() => setAdding(false)} footer={<><Button variant="secondary" onClick={() => setAdding(false)}>{t("common.cancel")}</Button><Button disabled={!account.trim() || set.isPending} onClick={() => set.mutate({ account: account.trim(), role })}>{t("admin.staff.add")}</Button></>}>
             <TextField label={t("admin.staff.account")} value={account} onChange={setAccount} />
-            <div className="row" style={{ gap: 8 }}>
-              {STAFF_ROLES.map((r) => <Chip key={r} selected={role === r} onClick={() => setRole(r)}>{t(`admin.role.${r}`)}</Chip>)}
-            </div>
+            <SegmentedControl label={t("admin.staff.role")} value={role} onChange={setRole} items={STAFF_ROLES.map((r) => ({ key: r, label: t(`admin.role.${r}`) }))} />
             <div className="muted">{t(`admin.staff.areas.${role}`)}</div>
             <ErrorLine error={set.error} />
-            <Button block disabled={!account.trim() || set.isPending} onClick={() => set.mutate({ account: account.trim(), role })}>{t("admin.staff.add")}</Button>
-          </div>
-        </Sheet>
+        </Modal>
       ) : null}
       {editing ? (
-        <Sheet title={t("admin.staff.changeRole")} onClose={() => setEditing(null)}>
-          <div className="adm-form">
-            <div className="row" style={{ gap: 8 }}>
-              {STAFF_ROLES.map((r) => <Chip key={r} selected={editing.role === r} disabled={set.isPending} onClick={() => set.mutate({ account: editing.id, role: r })}>{t(`admin.role.${r}`)}</Chip>)}
-            </div>
-            <div className="muted">{t(`admin.staff.areas.${editing.role}`)}</div>
-            <ErrorLine error={set.error} />
-          </div>
-        </Sheet>
+        <Modal title={t("admin.staff.changeRole")} onClose={() => setEditing(null)}>
+          <SegmentedControl label={t("admin.staff.role")} value={editing.role} onChange={(r) => set.mutate({ account: editing.id, role: r })} items={STAFF_ROLES.map((r) => ({ key: r, label: t(`admin.role.${r}`) }))} />
+          <div className="muted">{t(`admin.staff.areas.${editing.role}`)}</div>
+          <ErrorLine error={set.error} />
+        </Modal>
       ) : null}
     </>
   );
@@ -247,14 +230,14 @@ function Announcements() {
   return (
     <>
       <PageHeader>
-        <Button size="sm" variant="secondary" onClick={() => setEditing("new")}>{t("admin.ann.new")}</Button>
+        <Button size="sm" variant="secondary" icon="add" onClick={() => setEditing("new")}>{t("admin.ann.new")}</Button>
       </PageHeader>
       <p className="adm-note">{t("admin.ann.hint")}</p>
       <ErrorLine error={cancel.error} />
-      <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="bell" title="admin.ann.empty" />}>
+      <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="inbox" title="admin.ann.empty" />}>
         {(d) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={d.items}
               rowKey={(a) => a.id}
               onRowClick={(a) => (a.cancelledAt ? undefined : setEditing(a))}
@@ -266,8 +249,8 @@ function Announcements() {
                 { key: "window", header: t("admin.ann.window"), render: (a) => `${dateTime(a.startsAt, locale)} - ${a.endsAt ? dateTime(a.endsAt, locale) : t("admin.ann.noEnd")}` },
                 { key: "views", header: t("admin.ann.views"), align: "end", render: (a) => (a.views ? a.views.toLocaleString(locale) : "—") },
                 { key: "dismissals", header: t("admin.ann.dismissals"), render: (a) => (a.dismissals ? a.dismissals.toLocaleString(locale) : "—") },
-                { key: "state", header: t("admin.col.status"), render: (a) => <Tag strong={state(a) === "live"}>{t(`admin.ann.state.${state(a)}`)}</Tag> },
-                { key: "actions", header: t("admin.col.actions"), render: (a) => (a.cancelledAt ? null : <ConfirmButton size="sm" variant="secondary" disabled={cancel.isPending} label={t("admin.ann.cancel")} title={t("admin.confirm.announcement.title")} text={t("admin.confirm.announcement.text")} onConfirm={() => cancel.mutate(a.id)} />) },
+                { key: "state", header: t("admin.col.status"), render: (a) => <Badge tone={state(a) === "live" ? "warning" : "neutral"}>{t(`admin.ann.state.${state(a)}`)}</Badge> },
+                { key: "actions", header: t("admin.col.actions"), render: (a) => (a.cancelledAt ? null : <ConfirmButton iconOnly danger icon="close" disabled={cancel.isPending} label={t("admin.ann.cancel")} title={t("admin.confirm.announcement.title")} text={t("admin.confirm.announcement.text")} onConfirm={() => cancel.mutate(a.id)} />) },
               ]}
             />
           </div>
@@ -298,26 +281,24 @@ function AnnouncementForm({ item, onClose, onSaved }: { item: AnnouncementView |
   const valid = input.title && Number.isFinite(input.startsAt) && (input.endsAt === null || (Number.isFinite(input.endsAt) && input.endsAt > input.startsAt)) && (!input.linkUrl || input.linkUrl.startsWith("https://"));
   const save = useMutation({ mutationFn: () => adminApi(item ? `/announcements/${item.id}` : "/announcements", { method: item ? "PUT" : "POST", body: input }), onSuccess: onSaved });
   return (
-    <Sheet title={t(item ? "admin.ann.edit" : "admin.ann.new")} onClose={onClose}>
+    <Modal title={t(item ? "admin.ann.edit" : "admin.ann.new")} onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button><Button disabled={!valid} loading={save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button></>}>
       <div className="adm-form">
         <TextField label={t("admin.ann.title")} value={f.title} onChange={(title) => setF({ ...f, title })} />
         <TextField label={t("admin.ann.body")} value={f.body} onChange={(body) => setF({ ...f, body })} multiline />
         <TextField label={t("admin.ann.link")} hint={t("admin.ann.linkHint")} value={f.linkUrl} onChange={(linkUrl) => setF({ ...f, linkUrl })} />
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          {ANNOUNCEMENT_AUDIENCES.map((a) => <Chip key={a} selected={f.audience === a} onClick={() => setF({ ...f, audience: a })}>{t(`admin.ann.audience.${a}`)}</Chip>)}
-        </div>
-        <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-          <Chip selected={!f.locale} onClick={() => setF({ ...f, locale: "" })}>{t("admin.ann.allLocales")}</Chip>
-          {LOCALE_KEYS.map((l) => <Chip key={l} selected={f.locale === l} onClick={() => setF({ ...f, locale: l })}>{LOCALES[l].name}</Chip>)}
-        </div>
+        <FormRow label={t("admin.ann.audience")}>
+          <SegmentedControl label={t("admin.ann.audience")} value={f.audience} onChange={(audience) => setF({ ...f, audience })} items={ANNOUNCEMENT_AUDIENCES.map((a) => ({ key: a, label: t(`admin.ann.audience.${a}`) }))} />
+        </FormRow>
+        <FormRow label={t("admin.ann.locale")}>
+          <SegmentedControl label={t("admin.ann.locale")} value={f.locale} onChange={(locale) => setF({ ...f, locale })} items={[{ key: "", label: t("admin.ann.allLocales") }, ...LOCALE_KEYS.map((l) => ({ key: l as string, label: LOCALES[l].name }))]} />
+        </FormRow>
         <TextField label={t("admin.ann.starts")} type="datetime-local" value={f.startsAt} onChange={(startsAt) => setF({ ...f, startsAt })} />
         <TextField label={t("admin.ann.ends")} hint={t("admin.ann.endsHint")} type="datetime-local" value={f.endsAt} onChange={(endsAt) => setF({ ...f, endsAt })} />
-        <Switch label={t("admin.ann.push")} checked={f.push} disabled={!!item?.pushedAt} onChange={(push) => setF({ ...f, push })} />
+        <Toggle label={t("admin.ann.push")} checked={f.push} disabled={!!item?.pushedAt} onChange={(push) => setF({ ...f, push })} />
         <p className="muted" style={{ margin: 0, fontSize: 13 }}>{t(item?.pushedAt ? "admin.ann.pushSent" : "admin.ann.pushHint")}</p>
         <ErrorLine error={save.error} />
-        <Button block disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
       </div>
-    </Sheet>
+    </Modal>
   );
 }
 
@@ -368,10 +349,10 @@ function Copy() {
     <>
       <p className="adm-note">{t("admin.copy.hint")}</p>
       <div className="adm-toolbar">
-        {LOCALE_KEYS.map((l) => <Chip key={l} selected={lang === l} onClick={() => setLang(l)}>{LOCALES[l].name}</Chip>)}
-        <SearchField placeholder={t("admin.copy.search")} value={search} onChange={setSearch} />
-        {(["all", "missing", "recent"] as const).map((v) => <Chip key={v} selected={view === v} onClick={() => setView(v)}>{t(`admin.copy.view.${v}`)}</Chip>)}
-        <label className="sui-btn sui-btn--secondary sui-btn--sm">
+        <SegmentedControl label={t("admin.ann.locale")} value={lang} onChange={setLang} items={LOCALE_KEYS.map((l) => ({ key: l, label: LOCALES[l].name }))} />
+        <SearchInput placeholder={t("admin.copy.search")} value={search} onChange={setSearch} />
+        <SegmentedControl label={t("admin.copy.view.all")} value={view} onChange={setView} items={(["all", "missing", "recent"] as const).map((v) => ({ key: v, label: t(`admin.copy.view.${v}`) }))} />
+        <label className="ui-btn ui-btn--secondary ui-btn--sm">
           {t("admin.copy.import")}
           <input
             type="file"
@@ -391,7 +372,7 @@ function Copy() {
       <ErrorLine error={set.error ?? importFile.error} overrides={{ bad_request: "admin.copy.importInvalid" }} />
       {matches.length ? (
         <div className="adm-table-pad">
-          <DataTable
+          <Table
             rows={matches}
             rowKey={(m) => m[0]}
             onRowClick={(m) => setEditing({ key: m[0], value: q.data?.items.find((o) => o.locale === lang && o.key === m[0])?.value ?? m[1] })}
@@ -406,14 +387,14 @@ function Copy() {
         <section className="adm-section">
           <h2>{t("admin.copy.view.missing")}</h2>
           {missing.length ? (
-            <DataTable
+            <Table
               rows={missing}
               rowKey={(k) => k}
               onRowClick={(k) => setEditing({ key: k, value: catalog[k] ?? "" })}
               columns={[
                 { key: "key", header: t("admin.copy.key"), render: (k) => <span className="adm-mono">{k}</span> },
                 ...LOCALE_KEYS.map((l) => ({ key: l, header: LOCALES[l].name, render: (k: string) => (LOCALES[l].catalog as Record<string, string>)[k] ?? "\u2014" })),
-                { key: "status", header: t("admin.copy.status"), render: (k: string) => <Tag strong>{t("admin.copy.missingN", { n: LOCALE_KEYS.filter((l) => !has(l, k)).length })}</Tag> },
+                { key: "status", header: t("admin.copy.status"), render: (k: string) => <Badge tone="warning">{t("admin.copy.missingN", { n: LOCALE_KEYS.filter((l) => !has(l, k)).length })}</Badge> },
               ]}
             />
           ) : (
@@ -425,7 +406,7 @@ function Copy() {
         <section className="adm-section">
           <h2>{t("admin.copy.view.recent")}</h2>
           {recent.length ? (
-            <DataTable
+            <Table
               rows={recent}
               rowKey={(o) => `${o.locale}:${o.key}`}
               columns={[
@@ -444,7 +425,7 @@ function Copy() {
         <h2>{t("admin.copy.overrides")}</h2>
         <QueryView query={q} skeleton={<TableSkeleton rows={3} />} isEmpty={(d) => !d.items.some((o) => o.locale === lang)} empty={<Empty icon="edit" title="admin.copy.empty" />}>
           {(d) => (
-            <DataTable
+            <Table
               rows={d.items.filter((o) => o.locale === lang)}
               rowKey={(o) => o.key}
               onRowClick={(o) => setEditing({ key: o.key, value: o.value })}
@@ -453,21 +434,18 @@ function Copy() {
                 { key: "bundled", header: t("admin.copy.bundled"), render: (o) => catalog[o.key] ?? "—" },
                 { key: "value", header: t("admin.copy.override"), render: (o) => o.value },
                 { key: "updated", header: t("admin.config.updated"), render: (o) => short(o.updatedAt) },
-                { key: "x", header: t("admin.col.actions"), render: (o) => <Button size="sm" variant="secondary" disabled={set.isPending} onClick={(e) => { e.stopPropagation(); set.mutate({ key: o.key, value: null }); }}>{t("admin.copy.reset")}</Button> },
+                { key: "x", header: t("admin.col.actions"), render: (o) => <IconButton icon="restore" label={t("admin.copy.reset")} size="sm" disabled={set.isPending} onClick={(e) => { e.stopPropagation(); set.mutate({ key: o.key, value: null }); }} /> },
               ]}
             />
           )}
         </QueryView>
       </section>
       {editing ? (
-        <Sheet title={editing.key} onClose={() => setEditing(null)}>
-          <div className="adm-form">
+        <Modal title={editing.key} onClose={() => setEditing(null)} footer={<><Button variant="secondary" onClick={() => setEditing(null)}>{t("common.cancel")}</Button><Button disabled={!editing.value.trim() || set.isPending} onClick={() => set.mutate({ key: editing.key, value: editing.value })}>{t("common.save")}</Button></>}>
             <div className="muted">{t("admin.copy.bundled")}: {catalog[editing.key]}</div>
             <TextField label={t("admin.copy.override")} hint={t("admin.copy.varsHint")} value={editing.value} onChange={(value) => setEditing({ ...editing, value })} multiline />
             <ErrorLine error={set.error} />
-            <Button block disabled={!editing.value.trim() || set.isPending} onClick={() => set.mutate({ key: editing.key, value: editing.value })}>{t("common.save")}</Button>
-          </div>
-        </Sheet>
+        </Modal>
       ) : null}
     </>
   );
@@ -496,19 +474,19 @@ function Reserved() {
       </div>
       <ErrorLine error={add.error ?? release.error} overrides={{ bad_request: "admin.reserved.invalid" }} />
       <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.reserved.search")} value={search} onChange={setSearch} />
+        <SearchInput placeholder={t("admin.reserved.search")} value={search} onChange={setSearch} />
       </div>
-      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="lock" title="admin.reserved.empty" />}>
+      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="reserved" title="admin.reserved.empty" />}>
         {(rows) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={rows}
               rowKey={(r) => r.name}
               columns={[
                 { key: "name", header: t("admin.col.username"), render: (r) => `@${r.name}` },
                 { key: "note", header: t("admin.note"), render: (r) => r.note ?? "—" },
                 { key: "created", header: t("admin.col.created"), render: (r) => short(r.createdAt) },
-                { key: "x", header: t("admin.col.actions"), render: (r) => <Button size="sm" variant="secondary" disabled={release.isPending} onClick={() => release.mutate(r.name)}>{t("admin.reserved.release")}</Button> },
+                { key: "x", header: t("admin.col.actions"), render: (r) => <IconButton icon="remove" label={t("admin.reserved.release")} size="sm" disabled={release.isPending} onClick={() => release.mutate(r.name)} /> },
               ]}
             />
           </div>

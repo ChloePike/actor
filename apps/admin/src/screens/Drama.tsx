@@ -1,6 +1,5 @@
 import type { AdminSeriesView, DramaCategory, Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, DataTable, NameLine, Points, SearchField, Tag } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -16,6 +15,7 @@ import { useDebounced } from "../lib/debounce.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
+import { Avatar, Badge, Button, Chip, NameLine, Points, SearchInput, Table, IconButton, RowActions } from "../ui/index.ts";
 
 const FILTERS = ["all", "ongoing", "completed", "draft", "reported", "removed"] as const;
 
@@ -77,17 +77,17 @@ export default function Drama() {
     <>
       <PageHeader meta={canConfig ? <SavedMeta keys={["drama.pricing_bounds"]} /> : undefined} />
       <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.drama.search")} value={q} onChange={(v) => update({ q: v })} />
+        <SearchInput placeholder={t("admin.drama.search")} value={q} onChange={(v) => update({ q: v })} />
         {FILTERS.map((f) => (
           <Chip key={f} selected={f === status} onClick={() => update({ status: f })}>
             {t(f === "all" ? "admin.drama.all" : f === "reported" ? "admin.drama.reported" : `drama.status.${f}`)}
           </Chip>
         ))}
       </div>
-      <PagedView query={list} skeleton={<TableSkeleton cols={7} />} empty={<Empty icon="video" title="admin.drama.empty" />}>
+      <PagedView query={list} skeleton={<TableSkeleton cols={7} />} empty={<Empty icon="drama" title="admin.drama.empty" />}>
         {(rows) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={rows}
               rowKey={(r) => r.id}
               columns={[
@@ -118,36 +118,34 @@ export default function Drama() {
                   header: t("admin.col.status"),
                   render: (r) => (
                     <span className="row" style={{ gap: 4 }}>
-                      <Tag strong={r.status === "removed"}>{t(`drama.status.${r.status}`)}</Tag>
-                      {r.nsfw ? <Tag>NSFW</Tag> : null}
+                      <Badge tone={r.status === "removed" ? "warning" : "neutral"}>{t(`drama.status.${r.status}`)}</Badge>
+                      {r.nsfw ? <Badge>NSFW</Badge> : null}
                     </span>
                   ),
                 },
                 { key: "pricing", header: t("admin.col.pricing"), render: pricing },
-                { key: "revenue", header: t("admin.drama.revenue7d"), align: "end", render: (r) => (r.revenue7d ? <Points value={r.revenue7d.toLocaleString(locale)} size={15} label={t("common.points")} /> : "—") },
+                { key: "revenue", header: t("admin.drama.revenue7d"), align: "end", render: (r) => (r.revenue7d ? <Points value={r.revenue7d.toLocaleString(locale)} label={t("common.points")} /> : "—") },
                 ...(status === "reported" ? [{ key: "reports", header: t("admin.drama.openReports"), align: "end" as const, render: (r: AdminSeriesView) => (r.openReports ?? 0).toLocaleString(locale) }] : []),
                 { key: "created", header: t("admin.col.created"), render: (r) => short(r.createdAt) },
                 {
                   key: "actions",
                   header: t("admin.col.actions"),
                   render: (r) => (
-                    <span className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
-                      <Button size="sm" variant="secondary" onClick={() => { act.reset(); setTarget(r); }}>
-                        {t(r.status === "removed" ? "admin.drama.restore" : "admin.drama.takeDown")}
-                      </Button>
+                    <RowActions>
+                      <IconButton icon="restore" label={t(r.status === "removed" ? "admin.drama.restore" : "admin.drama.takeDown")} size="sm" onClick={() => { act.reset(); setTarget(r); }} />
                       {canCurate && r.status !== "removed" ? (
                         <>
-                          <Button size="sm" variant="secondary" onClick={() => navigate(`/content/featured?${new URLSearchParams({ placement: "drama", subject: "series", ref: r.id })}`)}>{t("admin.drama.feature")}</Button>
-                          <Button size="sm" variant="secondary" onClick={() => setCategories(r)}>{t("admin.drama.categories")}</Button>
+                          <IconButton icon="feature" label={t("admin.drama.feature")} size="sm" onClick={() => navigate(`/content/featured?${new URLSearchParams({ placement: "drama", subject: "series", ref: r.id })}`)} />
+                          <IconButton icon="categories" label={t("admin.drama.categories")} size="sm" onClick={() => setCategories(r)} />
                         </>
                       ) : null}
                       {canModerate && r.openReports ? (
                         <>
-                          {!r.nsfw ? <Button size="sm" variant="secondary" onClick={() => { quick.reset(); setPending({ kind: "nsfw", series: r }); }}>{t("admin.drama.markNsfw")}</Button> : null}
-                          <Button size="sm" variant="secondary" onClick={() => { quick.reset(); setPending({ kind: "dismiss", series: r }); }}>{t("admin.drama.dismiss")}</Button>
+                          {!r.nsfw ? <IconButton icon="flag" label={t("admin.drama.markNsfw")} size="sm" onClick={() => { quick.reset(); setPending({ kind: "nsfw", series: r }); }} /> : null}
+                          <IconButton icon="close" label={t("admin.drama.dismiss")} size="sm" onClick={() => { quick.reset(); setPending({ kind: "dismiss", series: r }); }} />
                         </>
                       ) : null}
-                    </span>
+                    </RowActions>
                   ),
                 },
               ]}

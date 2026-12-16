@@ -1,6 +1,5 @@
 import type { DramaPriceBounds } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { DataTable, TextField } from "@app/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
@@ -9,6 +8,7 @@ import { useConfigValues } from "../lib/config.ts";
 import { diffValues } from "./ChangeConfirm.tsx";
 import { usePageEdit } from "./PageSave.tsx";
 import { QueryView, TableSkeleton } from "./States.tsx";
+import { Table, TextField } from "../ui/index.ts";
 
 const int = (s: string) => (/^\d{1,6}$/.test(s) ? Number(s) : NaN);
 
@@ -86,7 +86,7 @@ function RulesForm({ bounds }: { bounds: DramaPriceBounds }) {
   ];
   return (
     <>
-      <DataTable
+      <Table
         rows={rows}
         rowKey={(r) => r.key}
         columns={[

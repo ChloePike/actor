@@ -1,12 +1,12 @@
 import type { DramaCategory, SeriesCard } from "@app/contracts";
 import { LOCALES, type Locale } from "@app/i18n";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { adminApi } from "../lib/api.ts";
 import { useConfigValues, useSaveConfig } from "../lib/config.ts";
 import { Empty, ErrorLine, QueryView, TableSkeleton } from "./States.tsx";
+import { Button, IconButton, RowActions, Table, TextField } from "../ui/index.ts";
 
 const LOCALE_KEYS = Object.keys(LOCALES) as Locale[];
 const KEY_RE = /^[a-z0-9_]{1,32}$/;
@@ -35,12 +35,12 @@ export function DramaCategories() {
               {LOCALE_KEYS.map((l) => (
                 <TextField key={l} label={t("admin.cat.name", { locale: LOCALES[l].name })} value={draft.names[l] ?? ""} onChange={(n) => setDraft({ ...draft, names: { ...draft.names, [l]: n } })} />
               ))}
-              <Button disabled={!valid || save.isPending} onClick={() => { put([...cats, { key: draft.key, names: Object.fromEntries(LOCALE_KEYS.map((l) => [l, draft.names[l]!.trim()])) }]); setDraft({ key: "", names: {} }); }}>{t("admin.cat.add")}</Button>
+              <Button icon="add" disabled={!valid} loading={save.isPending} onClick={() => { put([...cats, { key: draft.key, names: Object.fromEntries(LOCALE_KEYS.map((l) => [l, draft.names[l]!.trim()])) }]); setDraft({ key: "", names: {} }); }}>{t("admin.cat.add")}</Button>
             </div>
             <ErrorLine error={save.error} />
             {cats.length ? (
               <div className="adm-table-pad">
-                <DataTable
+                <Table
                   rows={cats}
                   rowKey={(c) => c.key}
                   onRowClick={(c) => setSelected(c.key)}
@@ -51,17 +51,18 @@ export function DramaCategories() {
                     {
                       key: "actions",
                       header: t("admin.col.actions"),
+                      align: "end",
                       render: (c) => (
-                        <div className="row" style={{ gap: 8 }}>
-                          <Button size="sm" variant="secondary" onClick={(e) => { e.stopPropagation(); setSelected(c.key); }}>{t("admin.cat.series")}</Button>
-                          <Button size="sm" variant="secondary" disabled={save.isPending} onClick={(e) => { e.stopPropagation(); put(cats.filter((x) => x.key !== c.key)); }}>{t("admin.cat.delete")}</Button>
-                        </div>
+                        <RowActions>
+                          <IconButton icon="view" size="sm" label={t("admin.cat.series")} onClick={() => setSelected(c.key)} />
+                          <IconButton icon="remove" size="sm" variant="danger" label={t("admin.cat.delete")} disabled={save.isPending} onClick={() => put(cats.filter((x) => x.key !== c.key))} />
+                        </RowActions>
                       ),
                     },
                   ]}
                 />
               </div>
-            ) : <Empty icon="video" title="admin.cat.empty" />}
+            ) : <Empty icon="drama" title="admin.cat.empty" />}
             {current ? <CategorySeries category={current} all={cats} /> : null}
           </>
         );
@@ -91,19 +92,19 @@ function CategorySeries({ category, all }: { category: DramaCategory; all: Drama
       <h2>{t("admin.cat.seriesIn", { name: category.names[locale] ?? category.key })}</h2>
       <div className="adm-inline" style={{ marginBottom: 12 }}>
         <TextField label={t("admin.charts.seriesId")} value={id} onChange={setId} />
-        <Button disabled={!id.trim() || change.isPending} onClick={() => change.mutate({ series: id.trim(), on: true })}>{t("admin.cat.assign")}</Button>
+        <Button icon="add" disabled={!id.trim()} loading={change.isPending} onClick={() => change.mutate({ series: id.trim(), on: true })}>{t("admin.cat.assign")}</Button>
       </div>
       <ErrorLine error={change.error} />
-      <QueryView query={q} skeleton={<TableSkeleton rows={3} />} isEmpty={(d) => !d.items.length} empty={<Empty icon="video" title="admin.cat.noSeries" />}>
+      <QueryView query={q} skeleton={<TableSkeleton rows={3} />} isEmpty={(d) => !d.items.length} empty={<Empty icon="drama" title="admin.cat.noSeries" />}>
         {(d) => (
-          <DataTable
+          <Table
             rows={d.items}
             rowKey={(s) => s.id}
             columns={[
               { key: "title", header: t("admin.col.series"), render: (s) => s.title },
               { key: "lead", header: t("admin.col.lead"), render: (s) => `@${s.lead.username}` },
               { key: "episodes", header: t("admin.col.episodes"), align: "end", render: (s) => s.episodes },
-              { key: "actions", header: t("admin.col.actions"), render: (s) => <Chip selected onClick={() => change.mutate({ series: s.id, on: false })}>{t("admin.cat.unassign")}</Chip> },
+              { key: "actions", header: t("admin.col.actions"), align: "end", render: (s) => <RowActions><IconButton icon="remove" size="sm" variant="danger" label={t("admin.cat.unassign")} onClick={() => change.mutate({ series: s.id, on: false })} /></RowActions> },
             ]}
           />
         )}

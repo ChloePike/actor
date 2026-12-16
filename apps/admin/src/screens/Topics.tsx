@@ -1,6 +1,5 @@
 import type { AdminTopicView, Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Tag } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
@@ -11,6 +10,7 @@ import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { dateTime } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { Badge, Button, Chip, SearchInput, Table, IconButton, RowActions } from "../ui/index.ts";
 
 const FILTERS = [
   { key: "trending", label: "admin.topics.trending" },
@@ -56,18 +56,18 @@ export default function Topics() {
     <>
       <PageHeader />
       <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.topics.search")} value={q} onChange={(v) => update({ q: v || null })} />
+        <SearchInput placeholder={t("admin.topics.search")} value={q} onChange={(v) => update({ q: v || null })} />
         {FILTERS.map((f) => (
           <Chip key={f.key} selected={f.key === filter.key} onClick={() => update({ filter: f.key === "trending" ? null : f.key })}>{t(f.label)}</Chip>
         ))}
         {typed ? <Button size="sm" variant="secondary" onClick={() => { setBlocked.reset(); setBlocking(typed); }}>{t("admin.topics.blockTag", { tag: typed })}</Button> : null}
-        {typed ? <Button size="sm" disabled={curate.isPending} onClick={() => curate.mutate({ tag: typed, official: true })}>{t("admin.topics.newOfficial", { tag: typed })}</Button> : null}
+        {typed ? <IconButton icon="more" label={t("admin.topics.newOfficial", { tag: typed })} size="sm" disabled={curate.isPending} onClick={() => curate.mutate({ tag: typed, official: true })} /> : null}
       </div>
       {blocking ? null : <ErrorLine error={setBlocked.error ?? curate.error} />}
-      <PagedView query={list} skeleton={<TableSkeleton cols={7} />} empty={<Empty icon="trend" title={filter.key === "blocked" ? "admin.topics.emptyBlocked" : "admin.topics.empty"} />}>
+      <PagedView query={list} skeleton={<TableSkeleton cols={7} />} empty={<Empty icon="stats" title={filter.key === "blocked" ? "admin.topics.emptyBlocked" : "admin.topics.empty"} />}>
         {(rows) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={rows}
               rowKey={(r) => r.tag}
               columns={[
@@ -81,8 +81,8 @@ export default function Topics() {
                   header: t("admin.col.status"),
                   render: (r) => (
                     <span className="row" style={{ gap: 4 }}>
-                      {r.blockedAt ? <Tag strong>{t("admin.topics.blockedAt", { at: dateTime(r.blockedAt, locale) })}</Tag> : r.recommendedAt ? <Tag strong>{t("admin.topics.recommending")}</Tag> : <Tag>{t("admin.topics.listed")}</Tag>}
-                      {r.official ? <Tag>{t("admin.topics.officialMark")}</Tag> : null}
+                      {r.blockedAt ? <Badge tone="warning">{t("admin.topics.blockedAt", { at: dateTime(r.blockedAt, locale) })}</Badge> : r.recommendedAt ? <Badge tone="warning">{t("admin.topics.recommending")}</Badge> : <Badge>{t("admin.topics.listed")}</Badge>}
+                      {r.official ? <Badge>{t("admin.topics.officialMark")}</Badge> : null}
                     </span>
                   ),
                 },
@@ -91,13 +91,13 @@ export default function Topics() {
                   header: t("admin.col.actions"),
                   render: (r) =>
                     r.blockedAt ? (
-                      <Button size="sm" variant="secondary" disabled={setBlocked.isPending} onClick={() => setBlocked.mutate({ tag: r.tag, blocked: false })}>{t("admin.topics.unblock")}</Button>
+                      <IconButton icon="restore" label={t("admin.topics.unblock")} size="sm" disabled={setBlocked.isPending} onClick={() => setBlocked.mutate({ tag: r.tag, blocked: false })} />
                     ) : (
-                      <span className="row" style={{ gap: 8 }}>
-                        <Button size="sm" variant="secondary" disabled={curate.isPending} onClick={() => curate.mutate({ tag: r.tag, recommended: !r.recommendedAt })}>{t(r.recommendedAt ? "admin.topics.unrecommend" : "admin.topics.recommend")}</Button>
-                        <Button size="sm" variant="secondary" disabled={curate.isPending} onClick={() => curate.mutate({ tag: r.tag, official: !r.official })}>{t(r.official ? "admin.topics.unofficial" : "admin.topics.makeOfficial")}</Button>
-                        <Button size="sm" variant="secondary" onClick={() => { setBlocked.reset(); setBlocking(r.tag); }}>{t("admin.topics.block")}</Button>
-                      </span>
+                      <RowActions>
+                        <IconButton icon="unpin" label={t(r.recommendedAt ? "admin.topics.unrecommend" : "admin.topics.recommend")} size="sm" disabled={curate.isPending} onClick={() => curate.mutate({ tag: r.tag, recommended: !r.recommendedAt })} />
+                        <IconButton icon="unpin" label={t(r.official ? "admin.topics.unofficial" : "admin.topics.makeOfficial")} size="sm" disabled={curate.isPending} onClick={() => curate.mutate({ tag: r.tag, official: !r.official })} />
+                        <IconButton icon="block" label={t("admin.topics.block")} size="sm" onClick={() => { setBlocked.reset(); setBlocking(r.tag); }} />
+                      </RowActions>
                     ),
                 },
               ]}

@@ -3481,5 +3481,10 @@
   "admin.pricing.keepPack": "保留",
   "admin.rules.thresholdHint": "置信度达到此值即拦截（0 到 1）",
   "admin.rules.section.thresholds": "拦截阈值",
-  "admin.rules.intro.thresholds": "某个标签的模型置信度达到此值时拦截内容（0 到 1）。保存后立即生效。"
+  "admin.rules.intro.thresholds": "某个标签的模型置信度达到此值时拦截内容（0 到 1）。保存后立即生效。",
+  "admin.nav.collapse": "收起侧边栏",
+  "admin.nav.expand": "展开侧边栏",
+  "admin.copied": "已复制",
+  "admin.copyId": "复制 ID",
+  "admin.view": "查看详情"
 }

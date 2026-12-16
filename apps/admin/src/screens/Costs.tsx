@@ -1,6 +1,5 @@
 import type { CostAlertView, CostBudget, CostReport, ModelPrice } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, DataTable, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -14,6 +13,7 @@ import { diffValues, type Change } from "../components/ChangeConfirm.tsx";
 import { PageSave, usePageEdit } from "../components/PageSave.tsx";
 import { money } from "../lib/format.ts";
 import { CostAlerts } from "./Dashboard.tsx";
+import { Button, Table, TextField, IconButton } from "../ui/index.ts";
 
 interface Route { provider: string; model: string; hedge?: string; timeoutMs?: number }
 const num = (s: string) => (s.trim() === "" ? undefined : Number(s));
@@ -54,8 +54,8 @@ export default function Costs() {
                 alerts={r.alerts}
                 actions={(a) => (
                   <div className="row" style={{ gap: 8 }}>
-                    {a.character && canPause ? <Button size="sm" variant="secondary" disabled={pause.isPending} onClick={() => pause.mutate(a.character!.id)}>{t("admin.char.pause")}</Button> : null}
-                    <Button size="sm" variant="secondary" disabled={dismiss.isPending} onClick={() => dismiss.mutate(a)}>{t("admin.cost.dismiss")}</Button>
+                    {a.character && canPause ? <IconButton icon="pause" label={t("admin.char.pause")} size="sm" disabled={pause.isPending} onClick={() => pause.mutate(a.character!.id)} /> : null}
+                    <IconButton icon="close" label={t("admin.cost.dismiss")} size="sm" disabled={dismiss.isPending} onClick={() => dismiss.mutate(a)} />
                   </div>
                 )}
               />
@@ -75,7 +75,7 @@ export default function Costs() {
               <section className="adm-section">
                 <h2>{t("admin.cost.byRoute")}</h2>
                 {r.byRoute.length ? (
-                  <DataTable
+                  <Table
                     rows={r.byRoute}
                     rowKey={(u) => `${u.purpose}:${u.model}`}
                     columns={[
@@ -93,7 +93,7 @@ export default function Costs() {
               <section className="adm-section">
                 <h2>{t("admin.cost.topCharacters")}</h2>
                 {r.topCharacters.length ? (
-                  <DataTable
+                  <Table
                     rows={r.topCharacters}
                     rowKey={(c) => c.character.id}
                     columns={[
@@ -169,7 +169,7 @@ function RoutesTable({ stored }: { stored: { "ai.models": Record<string, Route>;
   const changes = valid ? keys.flatMap((k) => diffValues(was[k], d[k], (path) => `${k === "ai.embed_models" ? "embed:" : ""}${path[0]} / ${path[1] === "provider" ? t("admin.cost.provider") : path[1] === "model" ? t("admin.cost.model") : path[1]}`)) : [];
   usePageEdit(draft && (changes.length || !valid) ? { changes, edits: keys.filter((k) => diffValues(was[k], d[k], () => "").length).map((k) => ({ key: k, value: d[k] })), invalid: !valid, done: () => setDraft(null) } : null);
   return (
-    <DataTable
+    <Table
       rows={rows}
       rowKey={(r) => `${r.key}:${r.purpose}`}
       columns={[
@@ -215,7 +215,7 @@ function PricesTable({ stored }: { stored: Record<string, ModelPrice> }) {
   usePageEdit(draft && (changes.length || !valid) ? { changes, edits: [{ key: "ai.prices", value }], invalid: !valid, done: () => setDraft(null) } : null);
   return (
     <>
-      <DataTable
+      <Table
         rows={rows.map((r, i) => ({ ...r, i }))}
         rowKey={(r) => String(r.i)}
         columns={[
@@ -223,7 +223,7 @@ function PricesTable({ stored }: { stored: Record<string, ModelPrice> }) {
           { key: "in", header: t("admin.cost.inputPerM"), align: "end", render: (r) => <TextField label={t("admin.cost.inputPerM")} inputMode="numeric" value={r.inputPerM} onChange={(inputPerM) => edit(r.i, { inputPerM })} /> },
           { key: "out", header: t("admin.cost.outputPerM"), align: "end", render: (r) => <TextField label={t("admin.cost.outputPerM")} inputMode="numeric" value={r.outputPerM} onChange={(outputPerM) => edit(r.i, { outputPerM })} /> },
           { key: "call", header: t("admin.cost.perCall"), render: (r) => <TextField label={t("admin.cost.perCall")} inputMode="numeric" value={r.perCall} onChange={(perCall) => edit(r.i, { perCall })} /> },
-          { key: "x", header: t("admin.col.actions"), render: (r) => <Button size="sm" variant="secondary" onClick={() => setDraft(rows.filter((_, j) => j !== r.i))}>{t("admin.remove")}</Button> },
+          { key: "x", header: t("admin.col.actions"), render: (r) => <IconButton icon="remove" label={t("admin.remove")} size="sm" onClick={() => setDraft(rows.filter((_, j) => j !== r.i))} /> },
         ]}
       />
       <div className="adm-bar">

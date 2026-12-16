@@ -1,7 +1,6 @@
 import type { OfficialSoundView, Page } from "@app/contracts";
 import { ConfirmButton } from "../components/Confirm.tsx";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, DataTable, IconButton, Sheet, Tag, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { PageHeader } from "../components/Shell.tsx";
@@ -9,6 +8,7 @@ import { Empty, ErrorLine, PagedView, TableSkeleton } from "../components/States
 import { adminApi, ApiError } from "../lib/api.ts";
 import { date } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { Badge, Button, IconButton, Modal, RowActions, Table, TextField } from "../ui/index.ts";
 
 const AUDIO_TYPES = "audio/mpeg,audio/mp4,audio/webm,audio/ogg";
 const IMAGE_TYPES = "image/jpeg,image/png,image/webp";
@@ -67,10 +67,10 @@ export default function Sounds() {
       <p className="adm-note">{t("admin.sounds.hint")}</p>
       <ErrorLine error={toggle.error} />
       <audio ref={player} preload="none" onPause={() => setPlaying(null)} onEnded={() => setPlaying(null)} />
-      <PagedView query={q} skeleton={<TableSkeleton rows={4} />} empty={<Empty icon="music" title="admin.sounds.empty" text="admin.sounds.emptyText" />}>
+      <PagedView query={q} skeleton={<TableSkeleton rows={4} />} empty={<Empty icon="sounds" title="admin.sounds.empty" text="admin.sounds.emptyText" />}>
         {(items) => (
           <div className="adm-table-pad" style={{ marginTop: 16 }}>
-            <DataTable
+            <Table
               rows={items}
               rowKey={(s) => s.id}
               columns={[
@@ -87,17 +87,17 @@ export default function Sounds() {
                 { key: "artist", header: t("admin.sounds.artist"), render: (s) => s.artist ?? "—" },
                 { key: "length", header: t("admin.sounds.length"), render: (s) => length(s.durationMs) },
                 { key: "uses", header: t("admin.sounds.uses"), align: "end", render: (s) => s.uses },
-                { key: "status", header: t("admin.col.status"), render: (s) => <Tag strong={s.removed}>{t(s.removed ? "admin.sounds.removed" : "admin.sounds.live")}</Tag> },
+                { key: "status", header: t("admin.col.status"), render: (s) => <Badge tone={s.removed ? "warning" : "neutral"}>{t(s.removed ? "admin.sounds.removed" : "admin.sounds.live")}</Badge> },
                 { key: "created", header: t("admin.col.created"), render: (s) => date(s.createdAt, locale) },
                 {
                   key: "actions",
                   header: t("admin.col.actions"),
                   render: (s) => (
-                    <span className="row" style={{ gap: 6 }}>
-                      <IconButton icon={playing === s.id ? "volume" : "play"} label={t(playing === s.id ? "admin.sounds.pause" : "admin.sounds.play")} onClick={() => play(s)} />
-                      <Button size="sm" variant="secondary" onClick={() => setEditing(s)}>{t("admin.sounds.edit")}</Button>
-                      {s.removed ? <Button size="sm" variant="secondary" disabled={toggle.isPending} onClick={() => toggle.mutate(s)}>{t("admin.sounds.restore")}</Button> : <ConfirmButton size="sm" variant="secondary" disabled={toggle.isPending} label={t("admin.sounds.remove")} title={t("admin.confirm.sound.title")} text={t("admin.confirm.sound.text")} onConfirm={() => toggle.mutate(s)} />}
-                    </span>
+                    <RowActions>
+                      <IconButton icon={playing === s.id ? "pause" : "play"} size="sm" label={t(playing === s.id ? "admin.sounds.pause" : "admin.sounds.play")} onClick={() => play(s)} />
+                      <IconButton icon="edit" size="sm" label={t("admin.sounds.edit")} onClick={() => setEditing(s)} />
+                      {s.removed ? <IconButton icon="restore" size="sm" label={t("admin.sounds.restore")} disabled={toggle.isPending} onClick={() => toggle.mutate(s)} /> : <ConfirmButton iconOnly danger icon="remove" disabled={toggle.isPending} label={t("admin.sounds.remove")} title={t("admin.confirm.sound.title")} text={t("admin.confirm.sound.text")} onConfirm={() => toggle.mutate(s)} />}
+                    </RowActions>
                   ),
                 },
               ]}
@@ -142,7 +142,7 @@ function SoundForm({ sound, onClose, onSaved }: { sound: OfficialSoundView | nul
   };
   const coverUrl = cover?.url ?? sound?.cover ?? null;
   return (
-    <Sheet title={t(sound ? "admin.sounds.edit" : "admin.sounds.add")} onClose={onClose}>
+    <Modal title={t(sound ? "admin.sounds.edit" : "admin.sounds.add")} onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button><Button disabled={!title.trim() || (!sound && !audio)} loading={save.isPending} onClick={() => save.mutate()}>{t(sound ? "common.save" : "admin.sounds.add")}</Button></>}>
       <div className="adm-form">
         {sound ? null : (
           <div className="row">
@@ -158,7 +158,6 @@ function SoundForm({ sound, onClose, onSaved }: { sound: OfficialSoundView | nul
           <span className="muted grow">{t("admin.sounds.coverHint")}</span>
         </div>
         <ErrorLine error={problem ?? save.error} />
-        <Button block disabled={!title.trim() || (!sound && !audio) || save.isPending} onClick={() => save.mutate()}>{t(sound ? "common.save" : "admin.sounds.add")}</Button>
         <input ref={audioInput} type="file" accept={AUDIO_TYPES} hidden onChange={(e) => (void pickAudio(e.target.files?.[0]), (e.target.value = ""))} />
         <input
           ref={coverInput}
@@ -172,6 +171,6 @@ function SoundForm({ sound, onClose, onSaved }: { sound: OfficialSoundView | nul
           }}
         />
       </div>
-    </Sheet>
+    </Modal>
   );
 }

@@ -1,6 +1,5 @@
 import type { MessageLedgerRow, Page, TipLedgerRow } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, Points, SearchField } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { PageHeader } from "../components/Shell.tsx";
@@ -9,6 +8,7 @@ import { adminApi, adminDownload } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { Button, Chip, Points, SearchInput, Table } from "../ui/index.ts";
 
 const RANGES = ["1", "7", "30"] as const;
 const SUBJECTS = new Set(["post", "story", "episode"]);
@@ -37,15 +37,15 @@ export default function Tips() {
     <>
       <PageHeader />
       <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.tips.account")} value={account} onChange={(v) => set({ account: v })} />
+        <SearchInput placeholder={t("admin.tips.account")} value={account} onChange={(v) => set({ account: v })} />
         {RANGES.map((d) => <Chip key={d} selected={days === d} onClick={() => set({ days: d })}>{t(d === "1" ? "admin.range.today" : d === "7" ? "admin.range.7d" : "admin.range.30d")}</Chip>)}
         <Button size="sm" variant="secondary" disabled={exporting.isPending} onClick={() => exporting.mutate()}>{t("admin.export.open")}</Button>
       </div>
       <ErrorLine error={exporting.error} />
-      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="cash" title={messages ? "admin.messages.empty" : "admin.tips.empty"} />}>
+      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="orders" title={messages ? "admin.messages.empty" : "admin.tips.empty"} />}>
         {(rows) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={rows}
               rowKey={(r) => r.id}
               columns={[
@@ -53,7 +53,7 @@ export default function Tips() {
                 { key: "from", header: t("admin.tips.from"), render: (r) => who(r.from) },
                 { key: "to", header: t("admin.tips.to"), render: (r) => who(r.to) },
                 ...(messages ? [] : [{ key: "subject", header: t("admin.tips.subject"), render: (r: TipLedgerRow | MessageLedgerRow) => subject("subject" in r ? r.subject : null) }]),
-                { key: "points", header: t("admin.tips.points"), align: "end", render: (r) => <Points value={n(r.points)} size={15} label={t("common.points")} /> },
+                { key: "points", header: t("admin.tips.points"), align: "end", render: (r) => <Points value={n(r.points)} label={t("common.points")} /> },
                 { key: "fee", header: t("admin.tips.fee"), align: "end", render: (r) => n(r.fee) },
                 { key: "net", header: t("admin.tips.net"), align: "end", render: (r) => n(r.net) },
               ]}

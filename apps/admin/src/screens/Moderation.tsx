@@ -1,7 +1,6 @@
 import { AI_LABELS, BLOCK_STATUSES, REPORT_REASONS, type AdminAppealView, type DoneReportView, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Tag } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -15,6 +14,7 @@ import { useDebounced } from "../lib/debounce.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan, useSession } from "../lib/session.tsx";
+import { Badge, Button, buttonClass, CountBadge, Icon, IconButton, IconLink, RowActions, SearchInput, SegmentedControl, Select, SplitView, Table, Toolbar, ToolbarSpacer, type Tone } from "../ui/index.ts";
 
 const REASONS = new Set<string>(REPORT_REASONS);
 const BLOCK_SUBJECTS = new Set(["post", "comment", "character", "media", "answer"]);
@@ -65,55 +65,50 @@ function Queue() {
   };
   const select = (id: string | null) => setParam("id", id);
   const reason = (r: ReportView) => (REASONS.has(r.reason) ? t(`report.reason.${r.reason as (typeof REPORT_REASONS)[number]}`) : LABELS.has(r.reason) ? t(`moderation.label.${r.reason as (typeof AI_LABELS)[number]}`) : r.reason);
+  const drawer = open ? (
+    <ReportPanel
+      key={open.id}
+      report={open}
+      reason={reason(open)}
+      onClose={() => select(null)}
+      onDone={(resolved) => {
+        if (resolved) select(null);
+        void qc.invalidateQueries({ queryKey: ["reports"] });
+        void qc.invalidateQueries({ queryKey: ["reports-done"] });
+        invalidateCounts(qc);
+      }}
+    />
+  ) : undefined;
   return (
-    <div className={open ? "adm-split adm-split--open" : "adm-split"}>
-      <div>
-        <PageHeader meta={<Pending of="reports" />} />
-        <div className="adm-toolbar">
-          <SearchField placeholder={t("admin.report.search")} value={qInput} onChange={(v) => setParam("q", v)} />
-          <Chip selected={!filter} onClick={() => setParam("reason", null)}>{t("admin.report.all")}</Chip>
-          <Chip selected={filter === "ai"} onClick={() => setParam("reason", "ai")}>{t("admin.report.byAi")}</Chip>
-          {REPORT_REASONS.map((r) => (
-            <Chip key={r} selected={filter === r} onClick={() => setParam("reason", r)}>{t(`report.reason.${r}`)}</Chip>
-          ))}
-        </div>
-        <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={5} />} empty={<Empty icon="shield" title="admin.moderation.empty" text="admin.moderation.emptyText" />}>
-          {(items) => (
-            <div className="adm-table-pad" style={{ marginTop: 16 }}>
-              <DataTable
-                rows={items}
-                rowKey={(r) => r.id}
-                selected={selected}
-                onRowClick={(r) => select(r.id)}
-                columns={[
-                  { key: "subject", header: t("admin.report.subject"), render: (r) => t(`admin.subject.${r.subject}`) },
-                  { key: "account", header: t("admin.col.account"), render: (r) => (r.target?.author ? (r.target.author.username ? `@${r.target.author.username}` : r.target.author.id) : "—") },
-                  { key: "reason", header: t("admin.report.reason"), render: (r) => <span className="adm-ellipsis" style={{ display: "block", maxWidth: 280 }}>{reason(r)}{r.openCount > 1 ? <span className="muted"> {t("admin.report.times", { n: r.openCount })}</span> : null}</span> },
-                  { key: "source", header: t("admin.report.source"), render: (r) => t(r.reporterId ? "admin.report.byUser" : "admin.report.byAi") },
-                  { key: "created", header: t("admin.col.time"), render: (r) => short(r.createdAt) },
-                ]}
-              />
-            </div>
-          )}
-        </PagedView>
-      </div>
-      {open ? (
-        <div className="adm-split__panel">
-          <ReportPanel
-            key={open.id}
-            report={open}
-            reason={reason(open)}
-            onClose={() => select(null)}
-            onDone={(resolved) => {
-              if (resolved) select(null);
-              void qc.invalidateQueries({ queryKey: ["reports"] });
-              void qc.invalidateQueries({ queryKey: ["reports-done"] });
-              invalidateCounts(qc);
-            }}
+    <SplitView drawer={drawer}>
+      <PageHeader meta={<Pending of="reports" />} />
+      <Toolbar>
+        <SearchInput placeholder={t("admin.report.search")} value={qInput} onChange={(v) => setParam("q", v)} />
+        <Select aria-label={t("admin.report.reason")} value={filter} onChange={(v) => setParam("reason", v || null)}>
+          <option value="">{t("admin.report.all")}</option>
+          <option value="ai">{t("admin.report.byAi")}</option>
+          {REPORT_REASONS.map((r) => <option key={r} value={r}>{t(`report.reason.${r}`)}</option>)}
+        </Select>
+      </Toolbar>
+      <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={5} />} empty={<Empty icon="moderation" title="admin.moderation.empty" text="admin.moderation.emptyText" />}>
+        {(items) => (
+          <Table
+            rows={items}
+            rowKey={(r) => r.id}
+            selected={selected}
+            onRowClick={(r) => select(r.id)}
+            columns={[
+              { key: "subject", header: t("admin.report.subject"), render: (r) => t(`admin.subject.${r.subject}`) },
+              { key: "account", header: t("admin.col.account"), render: (r) => (r.target?.author ? (r.target.author.username ? `@${r.target.author.username}` : r.target.author.id) : "—") },
+              { key: "reason", header: t("admin.report.reason"), render: (r) => <span className="adm-ellipsis" style={{ display: "block", maxWidth: 280 }}>{reason(r)}{r.openCount > 1 ? <span className="muted"> {t("admin.report.times", { n: r.openCount })}</span> : null}</span> },
+              { key: "source", header: t("admin.report.source"), render: (r) => <Badge tone={r.reporterId ? "neutral" : "info"}>{t(r.reporterId ? "admin.report.byUser" : "admin.report.byAi")}</Badge> },
+              { key: "created", header: t("admin.col.time"), render: (r) => short(r.createdAt) },
+              { key: "actions", header: t("admin.col.actions"), align: "end", render: (r) => <RowActions><IconButton icon="view" size="sm" label={t("admin.view")} onClick={() => select(r.id)} /></RowActions> },
+            ]}
           />
-        </div>
-      ) : null}
-    </div>
+        )}
+      </PagedView>
+    </SplitView>
   );
 }
 
@@ -154,21 +149,17 @@ function Blocks() {
       <PageHeader meta={<Pending of="blocks" />}>
         {canConfig ? <Link to="/moderation/settings#rules-thresholds" className="adm-link">{t("admin.blocks.thresholds")}</Link> : null}
       </PageHeader>
-      <div className="adm-toolbar">
-        {BLOCK_FILTERS.map((s) => (
-          <Chip key={s} selected={status === s} onClick={() => setParam("status", s === "pending" ? null : s)}>{t(`admin.blocks.status.${s}`)}</Chip>
-        ))}
-      </div>
-      <div className="adm-toolbar">
-        <Chip selected={!labelFilter} onClick={() => setParam("label", null)}>{t("admin.blocks.allLabels")}</Chip>
-        {AI_LABELS.map((l) => (
-          <Chip key={l} selected={labelFilter === l} onClick={() => setParam("label", l)}>{label(l)}</Chip>
-        ))}
-      </div>
-      <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={6} />} empty={<Empty icon="shield" title={status === "pending" ? "admin.blocks.emptyPending" : "admin.blocks.empty"} />}>
+      <Toolbar>
+        <SegmentedControl items={BLOCK_FILTERS.map((s) => ({ key: s, label: t(`admin.blocks.status.${s}`) }))} value={status} onChange={(s) => setParam("status", s === "pending" ? null : s)} />
+        <Select aria-label={t("admin.blocks.labels")} value={labelFilter} onChange={(v) => setParam("label", v || null)}>
+          <option value="">{t("admin.blocks.allLabels")}</option>
+          {AI_LABELS.map((l) => <option key={l} value={l}>{label(l)}</option>)}
+        </Select>
+      </Toolbar>
+      <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={6} />} empty={<Empty icon="moderation" title={status === "pending" ? "admin.blocks.emptyPending" : "admin.blocks.empty"} />}>
         {(items) => (
-          <div className="adm-table-pad">
-            <DataTable
+          <div>
+            <Table
               rows={items}
               rowKey={(b) => b.id}
               columns={[
@@ -186,20 +177,21 @@ function Blocks() {
                 },
                 { key: "labels", header: t("admin.blocks.labels"), render: (b) => b.labels.map(label).join(", ") || "—" },
                 { key: "confidence", header: t("admin.blocks.confidence"), render: (b) => confidence(b.labels, b.scores) },
-                { key: "status", header: t("admin.blocks.result"), render: (b) => <Tag>{t(`admin.blocks.status.${b.status ?? "none"}`)}</Tag> },
+                { key: "status", header: t("admin.blocks.result"), render: (b) => <Badge tone={b.status === "pending" ? "warning" : b.status === "confirmed" ? "danger" : b.status === "overturned" ? "success" : "neutral"}>{t(`admin.blocks.status.${b.status ?? "none"}`)}</Badge> },
                 {
                   key: "actions",
                   header: t("admin.blocks.actions"),
+                  align: "end",
                   render: (b) => (
-                    <span className="row" style={{ gap: 12 }}>
-                      {b.preview_url ? <a href={b.preview_url} target="_blank" rel="noreferrer" style={{ textDecoration: "underline" }}>{t("admin.blocks.view")}</a> : null}
+                    <RowActions>
+                      {b.preview_url ? <IconLink icon="open" label={t("admin.blocks.view")} href={b.preview_url} target="_blank" rel="noreferrer" /> : null}
                       {b.status === "pending" ? (
                         <>
-                          <Button size="sm" onClick={() => setActing({ id: b.id, action: "overturn" })}>{t("admin.blocks.overturn")}</Button>
-                          <Button size="sm" variant="secondary" className="adm-btn" onClick={() => setActing({ id: b.id, action: "confirm" })}>{t("admin.blocks.confirm")}</Button>
+                          <IconButton icon="restore" size="sm" label={t("admin.blocks.overturn")} onClick={() => setActing({ id: b.id, action: "overturn" })} />
+                          <IconButton icon="check" size="sm" variant="danger" label={t("admin.blocks.confirm")} onClick={() => setActing({ id: b.id, action: "confirm" })} />
                         </>
                       ) : null}
-                    </span>
+                    </RowActions>
                   ),
                 },
               ]}
@@ -212,6 +204,7 @@ function Blocks() {
           title={t(acting.action === "overturn" ? "admin.blocks.overturnTitle" : "admin.blocks.confirmTitle")}
           text={t(acting.action === "overturn" ? "admin.blocks.overturnText" : "admin.blocks.confirmText")}
           confirmLabel={t(acting.action === "overturn" ? "admin.blocks.overturn" : "admin.blocks.confirm")}
+          danger={acting.action === "confirm"}
           pending={review.isPending}
           error={review.error}
           onConfirm={() => review.mutate(acting)}
@@ -265,16 +258,14 @@ function Appeals() {
   return (
     <>
       <PageHeader meta={<Pending of="appeals" />} />
-      <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.appeals.search")} value={accountInput} onChange={(v) => setParam("account", v)} />
-        {APPEAL_STATUSES.map((s) => (
-          <Chip key={s} selected={status === s} onClick={() => setParam("status", s === "open" ? "" : s)}>{t(`admin.appeals.status.${s}`)}</Chip>
-        ))}
-      </div>
-      <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={6} />} empty={<Empty icon="shield" title="admin.appeals.empty" />}>
+      <Toolbar>
+        <SearchInput placeholder={t("admin.appeals.search")} value={accountInput} onChange={(v) => setParam("account", v)} />
+        <SegmentedControl items={APPEAL_STATUSES.map((s) => ({ key: s, label: t(`admin.appeals.status.${s}`) }))} value={status} onChange={(s) => setParam("status", s === "open" ? "" : s)} />
+      </Toolbar>
+      <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={6} />} empty={<Empty icon="moderation" title="admin.appeals.empty" />}>
         {(items) => (
-          <div className="adm-table-pad">
-            <DataTable
+          <div>
+            <Table
               rows={items}
               rowKey={(a) => a.id}
               columns={[
@@ -282,20 +273,21 @@ function Appeals() {
                 { key: "account", header: t("admin.col.account"), render: (a) => <Link to={`/accounts?id=${a.account.id}`}>{name(a)}</Link> },
                 { key: "decision", header: t("admin.appeals.decision"), render: (a) => <span className="adm-ellipsis" style={{ display: "block", maxWidth: 260 }}>{decision(a.decision)}</span> },
                 { key: "text", header: t("admin.appeals.text"), render: (a) => <span className="adm-ellipsis" style={{ display: "block", maxWidth: 360 }} title={a.text}>{a.text}</span> },
-                { key: "status", header: t("admin.appeals.status"), render: (a) => <Tag>{t(`admin.appeals.status.${a.status}`)}</Tag> },
+                { key: "status", header: t("admin.appeals.status"), render: (a) => <Badge tone={a.status === "open" ? "warning" : a.status === "reversed" ? "success" : "neutral"}>{t(`admin.appeals.status.${a.status}`)}</Badge> },
                 {
                   key: "actions",
                   header: t("admin.appeals.actions"),
+                  align: "end",
                   render: (a) =>
                     a.status !== "open" ? (
                       <span className="muted" title={a.note ?? undefined}>{a.decidedBy ? (a.decidedBy.username ? `@${a.decidedBy.username}` : a.decidedBy.id) : "—"}</span>
                     ) : a.decision.actorId === me?.id ? (
                       <span className="muted">{t("admin.appeals.own")}</span>
                     ) : (
-                      <span className="row" style={{ gap: 8 }}>
-                        <Button size="sm" onClick={() => setActing({ appeal: a, outcome: "reversed" })}>{t("admin.appeals.reverse")}</Button>
-                        <Button size="sm" variant="secondary" className="adm-btn" onClick={() => setActing({ appeal: a, outcome: "upheld" })}>{t("admin.appeals.uphold")}</Button>
-                      </span>
+                      <RowActions>
+                        <IconButton icon="restore" size="sm" label={t("admin.appeals.reverse")} onClick={() => setActing({ appeal: a, outcome: "reversed" })} />
+                        <IconButton icon="check" size="sm" label={t("admin.appeals.uphold")} onClick={() => setActing({ appeal: a, outcome: "upheld" })} />
+                      </RowActions>
                     ),
                 },
               ]}
@@ -309,6 +301,7 @@ function Appeals() {
           text={t(acting.outcome === "reversed" ? "admin.appeals.reverseText" : "admin.appeals.upholdText")}
           confirmLabel={t(acting.outcome === "reversed" ? "admin.appeals.reverse" : "admin.appeals.uphold")}
           withNote
+          danger={acting.outcome === "upheld"}
           pending={decide.isPending}
           error={decide.error}
           onConfirm={(note) => decide.mutate({ id: acting.appeal.id, outcome: acting.outcome, note })}
@@ -335,22 +328,20 @@ function Done() {
   return (
     <>
       <PageHeader />
-      <div className="adm-toolbar">
-        {DONE_STATUSES.map((s) => (
-          <Chip key={s} selected={status === s} onClick={() => setParams(s === "all" ? {} : { status: s }, { replace: true })}>{t(`admin.done.status.${s}`)}</Chip>
-        ))}
-      </div>
-      <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={6} />} empty={<Empty icon="shield" title="admin.done.empty" />}>
+      <Toolbar>
+        <SegmentedControl items={DONE_STATUSES.map((s) => ({ key: s, label: t(`admin.done.status.${s}`) }))} value={status} onChange={(s) => setParams(s === "all" ? {} : { status: s }, { replace: true })} />
+      </Toolbar>
+      <PagedView query={list} skeleton={<TableSkeleton rows={5} cols={6} />} empty={<Empty icon="moderation" title="admin.done.empty" />}>
         {(items) => (
-          <div className="adm-table-pad">
-            <DataTable
+          <div>
+            <Table
               rows={items}
               rowKey={(r) => r.id}
               columns={[
                 { key: "time", header: t("admin.col.time"), render: (r) => short(r.resolvedAt ?? r.createdAt) },
                 { key: "subject", header: t("admin.report.subject"), render: (r) => t(`admin.subject.${r.subject}`) },
                 { key: "account", header: t("admin.col.account"), render: (r) => (r.target?.author ? <Link to={`/accounts?id=${r.target.author.id}`}>{handle(r.target.author)}</Link> : "—") },
-                { key: "outcome", header: t("admin.done.outcome"), render: (r) => <Tag>{t(`admin.done.status.${r.status}`)}</Tag> },
+                { key: "outcome", header: t("admin.done.outcome"), render: (r) => <Badge tone={r.status === "actioned" ? "danger" : "neutral"}>{t(`admin.done.status.${r.status}`)}</Badge> },
                 { key: "by", header: t("admin.done.by"), render: (r) => (r.resolvedBy ? handle(r.resolvedBy) : t("admin.done.system")) },
                 { key: "notified", header: t("admin.done.notified"), render: (r) => (r.reporterId ? t("admin.done.reporter") : "—") },
               ]}

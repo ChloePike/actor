@@ -1,6 +1,5 @@
 import { USERNAME_RE, type AdminCharacterRow, type Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, DataTable, NameLine, SearchField, Sheet, Switch, Tag, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -11,6 +10,7 @@ import { useDebounced } from "../lib/debounce.ts";
 import { money } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
+import { Avatar, Badge, Button, FormRow, IconButton, Modal, NameLine, RowActions, SearchInput, SegmentedControl, Table, TextField, Toggle, Toolbar } from "../ui/index.ts";
 
 const FILTERS = ["all", "official", "user", "paused", "over_budget"] as const;
 type Filter = (typeof FILTERS)[number];
@@ -36,17 +36,17 @@ export default function Characters() {
   return (
     <>
       <PageHeader>
-        {curation ? <Button size="sm" onClick={() => setCreating(true)}>{t("admin.char.newOfficial")}</Button> : null}
+        {curation ? <Button size="sm" icon="add" onClick={() => setCreating(true)}>{t("admin.char.newOfficial")}</Button> : null}
       </PageHeader>
-      <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.char.search")} value={q} onChange={(v) => set({ q: v })} />
-        {FILTERS.map((f) => <Chip key={f} selected={filter === f} onClick={() => set({ filter: f })}>{t(`admin.char.filter.${f}`)}</Chip>)}
-      </div>
+      <Toolbar>
+        <SearchInput placeholder={t("admin.char.search")} value={q} onChange={(v) => set({ q: v })} />
+        <SegmentedControl items={FILTERS.map((f) => ({ key: f, label: t(`admin.char.filter.${f}`) }))} value={filter} onChange={(f) => set({ filter: f })} />
+      </Toolbar>
       <ErrorLine error={pause.error ?? official.error} />
-      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="sparkle" title="admin.char.empty" />}>
+      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="characters" title="admin.char.empty" />}>
         {(rows) => (
-          <div className="adm-table-pad">
-            <DataTable
+          <div>
+            <Table
               rows={rows}
               rowKey={(r) => r.id}
               columns={[
@@ -55,7 +55,7 @@ export default function Characters() {
                   header: t("admin.col.character"),
                   render: (r) => (
                     <Link to={`/accounts?id=${r.id}`} className="adm-who" title={name(r)}>
-                      <Avatar size={28} />
+                      <Avatar size={22} name={r.displayName} />
                       <NameLine name={r.displayName} ai />
                     </Link>
                   ),
@@ -72,19 +72,20 @@ export default function Characters() {
                   key: "state",
                   header: t("admin.col.status"),
                   render: (r) =>
-                    r.status !== "active" ? <Tag strong>{t(`admin.status.${r.status}`)}</Tag>
-                    : r.pausedAt !== null ? <Tag strong>{t("admin.char.paused")}</Tag>
-                    : r.overBudget ? <Tag strong>{t("admin.char.overBudget")}</Tag>
-                    : <Tag>{t("admin.char.running")}</Tag>,
+                    r.status !== "active" ? <Badge tone="danger">{t(`admin.status.${r.status}`)}</Badge>
+                    : r.pausedAt !== null ? <Badge tone="warning">{t("admin.char.paused")}</Badge>
+                    : r.overBudget ? <Badge tone="warning">{t("admin.char.overBudget")}</Badge>
+                    : <Badge tone="success">{t("admin.char.running")}</Badge>,
                 },
                 {
                   key: "actions",
                   header: t("admin.col.actions"),
+                  align: "end",
                   render: (r) => (
-                    <div className="row">
-                      <Button size="sm" variant="secondary" disabled={pause.isPending} onClick={() => pause.mutate(r)}>{t(r.pausedAt === null ? "admin.char.pause" : "admin.char.resume")}</Button>
-                      {curation ? <Button size="sm" variant="secondary" disabled={official.isPending} onClick={() => official.mutate(r)}>{t(r.official ? "admin.char.unsetOfficial" : "admin.char.setOfficial")}</Button> : null}
-                    </div>
+                    <RowActions>
+                      <IconButton icon={r.pausedAt === null ? "pause" : "play"} size="sm" label={t(r.pausedAt === null ? "admin.char.pause" : "admin.char.resume")} disabled={pause.isPending} onClick={() => pause.mutate(r)} />
+                      {curation ? <IconButton icon="creators" size="sm" label={t(r.official ? "admin.char.unsetOfficial" : "admin.char.setOfficial")} disabled={official.isPending} onClick={() => official.mutate(r)} /> : null}
+                    </RowActions>
                   ),
                 },
               ]}
@@ -104,21 +105,15 @@ function OfficialForm({ onClose, onSaved }: { onClose: () => void; onSaved: () =
   const valid = USERNAME_RE.test(f.username) && f.displayName.trim() && f.persona.trim();
   const save = useMutation({ mutationFn: () => adminApi("/characters", { method: "POST", body: f }), onSuccess: onSaved });
   return (
-    <Sheet title={t("admin.char.newOfficial")} onClose={onClose}>
-      <div className="adm-form">
-        <p className="muted" style={{ margin: 0 }}>{t("admin.char.officialHint")}</p>
+    <Modal title={t("admin.char.newOfficial")} onClose={onClose} footer={<><Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button><Button disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button></>}>
+        <p className="muted">{t("admin.char.officialHint")}</p>
         <TextField label={t("admin.char.username")} value={f.username} onChange={(username) => setF({ ...f, username: username.toLowerCase().replace(/^@/, "") })} />
         <TextField label={t("admin.char.displayName")} value={f.displayName} onChange={(displayName) => setF({ ...f, displayName })} />
         <TextField label={t("admin.char.bio")} value={f.bio} onChange={(bio) => setF({ ...f, bio })} multiline />
         <TextField label={t("admin.char.persona")} value={f.persona} onChange={(persona) => setF({ ...f, persona })} multiline />
         <TextField label={t("admin.char.greeting")} value={f.greeting} onChange={(greeting) => setF({ ...f, greeting })} multiline />
-        <div className="adm-check">
-          <span>NSFW</span>
-          <Switch label="NSFW" checked={f.nsfw} onChange={(nsfw) => setF({ ...f, nsfw })} />
-        </div>
+        <FormRow label="NSFW"><Toggle label="NSFW" checked={f.nsfw} onChange={(nsfw) => setF({ ...f, nsfw })} /></FormRow>
         <ErrorLine error={save.error} />
-        <Button block disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button>
-      </div>
-    </Sheet>
+    </Modal>
   );
 }

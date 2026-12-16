@@ -1,6 +1,5 @@
 import type { AdminOrderView, AdminPlanView, OrderStats } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Tag } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -14,6 +13,7 @@ import { useDebounced } from "../lib/debounce.ts";
 import { money, useShortDate } from "../lib/format.ts";
 import { idPage, usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
+import { Badge, Button, IconButton, RowActions, SearchInput, SegmentedControl, Table, Toolbar, ToolbarSpacer, type Tone } from "../ui/index.ts";
 
 const LIMIT = 50;
 
@@ -91,16 +91,17 @@ export default function Orders() {
     <>
       <PageHeader />
       <OrderStatCards />
-      <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.orders.account")} value={account} onChange={(v) => setParam("account", v)} />
-        {(Object.keys(FILTERS) as Filter[]).map((f) => <Chip key={f} selected={filter === f} onClick={() => setParam("filter", f)}>{t(`admin.orders.filter.${f}`)}</Chip>)}
-        <Button size="sm" variant="secondary" disabled={exporting.isPending} onClick={() => exporting.mutate()}>{t("admin.export.open")}</Button>
-      </div>
+      <Toolbar>
+        <SearchInput placeholder={t("admin.orders.account")} value={account} onChange={(v) => setParam("account", v)} />
+        <SegmentedControl items={(Object.keys(FILTERS) as Filter[]).map((f) => ({ key: f, label: t(`admin.orders.filter.${f}`) }))} value={filter} onChange={(f) => setParam("filter", f)} />
+        <ToolbarSpacer />
+        <Button size="sm" variant="secondary" icon="export" loading={exporting.isPending} onClick={() => exporting.mutate()}>{t("admin.export.open")}</Button>
+      </Toolbar>
       <ErrorLine error={exporting.error} />
-      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="cash" title="admin.orders.empty" />}>
+      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="orders" title="admin.orders.empty" />}>
         {(rows) => (
-          <div className="adm-table-pad">
-            <DataTable
+          <div>
+            <Table
               rows={rows}
               rowKey={(o) => o.id}
               columns={[
@@ -108,9 +109,9 @@ export default function Orders() {
                 { key: "account", header: t("admin.col.account"), render: (o) => <Link to={`/accounts?id=${o.accountId}`}>{who(o)}</Link> },
                 { key: "item", header: t("admin.col.item"), render: item },
                 { key: "amount", header: t("admin.col.amount"), align: "end", render: (o) => money(o.amountMinor, o.currency, locale) },
-                { key: "status", header: t("admin.col.status"), render: (o) => <Tag strong={o.status === "refunded" || o.status === "failed"}>{t(`admin.order.status.${o.status}`)}</Tag> },
+                { key: "status", header: t("admin.col.status"), render: (o) => <Badge tone={o.status === "paid" ? "success" : o.status === "failed" ? "danger" : o.status === "refunded" || o.status === "disputed" ? "warning" : "neutral"}>{t(`admin.order.status.${o.status}`)}</Badge> },
                 { key: "created", header: t("admin.col.created"), render: (o) => short(o.createdAt) },
-                { key: "actions", header: t("admin.col.actions"), render: (o) => (o.status === "paid" ? <Button size="sm" variant="secondary" onClick={() => { refund.reset(); setRefunding(o); }}>{t("admin.order.refund")}</Button> : "—") },
+                { key: "actions", header: t("admin.col.actions"), align: "end", render: (o) => <RowActions>{o.status === "paid" ? <IconButton icon="refund" size="sm" variant="danger" label={t("admin.order.refund")} onClick={() => { refund.reset(); setRefunding(o); }} /> : null}</RowActions> },
               ]}
             />
           </div>
@@ -121,6 +122,7 @@ export default function Orders() {
           title={t("admin.order.refundTitle", { amount: money(refunding.amountMinor, refunding.currency, locale), name: who(refunding) })}
           text={t(refunding.renews ? "admin.order.refundRenewText" : "admin.order.refundText")}
           confirmLabel={t("admin.order.refund")}
+          danger
           pending={refund.isPending}
           error={refund.error}
           onConfirm={() => refund.mutate(refunding.id)}

@@ -1,7 +1,6 @@
 import { CUT_CATEGORIES, HEAT_KINDS, STABLE_TOKENS, type HeatWeights, validPayoutNetworks, type PayoutNetworks, type CutOverrideView, type Page, type StableToken, type TierEntitlements } from "@app/contracts";
 import { ConfirmButton } from "../components/Confirm.tsx";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, Switch, Tag, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { CutSheet } from "../components/AccountStanding.tsx";
@@ -19,6 +18,7 @@ import { usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
 import { useConfigValues } from "../lib/config.ts";
 import { money, useShortDate } from "../lib/format.ts";
+import { Badge, Button, Chip, Table, TextField, Toggle, IconButton } from "../ui/index.ts";
 
 interface Pack { sku: string; points: number; priceMinor: number; currency: string }
 type Tiers = Record<string, Record<string, number | boolean | null>>;
@@ -104,7 +104,7 @@ function PacksTable({ stored }: { stored: Pack[] }) {
   usePageEdit(draft && (changes.length || !valid) ? { changes, edits: [{ key: "points.packs", value }], invalid: !valid, done: () => setDraft(null) } : null);
   return (
     <>
-      <DataTable
+      <Table
         rows={rows.map((r, i) => ({ ...r, i }))}
         rowKey={(r) => String(r.i)}
         columns={[
@@ -118,8 +118,8 @@ function PacksTable({ stored }: { stored: Pack[] }) {
             header: t("admin.col.actions"),
             render: (r) => (
               <span className="row">
-                {r.removed ? <Tag strong>{t("admin.pricing.willRemove")}</Tag> : r.was === null ? <Tag>{t("admin.change.added")}</Tag> : null}
-                <Button size="sm" variant="secondary" onClick={() => setDraft(r.was === null ? rows.filter((_, j) => j !== r.i) : rows.map((x, j) => (j === r.i ? { ...x, removed: !x.removed } : x)))}>{t(r.removed ? "admin.pricing.keepPack" : "admin.remove")}</Button>
+                {r.removed ? <Badge tone="warning">{t("admin.pricing.willRemove")}</Badge> : r.was === null ? <Badge>{t("admin.change.added")}</Badge> : null}
+                <IconButton icon="remove" label={t(r.removed ? "admin.pricing.keepPack" : "admin.remove")} size="sm" onClick={() => setDraft(r.was === null ? rows.filter((_, j) => j !== r.i) : rows.map((x, j) => (j === r.i ? { ...x, removed: !x.removed } : x)))} />
               </span>
             ),
           },
@@ -196,7 +196,7 @@ function TierTable({ stored, draft, setDraft }: { stored: Tiers; draft: TierDraf
   const changes = valid ? diffValues(stored, value, tierName(t)) : [];
   usePageEdit(draft && (changes.length || !valid) ? { changes, edits: [{ key: "tiers", value }], invalid: !valid, done: () => setDraft(null) } : null);
   return (
-    <DataTable
+    <Table
       rows={fields}
       rowKey={(f) => f}
       columns={[
@@ -206,7 +206,7 @@ function TierTable({ stored, draft, setDraft }: { stored: Tiers; draft: TierDraf
           header: t(tierKey(Number(k))),
           render: (f: string) => {
             const x = d[k]![f];
-            return typeof x === "boolean" ? <Switch label={`${f} ${k}`} checked={x} onChange={(on) => edit(k, f, on)} /> : <TextField label={`${f} ${k}`} inputMode="numeric" value={x ?? ""} onChange={(s) => edit(k, f, s)} />;
+            return typeof x === "boolean" ? <Toggle label={`${f} ${k}`} checked={x} onChange={(on) => edit(k, f, on)} /> : <TextField label={`${f} ${k}`} inputMode="numeric" value={x ?? ""} onChange={(s) => edit(k, f, s)} />;
           },
         })),
       ]}
@@ -257,7 +257,7 @@ function CutTable({ stored }: { stored: Record<(typeof CUT_KEYS)[number], Record
     : [];
   usePageEdit(draft && (changes.length || !valid) ? { changes, edits: values.filter((x, i) => diffValues(stored[CUT_KEYS[i]!], x.value, () => "").length), invalid: !valid, done: () => setDraft(null) } : null);
   return (
-    <DataTable
+    <Table
       rows={[...RATE_CATEGORIES]}
       rowKey={(c) => c}
       columns={[
@@ -290,7 +290,7 @@ function CutOverrides() {
       <h2>{t("admin.pricing.cutOverrides")}</h2>
       <PagedView query={list} skeleton={<TableSkeleton rows={3} />} empty={<p className="adm-hint">{t("admin.pricing.noOverrides")}</p>}>
         {(rows) => (
-          <DataTable
+          <Table
             rows={rows}
             rowKey={(r) => `${r.accountId}:${r.category}`}
             columns={[
@@ -298,9 +298,9 @@ function CutOverrides() {
               { key: "c", header: t("admin.pricing.category"), render: (r) => t(`admin.cut.${r.category}`) },
               { key: "p", header: t("admin.cut.pct"), render: (r) => `${r.pct}%` },
               { key: "n", header: t("admin.note"), render: (r) => r.note ?? "—" },
-              { key: "e", header: t("admin.cut.expires"), render: (r) => (r.expiresAt ? (r.expiresAt <= Date.now() ? <Tag>{t("admin.cut.expired")}</Tag> : short(r.expiresAt)) : t("admin.cut.never")) },
+              { key: "e", header: t("admin.cut.expires"), render: (r) => (r.expiresAt ? (r.expiresAt <= Date.now() ? <Badge>{t("admin.cut.expired")}</Badge> : short(r.expiresAt)) : t("admin.cut.never")) },
               { key: "u", header: t("admin.config.updated"), render: (r) => short(r.updatedAt) },
-              { key: "x", header: t("admin.col.actions"), render: (r) => <ConfirmButton size="sm" variant="secondary" disabled={remove.isPending} label={t("admin.cut.remove")} title={t("admin.confirm.cut.title")} text={t("admin.confirm.cut.text")} onConfirm={() => remove.mutate(r)} /> },
+              { key: "x", header: t("admin.col.actions"), render: (r) => <ConfirmButton iconOnly danger icon="remove" disabled={remove.isPending} label={t("admin.cut.remove")} title={t("admin.confirm.cut.title")} text={t("admin.confirm.cut.text")} onConfirm={() => remove.mutate(r)} /> },
             ]}
           />
         )}
@@ -362,7 +362,7 @@ function NetworkTable({ stored }: { stored: PayoutNetworks }) {
   const changes = ok ? diffValues(view(stored), view(next), (path) => `${t("admin.pricing.networks")}: ${stored[path[0]!]?.name ?? path[0]} / ${fieldName[path[1]!] ?? path[1]}`) : [];
   usePageEdit(draft && (changes.length || !ok) ? { changes, edits: [{ key: "payout.crypto.networks", value: next }], invalid: !ok, done: () => setDraft(null) } : null);
   return (
-    <DataTable
+    <Table
       rows={Object.keys(stored)}
       rowKey={(id) => id}
       columns={[

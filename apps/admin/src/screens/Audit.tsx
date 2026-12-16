@@ -1,6 +1,5 @@
 import { AUDIT_CATEGORIES, type AuditCategory, type AuditEntryView, type Page } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router";
 import { PageHeader } from "../components/Shell.tsx";
@@ -9,6 +8,7 @@ import { adminApi, adminDownload } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
+import { Button, Chip, SearchInput, Table } from "../ui/index.ts";
 
 const LIMIT = 50;
 
@@ -53,8 +53,8 @@ export default function Audit() {
     <>
       <PageHeader />
       <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.audit.actor")} value={actorInput} onChange={(v) => setFilter("actor", v)} />
-        <SearchField placeholder={t("admin.audit.action")} value={actionInput} onChange={(v) => setFilter("action", v)} />
+        <SearchInput placeholder={t("admin.audit.actor")} value={actorInput} onChange={(v) => setFilter("actor", v)} />
+        <SearchInput placeholder={t("admin.audit.action")} value={actionInput} onChange={(v) => setFilter("action", v)} />
         <Button size="sm" variant="secondary" disabled={exporting.isPending} onClick={() => exporting.mutate()}>{t("admin.export.open")}</Button>
       </div>
       <div className="adm-toolbar">
@@ -63,10 +63,10 @@ export default function Audit() {
         {target ? <Chip selected onClick={() => setFilter("target", "")}>{`${t("admin.col.target")}: ${target} \u00d7`}</Chip> : null}
       </div>
       <ErrorLine error={exporting.error} />
-      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="shield" title="admin.audit.empty" />}>
+      <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="moderation" title="admin.audit.empty" />}>
         {(rows) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={rows}
               rowKey={(e) => e.id}
               columns={[

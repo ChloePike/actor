@@ -1,7 +1,6 @@
 import { FEATURED_PLACEMENTS, FEATURED_SUBJECT, RANKED_CHARTS, type AdminContentKind, type AdminContentRow, type ChartEntryView, type ChartHiddenView, type RankedChart, type FeaturedPlacement, type FeaturedSlotView, type FeaturedSubject, type Page } from "@app/contracts";
 import { ConfirmButton } from "../components/Confirm.tsx";
 import { useLocale, useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, DataTable, SearchField, Switch, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -16,6 +15,7 @@ import { dateTime, useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
 import { useConfigValues, useSaveConfig } from "../lib/config.ts";
+import { Avatar, Badge, Button, Chip, IconButton, RowActions, SearchInput, SegmentedControl, Select, Table, TextField, Toggle, Toolbar, ToolbarSpacer } from "../ui/index.ts";
 
 const KINDS: AdminContentKind[] = ["post", "short", "story", "series"];
 const FILTERS = ["all", "nsfw", "removed"] as const;
@@ -54,16 +54,16 @@ function Search() {
   const removal = useMutation({ mutationFn: (r: AdminContentRow) => adminApi(`/content/${r.kind === "short" ? "post" : r.kind}/${r.id}`, { method: "POST", body: { action: r.removed ? "restore" : "remove" } }), onSuccess: refresh });
   return (
     <>
-      <div className="adm-toolbar">
-        <SearchField placeholder={t("admin.content.search")} value={q} onChange={(v) => set({ q: v })} />
-        {KINDS.map((k) => <Chip key={k} selected={kind === k} onClick={() => set({ kind: k })}>{t(`admin.content.kind.${k}`)}</Chip>)}
-        {FILTERS.map((f) => <Chip key={f} selected={filter === f} onClick={() => set({ filter: f })}>{t(`admin.content.filter.${f}`)}</Chip>)}
-      </div>
+      <Toolbar>
+        <SearchInput placeholder={t("admin.content.search")} value={q} onChange={(v) => set({ q: v })} />
+        <SegmentedControl label={t("admin.col.kind")} items={KINDS.map((k) => ({ key: k, label: t(`admin.content.kind.${k}`) }))} value={kind} onChange={(k) => set({ kind: k })} />
+        <SegmentedControl label={t("admin.col.status")} items={FILTERS.map((f) => ({ key: f, label: t(`admin.content.filter.${f}`) }))} value={filter} onChange={(f) => set({ filter: f })} />
+      </Toolbar>
       <ErrorLine error={nsfw.error ?? removal.error} />
       <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="search" title="admin.content.empty" />}>
         {(rows) => (
-          <div className="adm-table-pad">
-            <DataTable
+          <div>
+            <Table
               rows={rows}
               rowKey={(r) => r.id}
               columns={[
@@ -84,8 +84,8 @@ function Search() {
                   header: t("admin.content.marks"),
                   render: (r) => (
                     <span className="row" style={{ gap: 6 }}>
-                      <Tag>{r.nsfw ? "NSFW" : t("admin.content.noMark")}</Tag>
-                      {r.removed ? <Tag strong>{t("admin.content.removed")}</Tag> : null}
+                      {r.nsfw ? <Badge tone="warning" icon="flag">NSFW</Badge> : <span className="muted">{t("admin.content.noMark")}</span>}
+                      {r.removed ? <Badge tone="danger">{t("admin.content.removed")}</Badge> : null}
                     </span>
                   ),
                 },
@@ -94,13 +94,14 @@ function Search() {
                 {
                   key: "actions",
                   header: t("admin.col.actions"),
+                  align: "end",
                   render: (r) => (
-                    <div className="row">
-                      {r.removed ? <Button size="sm" variant="secondary" disabled={removal.isPending} onClick={() => removal.mutate(r)}>{t("admin.content.restore")}</Button> : <ConfirmButton size="sm" variant="secondary" disabled={removal.isPending} label={t("admin.content.remove")} title={t("admin.confirm.takeDown.title")} text={t("admin.confirm.takeDown.text")} onConfirm={() => removal.mutate(r)} />}
-                      <Button size="sm" variant="secondary" disabled={nsfw.isPending} onClick={() => nsfw.mutate(r)}>{t(r.nsfw ? "admin.content.unmarkNsfw" : "admin.content.markNsfw")}</Button>
-                      {curate && !r.removed && r.kind !== "story" ? <Button size="sm" variant="secondary" onClick={() => feature(r)}>{t("admin.content.feature")}</Button> : null}
-                      {standing && r.author ? <Button size="sm" variant="secondary" onClick={() => navigate(`/accounts?id=${r.author!.id}`)}>{t("admin.content.banAuthor")}</Button> : null}
-                    </div>
+                    <RowActions>
+                      {r.removed ? <IconButton icon="restore" size="sm" label={t("admin.content.restore")} disabled={removal.isPending} onClick={() => removal.mutate(r)} /> : <ConfirmButton iconOnly icon="remove" danger size="sm" disabled={removal.isPending} label={t("admin.content.remove")} title={t("admin.confirm.takeDown.title")} text={t("admin.confirm.takeDown.text")} onConfirm={() => removal.mutate(r)} />}
+                      <IconButton icon="flag" size="sm" label={t(r.nsfw ? "admin.content.unmarkNsfw" : "admin.content.markNsfw")} disabled={nsfw.isPending} onClick={() => nsfw.mutate(r)} />
+                      {curate && !r.removed && r.kind !== "story" ? <IconButton icon="feature" size="sm" label={t("admin.content.feature")} onClick={() => feature(r)} /> : null}
+                      {standing && r.author ? <IconButton icon="block" size="sm" variant="danger" label={t("admin.content.banAuthor")} onClick={() => navigate(`/accounts?id=${r.author!.id}`)} /> : null}
+                    </RowActions>
                   ),
                 },
               ]}
@@ -134,35 +135,33 @@ function Featured() {
   const valid = ref.trim() && /^\d+$/.test(weight) && Number(weight) <= 1000 && (!days || /^\d+$/.test(days));
   return (
     <>
-      <div className="adm-toolbar">
-        {FEATURED_PLACEMENTS.map((p) => <Chip key={p} selected={placement === p} onClick={() => { setPlacement(p); setSubject(FEATURED_SUBJECT[p][0]!); }}>{t(`admin.featured.placement.${p}`)}</Chip>)}
-      </div>
+      <Toolbar>
+        <SegmentedControl items={FEATURED_PLACEMENTS.map((p) => ({ key: p, label: t(`admin.featured.placement.${p}`) }))} value={placement} onChange={(p) => { setPlacement(p); setSubject(FEATURED_SUBJECT[p][0]!); }} />
+      </Toolbar>
       <p className="adm-note">{t(`admin.featured.hint.${placement}`)}</p>
       <div className="adm-section adm-inline">
         {subjects.length > 1 ? (
-          <div className="row" style={{ gap: 6, flex: "none" }}>
-            {subjects.map((s) => <Chip key={s} selected={subject === s} onClick={() => setSubject(s)}>{t(`admin.featured.subject.${s}`)}</Chip>)}
-          </div>
+          <SegmentedControl label={t("admin.featured.subject")} items={subjects.map((s) => ({ key: s, label: t(`admin.featured.subject.${s}`) }))} value={subject} onChange={setSubject} />
         ) : null}
         <TextField label={t("admin.featured.ref")} hint={t("admin.featured.refHint")} value={ref} onChange={setRef} />
         <TextField label={t("admin.featured.weight")} inputMode="numeric" value={weight} onChange={setWeight} />
         <TextField label={t("admin.featured.days")} hint={t("admin.featured.daysHint")} inputMode="numeric" value={days} onChange={setDays} />
-        <Button disabled={!valid || add.isPending} onClick={() => add.mutate()}>{t("admin.featured.add")}</Button>
+        <Button icon="add" disabled={!valid} loading={add.isPending} onClick={() => add.mutate()}>{t("admin.featured.add")}</Button>
       </div>
       <ErrorLine error={add.error ?? remove.error} />
-      <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="sparkle" title="admin.featured.empty" />}>
+      <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="characters" title="admin.featured.empty" />}>
         {(d) => (
-          <div className="adm-table-pad">
-            <DataTable
+          <div>
+            <Table
               rows={d.items}
               rowKey={(s) => s.id}
               columns={[
                 { key: "subject", header: t("admin.featured.subject"), render: (s) => t(`admin.featured.subject.${s.subject}`) },
-                { key: "label", header: t("admin.featured.item"), render: (s) => s.label ?? <Tag strong>{t("admin.featured.gone")}</Tag> },
-                { key: "weight", header: t("admin.featured.weight"), render: (s) => s.weight },
+                { key: "label", header: t("admin.featured.item"), render: (s) => s.label ?? <Badge tone="warning">{t("admin.featured.gone")}</Badge> },
+                { key: "weight", header: t("admin.featured.weight"), align: "end", render: (s) => s.weight },
                 { key: "starts", header: t("admin.featured.starts"), render: (s) => dateTime(s.startsAt, locale) },
                 { key: "ends", header: t("admin.featured.ends"), render: (s) => (s.endsAt ? dateTime(s.endsAt, locale) : "—") },
-                { key: "actions", header: t("admin.col.actions"), render: (s) => <Button size="sm" variant="secondary" disabled={remove.isPending} onClick={() => remove.mutate(s.id)}>{t("admin.featured.remove")}</Button> },
+                { key: "actions", header: t("admin.col.actions"), align: "end", render: (s) => <RowActions><IconButton icon="remove" size="sm" variant="danger" label={t("admin.featured.remove")} disabled={remove.isPending} onClick={() => remove.mutate(s.id)} /></RowActions> },
               ]}
             />
           </div>
@@ -192,14 +191,14 @@ function Charts() {
   const score = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
   return (
     <>
-      <div className="adm-toolbar">
-        {RANKED_CHARTS.map((c) => <Chip key={c} selected={chart === c} onClick={() => setChart(c)}>{t(`admin.charts.${c}`)}</Chip>)}
-      </div>
+      <Toolbar>
+        <SegmentedControl items={RANKED_CHARTS.map((c) => ({ key: c, label: t(`admin.charts.${c}`) }))} value={chart} onChange={setChart} />
+      </Toolbar>
       <p className="adm-note">{t(chart === "posts" ? "admin.charts.postsHint" : "admin.charts.hint")}</p>
-      <PagedView query={ranking} skeleton={<TableSkeleton />} empty={<Empty icon="trend" title="admin.charts.emptyRanking" />}>
+      <PagedView query={ranking} skeleton={<TableSkeleton />} empty={<Empty icon="stats" title="admin.charts.emptyRanking" />}>
         {(rows) => (
-          <div className="adm-table-pad">
-            <DataTable
+          <div>
+            <Table
               rows={rows}
               rowKey={(e) => e.id}
               columns={[
@@ -209,7 +208,7 @@ function Charts() {
                   header: t("admin.featured.item"),
                   render: (e) => (
                     <span className="adm-thumbline" title={e.username ? `@${e.username}` : e.id}>
-                      {chart === "drama" ? <span role="img" aria-label={t("admin.drama.cover")} className="adm-cover" style={e.avatar ? { backgroundImage: `url("${e.avatar}")` } : undefined} /> : <Avatar src={e.avatar} size={28} />}
+                      {chart === "drama" ? <span role="img" aria-label={t("admin.drama.cover")} className="adm-cover" style={e.avatar ? { backgroundImage: `url("${e.avatar}")` } : undefined} /> : <Avatar src={e.avatar} size={22} name={e.label} />}
                       <span className="adm-ellipsis" dir="auto">{chart === "posts" ? e.label || t("admin.content.media") : e.label}</span>
                       {chart === "posts" && e.username ? <span className="muted">@{e.username}</span> : null}
                     </span>
@@ -219,16 +218,17 @@ function Charts() {
                 ...(chart === "posts"
                   ? []
                   : [
-                      { key: "manual", header: t("admin.charts.manual"), render: (e: ChartEntryView) => (e.pinned ? <Tag strong>{t("admin.charts.pinnedAt", { n: e.pinned })}</Tag> : "0") },
+                      { key: "manual", header: t("admin.charts.manual"), render: (e: ChartEntryView) => (e.pinned ? <Badge tone="info" icon="pin">{t("admin.charts.pinnedAt", { n: e.pinned })}</Badge> : "0") },
                       {
                         key: "actions",
                         header: t("admin.col.actions"),
+                        align: "end" as const,
                         render: (e: ChartEntryView) => (
-                          <span className="row" style={{ gap: 8 }}>
-                            {e.hidden ? <Tag>{t("admin.charts.hidden")}</Tag> : null}
-                            {e.hidden ? null : <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ subject: e.id, pinned: !e.pinned })}>{t(e.pinned ? "admin.charts.unpin" : "admin.charts.pin")}</Button>}
-                            <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ subject: e.id, hidden: !e.hidden })}>{t(e.hidden ? "admin.charts.show" : "admin.charts.hide")}</Button>
-                          </span>
+                          <RowActions>
+                            {e.hidden ? <Badge>{t("admin.charts.hidden")}</Badge> : null}
+                            {e.hidden ? null : <IconButton icon={e.pinned ? "unpin" : "pin"} size="sm" label={t(e.pinned ? "admin.charts.unpin" : "admin.charts.pin")} disabled={set.isPending} onClick={() => set.mutate({ subject: e.id, pinned: !e.pinned })} />}
+                            <IconButton icon={e.hidden ? "view" : "hide"} size="sm" label={t(e.hidden ? "admin.charts.show" : "admin.charts.hide")} disabled={set.isPending} onClick={() => set.mutate({ subject: e.id, hidden: !e.hidden })} />
+                          </RowActions>
                         ),
                       },
                     ]),
@@ -244,20 +244,20 @@ function Charts() {
             <h2>{t("admin.charts.hiddenList")}</h2>
             <div className="adm-inline">
               <TextField label={t(chart === "drama" ? "admin.charts.seriesId" : "admin.charts.accountId")} value={id} onChange={setId} />
-              <Button disabled={!id.trim() || set.isPending} onClick={() => set.mutate({ subject: id.trim(), hidden: true })}>{t("admin.charts.hide")}</Button>
-              <Button variant="secondary" disabled={!id.trim() || set.isPending} onClick={() => set.mutate({ subject: id.trim(), pinned: true })}>{t("admin.charts.pin")}</Button>
+              <Button icon="hide" disabled={!id.trim()} loading={set.isPending} onClick={() => set.mutate({ subject: id.trim(), hidden: true })}>{t("admin.charts.hide")}</Button>
+              <Button variant="secondary" icon="pin" disabled={!id.trim() || set.isPending} onClick={() => set.mutate({ subject: id.trim(), pinned: true })}>{t("admin.charts.pin")}</Button>
             </div>
           </section>
-          <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="trend" title="admin.charts.empty" />}>
+          <QueryView query={q} skeleton={<TableSkeleton />} isEmpty={(d) => !d.items.length} empty={<Empty icon="stats" title="admin.charts.empty" />}>
             {(d) => (
-              <div className="adm-table-pad">
-                <DataTable
+              <div>
+                <Table
                   rows={d.items}
                   rowKey={(h) => h.subjectId}
                   columns={[
                     { key: "item", header: t("admin.featured.item"), render: (h) => h.label ?? <span className="adm-mono">{h.subjectId}</span> },
                     { key: "created", header: t("admin.col.created"), render: (h) => short(h.createdAt) },
-                    { key: "actions", header: t("admin.col.actions"), render: (h) => <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ subject: h.subjectId, hidden: false })}>{t("admin.charts.show")}</Button> },
+                    { key: "actions", header: t("admin.col.actions"), align: "end", render: (h) => <RowActions><IconButton icon="view" size="sm" label={t("admin.charts.show")} disabled={set.isPending} onClick={() => set.mutate({ subject: h.subjectId, hidden: false })} /></RowActions> },
                   ]}
                 />
               </div>
@@ -311,7 +311,7 @@ function ChartRuleForm({ stored }: { stored: ChartRuleValues }) {
       </div>
       <div className="adm-switch-row">
         <div>{t("admin.charts.allowNsfw")}</div>
-        <Switch label={t("admin.charts.allowNsfw")} checked={nsfw ?? stored["charts.allow_nsfw"]} onChange={setNsfw} />
+        <Toggle label={t("admin.charts.allowNsfw")} checked={nsfw ?? stored["charts.allow_nsfw"]} onChange={setNsfw} />
       </div>
     </>
   );

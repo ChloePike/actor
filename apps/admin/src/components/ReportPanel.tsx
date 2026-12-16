@@ -1,13 +1,12 @@
 import { AI_LABELS, type ReportView } from "@app/contracts";
 import { ConfirmButton } from "../components/Confirm.tsx";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, Tag } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { adminApi } from "../lib/api.ts";
-import { useEscape } from "../lib/escape.ts";
 import { dateTime } from "../lib/format.ts";
 import { ErrorLine } from "./States.tsx";
+import { Badge, Button, Drawer } from "../ui/index.ts";
 
 const LABELS = new Set<string>(AI_LABELS);
 /** Subjects that carry the publisher's NSFW mark, by their /content kind */
@@ -29,7 +28,6 @@ const MODERATED = new Set(["post", "story", "episode", "series", "comment", "sou
 export function ReportPanel({ report: r, reason, onClose, onDone }: { report: ReportView; reason: string; onClose: () => void; onDone: (resolved: boolean) => void }) {
   const t = useT();
   const locale = useLocale();
-  useEscape(onClose);
   const content = useMutation({ mutationFn: (action: "remove" | "restore") => adminApi(`/content/${r.subject}/${r.subjectId}`, { method: "POST", body: { action } }), onSuccess: () => onDone(false) });
   const author = r.target?.author ?? null;
   const nsfwKind = NSFW_KIND[r.subject];
@@ -52,12 +50,26 @@ export function ReportPanel({ report: r, reason, onClose, onDone }: { report: Re
   const target = r.target;
   const busy = content.isPending || resolve.isPending || markNsfw.isPending || removeRestrict.isPending;
   const label = (l: string) => (LABELS.has(l) ? t(`moderation.label.${l as (typeof AI_LABELS)[number]}`) : l);
-  return (
-    <aside aria-label={t("admin.report.title")}>
-      <div className="adm-panel__head">
-        <h2>{t("admin.report.title")}</h2>
-        <Button size="sm" variant="secondary" onClick={onClose}>{t("common.close")}</Button>
+  const footer = (
+    <>
+      <div className="adm-actions">
+        {target && MODERATED.has(r.subject) ? (
+          target.removed ? (
+            <Button size="sm" variant="secondary" icon="restore" disabled={busy} onClick={() => content.mutate("restore")}>{t("admin.content.restore")}</Button>
+          ) : (
+            <ConfirmButton size="sm" variant="danger" icon="remove" danger disabled={busy} label={t("admin.report.takeDown")} title={t("admin.confirm.takeDown.title")} text={t("admin.confirm.takeDown.text")} onConfirm={() => content.mutate("remove")} />
+          )
+        ) : null}
+        {target && nsfwKind && !target.removed ? <Button size="sm" variant="secondary" icon="flag" disabled={busy} onClick={() => markNsfw.mutate()}>{t("admin.report.markNsfw")}</Button> : null}
+        {target && author && MODERATED.has(r.subject) ? <ConfirmButton size="sm" variant="secondary" icon="block" danger disabled={busy} label={t("admin.report.removeRestrict")} title={t("admin.confirm.removeRestrict.title")} text={t("admin.confirm.removeRestrict.text")} onConfirm={() => removeRestrict.mutate()} /> : null}
+        <Button size="sm" variant="secondary" icon="check" disabled={busy} onClick={() => resolve.mutate("actioned")}>{t("admin.report.resolve")}</Button>
+        <Button size="sm" variant="secondary" icon="close" disabled={busy} onClick={() => resolve.mutate("dismissed")}>{t("admin.report.dismiss")}</Button>
       </div>
+      <ErrorLine error={content.error ?? resolve.error ?? markNsfw.error ?? removeRestrict.error} />
+    </>
+  );
+  return (
+    <Drawer title={t("admin.report.title")} onClose={onClose} footer={footer}>
       <div className="stack" style={{ padding: 16, gap: 12 }}>
         {target?.mediaUrl ? <div className="adm-preview" style={{ backgroundImage: `url(${JSON.stringify(target.mediaUrl)})` }} /> : null}
         {target ? (
@@ -103,7 +115,7 @@ export function ReportPanel({ report: r, reason, onClose, onDone }: { report: Re
             <>
               <dt>{t(r.ai.source === "report" ? "admin.report.aiCheck" : "admin.report.aiVerdict")}</dt>
               <dd>
-                {r.ai.likely ? <Tag strong>{t("admin.report.aiLikely")}</Tag> : null}{" "}
+                {r.ai.likely ? <Badge tone="warning">{t("admin.report.aiLikely")}</Badge> : null}{" "}
                 {r.ai.labels.map((l) => (r.ai?.scores?.[l] != null ? `${label(l)} ${Math.round(r.ai.scores[l] * 100)}%` : label(l))).join(", ") || t("admin.report.aiNothing")}
               </dd>
             </>
@@ -120,20 +132,6 @@ export function ReportPanel({ report: r, reason, onClose, onDone }: { report: Re
           <dd>{dateTime(r.createdAt, locale)}</dd>
         </dl>
       </div>
-      <div className="stack adm-panel__actions">
-        {target && MODERATED.has(r.subject) ? (
-          target.removed ? (
-            <Button size="sm" variant="secondary" block disabled={busy} onClick={() => content.mutate("restore")}>{t("admin.content.restore")}</Button>
-          ) : (
-            <ConfirmButton size="sm" block disabled={busy} label={t("admin.report.takeDown")} title={t("admin.confirm.takeDown.title")} text={t("admin.confirm.takeDown.text")} onConfirm={() => content.mutate("remove")} />
-          )
-        ) : null}
-        {target && nsfwKind && !target.removed ? <Button size="sm" variant="secondary" block disabled={busy} onClick={() => markNsfw.mutate()}>{t("admin.report.markNsfw")}</Button> : null}
-        {target && author && MODERATED.has(r.subject) ? <ConfirmButton size="sm" variant="secondary" block disabled={busy} label={t("admin.report.removeRestrict")} title={t("admin.confirm.removeRestrict.title")} text={t("admin.confirm.removeRestrict.text")} onConfirm={() => removeRestrict.mutate()} /> : null}
-        <Button size="sm" variant="secondary" block disabled={busy} onClick={() => resolve.mutate("actioned")}>{t("admin.report.resolve")}</Button>
-        <Button size="sm" variant="secondary" block disabled={busy} onClick={() => resolve.mutate("dismissed")}>{t("admin.report.dismiss")}</Button>
-        <ErrorLine error={content.error ?? resolve.error ?? markNsfw.error ?? removeRestrict.error} />
-      </div>
-    </aside>
+    </Drawer>
   );
 }

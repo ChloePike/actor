@@ -3481,5 +3481,10 @@
   "admin.pricing.keepPack": "Keep",
   "admin.rules.thresholdHint": "Blocks from this confidence (0 to 1)",
   "admin.rules.section.thresholds": "Block thresholds",
-  "admin.rules.intro.thresholds": "A label blocks when the model confidence reaches this value (0 to 1). Applies as soon as it is saved."
+  "admin.rules.intro.thresholds": "A label blocks when the model confidence reaches this value (0 to 1). Applies as soon as it is saved.",
+  "admin.nav.collapse": "Collapse sidebar",
+  "admin.nav.expand": "Expand sidebar",
+  "admin.copied": "Copied",
+  "admin.copyId": "Copy ID",
+  "admin.view": "View details"
 }

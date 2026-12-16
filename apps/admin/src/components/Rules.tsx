@@ -1,12 +1,12 @@
 import { AI_LABELS } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, IconButton, Switch, TextField } from "@app/ui";
 import { useState, type ReactNode } from "react";
 import { useConfigDefaults, useConfigValues, useSaveConfig } from "../lib/config.ts";
 import { type Change } from "./ChangeConfirm.tsx";
 import { PageSave, usePageEdit } from "./PageSave.tsx";
 import { RULE_SECTIONS } from "./rule-defs.ts";
+import { IconButton, NumberInput, SegmentedControl, Textarea, Toggle } from "../ui/index.ts";
 import { QueryView, TableSkeleton } from "./States.tsx";
 
 export type RuleText = (t: ReturnType<typeof useT>) => string;
@@ -185,7 +185,7 @@ function RuleForm({ sections, stored, defaults, intro, after }: { sections: Rule
             <section key={s.title} id={`rules-${s.title}`} className="adm-rsec">
               <h2>
                 {t(`admin.rules.section.${s.title}` as MessageKey)}
-                {more ? <IconButton icon="help" variant="plain" label={t("admin.rules.help")} aria-expanded={open === s.title} onClick={() => setOpen(open === s.title ? null : s.title)} /> : null}
+                {more ? <IconButton icon="info" size="sm" label={t("admin.rules.help")} aria-expanded={open === s.title} onClick={() => setOpen(open === s.title ? null : s.title)} /> : null}
               </h2>
               {more && open === s.title ? <p className="adm-rsec__help">{t(more)}</p> : null}
               {s.rules.length ? (
@@ -206,7 +206,7 @@ function RuleForm({ sections, stored, defaults, intro, after }: { sections: Rule
                         <RuleValue rule={r} text={label(r)} value={cur} unit={unitOf(r)} onChange={(x) => setDraft((d) => ({ ...d, [r.id]: x }))} />
                         <span className="adm-rule__default muted" title={def === undefined ? undefined : display(r, raw)}>
                           {def === undefined ? null : <span className="adm-ellipsis">{t("admin.rules.defaultIs", { v: display(r, raw) })}</span>}
-                          {def !== undefined && String(cur) !== String(def) ? <IconButton icon="refresh" variant="plain" label={t("admin.rules.reset")} onClick={() => setDraft((d) => ({ ...d, [r.id]: def }))} /> : null}
+                          {def !== undefined && String(cur) !== String(def) ? <IconButton icon="restore" size="sm" label={t("admin.rules.reset")} onClick={() => setDraft((d) => ({ ...d, [r.id]: def }))} /> : null}
                         </span>
                       </div>
                     );
@@ -224,19 +224,12 @@ function RuleForm({ sections, stored, defaults, intro, after }: { sections: Rule
 
 function RuleValue({ rule, text, value, unit, onChange }: { rule: Rule; text: string; value: string | boolean; unit: string; onChange: (x: string | boolean) => void }) {
   const t = useT();
-  if (rule.kind === "bool") return <span className="adm-rule__input"><Switch label={text} checked={value === true} onChange={onChange} /></span>;
-  if (rule.kind === "choice")
-    return (
-      <span className="adm-rule__input">
-        {rule.options.map((o) => <Chip key={o} selected={value === o} onClick={() => onChange(o)}>{t(`admin.rules.${rule.id}.${o}` as MessageKey)}</Chip>)}
-      </span>
-    );
-  if (rule.kind === "list") return <span className="adm-rule__input adm-rule__input--list"><TextField label={text} multiline value={String(value)} onChange={onChange} /></span>;
-  const bad = !parse(rule, value).ok;
+  if (rule.kind === "bool") return <span className="adm-rule__input"><Toggle label={text} checked={value === true} onChange={onChange} /></span>;
+  if (rule.kind === "choice") return <span className="adm-rule__input"><SegmentedControl label={text} items={rule.options.map((o) => ({ key: o, label: t(`admin.rules.${rule.id}.${o}` as MessageKey) }))} value={String(value)} onChange={onChange} /></span>;
+  if (rule.kind === "list") return <span className="adm-rule__input adm-rule__input--list"><Textarea aria-label={text} value={String(value)} onChange={onChange} /></span>;
   return (
     <span className="adm-rule__input">
-      <span className="adm-num"><TextField label={text} inputMode="numeric" value={String(value)} error={bad ? " " : undefined} onChange={onChange} /></span>
-      {unit ? <span className="muted adm-rule__unit">{unit}</span> : null}
+      <NumberInput aria-label={text} value={String(value)} invalid={!parse(rule, value).ok} unit={unit || undefined} onChange={onChange} />
     </span>
   );
 }

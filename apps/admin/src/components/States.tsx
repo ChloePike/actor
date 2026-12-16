@@ -1,15 +1,15 @@
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Button, EmptyState, Skeleton, type IconName } from "@app/ui";
 import type { ReactNode } from "react";
 import { ApiError } from "../lib/api.ts";
+import { Button, EmptyState, LoadMore, Skeleton, type IconName } from "../ui/index.ts";
 
 export function ErrorView({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const t = useT();
   const title = error instanceof ApiError ? t(error.messageKey) : t("common.error.title");
   return (
-    <EmptyState icon="failed" title={title} text={t("common.error.text")}>
-      {onRetry ? <Button variant="secondary" onClick={onRetry}>{t("common.retry")}</Button> : null}
+    <EmptyState icon="alert" title={title} text={t("common.error.text")}>
+      {onRetry ? <Button variant="secondary" size="sm" icon="refresh" onClick={onRetry}>{t("common.retry")}</Button> : null}
     </EmptyState>
   );
 }
@@ -118,9 +118,7 @@ export function PagedView<T>({ query, skeleton, empty, children }: { query: Page
     <>
       {children(query.items)}
       {query.hasNextPage ? (
-        <div className="adm-more">
-          <Button variant="secondary" size="sm" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{t("admin.loadMore")}</Button>
-        </div>
+        <LoadMore label={t("admin.loadMore")} loading={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()} />
       ) : null}
     </>
   );
