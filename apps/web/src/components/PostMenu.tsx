@@ -1,6 +1,6 @@
 import type { PostView, PostVisibility, PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Dialog, Icon, IconButton, Menu, MenuRow } from "@app/ui";
+import { Button, Dialog, Icon, IconButton, Menu, MenuRow, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -50,6 +50,7 @@ export function PostMenu({
   const navigate = useNavigate();
   const [open, setOpen] = useState<"menu" | "report" | "block" | "delete" | "visibility" | null>(null);
   const username = post.author.username ?? "";
+  const row = (icon: IconName, label: string) => <span className="row" style={{ gap: 12 }}><Icon name={icon} size={18} />{label}</span>;
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = () => setOpen(null);
   const openMenu = (e: React.MouseEvent<HTMLElement>) => {
@@ -97,22 +98,22 @@ export function PostMenu({
       {open === "menu"
         ? createPortal(
             <Menu anchor={anchor} label={t("post.menu")} onClose={close}>
-              <MenuRow onClick={act(() => onBookmark(!saved))}>{t(saved ? "post.unbookmark" : "post.bookmark")}</MenuRow>
-              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/p/${post.id}`))}>{t("post.copyLink")}</MenuRow>
+              <MenuRow onClick={act(() => onBookmark(!saved))}>{row("bookmark", t(saved ? "post.unbookmark" : "post.bookmark"))}</MenuRow>
+              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/p/${post.id}`))}>{row("link", t("post.copyLink"))}</MenuRow>
               {own ? (
                 <>
-                  {pinned ? <MenuRow onClick={act(() => pin.mutate(false))}>{t("post.unpin")}</MenuRow> : post.replyTo ? null : <MenuRow onClick={act(() => pin.mutate(true))}>{t("post.pin")}</MenuRow>}
-                  {canEdit ? <MenuRow onClick={act(onEdit)}>{t("post.edit")}</MenuRow> : null}
-                  {post.replyTo || boostOff ? null : <MenuRow onClick={act(() => navigate(`/p/${post.id}/boost`))}>{t("post.boost")}</MenuRow>}
-                  {post.replyTo ? null : <MenuRow onClick={() => setOpen("visibility")}>{t("post.changeVisibility")}</MenuRow>}
-                  <MenuRow onClick={() => setOpen("delete")}>{t("post.delete")}</MenuRow>
+                  {pinned ? <MenuRow onClick={act(() => pin.mutate(false))}>{row("pin", t("post.unpin"))}</MenuRow> : post.replyTo ? null : <MenuRow onClick={act(() => pin.mutate(true))}>{row("pin", t("post.pin"))}</MenuRow>}
+                  {canEdit ? <MenuRow onClick={act(onEdit)}>{row("edit", t("post.edit"))}</MenuRow> : null}
+                  {post.replyTo || boostOff ? null : <MenuRow onClick={act(() => navigate(`/p/${post.id}/boost`))}>{row("trend", t("post.boost"))}</MenuRow>}
+                  {post.replyTo ? null : <MenuRow onClick={() => setOpen("visibility")}>{row("people", t("post.changeVisibility"))}</MenuRow>}
+                  <MenuRow onClick={() => setOpen("delete")}>{row("delete", t("post.delete"))}</MenuRow>
                 </>
               ) : (
                 <>
-                  {post.replyTo ? null : <MenuRow onClick={act(() => notInterested.mutate())}>{t("post.notInterested")}</MenuRow>}
-                  <MenuRow onClick={act(() => graph.mutate({ kind: "mute", on: true }, { onSuccess: () => onGone("muted") }))}>{t("post.muteAuthor", { username })}</MenuRow>
-                  <MenuRow onClick={() => setOpen("block")}>{t("post.blockAuthor", { username })}</MenuRow>
-                  <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow>
+                  {post.replyTo ? null : <MenuRow onClick={act(() => notInterested.mutate())}>{row("eye-off", t("post.notInterested"))}</MenuRow>}
+                  <MenuRow onClick={act(() => graph.mutate({ kind: "mute", on: true }, { onSuccess: () => onGone("muted") }))}>{row("volume-off", t("post.muteAuthor", { username }))}</MenuRow>
+                  <MenuRow onClick={() => setOpen("block")}>{row("shield", t("post.blockAuthor", { username }))}</MenuRow>
+                  <MenuRow onClick={() => setOpen("report")}>{row("failed", t("report.action"))}</MenuRow>
                 </>
               )}
             </Menu>,

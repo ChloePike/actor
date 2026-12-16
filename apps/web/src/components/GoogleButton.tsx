@@ -13,7 +13,6 @@ export function GoogleButton({ clientId, onCredential }: { clientId: string | un
   const handler = useRef(onCredential);
   handler.current = onCredential;
   const [error, setError] = useState<ApiError | null>(null);
-  const [ready, setReady] = useState(false);
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const el = box.current;
@@ -42,7 +41,6 @@ export function GoogleButton({ clientId, onCredential }: { clientId: string | un
       });
       el.replaceChildren();
       window.google.accounts.id.renderButton(el, { theme: "outline", size: "large", shape: "pill", text: "continue_with", width: Math.min(400, Math.max(200, width)), locale });
-      setReady(true);
     }).catch(() => undefined);
     return () => {
       live = false;
@@ -52,7 +50,7 @@ export function GoogleButton({ clientId, onCredential }: { clientId: string | un
     <>
       <div className="lg__google">
         <span className="lg__btn lg__btn--primary" aria-hidden="true"><GoogleMark />{t("login.google")}</span>
-        <div ref={box} className="lg__google-gis" hidden={!ready} />
+        <div ref={box} className="lg__google-gis" />
       </div>
       {error ? <div role="alert" className="onb__error">{t(error.messageKey)}</div> : null}
     </>

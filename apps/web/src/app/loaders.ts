@@ -8,8 +8,8 @@ import * as q from "../lib/queries.ts";
  * the screen's own useQuery reads the warmed cache and keeps the loading and error states. The access token is
  * needed first, so they wait on the one start-up refresh (a visitor has none and goes straight on).
  */
-const warm = (run: () => Promise<unknown>) => {
-  void initialRefresh().then(run).catch(() => {});
+const warm = (run: () => Promise<unknown>, signedInOnly = false) => {
+  void initialRefresh().then((signedIn) => (signedIn || !signedInOnly) && run()).catch(() => {});
   return null;
 };
 const qc = queryClient;
@@ -20,4 +20,4 @@ export const profileLoader = ({ params }: LoaderFunctionArgs) => warm(() => qc.p
 export const postLoader = ({ params }: LoaderFunctionArgs) => warm(() => Promise.all([qc.prefetchQuery(q.postQuery(params.id!)), qc.prefetchInfiniteQuery(q.repliesQuery(params.id!))]));
 export const dramaLoader = () => warm(() => qc.prefetchInfiniteQuery(q.dramaFeed()));
 export const shortsLoader = () => warm(() => qc.prefetchInfiniteQuery(q.shortsFeed("for-you")));
-export const inboxLoader = () => warm(() => qc.prefetchInfiniteQuery(q.inboxQuery(null)));
+export const inboxLoader = () => warm(() => qc.prefetchInfiniteQuery(q.inboxQuery(null)), true);

@@ -62,7 +62,7 @@ function Popover({ anchor, label, onClose, children }: { anchor: HTMLElement; la
     const h = el?.offsetHeight ?? 0;
     // Below the button when it fits, else above it
     const top = r.bottom + 4 + h <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h);
-    setPos({ top, right: Math.max(8, innerWidth - r.right) });
+    setPos({ top, right: Math.max(8, document.documentElement.clientWidth - r.right) });
     const close = () => onClose();
     addEventListener("scroll", close, { capture: true, passive: true });
     addEventListener("resize", close);

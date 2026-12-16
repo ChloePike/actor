@@ -1,6 +1,7 @@
 import type { MeView } from "@app/contracts";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { queryClient } from "./query.ts";
 import { api, initialRefresh, onAuthChange, openSignIn } from "./api.ts";
 import { realtime } from "./realtime.ts";
 
@@ -22,6 +23,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     void initialRefresh().finally(() => setReady(true));
     return () => void off();
   }, []);
+  // Signing in or out after start-up changes what every answer says about the viewer (visitor lists, liked marks):
+  // everything cached refetches, still showing the old data meanwhile
+  const settled = useRef<boolean | null>(null);
+  useEffect(() => {
+    if (!ready) return;
+    if (settled.current !== null && settled.current !== signedIn) void queryClient.invalidateQueries();
+    settled.current = signedIn;
+  }, [ready, signedIn]);
   const me = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/accounts/me"), enabled: signedIn });
   // A suspended account has no realtime access (only its standing and appeals)
   const live = signedIn && me.data?.status !== "suspended";
