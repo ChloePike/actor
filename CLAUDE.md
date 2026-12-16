@@ -633,7 +633,7 @@ and web), edge `apps/web/src/edge/link.ts`, web `components/Linkify.tsx`, admin 
   history go through `/l/<code>`; the stored text is never changed. Not covered: Story overlays and Q&A answers, quoted
   post excerpts and Short comments (inside a card link). Our own origins (`ctx.ownHosts`: `PUBLIC_ORIGIN`,
   `MEDIA_ORIGIN`, `ADMIN_ORIGIN`) are never wrapped.
-- `short_links` (content/0042): random base62 `code` (7), normalized `url`, `url_hash` unique (one URL, one code),
+- `short_links` (content/0043): random base62 `code` (7), normalized `url`, `url_hash` unique (one URL, one code),
   `host`, first `creator_id`, `clicks`, `blocked_at`. Only http/https, no credentials, a dotted host, at most 2048
   characters (`normalizeUrl`), so `javascript:` and `https://our.host@evil.example` never become links.
 - Codes are made off the request path: `links.shorten` (`domain/links.shorten`, `INSERT OR IGNORE`, retried on a code
