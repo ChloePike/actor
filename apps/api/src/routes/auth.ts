@@ -27,6 +27,7 @@ import type { Context } from "hono";
 import * as v from "valibot";
 import { router, type AppEnv } from "../lib/app.ts";
 import { limit, viewerOf } from "../lib/guards.ts";
+import { meView } from "../lib/me.ts";
 import { body } from "../lib/validate.ts";
 
 const REFRESH_COOKIE = "sp_rt";
@@ -80,7 +81,8 @@ export const authRoutes = router()
     if (!token) throw new AppError("unauthorized");
     const s = await auth.refreshSession(c.get("ctx"), token, c.env.TOKEN_SECRET);
     setCookie(c, REFRESH_COOKIE, s.refreshToken, { httpOnly: true, secure: true, sameSite: "Lax", path: "/api/v1/auth", maxAge: auth.REFRESH_TTL_SEC });
-    return c.json({ accessToken: s.accessToken, expiresIn: s.expiresIn, account: { id: s.accountId } });
+    const me = await meView(c.get("ctx"), s.accountId).catch(() => undefined);
+    return c.json({ accessToken: s.accessToken, expiresIn: s.expiresIn, account: { id: s.accountId }, me });
   })
   .post("/signup", async (c) => {
     const me = viewerOf(c);

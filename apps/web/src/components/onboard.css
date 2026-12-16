@@ -90,3 +90,10 @@
 .onb-follow > a.grow { display: block; }
 .onb-install { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 16px; }
 .onb-install p { margin: 0 0 8px; color: var(--text-muted); }
+.signin { position: relative; padding: 4px 24px 24px; }
+.signin > .sui-iconbtn { margin-inline-start: -12px; }
+.signin__body { display: flex; flex-direction: column; gap: 12px; }
+@media (max-width: 699px) {
+  .sui-overlay:has(.signin) { align-items: stretch; }
+  .sui-sheet:has(.signin) { height: 100dvh; max-width: none; border-radius: 0; overflow-y: auto; }
+}

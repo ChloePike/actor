@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
-import { ApiError } from "./api.ts";
+import { ApiError, onMeFromRefresh } from "./api.ts";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -10,3 +10,5 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+onMeFromRefresh((me) => queryClient.setQueryData(["me"], me));

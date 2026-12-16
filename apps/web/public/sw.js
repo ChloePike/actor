@@ -1,6 +1,16 @@
 // Service worker: installable app, cached hashed assets, an offline shell for navigations, and Web Push.
-const ASSETS = "assets-v1";
-const SHELL = "shell-v1";
+const ASSETS = "assets-v2";
+const SHELL = "shell-v2";
+const MAX_ASSETS = 150;
+const SHELL_WAIT_MS = 3000;
+// Never cached: API, realtime, signed media, downloads, quarantine previews and link redirects
+const BYPASS = /^\/(api|rt|play|dl|q|l)(\/|$)/;
+
+// Keep the newest entries only; every deploy adds new hashed files and old ones are never asked for again
+async function trim(cache) {
+  const keys = await cache.keys();
+  await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_ASSETS)).map((k) => cache.delete(k)));
+}
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.add("/")).then(() => self.skipWaiting()));
@@ -19,18 +29,21 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
-  if (req.mode === "navigate" && !url.pathname.startsWith("/api/")) {
-    // Network first so a deploy is picked up at once; the last shell seen serves offline starts
+  if (BYPASS.test(url.pathname)) return;
+  if (req.mode === "navigate") {
+    // Network first so a deploy is picked up at once; after 3 s, or offline, the last shell seen starts the app
+    const network = fetch(req).then((res) => {
+      if (res.ok && res.headers.get("content-type")?.includes("text/html") && url.pathname === "/") {
+        const copy = res.clone();
+        e.waitUntil(caches.open(SHELL).then((c) => c.put("/", copy)));
+      }
+      return res;
+    });
+    const cached = () => caches.match("/", { cacheName: SHELL });
     e.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok && res.headers.get("content-type")?.includes("text/html") && url.pathname === "/") {
-            const copy = res.clone();
-            void caches.open(SHELL).then((c) => c.put("/", copy));
-          }
-          return res;
-        })
-        .catch(async () => (await caches.match("/", { cacheName: SHELL })) ?? Response.error()),
+      Promise.race([network, new Promise((resolve) => setTimeout(resolve, SHELL_WAIT_MS, null))])
+        .then(async (res) => res ?? (await cached()) ?? network)
+        .catch(async () => (await cached()) ?? Response.error()),
     );
     return;
   }
@@ -40,7 +53,7 @@ self.addEventListener("fetch", (e) => {
       const hit = await c.match(req);
       if (hit) return hit;
       const res = await fetch(req);
-      if (res.ok) c.put(req, res.clone());
+      if (res.ok) e.waitUntil(c.put(req, res.clone()).then(() => trim(c)));
       return res;
     }),
   );

@@ -14,6 +14,15 @@ import { SessionProvider } from "./lib/session.tsx";
 document.getElementById("seo")?.remove();
 captureInvite();
 
+// After a deploy the static assets hold only the new build, so a chunk of the old one 404s: load the new build once
+window.addEventListener("vite:preloadError", (e) => {
+  const last = Number(sessionStorage.getItem("preloadReload"));
+  if (Date.now() - last < 60_000) return;
+  e.preventDefault();
+  sessionStorage.setItem("preloadReload", String(Date.now()));
+  location.reload();
+});
+
 if ("serviceWorker" in navigator && import.meta.env.PROD) void navigator.serviceWorker.register("/sw.js");
 
 createRoot(document.getElementById("root")!).render(

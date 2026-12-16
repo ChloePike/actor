@@ -32,8 +32,9 @@ import { useRequireAccount, useSession } from "../lib/session.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { plannedTime } from "../lib/format.ts";
 import { useApi, usePaged } from "../lib/hooks.ts";
+import { SHORTS_PAGE } from "../lib/queries.ts";
 
-const PAGE = 6;
+const PAGE = SHORTS_PAGE;
 const POLL_MS = 3000;
 
 /** Boards Shorts, ShortsMobile, ShortsPaused, ShortsNsfw, ShortsComments, ShortsEmpty, SkShorts. `/shorts/:id` starts at that Short. */
