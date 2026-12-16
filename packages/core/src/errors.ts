@@ -53,6 +53,7 @@ export type ErrorCode =
   | "reply_restricted"
   | "membership_active"
   | "card_declined"
+  | "heat_pool_disabled"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -110,6 +111,7 @@ const STATUS: Record<ErrorCode, number> = {
   reply_restricted: 403,
   membership_active: 409,
   card_declined: 402,
+  heat_pool_disabled: 409,
   internal: 500,
 };
 

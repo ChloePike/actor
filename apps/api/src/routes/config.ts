@@ -1,6 +1,7 @@
 import type { FeatureFlags, LegalValues, PublicConfig, TierEntitlements } from "@app/contracts";
 import { EXPORT_RETENTION_DAYS, type ConfigCache } from "@app/core";
 import { settings as boostSettings } from "@app/domain/boost";
+import { heatSettings } from "@app/domain/creator";
 import { CONFIG_DEFAULTS } from "@app/domain/config";
 import { priceBounds } from "@app/domain/drama";
 import * as geo from "@app/domain/geo";
@@ -28,7 +29,7 @@ async function legalValues(cfg: ConfigCache): Promise<LegalValues> {
 export const configRoutes = router().get("/", async (c) => {
   const ctx = c.get("ctx");
   const cfg = ctx.config;
-  const [tiers, boost, slot, cuts, minNsfw, minSignup, undoDays, imagePoints, generationPoints, centsPerPoint, dramaPriceBounds, soundLimits, features, geoProvider, legal] = await Promise.all([
+  const [tiers, boost, slot, cuts, minNsfw, minSignup, undoDays, imagePoints, generationPoints, centsPerPoint, dramaPriceBounds, soundLimits, features, geoProvider, legal, heat] = await Promise.all([
     cfg.get<Record<string, TierEntitlements>>("tiers", {}),
     boostSettings(ctx),
     cfg.get<number>("character.extra_slot_points", CONFIG_DEFAULTS["character.extra_slot_points"]),
@@ -44,6 +45,7 @@ export const configRoutes = router().get("/", async (c) => {
     cfg.get<Partial<FeatureFlags>>("features", {}),
     geo.provider(ctx),
     legalValues(cfg),
+    heatSettings(ctx),
   ]);
   c.header("cache-control", "public, max-age=15");
   return c.json({
@@ -63,5 +65,6 @@ export const configRoutes = router().get("/", async (c) => {
     features: { signupOpen: features.signupOpen !== false, paidMessages: features.paidMessages !== false, boost: features.boost !== false, nsfwGeneration: features.nsfwGeneration !== false },
     placeSearch: geoProvider !== "off",
     legal,
+    heatPoolShare: heat.enabled ? Math.round(heat.share * 1000) / 10 : null,
   } satisfies PublicConfig);
 });

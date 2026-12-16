@@ -1,4 +1,4 @@
-import { CUT_CATEGORIES, STABLE_TOKENS, validPayoutNetworks, type PayoutNetworks, type CutOverrideView, type Page, type StableToken, type TierEntitlements } from "@app/contracts";
+import { CUT_CATEGORIES, HEAT_KINDS, STABLE_TOKENS, type HeatWeights, validPayoutNetworks, type PayoutNetworks, type CutOverrideView, type Page, type StableToken, type TierEntitlements } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
 import { Button, Chip, DataTable, Switch, Tag, TextField } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -30,7 +30,7 @@ export default function Pricing() {
   const navigate = useNavigate();
   return (
     <>
-      <PageHeader meta={config ? <SavedMeta keys={[...RATE_KEYS, ...ACTION_KEYS, "points.packs", "tiers", ...CUT_KEYS, "payout.crypto.networks"]} /> : undefined} />
+      <PageHeader meta={config ? <SavedMeta keys={[...RATE_KEYS, ...ACTION_KEYS, "points.packs", "tiers", ...CUT_KEYS, ...HEAT_KEYS, "payout.crypto.networks"]} /> : undefined} />
       {config ? (
         <div className="adm-toolbar">
           <Chip selected={!rules} onClick={() => navigate("/pricing")}>{t("admin.pricing.tab.prices")}</Chip>
@@ -48,6 +48,7 @@ export default function Pricing() {
         <div>
           {config ? <TierQuotas /> : null}
           {config ? <Cuts /> : null}
+          {config ? <HeatPool /> : null}
           {cuts ? <CutOverrides /> : null}
         </div>
       </div>
@@ -396,6 +397,91 @@ function PayoutNetworksEditor() {
               />
               <p className="muted" style={{ fontSize: 13 }}>{t("admin.pricing.networks.hint")}</p>
               {draft ? <Button size="sm" className="adm-btn" disabled={!ok || save.isPending} onClick={() => save.mutate({ key: "payout.crypto.networks", value: next })}>{t("common.save")}</Button> : null}
+              <ErrorLine error={save.error} />
+            </>
+          );
+        }}
+      </QueryView>
+    </section>
+  );
+}
+
+const HEAT_KEYS = ["creator.heat_pool.enabled", "creator.heat_pool.share", "creator.heat_pool.gold_share", "creator.heat_pool.min_points", "creator.heat_pool.max_points", "creator.heat_pool.min_score", "creator.heat_pool.weights"] as const;
+type HeatValues = {
+  "creator.heat_pool.enabled": boolean;
+  "creator.heat_pool.share": number;
+  "creator.heat_pool.gold_share": number;
+  "creator.heat_pool.min_points": number;
+  "creator.heat_pool.max_points": number;
+  "creator.heat_pool.min_score": number;
+  "creator.heat_pool.weights": HeatWeights;
+};
+const HEAT_NUMBERS = ["creator.heat_pool.min_points", "creator.heat_pool.max_points", "creator.heat_pool.min_score"] as const;
+
+/**
+ * Board AdminPayRates "creator share (ad and heat pool)": the share of the platform's monthly fees paid out by heat
+ * score, normal and gold, its bounds, the minimum score and the weight of each kind of engagement. Shares are stored
+ * as fractions and edited in percent.
+ */
+function HeatPool() {
+  const t = useT();
+  const q = useConfigValues<HeatValues>([...HEAT_KEYS]);
+  const save = useSaveConfig();
+  const [draft, setDraft] = useState<Record<string, string> | null>(null);
+  const pct = (x: number) => String(Math.round(x * 1000) / 10);
+  return (
+    <section className="adm-section">
+      <h2>{t("admin.pricing.heat")}</h2>
+      <p className="adm-hint">{t("admin.pricing.heatHint")}</p>
+      <QueryView query={q} skeleton={<TableSkeleton rows={6} cols={3} />}>
+        {(v) => {
+          const initial: Record<string, string> = {
+            share: pct(v["creator.heat_pool.share"]),
+            gold: pct(v["creator.heat_pool.gold_share"]),
+            ...Object.fromEntries(HEAT_NUMBERS.map((k) => [k, String(v[k])])),
+            ...Object.fromEntries(HEAT_KINDS.map((k) => [k, String(v["creator.heat_pool.weights"][k] ?? 0)])),
+          };
+          const d = draft ?? initial;
+          const num = (x: string | undefined, max = Infinity) => x !== undefined && x.trim() !== "" && Number.isFinite(Number(x)) && Number(x) >= 0 && Number(x) <= max;
+          const valid = num(d.share, 100) && num(d.gold, 100) && HEAT_NUMBERS.every((k) => num(d[k]) && Number.isInteger(Number(d[k]))) && HEAT_KINDS.every((k) => num(d[k]));
+          const field = (k: string, label: string) => <span className="adm-num"><TextField label={label} inputMode="numeric" value={d[k] ?? ""} onChange={(x) => setDraft({ ...d, [k]: x })} /></span>;
+          const submit = async () => {
+            const next: Array<[string, unknown]> = [
+              ["creator.heat_pool.share", Number(d.share) / 100],
+              ["creator.heat_pool.gold_share", Number(d.gold) / 100],
+              ...HEAT_NUMBERS.map((k): [string, unknown] => [k, Number(d[k])]),
+              ["creator.heat_pool.weights", Object.fromEntries(HEAT_KINDS.map((k) => [k, Number(d[k])]))],
+            ];
+            for (const [key, value] of next) if (JSON.stringify(value) !== JSON.stringify(v[key as keyof HeatValues])) await save.mutateAsync({ key, value });
+            setDraft(null);
+          };
+          return (
+            <>
+              <div className="row" style={{ gap: 8, marginBottom: 12 }}>
+                <span className="grow">{t("admin.pricing.heatEnabled")}</span>
+                <Switch label={t("admin.pricing.heatEnabled")} checked={v["creator.heat_pool.enabled"]} disabled={save.isPending} onChange={(on) => save.mutate({ key: "creator.heat_pool.enabled", value: on })} />
+              </div>
+              <DataTable
+                rows={["share"]}
+                rowKey={(r) => r}
+                columns={[
+                  { key: "c", header: t("admin.pricing.category"), render: () => <span className="adm-wrap">{t("admin.pricing.heatShare")}</span> },
+                  { key: "all", header: t("admin.pricing.cutAll"), render: () => field("share", `${t("admin.pricing.heatShare")} ${t("admin.pricing.cutAll")}`) },
+                  { key: "gold", header: t("admin.pricing.cutGold"), render: () => field("gold", `${t("admin.pricing.heatShare")} ${t("admin.pricing.cutGold")}`) },
+                ]}
+              />
+              <DataTable
+                rows={[...HEAT_NUMBERS, ...HEAT_KINDS]}
+                rowKey={(k) => k}
+                columns={[
+                  { key: "rule", header: t("admin.sys.rule"), render: (k) => <span className="adm-wrap">{(HEAT_KINDS as readonly string[]).includes(k) ? t("admin.pricing.heatWeight", { kind: t(`admin.heat.kind.${k as (typeof HEAT_KINDS)[number]}`) }) : t(`admin.pricing.${k as (typeof HEAT_NUMBERS)[number]}`)}</span> },
+                  { key: "value", header: t("admin.sys.value"), render: (k) => field(k, k) },
+                ]}
+              />
+              <div className="row" style={{ gap: 8, marginTop: 12 }}>
+                <Button disabled={!draft || !valid || save.isPending} onClick={() => void submit()}>{t("common.save")}</Button>
+                {draft ? <Button variant="secondary" onClick={() => setDraft(null)}>{t("common.cancel")}</Button> : null}
+              </div>
               <ErrorLine error={save.error} />
             </>
           );

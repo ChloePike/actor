@@ -110,7 +110,7 @@ export interface PointsBalance {
   granted: number;
   nextExpiry: { points: number; at: number } | null;
 }
-export const EARNING_REASONS = ["tip_received", "message_received", "unlock_earned"] as const;
+export const EARNING_REASONS = ["tip_received", "message_received", "unlock_earned", "heat_pool"] as const;
 export type EarningReason = (typeof EARNING_REASONS)[number];
 /**
  * GET /me/earnings?from=&to= (ms): what the requester and the Characters it owns earned in the range, per ledger reason.
@@ -126,11 +126,12 @@ export interface EarningsSummary {
 }
 /**
  * What a ledger row was for, shown instead of the bare reason: a code (i18n `points.detail.<code>`) and its params.
- * name: the other account (or the Character a generation was for); title: a series; n: pictures in a generation.
+ * name: the other account (or the Character a generation was for); title: a series, or the month of a heat pool
+ * share; n: pictures in a generation.
  */
 export const LEDGER_DETAILS = [
   "tip_sent", "tip_received", "message_sent", "message_received", "asset_bought", "asset_sold", "unlock_paid", "unlock_earned",
-  "generation_images", "generation_images_by", "generation_video", "generation_character", "refund_generation", "refund_character", "refund_unlock", "invite_reward",
+  "generation_images", "generation_images_by", "generation_video", "generation_character", "refund_generation", "refund_character", "refund_unlock", "invite_reward", "heat_pool",
 ] as const;
 export type LedgerDetailCode = (typeof LEDGER_DETAILS)[number];
 export interface LedgerDetail { code: LedgerDetailCode; params: { name?: string; title?: string; n?: number } }

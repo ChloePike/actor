@@ -8,8 +8,10 @@ import { many, one, placeholders, run } from "@app/db";
 import * as commerce from "../commerce/index.ts";
 import { CONFIG_DEFAULTS, entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
+import { heatSettings } from "./heat.ts";
 
 export type { CreatorStatus };
+export * from "./heat.ts";
 
 const DAY = 86_400_000;
 
@@ -189,7 +191,7 @@ export async function members(ctx: Ctx, st: "approved" | "suspended", cursor: st
 
 /** The rates that apply to the account now: platform cuts and where they come from, payout fee, hold and networks */
 export async function rates(ctx: Ctx, accountId: string): Promise<CreatorRates> {
-  const [overrides, acct, cuts, goldCuts, feePct, hold, networks] = await Promise.all([
+  const [overrides, acct, cuts, goldCuts, feePct, hold, networks, heat] = await Promise.all([
     commerce.cutOverrides(ctx, accountId, undefined, 10),
     one<{ verified: string | null }>(ctx.db.get("core"), "SELECT verified FROM accounts WHERE id = ?", accountId),
     ctx.config.get<Record<string, number>>("commerce.cuts", CONFIG_DEFAULTS["commerce.cuts"]),
@@ -197,6 +199,7 @@ export async function rates(ctx: Ctx, accountId: string): Promise<CreatorRates> 
     commerce.cutPct(ctx, accountId, "payout"),
     commerce.holdFor(ctx, accountId),
     commerce.payoutNetworks(ctx),
+    heatSettings(ctx),
   ]);
   const gold = acct?.verified === "gold";
   const override = new Map(overrides.items.map((o) => [o.category, o.pct]));
@@ -213,6 +216,7 @@ export async function rates(ctx: Ctx, accountId: string): Promise<CreatorRates> 
     payoutFeeOverride: override.has("payout"),
     hold,
     networks: commerce.networkViews(networks),
+    heatPool: heat.enabled ? { share: Math.round(heat.share * 1000) / 10, goldShare: Math.round(heat.goldShare * 1000) / 10 } : null,
   };
 }
 
@@ -323,7 +327,7 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
     displayName: acct?.display_name ?? "",
     followers: { total: acct?.followers ?? 0, gained: daily.reduce((n, d) => n + d.n, 0) },
     interactions: { likes: inter?.likes ?? 0, replies: inter?.replies ?? 0, reposts: inter?.reposts ?? 0 },
-    revenue: st === "approved" || st === "suspended" ? { tips: sum("tip_received", "earnings"), messages: sum("message_received", "earnings"), drama: sum("unlock_earned", "earnings") } : null,
+    revenue: st === "approved" || st === "suspended" ? { tips: sum("tip_received", "earnings"), messages: sum("message_received", "earnings"), drama: sum("unlock_earned", "earnings"), heatPool: sum("heat_pool", "earnings") } : null,
     spent: Math.max(0, spent) + genPoints,
     chats: character ? (chats?.n ?? 0) : null,
     paidChats: character ? (paid?.n ?? 0) : null,

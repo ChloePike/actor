@@ -80,6 +80,7 @@ async function detailsOf(ctx: Ctx, accountId: string, rows: LedgerRow[]): Promis
         case "refund:ai_image": case "refund:ai_video": return { code: "refund_generation", params: {} };
         case "generation:character": return name(ref) ? { code: "generation_character", params: { name: name(ref) } } : null;
         case "refund:character": return name(ref) ? { code: "refund_character", params: { name: name(ref) } } : null;
+        case "heat_pool:heat_pool": return { code: "heat_pool", params: { title: ref } };
         case "invite_reward:referral": return ref !== accountId && name(ref) ? { code: "invite_reward", params: { name: name(ref) } } : null;
         default: return null;
       }

@@ -46,7 +46,7 @@ function Hero({ title, sub, keep, children }: { title: string; sub: string; keep
   );
 }
 
-function Benefit({ icon, title, text, wide, half, children }: { icon: IconName; title: MessageKey; text: MessageKey; wide?: ReactNode; half?: boolean; children?: ReactNode }) {
+function Benefit({ icon, title, text, params, wide, half, children }: { icon: IconName; title: MessageKey; text: MessageKey; params?: Record<string, string | number>; wide?: ReactNode; half?: boolean; children?: ReactNode }) {
   const t = useT();
   return (
     <div className={`cp-card${wide ? " cp-card--wide" : half ? " cp-card--half" : ""}`}>
@@ -54,7 +54,7 @@ function Benefit({ icon, title, text, wide, half, children }: { icon: IconName; 
         <div className="grow">
           <span className="cp-card__icon"><Icon name={icon} size={20} /></span>
           <div className="cp-card__title">{t(title)}</div>
-          <div className="cp-card__text">{t(text)}</div>
+          <div className="cp-card__text">{t(text, params)}</div>
         </div>
         {wide}
       </div>
@@ -65,6 +65,7 @@ function Benefit({ icon, title, text, wide, half, children }: { icon: IconName; 
 
 function Benefits({ keep }: { keep: number | null }) {
   const t = useT();
+  const heat = useApi<PublicConfig>(["config"], "/config").data?.heatPoolShare;
   return (
     <>
       <h2 className="cp-h2">{t("creator.benefitsTitle")}</h2>
@@ -84,6 +85,7 @@ function Benefits({ keep }: { keep: number | null }) {
         </Benefit>
         <Benefit icon="trend" title="creator.benefit.recommend" text="creator.benefit.recommendText" half />
         <Benefit icon="play" title="creator.benefit.dramaPricing" text="creator.benefit.dramaText" half />
+        {heat != null ? <Benefit icon="cash" title="creator.benefit.heat" text="creator.benefit.heatText" params={{ n: heat }} half /> : null}
       </div>
     </>
   );
@@ -209,6 +211,7 @@ function RatesCard() {
             )}
             {line("fee", t("creator.rates.payoutFee"), t("creator.rates.pct", { n: r.payoutFeePct }), r.payoutFeeOverride ? t("creator.rates.source.override") : undefined)}
             {line("hold", t("creator.rates.hold"), t("wallet.hold.days", { n: r.hold.days }), t(`wallet.hold.reason.${r.hold.reason}`))}
+            {r.heatPool ? line("heat", t("creator.rates.heatPool"), t("creator.rates.pct", { n: r.gold ? r.heatPool.goldShare : r.heatPool.share }), t(r.gold ? "creator.rates.heatPoolGold" : "creator.rates.heatPoolSub")) : null}
           </SetGroup>
           <SetCaption>{t("creator.rates.networks")}</SetCaption>
           <SetGroup>

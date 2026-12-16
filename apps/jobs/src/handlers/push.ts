@@ -1,3 +1,4 @@
+import { heatPoolNotice } from "@app/contracts";
 import { sendPush, type Job, type PushSubscriptionKeys } from "@app/core";
 import * as push from "@app/domain/push";
 import * as system from "@app/domain/system";
@@ -29,7 +30,7 @@ export async function pushFor(env: Env, job: { accountId: string; kind: string; 
   }
   if (p.action !== "send") return;
   const t = createT(resolveLocale(p.locale));
-  const body = t(`notifications.kind.${job.kind}` as MessageKey, { name: p.actor.name });
+  const body = t(`notifications.kind.${job.kind}` as MessageKey, { name: p.actor.name, ...(job.kind === "heat_pool_paid" ? heatPoolNotice(job.subjectId) : {}) });
   // One topic per conversation, so a burst of messages replaces itself instead of stacking up
   const topic = job.kind === "message" ? `m${job.subjectId}` : undefined;
   await sendAll(env, p.subscriptions, { title: t("push.title"), body, url: push.pushUrl(job.kind, job.subjectId, p.actor.username), tag: topic ?? job.kind }, topic);

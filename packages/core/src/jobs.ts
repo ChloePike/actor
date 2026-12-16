@@ -92,10 +92,13 @@ export type Job =
   | { type: "recommend.index"; subject: "post" | "series"; id: string }
   /** An interaction that feeds the account's interest vector and author affinity (kept in its UserHub) */
   /** A "topic" subject (signal "interest") adds the embedding of the tag to the interest vector */
-  | { type: "recommend.signal"; accountId: string; signal: RecommendSignal; subject: "post" | "series" | "account" | "topic"; id: string };
+  | { type: "recommend.signal"; accountId: string; signal: RecommendSignal; subject: "post" | "series" | "account" | "topic"; id: string }
+  /** The creator heat pool of a UTC month (YYYY-MM): computes the shares once, then pays a page and queues the rest */
+  | { type: "creator.heat_pool"; month: string };
 
 /** not_interested is negative: it hides the item and lowers similar items and the author (recommend.applySignal). */
-export type RecommendSignal = "like" | "reply" | "bookmark" | "follow" | "visit" | "watched" | "not_interested" | "interest";
+/** repost (reposts and quotes) only feeds the heat pool unless recommend.signals gives it a weight. */
+export type RecommendSignal = "like" | "reply" | "bookmark" | "follow" | "visit" | "watched" | "repost" | "not_interested" | "interest";
 
 export type JobType = Job["type"];
 

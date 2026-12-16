@@ -1,4 +1,4 @@
-import type { EpisodeCommentTarget, ExportDownloadView, NotificationView, TipTarget } from "@app/contracts";
+import { heatPoolNotice, type EpisodeCommentTarget, type ExportDownloadView, type NotificationView, type TipTarget } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Icon, IconButton, Tabs, Tag } from "@app/ui";
@@ -43,7 +43,7 @@ function target(i: NotificationView, username: string | null | undefined): strin
   if (i.kind === "agency_invite") return "/studio";
   if (i.kind === "character_slot_lapsed") return "/studio/slots";
   if (i.kind.startsWith("creator_")) return "/creator";
-  if (i.kind === "earnings_clawback" || i.kind === "earnings_restored" || i.kind === "payout_sent" || i.kind === "payout_method_changed") return "/wallet";
+  if (i.kind === "earnings_clawback" || i.kind === "earnings_restored" || i.kind === "heat_pool_paid" || i.kind === "payout_sent" || i.kind === "payout_method_changed") return "/wallet";
   if (i.kind === "invite_reward") return "/invite";
   if (i.kind === "boost_ended") return `/boosts/${i.subjectId}`;
   if (i.kind.startsWith("ai_images_") || i.kind.startsWith("ai_video_")) return `/ai/images/${i.subjectId}`;
@@ -72,6 +72,7 @@ const OWN_CHARACTER_KINDS = new Set(["character_posted", "queue_pending", "point
 /** Notices without an actor show an icon in the avatar's place. */
 function noticeIcon(kind: string): "gift" | "character" | "bell" | "member" | "points" {
   if (kind === "tip") return "gift";
+  if (kind === "heat_pool_paid") return "points";
   if (kind === "membership_expiring" || kind === "membership_payment_failed") return "member";
   if (kind === "points_low") return "points";
   if (kind === "post_flagged" || kind === "agency_invite" || kind === "queue_pending" || kind.startsWith("character_")) return "character";
@@ -130,7 +131,7 @@ export default function Notifications() {
                   {i.actor && !OWN_CHARACTER_KINDS.has(i.kind) ? <Avatar src={i.actor.avatar} size={40} alt={i.actor.displayName} /> : <span className="notice__icon"><Icon name={noticeIcon(i.kind)} size={20} /></span>}
                   <span className="grow">
                     <Sentence
-                      text={`${OWN_CHARACTER_KINDS.has(i.kind) ? `${t("notifications.yourCharacter")} ` : ""}${t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor ? (i.others ? t("notifications.andOthers", { name: NAME, n: i.others }) : NAME) : "", n: i.count ?? 1 })}`}
+                      text={`${OWN_CHARACTER_KINDS.has(i.kind) ? `${t("notifications.yourCharacter")} ` : ""}${t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor ? (i.others ? t("notifications.andOthers", { name: NAME, n: i.others }) : NAME) : "", n: i.count ?? 1, ...(i.kind === "heat_pool_paid" ? heatPoolNotice(i.subjectId) : {}) })}`}
                       name={i.actor?.displayName ?? ""}
                     />
                     {i.decision ? (

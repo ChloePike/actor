@@ -45,8 +45,8 @@ export function Analytics() {
               {a.revenue ? (
                 <Stat
                   label={t("analytics.revenue")}
-                  value={<Points value={a.revenue.tips + a.revenue.messages + a.revenue.drama} size={20} />}
-                  hint={t("analytics.revenueHint", { tips: a.revenue.tips.toLocaleString(), messages: a.revenue.messages.toLocaleString(), drama: a.revenue.drama.toLocaleString() })}
+                  value={<Points value={a.revenue.tips + a.revenue.messages + a.revenue.drama + a.revenue.heatPool} size={20} />}
+                  hint={t(a.revenue.heatPool ? "analytics.revenueHintHeat" : "analytics.revenueHint", { tips: a.revenue.tips.toLocaleString(), messages: a.revenue.messages.toLocaleString(), drama: a.revenue.drama.toLocaleString(), heat: a.revenue.heatPool.toLocaleString() })}
                 />
               ) : null}
               <Stat label={t("analytics.spent")} value={<Points value={a.spent} size={20} />} hint={t("analytics.spentHint")} />

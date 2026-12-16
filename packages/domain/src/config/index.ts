@@ -3,7 +3,7 @@ import type { ConfigSource } from "@app/core";
 import { many, one, run, stmt, batch } from "@app/db";
 import { HARNESS_DEFAULTS } from "@app/harness/config";
 import { MODEL_CONFIG_DEFAULTS } from "@app/model/config";
-import type { TextFirstRate } from "@app/contracts";
+import type { HeatWeights, TextFirstRate } from "@app/contracts";
 import type { Ctx } from "../context.ts";
 
 export interface InteractionLimits {
@@ -173,6 +173,20 @@ export const CONFIG_DEFAULTS = {
   "creator.clean_days": 90,
   "creator.reapply_days": 30,
   "creator.agreement_version": "2026-12-15",
+  /**
+   * Creator heat pool (boards AdminPayRates, CreatorProgram): on the 1st (UTC) share × the previous month's platform
+   * fees in points is paid to eligible creators and their Characters by heat score. gold_share is the gold check
+   * rate; a gold account's score is weighted by gold_share / share. The pool stays within [min_points, max_points]
+   * and never above the fees unless min_points says so; accounts below min_score get nothing.
+   */
+  "creator.heat_pool.enabled": true,
+  "creator.heat_pool.share": 0.45,
+  "creator.heat_pool.gold_share": 0.45,
+  "creator.heat_pool.min_points": 0,
+  "creator.heat_pool.max_points": 200_000,
+  "creator.heat_pool.min_score": 100,
+  /** Points of score per distinct person; acting beats passive watching, and following counts most */
+  "creator.heat_pool.weights": { like: 1, bookmark: 2, reply: 3, repost: 4, follow: 5, watch: 1 } as HeatWeights,
   /** Recent posts from this many random creator-program members join the "For you" candidates (creator pool) */
   "recommend.creator_authors": 30,
   /** Minimum ages for sign-up and for NSFW */
@@ -260,7 +274,7 @@ export const CONFIG_DEFAULTS = {
   /** Recommendation ranking weights; each feature is scaled to 0..1 (see recommend/README.md) */
   "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4, creator: 0.5, topic: 1, character: 2 },
   /** Signal weights added to the interest vector and to the author's affinity per interaction (interest: a topic picked in onboarding) */
-  "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2, not_interested: 3, interest: 3 },
+  "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2, repost: 0, not_interested: 3, interest: 3 },
   /** Items at least this similar to what the viewer marked "not interested" are ranked lower (weights.avoid) */
   "recommend.avoid_similarity": 0.6,
   /** Each further item from the same author in one list is multiplied by this; and capped per list */

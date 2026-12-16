@@ -147,6 +147,21 @@ export async function rollup(ctx: Ctx, day: string): Promise<void> {
   ]);
 }
 
+/**
+ * The platform's fees in points over the UTC days [from, to] (tips, paid messages, library photos and unlocks: what
+ * payers paid minus what payees earned), from the daily rollup's points flows.
+ */
+export async function platformFees(ctx: Ctx, from: string, to: string): Promise<number> {
+  const rows = await many<{ metric: string; value: number }>(
+    ctx.db.get("core"),
+    "SELECT metric, SUM(value) AS value FROM stats_daily WHERE day >= ? AND day <= ? AND metric IN (SELECT 'points:' || value FROM json_each(?)) GROUP BY metric",
+    from,
+    to,
+    JSON.stringify([...PAID, ...EARNED]),
+  );
+  return -rows.reduce((n, r) => n + r.value, 0);
+}
+
 /** Activity rows are only needed for WAU and 7-day retention. */
 export async function pruneActive(ctx: Ctx): Promise<void> {
   await run(ctx.db.get("core"), "DELETE FROM daily_active WHERE day < ?", utcDay(ctx.now - 60 * DAY_MS));

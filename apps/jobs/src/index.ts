@@ -15,6 +15,7 @@ import * as recommend from "./handlers/recommend.ts";
 import { conversationBackfill, extract, night, nightScan, queueNight, syncVectors } from "./handlers/memory.ts";
 import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
+import { runHeatPool } from "@app/domain/creator";
 import { refundTakedown, searchBackfill } from "@app/domain/drama";
 import { flushModelUsage } from "./adapters/ai.ts";
 import { purge } from "./adapters/edge-cache.ts";
@@ -72,6 +73,7 @@ const handlers: Handlers = {
   "order.refund": (env, job) => processRefund(jobCtx(env), job.orderId),
   "recommend.index": recommend.index,
   "recommend.signal": recommend.signal,
+  "creator.heat_pool": (env, job) => runHeatPool(jobCtx(env), job.month),
   "drama.refund": (env, job) => refundTakedown(jobCtx(env), job.seriesId, job.episodeIdx),
   "drama.published": (env, job) => refreshSeries(env, job.episodeId),
   "drama.search_backfill": (env, job) => searchBackfill(jobCtx(env), job.after),

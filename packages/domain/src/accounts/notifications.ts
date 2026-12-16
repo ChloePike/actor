@@ -68,6 +68,7 @@ const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   post_flagged: "characterQueue",
   character_posted: "characterPosts",
   tip: "earnings",
+  heat_pool_paid: "earnings",
   // Board SetNotif "Account": membership about to end or its renewal charge failed, points too low for a Character's generated media
   membership_expiring: "account",
   membership_payment_failed: "account",

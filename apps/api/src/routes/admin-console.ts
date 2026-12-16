@@ -23,9 +23,12 @@ import {
   SetSeriesCategories,
   SetStaffRole,
   TipLedgerQuery,
+  HeatMonth,
   ADMIN_CONTENT_KINDS,
   type AdminSubscriptionView,
   type ChartEntryView,
+  type HeatPoolAllocationView,
+  type HeatPoolRunView,
   type MessageLedgerRow,
   type Page,
   type StaffInboxCount,
@@ -39,6 +42,7 @@ import * as auth from "@app/domain/auth";
 import * as analytics from "@app/domain/analytics";
 import * as characters from "@app/domain/characters";
 import * as commerce from "@app/domain/commerce";
+import * as creator from "@app/domain/creator";
 import { CONFIG_DEFAULTS } from "@app/domain/config";
 import * as drama from "@app/domain/drama";
 import * as featured from "@app/domain/featured";
@@ -306,6 +310,43 @@ export const adminConsoleRoutes = router()
     await commerce.stopMembership(ctx, c.req.param("id"));
     await audit(ctx.db.primary("core"), me.id, "membership.cancel", c.req.param("id"), null);
     return c.body(null, 204);
+  })
+  // ---------- Creator heat pool ----------
+  .get("/heat-pool/runs", async (c) => {
+    staffOf(c);
+    return c.json((await creator.heatRuns(c.get("ctx"), c.req.query("cursor") || undefined, limitOf(c, 24, 100))) satisfies Page<HeatPoolRunView>);
+  })
+  .get("/heat-pool/runs/:month", async (c) => {
+    staffOf(c);
+    const ctx = c.get("ctx");
+    const month = param(c, "month", HeatMonth);
+    const r = await creator.heatRun(ctx, month);
+    if (!r) throw new AppError("not_found");
+    const allocations = await creator.heatAllocations(ctx, month, c.req.query("cursor") || undefined, limitOf(c, 50, 100), (ids) => accounts.usernames(ctx, ids));
+    return c.json({ run: r, allocations } satisfies { run: HeatPoolRunView; allocations: Page<HeatPoolAllocationView> });
+  })
+  .get("/heat-pool/runs/:month/export", async (c) => {
+    staffOf(c);
+    const ctx = c.get("ctx");
+    const month = param(c, "month", HeatMonth);
+    c.header("content-type", "text/csv; charset=utf-8");
+    c.header("content-disposition", `attachment; filename="heat_pool_${month}.csv"`);
+    return stream(
+      c,
+      async (s) => {
+        for await (const chunk of creator.heatAllocationsCsv(ctx, month)) await s.write(chunk);
+      },
+      (e) => ctx.log.error("heat pool export failed", { month, err: String(e) }),
+    );
+  })
+  // Rerun of a failed month (or one that never ran); the job pays only what is still unpaid
+  .post("/heat-pool/runs/:month", async (c) => {
+    const me = staffOf(c);
+    const ctx = c.get("ctx");
+    const month = param(c, "month", HeatMonth);
+    await creator.requestHeatRun(ctx, month);
+    await audit(ctx.db.primary("core"), me.id, "heat_pool.run", month, null);
+    return c.body(null, 202);
   })
   .get("/tips/export", (c) => ledgerExport(c, "tips"))
   .get("/messages/export", (c) => ledgerExport(c, "messages"))
