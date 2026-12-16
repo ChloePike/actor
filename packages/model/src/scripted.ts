@@ -46,7 +46,8 @@ export class ScriptedProvider implements ModelProvider {
 
 function defaultScript(req: CompletionRequest): string {
   switch (req.purpose) {
-    case "reply": {
+    case "reply":
+    case "reply_nsfw": {
       const last = [...req.messages].reverse().find((m) => m.role === "user");
       const texts = last ? ["mm. tell me more about that.", `(you said: "${last.content.slice(0, 60)}")`] : ["hey."];
       return req.json ? JSON.stringify({ bubbles: texts }) : texts.join("\n\n");

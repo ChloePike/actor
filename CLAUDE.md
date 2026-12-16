@@ -295,7 +295,7 @@ SkShorts. `packages/domain/src/posts/shorts.ts`, web `components/Shorts.tsx`, `s
   (it starts from a scanned frame: the first reference picture or a generated one; `character.video` polls Hyperouter
   with backoff, copies the mp4 to R2, scans the thumbnail when the provider has one (Seedance has none), refunds the
   video points on failure; it plays without HLS). The frame must be on a public URL, so this needs real R2.
-- Generated media (`packages/model/src/media.ts`, config `ai.media_models`, `ai.hyperouter`): images
+- Generated media (`packages/model/src/media.ts`, config `ai.media_models`, `ai.hyperouter`; requests send `moderation: false`, so Hyperouter does not filter NSFW and our own scan is the check): images
   (`bytedance/seedream-5.0-flash`, with the reference pictures when set) and video (`bytedance/seedance-2.0-fast`,
   switchable to `alibaba/wan3.0`; `seconds` clamped to the route's range). The owner pays points per item
   (`character.generation_points`, ledger reason `generation`, ref the Character); a short balance means no picture.
@@ -491,7 +491,7 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   `account.username_change_days` (30), deletion with an undo period `account.delete_undo_days` (30): status `deleting`
   plus `delete_after`; signing in or `POST /me/account/restore` cancels; the 10-minute cron sends `delete.account` when due
   (owned Characters go with it). Content prefs: `nsfw_display` hide/blur/show (replaces `show_nsfw`; minors and signed-out
-  viewers always hide; explicit Character chat needs an NSFW Character and an adult viewer, whatever the setting), muted words and hidden kinds (`ai`, `video`) applied in
+  viewers always hide; explicit Character chat needs an NSFW Character and an adult viewer, whatever the setting: such a chat is in the `intimate` mode from the first message, no stage or ask needed, and its replies go to model purpose `reply_nsfw` (default `deepseek/deepseek-v4.1-flash-cyber`); the crisis, banned, minor and heavy modes still win, and a turn whose read is missing is written again without it), muted words and hidden kinds (`ai`, `video`) applied in
   `posts.hydrate` lists and reply notifications (own and own Characters' posts are never filtered).
 - Profile: posts count, mutual / follows-you mark, followers you know, NSFW account mark and gate, pinned post (post
   menu), Bookmarks tab (own), private Likes, Character card, the owner's Characters, Drama tab (series by owner, lead or

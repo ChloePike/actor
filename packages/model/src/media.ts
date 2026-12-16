@@ -60,12 +60,13 @@ export class HyperouterMediaBackend implements MediaBackend {
   constructor(private readonly opts: { baseUrl: string; apiKey: string; fetchImpl?: typeof fetch }) {}
 
   async image(req: ImageRequest, model: string): Promise<GeneratedFile> {
-    // Six reference pictures of a Character plus an image-to-image source.
+    // Six reference pictures of a Character plus an image-to-image source. `moderation: false` turns Hyperouter's own
+    // filter off (NSFW is allowed here); our scan still reads every result before it is used.
     const refs = req.references?.slice(0, 7) ?? [];
     const res = await this.call(refs.length ? "/images/edits" : "/images/generations", {
       method: "POST",
       idempotencyKey: req.idempotencyKey,
-      body: { model, prompt: req.prompt, size: req.size ?? "1024x1024", ...(refs.length ? { images: refs.map((image_url) => ({ image_url })) } : {}) },
+      body: { model, prompt: req.prompt, size: req.size ?? "1024x1024", moderation: false, ...(refs.length ? { images: refs.map((image_url) => ({ image_url })) } : {}) },
     });
     const out = (await res.json()) as { data?: Array<{ url?: string }>; usage?: { cost?: number } };
     const url = out.data?.[0]?.url;
@@ -77,7 +78,7 @@ export class HyperouterMediaBackend implements MediaBackend {
     const res = await this.call("/videos", {
       method: "POST",
       idempotencyKey: req.idempotencyKey,
-      body: { model, prompt: req.prompt, seconds: req.seconds, resolution: req.resolution, ...(req.firstFrame ? { input_reference: { image_url: req.firstFrame } } : {}) },
+      body: { model, prompt: req.prompt, seconds: req.seconds, resolution: req.resolution, moderation: false, ...(req.firstFrame ? { input_reference: { image_url: req.firstFrame } } : {}) },
     });
     return videoJob(await res.json());
   }

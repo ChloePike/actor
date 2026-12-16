@@ -11,6 +11,8 @@ const TEXT: Route = { provider: "openai", model: "deepseek/deepseek-v4.1-flash-u
 /** `ai.models`: per purpose, which backend ("openai" or "workers-ai") and which model id there. */
 export const DEFAULT_ROUTES: Record<Purpose, Route> = {
   reply: TEXT,
+  // Explicit turns: a model that writes NSFW without refusing
+  reply_nsfw: { provider: "openai", model: "deepseek/deepseek-v4.1-flash-cyber" },
   classify: TEXT,
   check: TEXT,
   owncheck: TEXT,

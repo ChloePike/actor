@@ -25,9 +25,12 @@ export interface Plan {
 
 export const NO_REPLY: Reply = { text: "" };
 
-/** The reply-model call for a reply prompt: JSON mode, so the answer parses as a `Reply`. `long`: `mayWriteLong` holds. */
-export const replyRequest = (messages: ChatMessage[], long?: boolean): CompletionRequest => ({
-  purpose: "reply",
+/**
+ * The reply-model call for a reply prompt: JSON mode, so the answer parses as a `Reply`. `long`: `mayWriteLong` holds.
+ * `explicit`: the turn may be explicit (`classify(...).explicit`), which goes to its own route (`reply_nsfw`).
+ */
+export const replyRequest = (messages: ChatMessage[], long?: boolean, explicit?: boolean): CompletionRequest => ({
+  purpose: explicit ? "reply_nsfw" : "reply",
   messages,
   maxTokens: long ? config.harness.maxLongReplyTokens : config.harness.maxReplyTokens,
   temperature: config.harness.replyTemperature,

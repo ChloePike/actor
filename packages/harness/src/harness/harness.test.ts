@@ -3,7 +3,7 @@ import { base, caelan, said } from "../test/fixtures";
 import { plainText, splitBubbles } from "./bubbles";
 import { buildReplyPrompt, mayDelay } from "./context";
 import { baseLayer, CRISIS_LINES, heavyTurn, PLATFORM_RULES } from "./rules";
-import { advance, cooled, emptyStage, mayBeExplicit, progress, romance, stageHint, type StageState } from "./stage";
+import { advance, cooled, emptyStage, progress, romance, stageHint, type StageState } from "./stage";
 import { classify } from "./turn";
 import { historyWindowStart, sessionWindowStart } from "./window";
 import { config } from "../config";
@@ -74,6 +74,11 @@ describe("turn modes", () => {
     expect(mode({ heavy: true })).toBe("heavy");
     expect(mode({ asksExplicit: true })).toBe("normal");
     expect(mode({ asksExplicit: true, explicitOk: false, stage: { stage: "partners", romance: "partners" } })).toBe("normal");
+    // An NSFW Character with an adult viewer is explicit from the first message, asked or not
+    expect(mode({ explicitOk: true })).toBe("intimate");
+    expect(mode({ explicitOk: true, stage: { stage: "stranger", romance: "stranger" } })).toBe("intimate");
+    expect(mode({ explicitOk: true, heavy: true })).toBe("heavy");
+    expect(mode({ explicitOk: true, banned: true })).toBe("banned");
   });
 
   it("starts heavy from the read kept with their texts, not from words", () => {
@@ -150,11 +155,7 @@ describe("relationship stages", () => {
     expect(cooled(partners, config.stages.coolAfterDays).stage).toBe("flirting");
     expect(cooled(partners, 400).stage).toBe("acquainted");
   });
-  it("intimacy is written out only between partners, where allowed, when asked", () => {
-    expect(mayBeExplicit("partners", true, true)).toBe(true);
-    expect(mayBeExplicit("partners", false, true)).toBe(false);
-    expect(mayBeExplicit("partners", true, false)).toBe(false);
-    for (const st of ["stranger", "acquainted", "flirting", undefined] as const) expect(mayBeExplicit(st, true, true)).toBe(false);
+  it("the last stage is full progress", () => {
     expect(progress({ ...emptyStage(), stage: "partners" })).toBe(1);
   });
 });
