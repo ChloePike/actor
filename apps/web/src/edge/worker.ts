@@ -73,7 +73,11 @@ export default {
     if (hit) return hit;
 
     const shell = await env.ASSETS.fetch(new Request(new URL("/", url), request));
-    const meta = await lookup(env, url.pathname);
+    // Meta tags are only for crawlers: a failed read serves the plain shell (not cached) instead of an error page
+    const meta = await lookup(env, url.pathname).catch((e: unknown) => {
+      console.warn("share lookup failed", e);
+      return null;
+    });
     if (!meta) return shell;
 
     const title = `${meta.title} · ${env.SITE_NAME}`;
