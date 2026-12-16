@@ -4,6 +4,7 @@ import { dueDeletions, usernames } from "@app/domain/accounts";
 import { settle as settleBoosts } from "@app/domain/boost";
 import { dueAutoposts, dueRounds, slotTick } from "@app/domain/characters";
 import { overduePayouts, subscriptionTick } from "@app/domain/commerce";
+import { dueHeatPool, pruneHeat } from "@app/domain/creator";
 import { expireQuarantine } from "@app/domain/moderation";
 import { refreshGrowth } from "@app/domain/graph";
 import { publishDue } from "@app/domain/posts";
@@ -29,7 +30,8 @@ export async function everyMinute(env: Env): Promise<void> {
  * Every 10 minutes: trending scores (posts, series, topics), the weekly drama chart, story and subscription expiry,
  * account deletions past their undo period, extra Character slot renewals, Character auto-posts, proactive rounds and
  * initiated messages;
- * once an hour (the run in the first 10 minutes) the Characters growth ranking.
+ * once an hour (the run in the first 10 minutes) the Characters growth ranking, the dashboard rollup and the previous
+ * month's creator heat pool when it has not run; old heat pool rows a slice at a time.
  */
 export async function everyTenMinutes(env: Env): Promise<void> {
   const now = Date.now();
@@ -62,7 +64,9 @@ export async function everyTenMinutes(env: Env): Promise<void> {
   if (new Date(now).getUTCMinutes() < 10) {
     await refreshGrowth(jobCtx(env));
     await analytics.hourly(jobCtx(env));
+    await dueHeatPool(jobCtx(env));
   }
+  await pruneHeat(jobCtx(env));
   await costAlerts(env);
   await payoutAlerts(jobCtx(env));
   await sweepStories(env);

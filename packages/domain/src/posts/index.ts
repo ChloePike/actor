@@ -335,8 +335,9 @@ export async function afterPublish(ctx: Ctx, postId: string, authorId: string, r
     jobs.push({ type: "character.engage", postId });
   } else {
     jobs.push({ type: "fanout.post", postId, authorId }, { type: "notify.subscribers", postId, authorId });
-    const p = await one<{ text: string }>(ctx.db.get("content"), "SELECT text FROM posts WHERE id = ?", postId);
+    const p = await one<{ text: string; quote_of: string | null }>(ctx.db.get("content"), "SELECT text, quote_of FROM posts WHERE id = ?", postId);
     if (p?.text.includes("@")) jobs.push({ type: "character.engage", postId });
+    if (p?.quote_of) jobs.push({ type: "recommend.signal", accountId: authorId, signal: "repost", subject: "post", id: p.quote_of });
     // Recommended only once the text has passed the AI check (applyScan indexes the ones scanned after publishing).
     if (opts.scanned) jobs.push({ type: "recommend.index", subject: "post", id: postId });
   }
@@ -1247,7 +1248,9 @@ export async function repost(ctx: Ctx, accountId: string, postId: string, on: bo
   if (!r.meta.changes) return;
   await ctx.realtime.bumpCounter(postId, "reposts", 1);
   const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "fanout.post", postId: id, authorId: accountId, createdAt: ctx.now }];
-  if (p.author_id !== accountId) jobs.push({ type: "notify", accountId: p.author_id, kind: "repost", actorId: accountId, subjectId: postId });
+  if (p.author_id !== accountId) {
+    jobs.push({ type: "notify", accountId: p.author_id, kind: "repost", actorId: accountId, subjectId: postId }, { type: "recommend.signal", accountId, signal: "repost", subject: "post", id: postId });
+  }
   await ctx.jobs.dispatchMany(jobs);
 }
 

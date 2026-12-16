@@ -76,9 +76,10 @@ describe("creator program", () => {
     ledger.run(id(NOW - DAY, 3), -100, "balance", "boost");
     ledger.run(id(NOW - DAY, 4), 30, "balance", "refund");
     ledger.run(id(NOW - 20 * DAY, 5), 500, "earnings", "tip_received");
+    ledger.run(id(NOW - DAY, 6), 25, "earnings", "heat_pool");
     const a = await analytics(as(), "op", 7);
     expect(a.followers).toEqual({ total: 40, gained: 2 });
-    expect(a.revenue).toEqual({ tips: 80, messages: 40, drama: 0 });
+    expect(a.revenue).toEqual({ tips: 80, messages: 40, drama: 0, heatPool: 25 });
     expect(a.spent).toBe(70);
     expect(a.daily).toEqual([{ day: new Date(NOW - DAY).toISOString().slice(0, 10), followers: 2, interactions: 0 }]);
     expect(a.chats).toBeNull();
@@ -162,6 +163,9 @@ describe("removal and rates", () => {
     expect([r.payoutFeePct, r.payoutFeeOverride]).toEqual([CONFIG_DEFAULTS["payout.fee_pct"], false]);
     expect(r.hold).toEqual({ days: 30, reason: "first_payout" });
     expect(r.networks.map((n) => n.id)).toContain("tron");
+    expect(r.heatPool).toEqual({ share: 45, goldShare: 45 });
+    env.config["creator.heat_pool.enabled"] = false;
+    expect((await rates(as(), "op")).heatPool).toBe(null);
   });
 });
 

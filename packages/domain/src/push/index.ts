@@ -130,5 +130,6 @@ export function pushUrl(kind: string, subjectId: string, actorUsername: string |
   if (kind === "message") return `/messages/${encodeURIComponent(subjectId)}`;
   if ((kind === "follow" || kind === "follow_accepted") && actorUsername) return `/u/${actorUsername}`;
   if (kind === "like" || kind === "reply" || kind === "mention" || kind === "repost") return `/p/${encodeURIComponent(subjectId)}`;
+  if (kind === "heat_pool_paid") return "/wallet";
   return "/notifications";
 }

@@ -159,6 +159,8 @@ export interface PublicConfig {
   /** The composer offers place suggestions (GET /places); off, a location is a typed label */
   placeSearch: boolean;
   legal: LegalValues;
+  /** Creator heat pool share of the platform's fees in percent (creator.heat_pool.share); null while the pool is off */
+  heatPoolShare: number | null;
 }
 
 export interface NotificationView {

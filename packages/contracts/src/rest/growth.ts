@@ -87,6 +87,8 @@ export interface CreatorRates {
   payoutFeeOverride: boolean;
   hold: HoldView;
   networks: PayoutNetworkView[];
+  /** Heat pool: the share of the platform's fees paid out monthly by heat score, for normal and gold accounts; null while off */
+  heatPool: { share: number; goldShare: number } | null;
 }
 export const ApplyCreator = v.object({ agreement: v.pipe(v.string(), v.minLength(1), v.maxLength(40)) });
 
@@ -98,7 +100,7 @@ export interface CreatorAnalytics {
   followers: { total: number; gained: number };
   interactions: { likes: number; replies: number; reposts: number };
   /** Earnings in points by source; null outside the creator program */
-  revenue: { tips: number; messages: number; drama: number } | null;
+  revenue: { tips: number; messages: number; drama: number; heatPool: number } | null;
   /** Points the account spent (generation, boosts, paid messages, unlocks); for a Character, also what its owner spent
    * generating its pictures and videos */
   spent: number;
@@ -204,3 +206,42 @@ export const ApplyPenalty = v.object({
   note: v.optional(v.pipe(v.string(), v.maxLength(500))),
   hours: v.optional(v.pipe(Int, v.minValue(1), v.maxValue(24 * 365))),
 });
+
+// ---------- Creator heat pool ----------
+
+/** What counts toward a month's heat score: distinct people per kind (watch = finished an episode of one's series) */
+export const HEAT_KINDS = ["like", "bookmark", "reply", "repost", "follow", "watch"] as const;
+export type HeatKind = (typeof HEAT_KINDS)[number];
+export type HeatWeights = Record<HeatKind, number>;
+export type HeatPoolStatus = "running" | "done" | "failed";
+/** UTC month, YYYY-MM */
+export const HeatMonth = v.pipe(v.string(), v.regex(/^\d{4}-(0[1-9]|1[0-2])$/));
+/** One month's heat pool run (admin console). revenue = the pool's input in points (platform fees); pool = what is shared out */
+export interface HeatPoolRunView {
+  month: string;
+  status: HeatPoolStatus;
+  revenue: number;
+  share: number;
+  goldShare: number;
+  pool: number;
+  totalScore: number;
+  recipients: number;
+  paid: number;
+  error: string | null;
+  startedAt: number;
+  finishedAt: number | null;
+}
+export interface HeatPoolAllocationView {
+  account: { id: string; username: string | null };
+  counts: Partial<Record<HeatKind, number>>;
+  /** Weighted score before the gold multiplier */
+  score: number;
+  weight: number;
+  points: number;
+  paidAt: number | null;
+}
+/** A heat_pool_paid notification's subject is "<month>:<points>"; its text takes both */
+export function heatPoolNotice(subjectId: string): { month: string; n: number } {
+  const [month = "", n = "0"] = subjectId.split(":");
+  return { month, n: Number(n) || 0 };
+}

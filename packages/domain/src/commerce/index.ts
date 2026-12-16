@@ -11,7 +11,7 @@ import { earningsOf, holdFor, holdStatement } from "./earnings.ts";
 
 export type Reason =
   | "topup" | "subscription_grant" | "grant_expired" | "tip_sent" | "tip_received" | "message_sent" | "message_received"
-  | "unlock_paid" | "unlock_earned" | "boost" | "character_slot" | "generation" | "invite_reward" | "payout" | "refund" | "clawback" | "admin_adjust" | "platform_fee";
+  | "unlock_paid" | "unlock_earned" | "boost" | "character_slot" | "generation" | "invite_reward" | "payout" | "refund" | "clawback" | "admin_adjust" | "platform_fee" | "heat_pool";
 
 export async function balance(ctx: Ctx, accountId: string): Promise<PointsBalance> {
   const db = ctx.db.get("commerce");
@@ -69,6 +69,27 @@ export async function credit(ctx: Ctx, accountId: string, points: number, reason
     if (String(e).includes("UNIQUE") && String(e).includes("idem_key")) return; // retried request: already recorded
     throw e;
   });
+}
+
+/**
+ * The statements of an earnings credit from the platform (no payer), held like a transfer's credit (holdFor), for a
+ * caller's batch. A replay (same idemKey) writes nothing: the ledger insert is ignored and the rest depends on its id.
+ */
+export function earnStatements(db: Db, now: number, e: { accountId: string; points: number; reason: Reason; ref: { type: string; id: string }; idemKey: string; holdDays: number }): { ledgerId: string; statements: D1PreparedStatement[] } {
+  const id = newId(now);
+  return {
+    ledgerId: id,
+    statements: [
+      stmt(db, "INSERT OR IGNORE INTO points_ledger (id, account_id, delta, bucket, reason, ref_type, ref_id, idem_key, created_at) VALUES (?, ?, ?, 'earnings', ?, ?, ?, ?, ?)", id, e.accountId, e.points, e.reason, e.ref.type, e.ref.id, e.idemKey, now),
+      stmt(
+        db,
+        `INSERT INTO points_balance (account_id, earnings, updated_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM points_ledger WHERE id = ?)
+         ON CONFLICT(account_id) DO UPDATE SET earnings = earnings + excluded.earnings, updated_at = excluded.updated_at`,
+        e.accountId, e.points, now, id,
+      ),
+      holdStatement(db, { ledgerId: id, accountId: e.accountId, points: e.points, availableAt: now + e.holdDays * 86_400_000, now }),
+    ],
+  };
 }
 
 /** Which cut applies to an earning */

@@ -518,6 +518,29 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   (`penalty_*`), history at `/settings/standing`. Takedowns and AI blocks of live content are recorded as `takedown`;
   `antispam.auto_restrict_after` spam blocks in a day restrict the account automatically.
 
+### Creator heat pool
+
+`packages/domain/src/creator/heat.ts` (content/0040, commerce/0016, core/0038). Boards AdminPayRates (row "creator
+share (ad and heat pool)"), CreatorProgram (perk "heat share"). There are no ads: the pool's input is the platform's
+fees only (`analytics.platformFees`, from `stats_daily` `points:*`); ad revenue would be one more addend of `revenue`.
+- Heat: the `recommend.signal` job also writes `heat_engagers` (month, account, kind, person; one row each), for likes,
+  bookmarks, replies, reposts and quotes (new signal `repost`, recommend weight 0), follows and finished episodes
+  (`watched`, for the series' owner and lead). Post views are not counted anywhere, so they are not in the score.
+- Monthly job `creator.heat_pool` (queued by the hourly cron from 01:00 UTC on the 1st when the previous month has no
+  run): pool = previous month's fees x `creator.heat_pool.share` (0.45), within `min_points` (0) / `max_points`
+  (200000) and never above the fees unless `min_points` is higher. Recipients: approved members and their Characters,
+  active, no takedown or rate limit in the month (family-wide, like the clean check). Score = sum of distinct people
+  per kind x `creator.heat_pool.weights` (like 1, bookmark 2, reply 3, repost 4, follow 5, watch 1); people restricted
+  or suspended in the month and the account's own family are left out; below `min_score` (100) nothing. Gold
+  accounts' scores are weighted by `gold_share / share`. Shares are floored; the remainder stays with the platform.
+- Allocations are written once (`heat_pool_runs.computed_at`, `heat_pool_allocations`), then paid 100 per job run as
+  held earnings (`commerce.earnStatements`, ledger reason `heat_pool`, idem `heat:<month>:<account>`), each with a
+  `heat_pool_paid` notice (subject `<month>:<points>`). A failure marks the run `failed`; staff rerun it
+  (`POST /admin/heat-pool/runs/:month`, area payouts), which pays only what is unpaid. Admin `/heat-pool` lists runs
+  and allocations with CSV; Pricing edits the `creator.heat_pool.*` keys. `heat_engagers` months before the previous
+  one are pruned by the 10-minute cron once computed. `/me/creator/rates`, `/config` (`heatPoolShare`), the wallet
+  summary and the creator dashboard show it.
+
 ### Recommendations
 
 `packages/domain/src/recommend`: candidates from Vectorize (near the viewer's interest vector), affinity authors,
@@ -599,8 +622,8 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
   `groupSpeak`, `boost`, `nsfwGeneration`; copy filters; referral stats; drama list search (title through
   `series_grams` for every status, `@user` for operator or lead), series reports in the reported filter, feature,
   categories, NSFW mark and "dismiss all reports" (`POST /admin/series/:id/reports/dismiss`).
-- Skipped as product decisions: auto-renew and saved cards, more locales and post translation, bank payees, ads/heat
-  pool share, gold review calendar, fan club pricing, blocking AI check at publish, drama generation costs, device
+- Skipped as product decisions: auto-renew and saved cards, more locales and post translation, bank payees, ads, gold
+  review calendar, fan club pricing, blocking AI check at publish, drama generation costs, device
   fingerprinting for referrals.
 
 Open items (roughly in priority order):
