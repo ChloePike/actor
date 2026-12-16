@@ -40,19 +40,22 @@ async function transcode(source, sourceBucket, prefix, outBucket) {
     const width = probe.streams?.[0]?.width ?? 0;
     const height = probe.streams?.[0]?.height ?? 0;
     const durationMs = Math.round(Number(probe.format?.duration ?? 0) * 1000);
+    // Generated videos (Seedance) have no audio track; the stream map may only name streams that exist
+    const audio = (await run("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", input])).trim() !== "";
 
     const out = join(dir, "out");
     await run("mkdir", ["-p", join(out, "720"), join(out, "480")]);
+    // Renditions are named by their short side (a vertical Short's 720 is 720 wide)
     await run("ffmpeg", [
       "-y", "-i", input,
-      "-filter_complex", "[0:v]split=2[a][b];[a]scale=-2:'min(720,ih)'[v720];[b]scale=-2:'min(480,ih)'[v480]",
-      "-map", "[v720]", "-map", "0:a?", "-map", "[v480]", "-map", "0:a?",
+      "-filter_complex", "[0:v]split=2[a][b];[a]scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)'[v720];[b]scale='if(gt(iw,ih),-2,min(480,iw))':'if(gt(iw,ih),min(480,ih),-2)'[v480]",
+      ...(audio ? ["-map", "[v720]", "-map", "0:a", "-map", "[v480]", "-map", "0:a"] : ["-map", "[v720]", "-map", "[v480]"]),
       "-c:v", "libx264", "-preset", "veryfast", "-profile:v", "main", "-crf", "23", "-g", "48", "-sc_threshold", "0",
-      "-c:a", "aac", "-b:a", "128k", "-ac", "2",
+      ...(audio ? ["-c:a", "aac", "-b:a", "128k", "-ac", "2"] : []),
       "-f", "hls", "-hls_time", "4", "-hls_playlist_type", "vod",
       "-hls_segment_filename", join(out, "%v", "seg_%04d.ts"),
       "-master_pl_name", "master.m3u8",
-      "-var_stream_map", "v:0,a:0,name:720 v:1,a:1,name:480",
+      "-var_stream_map", audio ? "v:0,a:0,name:720 v:1,a:1,name:480" : "v:0,name:720 v:1,name:480",
       join(out, "%v", "index.m3u8"),
     ]);
     await run("ffmpeg", ["-y", "-ss", "1", "-i", input, "-frames:v", "1", "-q:v", "3", join(out, "poster.jpg")]);
