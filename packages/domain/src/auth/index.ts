@@ -252,9 +252,11 @@ export async function issueSession(ctx: Ctx, accountId: string, secret: string, 
 export async function refreshSession(ctx: Ctx, refreshToken: string, secret: string): Promise<IssuedSession & { accountId: string; role: StaffRole | null; staff: 0 | 1 | 2 }> {
   const sid = refreshToken.split(".")[0] ?? "";
   const db = ctx.db.primary("core");
-  const row = await one<{ account_id: string; token_hash: string; expires_at: number; revoked_at: number | null; last_used_at: number; staff: 0 | 1 | 2 }>(
+  // One round trip to the primary for the session and its account (the primary can be far from the caller)
+  const row = await one<{ account_id: string; token_hash: string; expires_at: number; revoked_at: number | null; last_used_at: number; staff: 0 | 1 | 2; tier: number; verified: string | null; role: StaffRole | null; status: string | null }>(
     db,
-    "SELECT account_id, token_hash, expires_at, revoked_at, last_used_at, staff FROM sessions WHERE id = ?",
+    `SELECT s.account_id, s.token_hash, s.expires_at, s.revoked_at, s.last_used_at, s.staff, a.tier, a.verified, a.role, a.status
+       FROM sessions s LEFT JOIN accounts a ON a.id = s.account_id WHERE s.id = ?`,
     sid,
   );
   if (!row || row.revoked_at || row.expires_at < ctx.now) throw new AppError("unauthorized");
@@ -263,9 +265,9 @@ export async function refreshSession(ctx: Ctx, refreshToken: string, secret: str
     await run(db, "UPDATE sessions SET revoked_at = ? WHERE id = ?", ctx.now, sid);
     throw new AppError("unauthorized");
   }
-  const acct = await one<{ tier: number; verified: string | null; role: StaffRole | null; status: string }>(db, "SELECT tier, verified, role, status FROM accounts WHERE id = ?", row.account_id);
+  const acct = row;
   // A suspended account keeps a session limited to its standing and appeals (the sus claim)
-  if (!acct || acct.status === "deleted") throw new AppError("unauthorized");
+  if (!acct.status || acct.status === "deleted") throw new AppError("unauthorized");
   const next = `${sid}.${randomToken(32)}`;
   await run(db, "UPDATE sessions SET token_hash = ?, last_used_at = ? WHERE id = ?", await sha256Hex(next), ctx.now, sid);
   // The first refresh of a UTC day marks the account active for it (DAU); later ones skip the write.

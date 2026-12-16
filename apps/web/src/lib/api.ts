@@ -137,6 +137,9 @@ const VISITOR_WRITES = /^\/(api\/v1\/(auth\/|announcements\/[^/]+\/seen$)|oauth\
 
 /** Call any same-origin endpoint (e.g. /oauth/*) with auth, bookmarks and error handling. */
 export async function request<T>(url: string, opts: RequestOptions = {}, retried = false): Promise<T> {
+  // Until the start-up refresh settles, a signed-in browser's calls would go out as a visitor's (wrong lists, wrong
+  // "is this me"); for a visitor it resolves at once
+  if (!accessToken) await initialRefresh();
   // A visitor's write that needs an account never leaves the browser: the sign-in dialog opens instead
   // (background sends such as view batches fail quietly)
   if ((opts.method ?? "GET") !== "GET" && !accessToken && !VISITOR_WRITES.test(url) && !(await refresh())) {
