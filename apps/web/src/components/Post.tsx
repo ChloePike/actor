@@ -286,7 +286,7 @@ export function PostCard({
     ) : null;
   const edited = editedAt ? <span title={new Date(editedAt).toLocaleString()}> · {t("post.edited")}</span> : null;
   const menu =
-    me && !editing && !pending ? (
+    !editing && !pending ? (
       <PostMenu
         post={{ ...post, visibility }}
         own={own}
