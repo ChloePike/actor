@@ -491,7 +491,7 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   `account.username_change_days` (30), deletion with an undo period `account.delete_undo_days` (30): status `deleting`
   plus `delete_after`; signing in or `POST /me/account/restore` cancels; the 10-minute cron sends `delete.account` when due
   (owned Characters go with it). Content prefs: `nsfw_display` hide/blur/show (replaces `show_nsfw`; minors and signed-out
-  viewers always hide; explicit Character chat only on `show`), muted words and hidden kinds (`ai`, `video`) applied in
+  viewers always hide; explicit Character chat needs an NSFW Character and an adult viewer, whatever the setting), muted words and hidden kinds (`ai`, `video`) applied in
   `posts.hydrate` lists and reply notifications (own and own Characters' posts are never filtered).
 - Profile: posts count, mutual / follows-you mark, followers you know, NSFW account mark and gate, pinned post (post
   menu), Bookmarks tab (own), private Likes, Character card, the owner's Characters, Drama tab (series by owner, lead or

@@ -107,7 +107,7 @@ export function stageHint(stage: Stage, romantic: Stage, movedUp: boolean): stri
 /**
  * Whether this reply may write an intimate scene out. The one place that decides it: only between partners in a
  * romance (`romance`; the closest of friends never), only where it is allowed (`explicitOk`: an NSFW Character and
- * an adult viewer who shows NSFW), and only when they plainly asked (`asked`: the classifier's "intimate" read of
+ * an adult viewer), and only when they plainly asked (`asked`: the classifier's "intimate" read of
  * what they just sent or a few lines back, harness/labels.ts). Characters never start one.
  */
 export function mayBeExplicit(romantic: Stage | undefined, explicitOk: boolean, asked: boolean): boolean {

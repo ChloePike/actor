@@ -90,7 +90,6 @@ export interface Person {
   time_zone: string | null;
   text_first: number;
   birthday: string | null;
-  nsfw_display: "hide" | "blur" | "show";
   country: string | null;
   stated_country: string | null;
   stated_country_at: number | null;
@@ -99,7 +98,7 @@ export interface Person {
 export async function person(env: Env, id: string): Promise<Person | null> {
   return one<Person>(
     env.DB_CORE,
-    `SELECT a.id, a.display_name, a.username, a.time_zone, a.text_first, a.birthday, a.nsfw_display,
+    `SELECT a.id, a.display_name, a.username, a.time_zone, a.text_first, a.birthday,
        (SELECT country FROM sessions WHERE account_id = a.id ORDER BY last_used_at DESC LIMIT 1) AS country,
        s.stated_country, s.stated_country_at
      FROM accounts a LEFT JOIN ai_user_signals s ON s.user_id = a.id WHERE a.id = ? AND a.status = 'active'`,
@@ -264,8 +263,8 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
     now,
     previousUserMessageAt: previous ? new Date(previous.createdAt) : null,
     stage: { stage: stepped.state.stage, romance: romance(stepped.state), movedUp: stepped.movedUp },
-    // Explicit chat needs the person's own opt-in ("show"), not the default blur.
-    explicitOk: !!p.nsfw && adult && viewer.nsfw_display === "show",
+    // An NSFW Character and an adult viewer; the viewer's NSFW display setting is about media, not chat.
+    explicitOk: !!p.nsfw && adult,
     viewerMinor,
   };
 
