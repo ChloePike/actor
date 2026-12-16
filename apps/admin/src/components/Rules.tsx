@@ -1,12 +1,13 @@
+import { AI_LABELS } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Button, Chip, IconButton, Switch, TextField } from "@app/ui";
 import { useState, type ReactNode } from "react";
 import { useConfigDefaults, useConfigValues, useSaveConfig } from "../lib/config.ts";
-import { tierKey } from "./AccountPanel.tsx";
-import { ChangeConfirm, useReviewedSave, type Change } from "./ChangeConfirm.tsx";
+import { type Change } from "./ChangeConfirm.tsx";
+import { PageSave, usePageEdit } from "./PageSave.tsx";
 import { RULE_SECTIONS } from "./rule-defs.ts";
-import { ErrorLine, QueryView, TableSkeleton } from "./States.tsx";
+import { QueryView, TableSkeleton } from "./States.tsx";
 
 export type RuleText = (t: ReturnType<typeof useT>) => string;
 type Unit = "days" | "points" | "years" | "usd" | "usdCents" | "percent" | "lines" | "score" | "pictures" | "hours" | "minutes" | "seconds" | "mb" | "count" | "perDay";
@@ -75,6 +76,10 @@ export const MODERATION_SECTIONS: RuleSection[] = [
       { id: "newAccountDays", key: "moderation.new_account_days", kind: "number", unit: "days" },
     ],
   },
+  {
+    title: "thresholds",
+    rules: AI_LABELS.map((l) => ({ id: `threshold.${l}`, key: "moderation.thresholds", path: l, kind: "number" as const, int: false, max: 1, label: (t: ReturnType<typeof useT>) => t(`moderation.label.${l}`), hint: "admin.rules.thresholdHint" as MessageKey })),
+  },
   { title: "reports", rules: [{ id: "checkOnReport", key: "moderation.check_on_report", kind: "bool" }] },
   {
     title: "spamText",
@@ -125,13 +130,21 @@ export function Rules() {
  * audited). `intro` returns the key of a longer explanation, shown behind the "?" next to the section title.
  */
 export function RuleSections({ sections, extraKeys = [], intro, after }: { sections: RuleSection[]; extraKeys?: string[]; intro?: (title: string) => MessageKey | undefined; after?: (title: string, values: Values) => ReactNode }) {
-  const t = useT();
   const keys = [...new Set([...sections.flatMap((s) => s.rules.map((r) => r.key)), ...extraKeys])];
   const q = useConfigValues<Values>(keys);
   const defaults = useConfigDefaults<Values>(keys).data ?? {};
-  const save = useSaveConfig();
+  return (
+    <PageSave>
+      <QueryView query={q} skeleton={<TableSkeleton rows={8} cols={3} />}>
+        {(stored) => <RuleForm sections={sections} stored={stored} defaults={defaults} intro={intro} after={after} />}
+      </QueryView>
+    </PageSave>
+  );
+}
+
+function RuleForm({ sections, stored, defaults, intro, after }: { sections: RuleSection[]; stored: Values; defaults: Values; intro?: (title: string) => MessageKey | undefined; after?: (title: string, values: Values) => ReactNode }) {
+  const t = useT();
   const [draft, setDraft] = useState<Draft>({});
-  const [review, setReview] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const label = (r: Rule) => (r.label ? r.label(t) : t(`admin.rules.${r.id}` as MessageKey));
   const unitOf = (r: Rule) => (r.kind === "number" && r.unit && r.unit !== "count" ? t(`admin.rules.unit.${r.unit}` as MessageKey) : "");
@@ -143,88 +156,69 @@ export function RuleSections({ sections, extraKeys = [], intro, after }: { secti
     if (s === "") return "-";
     return r.kind === "number" && r.unit && r.unit !== "count" ? t(`admin.rules.amount.${r.unit}` as MessageKey, { n: Number(s) }) : String(s);
   };
+  // A key missing from the stored object runs on its shipped default (the server merges them), so show that
+  const read = (_: Values, r: Rule): unknown => readRule(stored, r) ?? readRule(defaults, r);
+  const v = stored;
+  const all = sections.flatMap((s) => s.rules);
+  const parsed = all.flatMap((r) => (draft[r.id] === undefined ? [] : [{ r, p: parse(r, draft[r.id]!) }]));
+  const changed = parsed.flatMap(({ r, p }) => (p.ok && !same(p.value, read(v, r)) ? [{ r, value: p.value }] : []));
+  const invalid = parsed.some(({ p }) => !p.ok);
+  const changes: Change[] = changed.map(({ r, value }) => ({ label: label(r), from: display(r, read(v, r)), to: display(r, value) }));
+  const edits = [...new Set(changed.map(({ r }) => r.key))].map((key) => {
+    let value = v[key];
+    for (const c of changed) if (c.r.key === key) value = c.r.path ? setPath(value, c.r.path, c.value) : c.value;
+    return { key, value };
+  });
+  usePageEdit(changes.length || invalid ? { changes, edits, invalid, done: () => setDraft({}) } : null);
+  const dirty = new Set(changed.map(({ r }) => r.id));
   return (
-    <QueryView query={q} skeleton={<TableSkeleton rows={8} cols={3} />}>
-      {(stored) => {
-        // A key missing from the stored object runs on its shipped default (the server merges them), so show that
-        const read = (_: Values, r: Rule): unknown => readRule(stored, r) ?? readRule(defaults, r);
-        const v = stored;
-        const all = sections.flatMap((s) => s.rules);
-        const parsed = all.flatMap((r) => (draft[r.id] === undefined ? [] : [{ r, p: parse(r, draft[r.id]!) }]));
-        const changed = parsed.flatMap(({ r, p }) => (p.ok && !same(p.value, read(v, r)) ? [{ r, value: p.value }] : []));
-        const invalid = parsed.some(({ p }) => !p.ok);
-        const changes: Change[] = changed.map(({ r, value }) => ({ label: label(r), from: display(r, read(v, r)), to: display(r, value) }));
-        const clear = () => setDraft({});
-        const apply = async () => {
-          for (const key of new Set(changed.map(({ r }) => r.key))) {
-            let value = v[key];
-            for (const c of changed) if (c.r.key === key) value = c.r.path ? setPath(value, c.r.path, c.value) : c.value;
-            await save.mutateAsync({ key, value });
-          }
-          clear();
-          setReview(false);
-        };
-        const dirty = new Set(changed.map(({ r }) => r.id));
-        return (
-          <div className={sections.length > 3 ? "adm-rules adm-rules--index" : "adm-rules"}>
-            {sections.length > 3 ? (
-              <nav className="adm-rules__index" aria-label={t("admin.rules.index")}>
-                {sections.map((s) => <a key={s.title} href={`#rules-${s.title}`}>{t(`admin.rules.section.${s.title}` as MessageKey)}</a>)}
-              </nav>
-            ) : null}
-            <div className="adm-rules__body">
-              {sections.map((s) => {
-                const more = intro?.(s.title);
-                return (
-                  <section key={s.title} id={`rules-${s.title}`} className="adm-rsec">
-                    <h2>
-                      {t(`admin.rules.section.${s.title}` as MessageKey)}
-                      {more ? <IconButton icon="help" variant="plain" label={t("admin.rules.help")} aria-expanded={open === s.title} onClick={() => setOpen(open === s.title ? null : s.title)} /> : null}
-                    </h2>
-                    {more && open === s.title ? <p className="adm-rsec__help">{t(more)}</p> : null}
-                    {s.rules.length ? (
-                      <div className="adm-rules__grid">
-                        {s.rules.map((r) => {
-                          const cur = draft[r.id] ?? shown(r, read(v, r));
-                          const raw = r.path ? getPath(defaults[r.key], r.path) : defaults[r.key];
-                          const def = raw === undefined || raw === null ? undefined : shown(r, raw);
-                          const note = t((r.hint ?? `admin.rules.${r.id}.hint`) as MessageKey);
-                          const bad = r.kind === "number" && draft[r.id] !== undefined ? parse(r, draft[r.id]!) : undefined;
-                          const err = bad && !bad.ok ? t(`admin.rules.err.${bad.error}` as MessageKey, { min: r.kind === "number" ? r.min ?? 0 : 0, max: r.kind === "number" ? r.max ?? 100 : 100 }) : undefined;
-                          return (
-                            <div key={r.id} className={cx("adm-rule", r.kind === "list" && "adm-rule--wide", dirty.has(r.id) && "adm-rule--changed")}>
-                              <div className="adm-rule__label" title={`${label(r)}\n${note}`}>
-                                <span className="adm-ellipsis">{label(r)}</span>
-                                {err ? <small className="adm-ellipsis adm-rule__err" role="alert">{err}</small> : <small className="adm-ellipsis muted">{note}</small>}
-                              </div>
-                              <RuleValue rule={r} text={label(r)} value={cur} unit={unitOf(r)} onChange={(x) => setDraft((d) => ({ ...d, [r.id]: x }))} />
-                              <span className="adm-rule__default muted" title={def === undefined ? undefined : display(r, raw)}>
-                                {def === undefined ? null : <span className="adm-ellipsis">{t("admin.rules.defaultIs", { v: display(r, raw) })}</span>}
-                                {def !== undefined && String(cur) !== String(def) ? <IconButton icon="refresh" variant="plain" label={t("admin.rules.reset")} onClick={() => setDraft((d) => ({ ...d, [r.id]: def }))} /> : null}
-                              </span>
-                            </div>
-                          );
-                        })}
+    <div className={sections.length > 3 ? "adm-rules adm-rules--index" : "adm-rules"}>
+      {sections.length > 3 ? (
+        <nav className="adm-rules__index" aria-label={t("admin.rules.index")}>
+          {sections.map((s) => <a key={s.title} href={`#rules-${s.title}`}>{t(`admin.rules.section.${s.title}` as MessageKey)}</a>)}
+        </nav>
+      ) : null}
+      <div className="adm-rules__body">
+        {sections.map((s) => {
+          const more = intro?.(s.title);
+          return (
+            <section key={s.title} id={`rules-${s.title}`} className="adm-rsec">
+              <h2>
+                {t(`admin.rules.section.${s.title}` as MessageKey)}
+                {more ? <IconButton icon="help" variant="plain" label={t("admin.rules.help")} aria-expanded={open === s.title} onClick={() => setOpen(open === s.title ? null : s.title)} /> : null}
+              </h2>
+              {more && open === s.title ? <p className="adm-rsec__help">{t(more)}</p> : null}
+              {s.rules.length ? (
+                <div className="adm-rules__grid">
+                  {s.rules.map((r) => {
+                    const cur = draft[r.id] ?? shown(r, read(v, r));
+                    const raw = r.path ? getPath(defaults[r.key], r.path) : defaults[r.key];
+                    const def = raw === undefined || raw === null ? undefined : shown(r, raw);
+                    const note = t((r.hint ?? `admin.rules.${r.id}.hint`) as MessageKey);
+                    const bad = r.kind === "number" && draft[r.id] !== undefined ? parse(r, draft[r.id]!) : undefined;
+                    const err = bad && !bad.ok ? t(`admin.rules.err.${bad.error}` as MessageKey, { min: r.kind === "number" ? r.min ?? 0 : 0, max: r.kind === "number" ? r.max ?? 100 : 100 }) : undefined;
+                    return (
+                      <div key={r.id} className={cx("adm-rule", r.kind === "list" && "adm-rule--wide", dirty.has(r.id) && "adm-rule--changed")}>
+                        <div className="adm-rule__label" title={`${label(r)}\n${note}`}>
+                          <span className="adm-ellipsis">{label(r)}</span>
+                          {err ? <small className="adm-ellipsis adm-rule__err" role="alert">{err}</small> : <small className="adm-ellipsis muted">{note}</small>}
+                        </div>
+                        <RuleValue rule={r} text={label(r)} value={cur} unit={unitOf(r)} onChange={(x) => setDraft((d) => ({ ...d, [r.id]: x }))} />
+                        <span className="adm-rule__default muted" title={def === undefined ? undefined : display(r, raw)}>
+                          {def === undefined ? null : <span className="adm-ellipsis">{t("admin.rules.defaultIs", { v: display(r, raw) })}</span>}
+                          {def !== undefined && String(cur) !== String(def) ? <IconButton icon="refresh" variant="plain" label={t("admin.rules.reset")} onClick={() => setDraft((d) => ({ ...d, [r.id]: def }))} /> : null}
+                        </span>
                       </div>
-                    ) : null}
-                    {after?.(s.title, v)}
-                  </section>
-                );
-              })}
-              {review ? null : <ErrorLine error={save.error} />}
-            </div>
-            {parsed.length ? (
-              <div className="adm-savebar">
-                <span>{t("admin.rules.changed", { n: changes.length })}</span>
-                <Button variant="secondary" size="sm" onClick={clear}>{t("admin.rules.discard")}</Button>
-                <Button size="sm" disabled={!changes.length || invalid || save.isPending} onClick={() => setReview(true)}>{t("admin.rules.review", { n: changes.length })}</Button>
-              </div>
-            ) : null}
-            {review ? <ChangeConfirm changes={changes} pending={save.isPending} error={save.error} onConfirm={() => void apply().catch(() => undefined)} onClose={() => setReview(false)} /> : null}
-          </div>
-        );
-      }}
-    </QueryView>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {after?.(s.title, v)}
+            </section>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
@@ -244,21 +238,5 @@ function RuleValue({ rule, text, value, unit, onChange }: { rule: Rule; text: st
       <span className="adm-num"><TextField label={text} inputMode="numeric" value={String(value)} error={bad ? " " : undefined} onChange={onChange} /></span>
       {unit ? <span className="muted adm-rule__unit">{unit}</span> : null}
     </span>
-  );
-}
-
-/** Which tiers may withdraw: the tiers' monetization entitlement (also editable in the tier quotas table); a change is reviewed first */
-export function PayoutTiers({ tiers }: { tiers: Record<string, { monetization?: boolean }> }) {
-  const t = useT();
-  const { save, ask, dialog } = useReviewedSave((path) => `${t("admin.rules.payoutTiers")}: ${t(tierKey(Number(path[0])))}`);
-  const keys = Object.keys(tiers).sort();
-  return (
-    <div className="adm-inline" style={{ marginTop: 12 }}>
-      <span>{t("admin.rules.payoutTiers")}</span>
-      {keys.map((k) => (
-        <Chip key={k} selected={!!tiers[k]!.monetization} onClick={() => !save.isPending && ask([{ key: "tiers", before: tiers, value: { ...tiers, [k]: { ...tiers[k], monetization: !tiers[k]!.monetization } }, view: (x) => Object.fromEntries(Object.entries(x as typeof tiers).map(([id, v]) => [id, { monetization: !!v.monetization }])) }])}>{t(tierKey(Number(k)))}</Chip>
-      ))}
-      {dialog}
-    </div>
   );
 }

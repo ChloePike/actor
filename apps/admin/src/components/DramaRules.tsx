@@ -1,12 +1,14 @@
 import type { DramaPriceBounds } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, DataTable, TextField } from "@app/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { DataTable, TextField } from "@app/ui";
+import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { adminApi } from "../lib/api.ts";
 import { useConfigValues } from "../lib/config.ts";
-import { ErrorLine, QueryView, TableSkeleton } from "./States.tsx";
+import { diffValues } from "./ChangeConfirm.tsx";
+import { usePageEdit } from "./PageSave.tsx";
+import { QueryView, TableSkeleton } from "./States.tsx";
 
 const int = (s: string) => (/^\d{1,6}$/.test(s) ? Number(s) : NaN);
 
@@ -29,13 +31,19 @@ export function DramaRules() {
 
 function RulesForm({ bounds }: { bounds: DramaPriceBounds }) {
   const t = useT();
-  const qc = useQueryClient();
   const cuts = useConfigValues<{ "commerce.cuts": Record<string, number> }>(["commerce.cuts"]);
   const [epMin, setEpMin] = useState(String(bounds.episodePrice.min));
   const [epMax, setEpMax] = useState(String(bounds.episodePrice.max));
   const [seMin, setSeMin] = useState(String(bounds.seriesPrice.min));
   const [seMax, setSeMax] = useState(String(bounds.seriesPrice.max));
   const [maxFree, setMaxFree] = useState(bounds.maxFreeEpisodes === null ? "" : String(bounds.maxFreeEpisodes));
+  const reset = () => {
+    setEpMin(String(bounds.episodePrice.min));
+    setEpMax(String(bounds.episodePrice.max));
+    setSeMin(String(bounds.seriesPrice.min));
+    setSeMax(String(bounds.seriesPrice.max));
+    setMaxFree(bounds.maxFreeEpisodes === null ? "" : String(bounds.maxFreeEpisodes));
+  };
   const value: DramaPriceBounds = {
     episodePrice: { min: int(epMin), max: int(epMax) },
     seriesPrice: { min: int(seMin), max: int(seMax) },
@@ -44,13 +52,8 @@ function RulesForm({ bounds }: { bounds: DramaPriceBounds }) {
   const ordered = (r: { min: number; max: number }) => r.min >= 1 && r.max >= r.min;
   const valid = ordered(value.episodePrice) && ordered(value.seriesPrice) && (value.maxFreeEpisodes === null || value.maxFreeEpisodes >= 0);
   const changed = JSON.stringify(value) !== JSON.stringify(bounds);
-  const save = useMutation({
-    mutationFn: () => adminApi("/config/drama.pricing_bounds", { method: "PUT", body: { value } }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["series", "rules"] });
-      void qc.invalidateQueries({ queryKey: ["config-saved"] });
-    },
-  });
+  const bound = (path: string[]) => t(path[0] === "maxFreeEpisodes" ? "admin.drama.rules.maxFree" : (`admin.drama.rules.${path[0] === "episodePrice" ? "episode" : "series"}${path[1] === "min" ? "Min" : "Max"}` as "admin.drama.rules.episodeMin"));
+  usePageEdit(changed ? { changes: valid ? diffValues(bounds, value, bound) : [], edits: [{ key: "drama.pricing_bounds", value }], invalid: !valid, done: reset } : null);
   const num = (label: string, v: string, set: (s: string) => void, placeholder?: string) => (
     <span className="adm-num"><TextField label={label} inputMode="numeric" value={v} placeholder={placeholder} onChange={set} /></span>
   );
@@ -92,8 +95,6 @@ function RulesForm({ bounds }: { bounds: DramaPriceBounds }) {
           { key: "note", header: t("admin.sys.note"), render: (r) => <span className="adm-wrap muted">{r.note}</span> },
         ]}
       />
-      <ErrorLine error={save.error} />
-      {changed ? <div className="row" style={{ marginTop: 12 }}><Button size="sm" disabled={!valid || save.isPending} onClick={() => save.mutate()}>{t("common.save")}</Button></div> : null}
     </>
   );
 }

@@ -209,6 +209,19 @@
 .adm-rule__err { font-weight: 700; color: var(--text); }
 .adm-rule .sui-field { position: relative; }
 .adm-rule .sui-chip { height: 28px; padding: 0 10px; font-size: 13px; }
-.adm-savebar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-inline: -24px; padding: 10px 24px; border-top: 1px solid var(--line); background: var(--bg); grid-column: 1 / -1; }
+.adm-savebar { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 10px 24px; border-top: 1px solid var(--line); background: var(--bg); }
 .adm-savebar > span { margin-inline-end: auto; font-size: 13px; font-weight: 700; }
-@media (max-width: 899px) { .adm-rules { padding-inline: 16px; } .adm-rules--index { display: block; } .adm-rules__index { display: none; } .adm-rule--wide { grid-template-columns: minmax(0, 1fr); } .adm-savebar { margin-inline: -16px; padding-inline: 16px; } }
+@media (max-width: 899px) { .adm-rules { padding-inline: 16px; } .adm-rules--index { display: block; } .adm-rules__index { display: none; } .adm-rule--wide { grid-template-columns: minmax(0, 1fr); } .adm-savebar { padding-inline: 16px; } }
+
+/* A one-line row of controls under a section title: sized to content, never stretched */
+.adm-bar { margin-top: 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.adm-bar .sui-field__top { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.adm-bar .sui-field__input { padding: 4px 10px; border-radius: 8px; background: none; font-size: 14px; line-height: 22px; }
+.adm-bar .sui-field { position: relative; }
+.adm-bar .adm-num { width: 96px; }
+.adm-bar .adm-wide { width: 240px; }
+.adm-bar .sui-chip { height: 28px; padding: 0 10px; font-size: 13px; }
+.adm-struck { text-decoration: line-through; opacity: 0.6; pointer-events: none; }
+.adm-struck .sui-field__input { text-decoration: line-through; }
+.adm-changes__removed > strong, .adm-changes__removed > .muted { text-decoration: line-through; }
+.adm-link { font-size: 14px; color: var(--text); text-decoration: underline; text-underline-offset: 2px; }

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Confirm } from "../components/Confirm.tsx";
 import { DramaRules } from "../components/DramaRules.tsx";
+import { PageSave } from "../components/PageSave.tsx";
 import { SavedMeta } from "../components/SavedMeta.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
@@ -154,7 +155,7 @@ export default function Drama() {
           </div>
         )}
       </PagedView>
-      {canConfig ? <DramaRules /> : null}
+      {canConfig ? <PageSave><DramaRules /></PageSave> : null}
       {target ? (
         <Confirm
           title={t(removing ? "admin.drama.takeDownTitle" : "admin.drama.restoreTitle", { title: target.title })}

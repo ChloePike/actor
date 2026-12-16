@@ -2968,7 +2968,6 @@
   "admin.report.markNsfw": "Add NSFW mark and notify",
   "admin.report.removeRestrict": "Remove and restrict author for 24 h",
   "admin.blocks.thresholds": "Block thresholds",
-  "admin.blocks.thresholdsHint": "A label blocks when the model confidence reaches this value (0 to 1). Applies as soon as it is saved.",
   "admin.blocks.allLabels": "All labels",
   "admin.blocks.confidence": "Confidence",
   "admin.content.feature": "Feature",
@@ -3474,5 +3473,13 @@
   "admin.rules.amount.usdCents": "{n} US cent|{n} US cents",
   "admin.rules.amount.mb": "{n} MB",
   "admin.rules.amount.perDay": "{n} per day",
-  "admin.rules.intro.retention": "How long an account can appeal a decision, and how long blocked uploads are kept for review before they are deleted."
+  "admin.rules.intro.retention": "How long an account can appeal a decision, and how long blocked uploads are kept for review before they are deleted.",
+  "admin.change.added": "added",
+  "admin.change.removed": "removed",
+  "admin.pricing.packLabel": "Pack {sku}",
+  "admin.pricing.willRemove": "Will be removed",
+  "admin.pricing.keepPack": "Keep",
+  "admin.rules.thresholdHint": "Blocks from this confidence (0 to 1)",
+  "admin.rules.section.thresholds": "Block thresholds",
+  "admin.rules.intro.thresholds": "A label blocks when the model confidence reaches this value (0 to 1). Applies as soon as it is saved."
 }

@@ -1,7 +1,7 @@
 import { AI_LABELS, BLOCK_STATUSES, REPORT_REASONS, type AdminAppealView, type DoneReportView, type ModerationBlockView, type Page, type ReportView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, SearchField, Tag, TextField } from "@app/ui";
+import { Button, Chip, DataTable, SearchField, Tag } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -11,7 +11,6 @@ import { confidence, ReportPanel } from "../components/ReportPanel.tsx";
 import { PageHeader, useModerationCounts } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
-import { useConfigValues, useSaveConfig } from "../lib/config.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
@@ -32,7 +31,6 @@ function Settings() {
     <>
       <PageHeader meta={<span className="muted">{t("admin.moderation.settings.hint")}</span>} />
       <RuleSections sections={MODERATION_SECTIONS} intro={(s) => `admin.rules.intro.${s}` as MessageKey} />
-      <Thresholds onClose={() => undefined} />
     </>
   );
 }
@@ -140,7 +138,6 @@ function Blocks() {
     setParams(next, { replace: true });
   };
   const canConfig = useCan("config");
-  const [thresholds, setThresholds] = useState(false);
   const list = usePaged(["moderation-blocks", status, labelFilter], (cursor) => adminApi<Page<ModerationBlockView>>("/moderation/blocks", { query: { status, label: labelFilter || undefined, cursor, limit: 50 } }));
   const [acting, setActing] = useState<{ id: string; action: "confirm" | "overturn" } | null>(null);
   const review = useMutation({
@@ -155,9 +152,8 @@ function Blocks() {
   return (
     <>
       <PageHeader meta={<Pending of="blocks" />}>
-        {canConfig ? <Button size="sm" variant="secondary" className="adm-btn" onClick={() => setThresholds((x) => !x)}>{t("admin.blocks.thresholds")}</Button> : null}
+        {canConfig ? <Link to="/moderation/settings#rules-thresholds" className="adm-link">{t("admin.blocks.thresholds")}</Link> : null}
       </PageHeader>
-      {thresholds ? <Thresholds onClose={() => setThresholds(false)} /> : null}
       <div className="adm-toolbar">
         {BLOCK_FILTERS.map((s) => (
           <Chip key={s} selected={status === s} onClick={() => setParam("status", s === "pending" ? null : s)}>{t(`admin.blocks.status.${s}`)}</Chip>
@@ -230,44 +226,6 @@ function Blocks() {
 }
 
 const LABELS = new Set<string>(AI_LABELS);
-
-/** Editor for moderation.thresholds: the confidence from which each AI label blocks (config role) */
-function Thresholds({ onClose }: { onClose: () => void }) {
-  const t = useT();
-  const q = useConfigValues<{ "moderation.thresholds": Record<string, number> }>(["moderation.thresholds"]);
-  const save = useSaveConfig(onClose);
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  return (
-    <section className="adm-section">
-      <h2>{t("admin.blocks.thresholds")}</h2>
-      <p className="muted">{t("admin.blocks.thresholdsHint")}</p>
-      <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={2} />}>
-        {(v) => {
-          const current = v["moderation.thresholds"];
-          const keys = Object.keys(current);
-          const value = (k: string) => draft[k] ?? String(current[k]);
-          const ok = keys.every((k) => value(k).trim() !== "" && Number(value(k)) >= 0 && Number(value(k)) <= 1);
-          return (
-            <>
-              <div className="row" style={{ flexWrap: "wrap", gap: 12 }}>
-                {keys.map((k) => (
-                  <span key={k} className="adm-num">
-                    <TextField label={LABELS.has(k) ? t(`moderation.label.${k as (typeof AI_LABELS)[number]}`) : k} inputMode="text" value={value(k)} onChange={(x) => setDraft({ ...draft, [k]: x })} />
-                  </span>
-                ))}
-              </div>
-              <div className="row" style={{ gap: 8, marginTop: 12 }}>
-                <Button size="sm" disabled={!ok || save.isPending || !Object.keys(draft).length} onClick={() => save.mutate({ key: "moderation.thresholds", value: Object.fromEntries(keys.map((k) => [k, Number(value(k))])) })}>{t("common.save")}</Button>
-                <Button size="sm" variant="secondary" className="adm-btn" onClick={onClose}>{t("common.cancel")}</Button>
-              </div>
-              <ErrorLine error={save.error} />
-            </>
-          );
-        }}
-      </QueryView>
-    </section>
-  );
-}
 const APPEAL_STATUSES = ["open", "upheld", "reversed"] as const;
 const SUBJECTS = new Set(["post", "account", "story", "episode", "message", "comment", "sound", "group", "series", "media", "answer", "character"]);
 

@@ -1,4 +1,5 @@
 import { useT } from "@app/i18n/react";
+import { Tag } from "@app/ui";
 import { useState } from "react";
 import { useSaveConfig } from "../lib/config.ts";
 import { Confirm } from "./Confirm.tsx";
@@ -7,6 +8,8 @@ export interface Change {
   label: string;
   from: string;
   to: string;
+  /** A row that is added or removed as a whole; `from` and `to` then describe it in one line (`to`) */
+  mark?: "added" | "removed";
 }
 
 /** Before a config save: what changes, old to new. Confirming writes it; the audit log keeps the record. */
@@ -16,11 +19,20 @@ export function ChangeConfirm({ changes, pending, error, onConfirm, onClose }: {
     <Confirm title={t("admin.change.title")} text={t("admin.change.text", { n: changes.length })} confirmLabel={t("admin.change.apply")} pending={pending} error={error} onConfirm={onConfirm} onClose={onClose}>
       <ul className="adm-changes">
         {changes.map((c) => (
-          <li key={c.label}>
+          <li key={c.label + (c.mark ?? "")} className={c.mark === "removed" ? "adm-changes__removed" : undefined}>
             <strong>{c.label}</strong>
-            <span className="muted">{c.from}</span>
-            <span aria-hidden>{" -> "}</span>
-            <span>{c.to}</span>
+            {c.mark ? (
+              <>
+                <Tag strong={c.mark === "removed"}>{t(c.mark === "added" ? "admin.change.added" : "admin.change.removed")}</Tag>
+                <span className="muted">{c.to}</span>
+              </>
+            ) : (
+              <>
+                <span className="muted">{c.from}</span>
+                <span aria-hidden>{" -> "}</span>
+                <span>{c.to}</span>
+              </>
+            )}
           </li>
         ))}
       </ul>

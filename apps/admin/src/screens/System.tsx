@@ -9,6 +9,7 @@ import { Stat } from "../components/Charts.tsx";
 import { Confirm, ConfirmButton } from "../components/Confirm.tsx";
 import { SavedMeta } from "../components/SavedMeta.tsx";
 import { PageHeader } from "../components/Shell.tsx";
+import { PageSave, usePageEdit } from "../components/PageSave.tsx";
 import { RuleSections } from "../components/Rules.tsx";
 import { INVITE_SECTION } from "../components/rule-defs.ts";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
@@ -29,7 +30,7 @@ export default function System() {
       {tab === "staff" || tab === "announcements" ? null : (
         <PageHeader meta={tab === "invite" ? <SavedMeta keys={INVITE_SECTION.rules.map((r) => r.key)} /> : tab === "legal" ? <SavedMeta keys={LEGAL_KEYS} /> : tab === undefined ? <SavedMeta keys={["features"]} /> : undefined} />
       )}
-      {tab === "staff" ? <Staff /> : tab === "invite" ? <Invite /> : tab === "announcements" ? <Announcements /> : tab === "copy" ? <Copy /> : tab === "reserved" ? <Reserved /> : tab === "legal" ? <Legal /> : <Flags />}
+      <PageSave>{tab === "staff" ? <Staff /> : tab === "invite" ? <Invite /> : tab === "announcements" ? <Announcements /> : tab === "copy" ? <Copy /> : tab === "reserved" ? <Reserved /> : tab === "legal" ? <Legal /> : <Flags />}</PageSave>
     </>
   );
 }
@@ -38,29 +39,12 @@ export default function System() {
 function Flags() {
   const t = useT();
   const short = useShortDate();
-  const locale = useLocale();
   const q = useConfigValues<{ features: FeatureFlags }>(["features"]);
-  const save = useSaveConfig();
   const audit = useCan("audit");
   const recent = useQuery({ queryKey: ["audit", "recent"], queryFn: () => adminApi<Page<AuditEntryView>>("/audit", { query: { limit: 8 } }), enabled: audit });
   return (
     <div className="adm-grid2" style={{ marginTop: 16 }}>
-      <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={2} />}>
-        {(v) => (
-          <div className="adm-switches">
-            {FLAGS.map((f) => (
-              <div key={f} className="adm-switch-row">
-                <div>
-                  <div>{t(`admin.flag.${f}`)}</div>
-                  <div className="adm-switch-row__hint">{t(`admin.flag.${f}.hint`)}</div>
-                </div>
-                <Switch label={t(`admin.flag.${f}`)} checked={v.features[f] !== false} disabled={save.isPending} onChange={(on) => save.mutate({ key: "features", value: { ...v.features, [f]: on } })} />
-              </div>
-            ))}
-            <ErrorLine error={save.error} />
-          </div>
-        )}
-      </QueryView>
+      <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={2} />}>{(v) => <FlagSwitches stored={v.features} />}</QueryView>
       {audit ? (
         <section className="adm-section" style={{ paddingTop: 16 }}>
           <h2>{t("admin.sys.recent")}</h2>
@@ -79,6 +63,28 @@ function Flags() {
           </QueryView>
         </section>
       ) : null}
+    </div>
+  );
+}
+
+function FlagSwitches({ stored }: { stored: FeatureFlags }) {
+  const t = useT();
+  const [draft, setDraft] = useState<Partial<FeatureFlags>>({});
+  const on = (f: keyof FeatureFlags) => (draft[f] ?? stored[f]) !== false;
+  const changed = FLAGS.filter((f) => on(f) !== (stored[f] !== false));
+  const onOff = (x: boolean) => t(x ? "admin.rules.on" : "admin.rules.off");
+  usePageEdit(changed.length ? { changes: changed.map((f) => ({ label: t(`admin.flag.${f}`), from: onOff(!on(f)), to: onOff(on(f)) })), edits: [{ key: "features", value: { ...stored, ...Object.fromEntries(changed.map((f) => [f, on(f)])) } }], done: () => setDraft({}) } : null);
+  return (
+    <div className="adm-switches">
+      {FLAGS.map((f) => (
+        <div key={f} className="adm-switch-row">
+          <div>
+            <div>{t(`admin.flag.${f}`)}</div>
+            <div className="adm-switch-row__hint">{t(`admin.flag.${f}.hint`)}</div>
+          </div>
+          <Switch label={t(`admin.flag.${f}`)} checked={on(f)} onChange={(x) => setDraft({ ...draft, [f]: x })} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -111,26 +117,21 @@ type LegalKey = (typeof LEGAL_KEYS)[number];
 function Legal() {
   const t = useT();
   const q = useConfigValues<Record<LegalKey, string>>([...LEGAL_KEYS]);
-  const save = useSaveConfig();
+  return <QueryView query={q} skeleton={<TableSkeleton rows={6} cols={2} />}>{(v) => <LegalForm stored={v} />}</QueryView>;
+}
+
+function LegalForm({ stored }: { stored: Record<LegalKey, string> }) {
+  const t = useT();
   const [draft, setDraft] = useState<Partial<Record<LegalKey, string>>>({});
+  const changed = LEGAL_KEYS.filter((k) => draft[k] !== undefined && draft[k]!.trim() !== (stored[k] ?? ""));
+  usePageEdit(changed.length ? { changes: changed.map((k) => ({ label: t(`admin.${k}`), from: stored[k] || "-", to: draft[k]!.trim() || "-" })), edits: changed.map((k) => ({ key: k, value: draft[k]!.trim() })), done: () => setDraft({}) } : null);
   return (
-    <QueryView query={q} skeleton={<TableSkeleton rows={6} cols={2} />}>
-      {(v) => (
-        <div className="adm-section stack" style={{ gap: 12, maxWidth: 640 }}>
-          <p className="muted" style={{ margin: 0 }}>{t("admin.legal.hint")}</p>
-          {LEGAL_KEYS.map((k) => {
-            const value = draft[k] ?? v[k] ?? "";
-            return (
-              <div key={k} className="adm-inline">
-                <TextField label={t(`admin.${k}`)} hint={t(`admin.${k}.hint`)} value={value} onChange={(x) => setDraft({ ...draft, [k]: x })} multiline={k === "legal.address"} />
-                <Button style={{ flex: "none" }} disabled={draft[k] === undefined || save.isPending} onClick={() => save.mutate({ key: k, value: value.trim() }, { onSuccess: () => setDraft((d) => ({ ...d, [k]: undefined })) })}>{t("common.save")}</Button>
-              </div>
-            );
-          })}
-          <ErrorLine error={save.error} />
-        </div>
-      )}
-    </QueryView>
+    <div className="adm-section stack" style={{ gap: 12, maxWidth: 640 }}>
+      <p className="muted" style={{ margin: 0 }}>{t("admin.legal.hint")}</p>
+      {LEGAL_KEYS.map((k) => (
+        <TextField key={k} label={t(`admin.${k}`)} hint={t(`admin.${k}.hint`)} value={draft[k] ?? stored[k] ?? ""} onChange={(x) => setDraft({ ...draft, [k]: x })} multiline={k === "legal.address"} />
+      ))}
+    </div>
   );
 }
 

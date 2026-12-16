@@ -62,8 +62,8 @@ export default function Links() {
           <Chip key={s.key} selected={!term && s.key === sort.key} onClick={() => update({ sort: s.key === "clicks" ? null : s.key, q: null })}>{t(s.label)}</Chip>
         ))}
       </div>
-      <div className="adm-toolbar">
-        <TextField label={t("admin.links.domainField")} value={domain} onChange={setDomain} />
+      <div className="adm-toolbar adm-bar">
+        <span className="adm-wide"><TextField label={t("admin.links.domainField")} placeholder={t("admin.links.domainField")} value={domain} onChange={setDomain} /></span>
         <Button size="sm" variant="secondary" disabled={!domain.trim()} onClick={() => { setDomainBlocked.reset(); setConfirm({ domain: domain.trim(), blocked: true }); }}>{t("admin.links.blockDomain")}</Button>
       </div>
       {domains.data?.domains.length ? (

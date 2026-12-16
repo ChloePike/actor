@@ -2968,7 +2968,6 @@
   "admin.report.markNsfw": "加 NSFW 标记并通知作者",
   "admin.report.removeRestrict": "下架并限制作者 24 小时",
   "admin.blocks.thresholds": "拦截阈值",
-  "admin.blocks.thresholdsHint": "模型置信度达到该值（0 到 1）时拦截对应标签，保存后立即生效。",
   "admin.blocks.allLabels": "全部标签",
   "admin.blocks.confidence": "置信度",
   "admin.content.feature": "上推荐",
@@ -3474,5 +3473,13 @@
   "admin.rules.amount.usdCents": "{n} 美分",
   "admin.rules.amount.mb": "{n} MB",
   "admin.rules.amount.perDay": "{n} 每天",
-  "admin.rules.intro.retention": "账号对处理决定提出申诉的期限，以及被拦截的上传在删除前保留待审的时间。"
+  "admin.rules.intro.retention": "账号对处理决定提出申诉的期限，以及被拦截的上传在删除前保留待审的时间。",
+  "admin.change.added": "新增",
+  "admin.change.removed": "删除",
+  "admin.pricing.packLabel": "积分包 {sku}",
+  "admin.pricing.willRemove": "保存后删除",
+  "admin.pricing.keepPack": "保留",
+  "admin.rules.thresholdHint": "置信度达到此值即拦截（0 到 1）",
+  "admin.rules.section.thresholds": "拦截阈值",
+  "admin.rules.intro.thresholds": "某个标签的模型置信度达到此值时拦截内容（0 到 1）。保存后立即生效。"
 }

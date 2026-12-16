@@ -5,6 +5,8 @@ import { Avatar, Button, Chip, DataTable, SearchField, Switch, Tag, TextField } 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { PageSave, usePageEdit } from "../components/PageSave.tsx";
+import { type Change } from "../components/ChangeConfirm.tsx";
 import { DramaCategories } from "../components/DramaCategories.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
@@ -25,7 +27,7 @@ export default function Content() {
   return (
     <>
       <PageHeader />
-      {tab === "featured" ? <Featured /> : tab === "charts" ? <Charts /> : tab === "categories" ? <DramaCategories /> : <Search />}
+      <PageSave>{tab === "featured" ? <Featured /> : tab === "charts" ? <Charts /> : tab === "categories" ? <DramaCategories /> : <Search />}</PageSave>
     </>
   );
 }
@@ -274,33 +276,43 @@ type ChartRuleValues = { "charts.min_followers": number; "charts.allow_nsfw": bo
 function ChartRules() {
   const t = useT();
   const q = useConfigValues<ChartRuleValues>(["charts.min_followers", "charts.allow_nsfw"]);
-  const save = useSaveConfig();
-  const [min, setMin] = useState<string | null>(null);
   return (
     <section className="adm-section">
       <h2>{t("admin.charts.rules")}</h2>
-      <QueryView query={q} skeleton={<TableSkeleton rows={3} cols={2} />}>
-        {(v) => {
-          const value = min ?? String(v["charts.min_followers"]);
-          return (
-            <>
-              <dl className="adm-facts">
-                <dt>{t("admin.charts.frequency")}</dt>
-                <dd>{t("admin.charts.frequencyValue")}</dd>
-              </dl>
-              <div className="adm-inline">
-                <TextField label={t("admin.charts.minFollowers")} inputMode="numeric" value={value} onChange={setMin} />
-                {min !== null ? <Button disabled={!/^\d+$/.test(value) || save.isPending} onClick={() => save.mutate({ key: "charts.min_followers", value: Number(value) }, { onSuccess: () => setMin(null) })}>{t("common.save")}</Button> : null}
-              </div>
-              <div className="adm-switch-row">
-                <div>{t("admin.charts.allowNsfw")}</div>
-                <Switch label={t("admin.charts.allowNsfw")} checked={v["charts.allow_nsfw"]} disabled={save.isPending} onChange={(on) => save.mutate({ key: "charts.allow_nsfw", value: on })} />
-              </div>
-              <ErrorLine error={save.error} />
-            </>
-          );
-        }}
-      </QueryView>
+      <QueryView query={q} skeleton={<TableSkeleton rows={3} cols={2} />}>{(v) => <ChartRuleForm stored={v} />}</QueryView>
     </section>
+  );
+}
+
+function ChartRuleForm({ stored }: { stored: ChartRuleValues }) {
+  const t = useT();
+  const [min, setMin] = useState<string | null>(null);
+  const [nsfw, setNsfw] = useState<boolean | null>(null);
+  const value = min ?? String(stored["charts.min_followers"]);
+  const valid = /^\d+$/.test(value);
+  const onOff = (x: boolean) => t(x ? "admin.rules.on" : "admin.rules.off");
+  const changes: Change[] = [
+    ...(min !== null && valid && Number(min) !== stored["charts.min_followers"] ? [{ label: t("admin.charts.minFollowers"), from: String(stored["charts.min_followers"]), to: String(Number(min)) }] : []),
+    ...(nsfw !== null && nsfw !== stored["charts.allow_nsfw"] ? [{ label: t("admin.charts.allowNsfw"), from: onOff(stored["charts.allow_nsfw"]), to: onOff(nsfw) }] : []),
+  ];
+  const edits = [
+    ...(min !== null && valid && Number(min) !== stored["charts.min_followers"] ? [{ key: "charts.min_followers", value: Number(min) }] : []),
+    ...(nsfw !== null && nsfw !== stored["charts.allow_nsfw"] ? [{ key: "charts.allow_nsfw", value: nsfw }] : []),
+  ];
+  usePageEdit(changes.length || !valid ? { changes, edits, invalid: !valid, done: () => { setMin(null); setNsfw(null); } } : null);
+  return (
+    <>
+      <dl className="adm-facts">
+        <dt>{t("admin.charts.frequency")}</dt>
+        <dd>{t("admin.charts.frequencyValue")}</dd>
+      </dl>
+      <div className="adm-bar">
+        <span className="adm-wide"><TextField label={t("admin.charts.minFollowers")} inputMode="numeric" value={value} onChange={setMin} /></span>
+      </div>
+      <div className="adm-switch-row">
+        <div>{t("admin.charts.allowNsfw")}</div>
+        <Switch label={t("admin.charts.allowNsfw")} checked={nsfw ?? stored["charts.allow_nsfw"]} onChange={setNsfw} />
+      </div>
+    </>
   );
 }

@@ -28,6 +28,7 @@ export function useSaveConfig(onSaved?: () => void) {
       void qc.invalidateQueries({ queryKey: ["config-values"] });
       void qc.invalidateQueries({ queryKey: ["config"] });
       void qc.invalidateQueries({ queryKey: ["config-saved"] });
+      void qc.invalidateQueries({ queryKey: ["series", "rules"] });
       onSaved?.();
     },
   });
