@@ -37,7 +37,7 @@ const setPath = (o: unknown, path: string, x: unknown): unknown => {
   const base = (o && typeof o === "object" ? o : {}) as Values;
   return { ...base, [k!]: rest.length ? setPath(base[k!], rest.join("."), x) : x };
 };
-const read = (v: Values, r: Rule): unknown => (r.path ? getPath(v[r.key], r.path) : v[r.key]);
+const readRule = (v: Values, r: Rule): unknown => (r.path ? getPath(v[r.key], r.path) : v[r.key]);
 const isInt = (r: Rule & { kind: "number" }) => r.int ?? (r.unit !== "usd" && r.unit !== "score" && (r.factor ?? 1) === 1);
 
 /** What the field shows for a stored value */
@@ -145,7 +145,10 @@ export function RuleSections({ sections, extraKeys = [], intro, after }: { secti
   };
   return (
     <QueryView query={q} skeleton={<TableSkeleton rows={8} cols={3} />}>
-      {(v) => {
+      {(stored) => {
+        // A key missing from the stored object runs on its shipped default (the server merges them), so show that
+        const read = (_: Values, r: Rule): unknown => readRule(stored, r) ?? readRule(defaults, r);
+        const v = stored;
         const all = sections.flatMap((s) => s.rules);
         const parsed = all.flatMap((r) => (draft[r.id] === undefined ? [] : [{ r, p: parse(r, draft[r.id]!) }]));
         const changed = parsed.flatMap(({ r, p }) => (p.ok && !same(p.value, read(v, r)) ? [{ r, value: p.value }] : []));
