@@ -46,8 +46,9 @@ describe("Shorts", () => {
     await expect(short("alice", key)).rejects.toMatchObject({ code: "media_in_use" });
   });
 
-  it("only Characters have Shorts, and only their operators publish them", async () => {
-    await expect(posts.createShort(ctx("alice"), "alice", { authorId: "alice", videoKey: generated("alice", 2), text: "", nsfw: false, visibility: "public", audio: "mute" })).rejects.toMatchObject({ code: "forbidden" });
+  it("people post Shorts as themselves; only operators post as a Character", async () => {
+    const own = await posts.createShort(ctx("alice"), "alice", { authorId: "alice", videoKey: generated("alice", 2), text: "", nsfw: false, visibility: "public", audio: "mute" });
+    expect((env.content.prepare("SELECT author_id, short FROM posts WHERE id = ?").get(own) as { author_id: string; short: number })).toEqual({ author_id: "alice", short: 1 });
     await expect(posts.createShort(ctx("bobby"), "bobby", { authorId: "mira", videoKey: generated("bobby", 3), text: "", nsfw: false, visibility: "public", audio: "mute" })).rejects.toMatchObject({ code: "forbidden" });
     // Someone else's video
     await expect(short("alice", generated("bobby", 4))).rejects.toMatchObject({ code: "not_found" });

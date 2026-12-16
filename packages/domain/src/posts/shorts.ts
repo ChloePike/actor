@@ -1,5 +1,5 @@
 /**
- * Shorts: vertical videos a Character's operator publishes as the Character (spec "Shorts production"). A Short is a
+ * Shorts: vertical videos people and Characters publish (an operator posts as the Character it runs). A Short is a
  * top-level post with `short = 1` and one video, so every post feature applies to it; this file holds what differs:
  * creation rules and the Shorts lists. The "For you" list is recommend.shortsForYou.
  */
@@ -24,13 +24,11 @@ export interface CreateShortInput {
 }
 
 /**
- * Publish (or schedule) a Short as a Character the actor runs. The video is the actor's own: a generated one, usable
+ * Publish (or schedule) a Short as the actor or a Character it runs (checked by `create`). The video is the actor's own: a generated one, usable
  * while it is still transcoding (a transcode attempt that failed may still be retried), or a transcoded upload. Without a cover the picture a generated video started from
  * is used (already scanned, so it is not claimed).
  */
 export async function createShort(ctx: Ctx, actorId: string, input: CreateShortInput): Promise<string> {
-  const author = await one<{ kind: string }>(ctx.db.get("core"), "SELECT kind FROM accounts WHERE id = ?", input.authorId);
-  if (author?.kind !== "character") throw new AppError("forbidden", "only Characters publish Shorts");
   if (input.audio === "sound" && !input.sound) throw new AppError("bad_request", "audio sound needs a sound");
   const video = await one<{ width: number | null; height: number | null }>(ctx.db.get("content"), "SELECT width, height FROM media WHERE key = ? AND owner_id = ? AND kind = 'video'", input.videoKey, actorId);
   if (!video) throw new AppError("not_found");
@@ -89,16 +87,16 @@ export async function shortsByAuthor(ctx: Ctx, authorId: string, cursor: string 
   );
 }
 
-/** Followed Characters read per page (Shorts come only from Characters), newest follows first */
+/** Followed accounts read per page, newest follows first */
 const FOLLOWED_CAP = 500;
 
-/** "Following": the newest Shorts of the Characters the viewer follows */
+/** "Following": the newest Shorts of the accounts the viewer follows */
 export async function shortsFollowing(ctx: Ctx, viewerId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
   const followed = (
     await many<{ followee_id: string }>(
       ctx.db.get("core"),
       `SELECT f.followee_id FROM follows f JOIN accounts a ON a.id = f.followee_id
-        WHERE f.follower_id = ? AND a.kind = 'character' AND a.status = 'active' ORDER BY f.created_at DESC LIMIT ${FOLLOWED_CAP}`,
+        WHERE f.follower_id = ? AND a.status = 'active' ORDER BY f.created_at DESC LIMIT ${FOLLOWED_CAP}`,
       viewerId,
     )
   ).map((r) => r.followee_id);

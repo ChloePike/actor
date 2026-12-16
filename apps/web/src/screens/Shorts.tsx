@@ -13,6 +13,7 @@ import {
   type ShortAudio,
   type ShortView,
   type StudioCharacter,
+  type Verified,
 } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, EmptyState, Icon, MenuRow, NameLine, Points, Sheet, Skeleton, Switch, TextField } from "@app/ui";
@@ -27,6 +28,7 @@ import { Empty, ErrorView } from "../components/States.tsx";
 import { soundInput, soundTitle, SoundSheet, type PickedSound } from "../components/StorySound.tsx";
 import { goBack } from "../layout/AppShell.tsx";
 import { useActing } from "../lib/acting.ts";
+import { useSession } from "../lib/session.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { plannedTime } from "../lib/format.ts";
 import { useApi, usePaged } from "../lib/hooks.ts";
@@ -99,13 +101,25 @@ function MakeHeader({ title, close, trailing }: { title: string; close: string; 
   );
 }
 
-function AccountRow({ c, onClick }: { c: StudioCharacter; onClick?: () => void }) {
+/** Who a Short is posted as: the viewer or a Character they run */
+interface Poster {
+  id: string;
+  username: string;
+  displayName: string;
+  avatar: string | null;
+  verified: Verified;
+  character: boolean;
+}
+
+const characterPoster = (c: StudioCharacter): Poster => ({ ...c.account, character: true });
+
+function AccountRow({ c, onClick }: { c: Poster; onClick?: () => void }) {
   const t = useT();
   const body = (
     <>
-      <Avatar src={c.account.avatar} size={40} alt={c.account.displayName} />
+      <Avatar src={c.avatar} size={40} alt={c.displayName} />
       <span className="grow">
-        <NameLine name={c.account.displayName} verified={c.account.verified} ai />
+        <NameLine name={c.displayName} verified={c.verified} ai={c.character} />
         <span className="smake__sub">{t("shorts.make.as")}</span>
       </span>
     </>
@@ -113,22 +127,15 @@ function AccountRow({ c, onClick }: { c: StudioCharacter; onClick?: () => void }
   return onClick ? <button type="button" className="smake__account" aria-haspopup="dialog" onClick={onClick}>{body}</button> : <div className="smake__account" style={{ cursor: "default" }}>{body}</div>;
 }
 
-/** The Character to post as: `?as=`, else the one the switcher acts as, else the first one the viewer runs */
+/** The account to post as: `?as=`, else the Character the switcher acts as, else the viewer */
 function useMaker(asId: string | null) {
+  const { me } = useSession();
   const { characters, acting } = useActing();
   const chars = useApi<{ items: StudioCharacter[] }>(["me", "characters"], "/me/characters");
-  const character = characters.find((c) => c.account.id === asId) ?? acting ?? characters[0] ?? null;
-  return { characters, character, pending: chars.isPending, error: chars.error, refetch: chars.refetch };
-}
-
-function NoCharacter() {
-  const t = useT();
-  const navigate = useNavigate();
-  return (
-    <Empty icon="character" title="shorts.make.noCharacter" text="shorts.make.noCharacterText">
-      <Button onClick={() => navigate("/studio/new")}>{t("shorts.make.create")}</Button>
-    </Empty>
-  );
+  const self: Poster | null = me ? { id: me.id, username: me.username ?? "", displayName: me.displayName, avatar: me.avatar, verified: me.verified, character: false } : null;
+  const posters = [...(self ? [self] : []), ...characters.map(characterPoster)];
+  const chosen = posters.find((p) => p.id === asId) ?? (acting && asId === null ? characterPoster(acting) : null) ?? self;
+  return { posters, poster: chosen, pending: chars.isPending, error: chars.error, refetch: chars.refetch };
 }
 
 /** Boards ShortsMake, ShortsMakeMobile: a video from a description, its first frame, length and sound */
@@ -140,8 +147,8 @@ export function ShortsMake() {
   const prior = (useLocation().state as MakeState | null) ?? {};
   const [asId, setAsId] = useState(params.get("as"));
   const maker = useMaker(asId);
-  const c = maker.character;
-  const settings = useApi<CharacterSettings>(["character", c?.account.id], `/characters/${c?.account.id}`, !!c);
+  const c = maker.poster;
+  const settings = useApi<CharacterSettings>(["character", c?.id], `/characters/${c?.id}`, !!c?.character);
   const info = useApi<AiImageInfo>(["ai", "info"], "/ai/images/info");
   const [prompt, setPrompt] = useState(prior.prompt ?? "");
   // undefined: the Character's first reference picture once loaded; null: none (the job generates a frame)
@@ -157,10 +164,10 @@ export function ShortsMake() {
 
   const start = useMutation({
     mutationFn: async () => {
-      if (!c) throw new ApiError(400, "bad_request", "no character");
+      if (!c) throw new ApiError(400, "bad_request", "no account");
       const choice: AudioChoice = { audio };
-      if (audio === "sound" && sound) choice.sound = { ...(await soundInput(sound, c.account.id)), title: soundTitle(sound) };
-      const g = await api<AiGenerationView>("/ai/videos", { method: "POST", body: { prompt, characterId: c.account.id, sourceKey: chosen?.key, aspect: "9:16", seconds, nsfw: false } });
+      if (audio === "sound" && sound) choice.sound = { ...(await soundInput(sound, c.id)), title: soundTitle(sound) };
+      const g = await api<AiGenerationView>("/ai/videos", { method: "POST", body: { prompt, characterId: c.character ? c.id : undefined, sourceKey: chosen?.key, aspect: "9:16", seconds, nsfw: false } });
       sessionStorage.setItem(audioKey(g.id), JSON.stringify(choice));
       return g;
     },
@@ -174,14 +181,14 @@ export function ShortsMake() {
   const header = <MakeHeader title={t("shorts.make.title")} close={t("common.close")} />;
   if (maker.pending) return <div className="smake">{header}<div className="page-section stack"><Skeleton height={40} /><Skeleton height={96} /><Skeleton height={112} /></div></div>;
   if (maker.error) return <div className="smake">{header}<ErrorView error={maker.error} onRetry={() => void maker.refetch()} /></div>;
-  if (!c) return <div className="smake">{header}<NoCharacter /></div>;
+  if (!c) return <div className="smake">{header}<ErrorView error={null} onRetry={() => void maker.refetch()} /></div>;
 
   const pickAudio = (a: ShortAudio) => (a === "sound" ? setSheet("sound") : setAudio(a));
   const short = !!info.data && cost > info.data.balance;
   return (
     <div className="smake">
       {header}
-      <AccountRow c={c} onClick={maker.characters.length > 1 ? () => setSheet("account") : undefined} />
+      <AccountRow c={c} onClick={maker.posters.length > 1 ? () => setSheet("account") : undefined} />
       <div style={{ padding: "12px 16px 0" }}>
         <TextField label={t("shorts.make.prompt")} placeholder={t("shorts.make.promptPlaceholder")} value={prompt} hint={`${prompt.length} / ${AI_PROMPT_MAX}`} multiline onChange={(v) => setPrompt(v.slice(0, AI_PROMPT_MAX))} />
       </div>
@@ -198,7 +205,7 @@ export function ShortsMake() {
             onClick={() => setFrame(chosen?.key === r.key ? null : { key: r.key, url: r.url })}
           />
         ))}
-        {settings.isPending ? <Skeleton width={84} height={112} /> : null}
+        {c.character && settings.isPending ? <Skeleton width={84} height={112} /> : null}
         <button type="button" className="smake__frame smake__frame--add" onClick={() => setSheet("library")}>
           <Icon name="images" size={20} />
           {t("shorts.make.library")}
@@ -234,11 +241,11 @@ export function ShortsMake() {
       {sheet === "account"
         ? createPortal(
             <Sheet title={t("shorts.make.pickAccount")} onClose={() => setSheet(null)}>
-              {maker.characters.map((x) => (
-                <MenuRow key={x.account.id} onClick={() => (setAsId(x.account.id), setFrame(undefined), setLibrary(null), setSheet(null))}>
+              {maker.posters.map((x) => (
+                <MenuRow key={x.id} onClick={() => (setAsId(x.id), setFrame(undefined), setLibrary(null), setSheet(null))}>
                   <span className="row" style={{ gap: 10 }}>
-                    <Avatar src={x.account.avatar} size={32} alt="" />
-                    <NameLine name={x.account.displayName} verified={x.account.verified} ai />
+                    <Avatar src={x.avatar} size={32} alt="" />
+                    <NameLine name={x.displayName} verified={x.verified} ai={x.character} />
                   </span>
                 </MenuRow>
               ))}
@@ -272,7 +279,7 @@ export function ShortsMake() {
         <SoundSheet
           value={sound}
           clipMs={seconds * 1000}
-          as={c.account.id}
+          as={c.id}
           onChange={(s) => {
             setSound(s);
             setAudio(s ? "sound" : "original");
@@ -297,13 +304,14 @@ export function ShortsMakeJob() {
   const t = useT();
   const navigate = useNavigate();
   const qc = useQueryClient();
+  const { me } = useSession();
   const { id = "" } = useParams();
   const q = useQuery({
     queryKey: ["ai", "generation", id],
     queryFn: ({ signal }) => api<AiGenerationView>(`/ai/images/${id}`, { signal }),
     refetchInterval: (query) => (query.state.data && running(query.state.data) ? POLL_MS : false),
   });
-  const maker = useMaker(q.data?.characterId ?? null);
+  const maker = useMaker(q.data ? (q.data.characterId ?? me?.id ?? null) : null);
   const cancel = useMutation({
     mutationFn: () => api(`/ai/images/${id}/cancel`, { method: "POST" }),
     onSettled: () => {
@@ -352,11 +360,11 @@ export function ShortsMakeJob() {
       </div>
     );
   }
-  if (!maker.character) return <div className="smake"><MakeHeader title={title} close={close} /><NoCharacter /></div>;
-  return <Publish g={g} videoKey={video.key} url={video.url} poster={video.posterUrl} used={video.used} character={maker.character} />;
+  if (!maker.poster) return <div className="smake"><MakeHeader title={title} close={close} /><ErrorView error={maker.error} onRetry={() => void maker.refetch()} /></div>;
+  return <Publish g={g} videoKey={video.key} url={video.url} poster={video.posterUrl} used={video.used} character={maker.poster} />;
 }
 
-function Publish({ g, videoKey, url, poster, used, character }: { g: AiGenerationView; videoKey: string; url: string; poster: string | null; used: boolean; character: StudioCharacter }) {
+function Publish({ g, videoKey, url, poster, used, character }: { g: AiGenerationView; videoKey: string; url: string; poster: string | null; used: boolean; character: Poster }) {
   const t = useT();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -372,7 +380,7 @@ function Publish({ g, videoKey, url, poster, used, character }: { g: AiGeneratio
       return api<{ id: string }>("/shorts", {
         method: "POST",
         body: {
-          asAccountId: character.account.id,
+          asAccountId: character.id,
           videoKey,
           text: text.trim(),
           nsfw,
@@ -385,9 +393,9 @@ function Publish({ g, videoKey, url, poster, used, character }: { g: AiGeneratio
     },
     onSuccess: ({ id }) => {
       sessionStorage.removeItem(audioKey(g.id));
-      void qc.invalidateQueries({ queryKey: ["profile", character.account.username, "shorts"] });
+      void qc.invalidateQueries({ queryKey: ["profile", character.username, "shorts"] });
       void qc.invalidateQueries({ queryKey: ["ai"] });
-      navigate(scheduledAt ? `/u/${character.account.username}` : `/shorts/${id}`, { replace: true });
+      navigate(scheduledAt ? `/u/${character.username}` : `/shorts/${id}`, { replace: true });
     },
   });
   const again = useMutation({

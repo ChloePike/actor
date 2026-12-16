@@ -68,7 +68,7 @@ export default function Profile() {
     const { id } = await api<{ id: string }>("/chat/conversations", { method: "POST", body: { with: p.id } });
     navigate(`/messages/${id}`);
   };
-  const tabs: TabKey[] = ["posts", ...(p.kind === "character" ? (["shorts"] as const) : []), "drama", ...(!p.likesPrivate || v.manages ? (["likes"] as const) : []), ...(v.isSelf ? (["bookmarks"] as const) : [])];
+  const tabs: TabKey[] = ["posts", "shorts", "drama", ...(!p.likesPrivate || v.manages ? (["likes"] as const) : []), ...(v.isSelf ? (["bookmarks"] as const) : [])];
   const followState = v.following ? "following" : v.requested ? "requested" : "none";
   const editPath = v.isSelf ? "/settings/profile" : `/studio/${p.id}/profile`;
   const more = v.isSelf ? (

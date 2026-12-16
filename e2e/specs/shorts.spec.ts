@@ -10,8 +10,8 @@ test.describe("Shorts", () => {
     await ensurePoints(owner, pointsPerVideo * 2);
     const { balance } = await owner.api<{ balance: number }>("GET", "/ai/images/info");
 
-    // Only Characters have Shorts
-    await expect(owner.api("POST", "/shorts", { asAccountId: owner.id, videoKey: `u/${owner.id}/none.mp4`, text: "", audio: "original" })).rejects.toThrow(/403/);
+    // People post Shorts as themselves too: past the author check, an unknown video is simply not found
+    await expect(owner.api("POST", "/shorts", { videoKey: `u/${owner.id}/none.mp4`, text: "", audio: "original" })).rejects.toThrow(/404/);
 
     const page = await as(owner);
     await page.goto(`/shorts/make?as=${character.id}`);

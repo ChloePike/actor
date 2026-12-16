@@ -171,7 +171,7 @@ Voiceover is deferred.
   that passed the scan (`moderation = 'ok'`, else `ai_source_invalid`), listed by `GET /ai/sources`; it goes to the
   model as a reference next to the Character's.
 - Video (Video tab): `POST /ai/videos` (prompt, optional Character, optional `sourceKey` as the first frame, aspect,
-  NSFW), one video for `creation.video_points` (45) up front (ref `ai_video:<id>`). Job attempt 0 takes the source
+  NSFW), one video for `creation.video_points` (60, editable in admin Pricing) up front (ref `ai_video:<id>`). Job attempt 0 takes the source
   or generates and scans a frame (Seedance returns no thumbnail), starts the provider job and stores its id
   (`provider_job`, `frame_key`); later attempts poll with backoff (12 polls, about 40 minutes), copy the mp4 to R2 at
   once, scan the provider thumbnail only when there is one, store it as `u/<id>/gen-*.mp4` and queue
@@ -200,8 +200,8 @@ Voiceover is deferred.
 A feature of its own next to drama (the user overruled spec line 153, "Shorts became drama"). Boards Shorts*,
 SkShorts. `packages/domain/src/posts/shorts.ts`, web `components/Shorts.tsx`, `screens/Shorts.tsx`.
 - A Short is a top-level post with `posts.short = 1` (content/0033) and exactly one video, so likes, replies,
-  bookmarks, tips, reports, takedowns, appeals, audience, NSFW and share links are the post ones. Only Characters
-  publish them (`POST /shorts`, `asAccountId` a Character the viewer runs); `audio` original / sound (a Story sound,
+  bookmarks, tips, reports, takedowns, appeals, audience, NSFW and share links are the post ones. People and
+  Characters publish them (`POST /shorts`; `asAccountId`, a Character the viewer runs, or omitted for the viewer); `audio` original / sound (a Story sound,
   `sound_id`/`sound_start`, counted as a use) / mute; the cover defaults to the generated video's first frame.
 - Made with the AI video tool (`POST /ai/videos` with `seconds` 5 or 10, core/0032; price `videoPrice`: the
   configured video points per 5 s), at `/shorts/make[/:generationId]` (studio entry on the Character page). A generated
@@ -209,7 +209,7 @@ SkShorts. `packages/domain/src/posts/shorts.ts`, web `components/Shorts.tsx`, `s
   the transcode then writes hls and poster into `posts.media`); a claimed one is never failed by `creation.videoLost`.
   An uploaded video must be transcoded first (API only, no board).
 - Feed `GET /shorts?feed=for-you|following`: For you is `recommend` feed `short` (seen ones leave it; trending
-  when it runs empty), Following the newest Shorts of up to 500 followed Characters. Profile tab
+  when it runs empty), Following the newest Shorts of up to 500 followed accounts. Profile tab
   `GET /accounts/u/:username/shorts`. Admin content kind `short`. Duets and chains (spec "Shorts production") are not
   built: no board shows them.
 

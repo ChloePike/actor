@@ -155,14 +155,14 @@ export const contentRoutes = router()
     // The timeline holds IDs only; posts that are gone or now hidden (block, mute) are topped up by collect().
     return c.json(await posts.following(c.get("ctx"), me.id, (before, n) => hub.timeline(before, n), c.req.query("cursor"), limitOf(c)));
   })
-  // Shorts: a Character's vertical videos (posts with short = 1); likes, replies, tips and reports use the post routes.
+  // Shorts: vertical videos (posts with short = 1); likes, replies, tips and reports use the post routes.
   .post("/shorts", async (c) => {
     const me = viewerOf(c);
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreateShort);
     await moderation.checkRate(c.get("ctx"), me.id, "post");
     const { asAccountId, scheduledAt, ...rest } = input;
-    const id = await posts.createShort(c.get("ctx"), me.id, { ...rest, authorId: asAccountId, scheduledAt: scheduledAt ? Date.parse(scheduledAt) : undefined });
+    const id = await posts.createShort(c.get("ctx"), me.id, { ...rest, authorId: asAccountId ?? me.id, scheduledAt: scheduledAt ? Date.parse(scheduledAt) : undefined });
     return c.json({ id }, 201);
   })
   .get("/shorts", async (c) => {

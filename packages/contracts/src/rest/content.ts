@@ -427,7 +427,8 @@ export const SHORT_CAPTION_MAX = 150;
  * started from, else the transcoded poster.
  */
 export const CreateShort = v.object({
-  asAccountId: v.string(),
+  /** A Character the viewer runs; omitted, the viewer posts */
+  asAccountId: v.optional(v.string()),
   videoKey: v.string(),
   coverKey: v.optional(v.string()),
   text: v.pipe(v.string(), v.maxLength(SHORT_CAPTION_MAX)),
