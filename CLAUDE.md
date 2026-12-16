@@ -719,6 +719,9 @@ Open items (roughly in priority order):
    `PUBLIC_CACHE_KV_ID` to the api and jobs deploy),
    the `STAFF_2FA_KEY` secret on api (random, `scripts/secrets.sh` generates one; changing it voids every enrolled
    authenticator app and recovery code);
+   the Cloudflare CSAM Scanning Tool on the zone that serves `MEDIA_ORIGIN` (dashboard: Caching > Configuration;
+   needs a notification email; it matches cached images against known CSAM hashes and blocks them, no code involved;
+   required because people's posts and Stories are not AI-checked by default);
    after deploy run `POST /api/v1/admin/maintenance/post-privacy`, `POST /api/v1/admin/maintenance/account-search`
    (fills `accounts_bigrams`), `POST /api/v1/admin/maintenance/relationship-chats` (fills `relationships.conversation_id`
    for pairs with no Character reply since core/0014, so their nights can read the chat),
