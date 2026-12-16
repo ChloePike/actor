@@ -296,7 +296,7 @@ SkShorts. `packages/domain/src/posts/shorts.ts`, web `components/Shorts.tsx`, `s
   with backoff, copies the mp4 to R2, scans the thumbnail when the provider has one (Seedance has none), refunds the
   video points on failure; it plays without HLS). The frame must be on a public URL, so this needs real R2.
 - Generated media (`packages/model/src/media.ts`, config `ai.media_models`, `ai.hyperouter`; requests send `moderation: false`, so Hyperouter does not filter NSFW and our own scan is the check): images
-  (`bytedance/seedream-5.0-flash`, with the reference pictures when set) and video (`bytedance/seedance-2.0-fast`,
+  (`bytedance/seedream-5.5`, with the reference pictures when set) and video (`bytedance/seedance-2.0-fast`,
   switchable to `alibaba/wan3.0`; `seconds` clamped to the route's range). The owner pays points per item
   (`character.generation_points`, ledger reason `generation`, ref the Character); a short balance means no picture.
   Appearance: up to 6 reference pictures (uploaded, or picked from AI-generated candidates) and a style lock.

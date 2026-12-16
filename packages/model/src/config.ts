@@ -39,8 +39,8 @@ export const DEFAULT_EMBED_ROUTES: Record<EmbedPurpose, Route> = {
 
 /** `ai.media_models`: generated images and video per purpose, on Hyperouter. */
 export const DEFAULT_MEDIA_ROUTES: Record<MediaPurpose, Route> = {
-  image: { provider: "hyperouter", model: "bytedance/seedream-5.0-flash" },
-  image_ref: { provider: "hyperouter", model: "bytedance/seedream-5.0-flash" },
+  image: { provider: "hyperouter", model: "bytedance/seedream-5.5" },
+  image_ref: { provider: "hyperouter", model: "bytedance/seedream-5.5" },
   // `seconds`: the model's allowed length; requests are clamped to it (alibaba/wan3.0 allows up to 30)
   video: { provider: "hyperouter", model: "bytedance/seedance-2.0-fast", seconds: [4, 15] },
 };
