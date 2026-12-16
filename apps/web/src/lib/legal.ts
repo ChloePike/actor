@@ -1,5 +1,5 @@
 import type { LegalValues, PublicConfig } from "@app/contracts";
-import { DEFAULT_LOCALE, type Locale } from "@app/i18n";
+import { DEFAULT_LOCALE, type Locale } from "@app/i18n/base";
 import { fillPlaceholders, LEGAL_DOCS, parseLegal, type LegalDoc, type LegalPlaceholder, type ParsedLegal } from "@app/i18n/legal";
 import { useLocale } from "@app/i18n/react";
 import { useQuery } from "@tanstack/react-query";

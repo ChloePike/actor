@@ -23,7 +23,7 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   };
   return (
     <SetLocale.Provider value={choose}>
-      <I18nProvider locale={locale}>{children}</I18nProvider>
+      <I18nProvider locale={locale} catalog={LOCALES[locale].catalog}>{children}</I18nProvider>
     </SetLocale.Provider>
   );
 }

@@ -25,7 +25,8 @@ const routes: RouteObject[] = [
   {
     element: <AppShell />,
     errorElement: <RouteError />,
-    children: [
+    // A screen's error shows in the shell's main column (the nav stays); the shell's own errorElement is the last resort
+    children: [{ errorElement: <RouteError />, children: [
       // Public: readable without signing in.
       { path: "/u/:username", loader: loaders.profileLoader, lazy: screen(() => import("../screens/Profile.tsx")) },
       { path: "/u/:username/followers", lazy: named(() => import("../screens/Follows.tsx"), "Followers") },
@@ -128,7 +129,7 @@ const routes: RouteObject[] = [
         ],
       },
       { path: "*", lazy: named(() => import("../screens/Misc.tsx"), "NotFound") },
-    ],
+    ] }],
   },
 ];
 

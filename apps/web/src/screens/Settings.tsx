@@ -1,5 +1,5 @@
 import { EXPORT_PARTS, HIDDEN_KINDS, MAX_MUTED_WORDS, NSFW_DISPLAYS, TEXT_FIRST_RATES, type ContentPrefs, type CreatorStatus, type DataExportView, type ExportPart, type InviteView, type PointsBalance, type StudioCharacter, type IdentityView, type MeView, type ProfileView, type PublicConfig, type TextFirstRate } from "@app/contracts";
-import { LOCALES, type Locale, type MessageKey } from "@app/i18n";
+import { LOCALE_META, type Locale, type MessageKey } from "@app/i18n/base";
 import { useLocale, useT } from "@app/i18n/react";
 import { Avatar, Button, Chip, Dialog, EmptyState, Icon, IconButton, MenuRow, NameLine, Points, Skeleton, Switch, TextField, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -40,7 +40,7 @@ export function SettingsIndex() {
     qc.clear();
     navigate("/login");
   };
-  const loc = LOCALES[locale];
+  const loc = LOCALE_META[locale];
   const creatorStatus = creator.data?.status;
   return (
     <>
@@ -119,7 +119,7 @@ export function LanguageSettings() {
     <>
       <PageHeader back title={t("settings.language")} />
       <SetGroup label={t("settings.language")}>
-        {(Object.entries(LOCALES) as Array<[Locale, (typeof LOCALES)[Locale]]>).map(([code, l]) => (
+        {(Object.entries(LOCALE_META) as Array<[Locale, (typeof LOCALE_META)[Locale]]>).map(([code, l]) => (
           <SetRadio
             key={code}
             checked={current === code}

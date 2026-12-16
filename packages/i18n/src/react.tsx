@@ -1,10 +1,11 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { createT, DEFAULT_LOCALE, type Locale, type Translate } from "./index.ts";
+import { DEFAULT_LOCALE, translator, type Catalog, type Locale, type Translate } from "./base.ts";
 
-const I18nContext = createContext<{ locale: Locale; t: Translate }>({ locale: DEFAULT_LOCALE, t: createT(DEFAULT_LOCALE) });
+const I18nContext = createContext<{ locale: Locale; t: Translate }>({ locale: DEFAULT_LOCALE, t: (key) => key });
 
-export function I18nProvider({ locale, overrides, children }: { locale: Locale; overrides?: Partial<Record<string, string>>; children: ReactNode }) {
-  const value = useMemo(() => ({ locale, t: createT(locale, overrides) }), [locale, overrides]);
+/** `catalog` is the active locale's (the admin passes LOCALES[locale].catalog, the web app loads one through ./catalogs). */
+export function I18nProvider({ locale, catalog, overrides, children }: { locale: Locale; catalog: Catalog; overrides?: Partial<Record<string, string>>; children: ReactNode }) {
+  const value = useMemo(() => ({ locale, t: translator(locale, catalog, overrides) }), [locale, catalog, overrides]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }
 

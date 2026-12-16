@@ -1,4 +1,4 @@
-import { resolveLocale, type Locale } from "@app/i18n";
+import { resolveLocale, type Locale } from "@app/i18n/base";
 
 export function initialLocale(): Locale {
   try {
