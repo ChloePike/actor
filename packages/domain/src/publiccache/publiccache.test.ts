@@ -2,7 +2,7 @@ import type { PublicCache } from "@app/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { exploreCharacters, postPage, profileSnapshot, refreshLists, refreshPost, refreshProfile } from "./index.ts";
+import { exploreCharacters, postPage, profileSnapshot, refreshLists, refreshPost, refreshProfile, refreshScope } from "./index.ts";
 
 let env: TestEnv;
 let store: Map<string, unknown>;
@@ -65,5 +65,15 @@ describe("public snapshots", () => {
     expect(store.has("v1:list:characters")).toBe(true);
     expect(store.has("v1:list:sections:en")).toBe(true);
     expect(store.has("v1:profile:mira")).toBe(true);
+  });
+
+  it("rebuilds only the keys of one console edit", async () => {
+    await refreshScope(ctx(null), "copy", ["en", "zh-CN"]);
+    expect(puts.sort()).toEqual(["v1:list:copy:en", "v1:list:copy:zh-CN"]);
+    puts = [];
+    await refreshScope(ctx(null), "featured", ["en"]);
+    expect(puts).toContain("v1:list:featured:explore");
+    expect(puts).toContain("v1:list:sections:en");
+    expect(puts).not.toContain("v1:list:copy:en");
   });
 });

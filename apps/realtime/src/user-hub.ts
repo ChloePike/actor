@@ -19,7 +19,7 @@ import { MESSAGES_OFF_BIT } from "@app/domain/accounts";
 import { assertCanChatAs } from "@app/domain/characters";
 import type { LimitedAction } from "@app/domain/moderation";
 import { domainCtx } from "./ctx.ts";
-import { storeNotifications, type Notice } from "./notify-batch.ts";
+import { migrateNotificationGroups, storeNotifications, type Notice, type NotificationRow } from "./notify-batch.ts";
 import { frame } from "./frames.ts";
 import { INBOX_MIGRATIONS, INBOX_SCHEMA, INBOX_VERSION, inboxEntry, inboxPeerRead, inboxUpdate, type ConversationEntry, type ConversationUpdate } from "./inbox.ts";
 
@@ -115,6 +115,7 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     for (let next = v + 1; next <= INBOX_VERSION; next++) {
       for (const q of INBOX_MIGRATIONS[next] ?? []) this.sql.exec(q);
       if (next === 2) await this.learnCharacterPeers();
+      if (next === 4) migrateNotificationGroups(this.sql);
     }
     this.sql.exec("INSERT INTO settings (key, value) VALUES ('schema', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", INBOX_VERSION);
   }
@@ -346,11 +347,12 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     this.broadcastUnread();
   }
 
-  notifications(before: string | null, limit: number) {
+  notifications(before: string | null, limit: number): NotificationRow[] {
+    const cols = "id, kind, actor_id, subject_id, created_at, read, n, actors";
     const rows = before
-      ? this.sql.exec("SELECT id, kind, actor_id, subject_id, created_at, read FROM notifications WHERE id < ? ORDER BY id DESC LIMIT ?", before, limit).toArray()
-      : this.sql.exec("SELECT id, kind, actor_id, subject_id, created_at, read FROM notifications ORDER BY id DESC LIMIT ?", limit).toArray();
-    return rows as Array<{ id: string; kind: string; actor_id: string; subject_id: string; created_at: number; read: number }>;
+      ? this.sql.exec(`SELECT ${cols} FROM notifications WHERE id < ? ORDER BY id DESC LIMIT ?`, before, limit).toArray()
+      : this.sql.exec(`SELECT ${cols} FROM notifications ORDER BY id DESC LIMIT ?`, limit).toArray();
+    return rows as unknown as NotificationRow[];
   }
 
   setNotificationPrefs(notifyOff: number): void {

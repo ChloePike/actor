@@ -32,6 +32,7 @@ export type Job =
    * Rebuild or drop the public snapshot of a post or profile after a change (edit, takedown, restore, audience,
    * profile edit). `dropName` is a username the account left. Recomputed from D1, so out-of-order jobs end the same.
    */
+  | { type: "public.lists"; scope: "featured" | "copy" | "announcements" | "topics" | "charts"; tag?: string }
   | { type: "public.refresh"; subject: "post" | "profile"; id: string; dropName?: string }
   | { type: "cache.purge"; media: string[]; episodes: string[] }
   /**

@@ -233,6 +233,7 @@ export const adminConsoleRoutes = router()
     const ctx = c.get("ctx");
     const id = await featured.addSlot(ctx, me.id, input);
     await audit(ctx.db.primary("core"), me.id, "featured.add", id, input);
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "featured" });
     return c.json({ id }, 201);
   })
   .delete("/featured/:id", async (c) => {
@@ -240,6 +241,7 @@ export const adminConsoleRoutes = router()
     const ctx = c.get("ctx");
     await featured.removeSlot(ctx, c.req.param("id"));
     await audit(ctx.db.primary("core"), me.id, "featured.remove", c.req.param("id"), null);
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "featured" });
     return c.body(null, 204);
   })
   .get("/charts/:chart/ranking", async (c) => {
@@ -261,10 +263,12 @@ export const adminConsoleRoutes = router()
     if (hidden !== undefined) {
       await featured.setHidden(ctx, me.id, chart, id, hidden);
       await audit(ctx.db.primary("core"), me.id, "chart.hidden", `${chart}:${id}`, hidden);
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "charts" });
     }
     if (pinned !== undefined) {
       await featured.setPinned(ctx, me.id, chart, id, pinned);
       await audit(ctx.db.primary("core"), me.id, "chart.pinned", `${chart}:${id}`, pinned);
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "charts" });
     }
     return c.body(null, 204);
   })
@@ -282,6 +286,7 @@ export const adminConsoleRoutes = router()
     const ctx = c.get("ctx");
     await drama.setSeriesCategories(ctx, c.req.param("id"), categories);
     await audit(ctx.db.primary("core"), me.id, "series.categories", c.req.param("id"), categories);
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "featured" });
     return c.body(null, 204);
   })
 
@@ -445,6 +450,7 @@ export const adminConsoleRoutes = router()
     const ctx = c.get("ctx");
     const id = await system.saveAnnouncement(ctx, me.id, null, input);
     await audit(ctx.db.primary("core"), me.id, "announcement.create", id, input);
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "announcements" });
     return c.json({ id }, 201);
   })
   .put("/announcements/:id", async (c) => {
@@ -453,6 +459,7 @@ export const adminConsoleRoutes = router()
     const ctx = c.get("ctx");
     await system.saveAnnouncement(ctx, me.id, c.req.param("id"), input);
     await audit(ctx.db.primary("core"), me.id, "announcement.update", c.req.param("id"), input);
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "announcements" });
     return c.body(null, 204);
   })
   .delete("/announcements/:id", async (c) => {
@@ -460,6 +467,7 @@ export const adminConsoleRoutes = router()
     const ctx = c.get("ctx");
     await system.cancelAnnouncement(ctx, c.req.param("id"));
     await audit(ctx.db.primary("core"), me.id, "announcement.cancel", c.req.param("id"), null);
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "announcements" });
     return c.body(null, 204);
   })
   .get("/copy", async (c) => {
@@ -474,6 +482,7 @@ export const adminConsoleRoutes = router()
     const before = (await system.copyOverrides(ctx)).find((o) => o.locale === locale && o.key === key)?.value ?? null;
     await system.setCopy(ctx, me.id, locale, key, value);
     await audit(ctx.db.primary("core"), me.id, "copy.set", `${locale}:${key}`, { from: before, to: value });
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "copy" });
     return c.body(null, 204);
   })
   // Import of an export: every key must exist in the bundled catalog of its locale, else nothing is saved
@@ -486,5 +495,6 @@ export const adminConsoleRoutes = router()
     const ctx = c.get("ctx");
     await system.importCopy(ctx, me.id, items);
     await audit(ctx.db.primary("core"), me.id, "copy.import", String(items.length), { locales: Object.keys(input) });
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "copy" });
     return c.body(null, 204);
   });

@@ -57,7 +57,9 @@ Users are worldwide; D1 has one primary per database, Workers run near the user.
     rising-people:<period>, featured:<placement>, sections:<locale>, copy:<locale>, announcements:<locale>) and
     `v1:topic:<tag>`, `v1:topic-top:<tag>` for the 20 trending topics: rebuilt by `refreshLists` in the 10-minute cron
     (`everyTenMinutes`, after the score updates). Expire after `LIST_TTL` (1 h) so a stopped cron falls back to D1.
-    Console edits to featured slots, copy and announcements reach signed-out viewers at the next cron run.
+    Console edits (featured slots, drama categories, copy, announcements, topic blocking and curation, chart pins and
+    hidden entries) dispatch `public.lists { scope, tag? }`, which rebuilds only the affected keys with the same
+    builders (`refreshScope`), so they reach signed-out viewers without waiting for the cron.
   - `v1:post:<id>` (signed-out post page) and `v1:profile:<username>` (signed-out profile): written by `public.refresh`
     jobs, dispatched after an edit, delete, takedown (`setRemoved`, AI block, media takedown), restore, audience change,
     profile edit, username change (`dropName`) and account deletion; the job recomputes from D1 and writes or deletes.
@@ -72,7 +74,9 @@ Users are worldwide; D1 has one primary per database, Workers run near the user.
     account's `UserHub` or one object is a hot spot. Per-user state only for that user's own reads and writes.
   - Notifications: the queue consumer delivers `notify` jobs per batch (up to 100), grouped by recipient (`notifyBatch`):
     one filter lookup and one `UserHub.notifyMany` per recipient, one frame per group (likes of one post count as one),
-    one push per group, one trim. Rows are still stored one per event (the list groups them when read).
+    one push per group, one trim. Groupable kinds (likes of a post or comment, reposts, a Character's queued or auto-published posts) are one
+    row per group (`notifications.grp`, count `n`, last 3 `actors`, hub schema 4), moved to the top and made unread by
+    each new event, so a viral post takes one slot of the 500-row cap; other kinds are one row per event.
   - A message calls each member's hub once (`conversationUpdated` carries the frame). A hub with no open socket skips the
     unread-count scan, which matters for a popular Character's hub (one inbox row per fan chat).
   - `CounterShard`: shard by post id (64 shards), so one post is one shard: a local SQLite write per bump, one D1 batch per
