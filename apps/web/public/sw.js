@@ -1,8 +1,8 @@
 // Service worker: installable app, cached hashed assets, an offline shell for navigations, and Web Push.
-const ASSETS = "assets-v2";
-const SHELL = "shell-v2";
+// v3: v2 could hold index.html stored under a missing chunk's name and served a stale shell on slow networks
+const ASSETS = "assets-v3";
+const SHELL = "shell-v3";
 const MAX_ASSETS = 150;
-const SHELL_WAIT_MS = 3000;
 // Never cached: API, realtime, signed media, downloads, quarantine previews and link redirects
 const BYPASS = /^\/(api|rt|play|dl|q|l)(\/|$)/;
 
@@ -31,19 +31,18 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
   if (BYPASS.test(url.pathname)) return;
   if (req.mode === "navigate") {
-    // Network first so a deploy is picked up at once; after 3 s, or offline, the last shell seen starts the app
-    const network = fetch(req).then((res) => {
-      if (res.ok && res.headers.get("content-type")?.includes("text/html") && url.pathname === "/") {
-        const copy = res.clone();
-        e.waitUntil(caches.open(SHELL).then((c) => c.put("/", copy)));
-      }
-      return res;
-    });
-    const cached = () => caches.match("/", { cacheName: SHELL });
+    // Network first, the last shell seen only when offline: an older shell names chunks the current deploy no
+    // longer serves, so it is never used while the network answers, however slowly
     e.respondWith(
-      Promise.race([network, new Promise((resolve) => setTimeout(resolve, SHELL_WAIT_MS, null))])
-        .then(async (res) => res ?? (await cached()) ?? network)
-        .catch(async () => (await cached()) ?? Response.error()),
+      fetch(req)
+        .then((res) => {
+          if (res.ok && res.headers.get("content-type")?.includes("text/html") && url.pathname === "/") {
+            const copy = res.clone();
+            e.waitUntil(caches.open(SHELL).then((c) => c.put("/", copy)));
+          }
+          return res;
+        })
+        .catch(async () => (await caches.match("/", { cacheName: SHELL })) ?? Response.error()),
     );
     return;
   }
@@ -53,6 +52,9 @@ self.addEventListener("fetch", (e) => {
       const hit = await c.match(req);
       if (hit) return hit;
       const res = await fetch(req);
+      // A chunk from an earlier deploy is gone and Static Assets answer with the SPA's index.html (200). Never store
+      // it, and answer 404 so the import fails cleanly and vite:preloadError reloads onto the current shell
+      if (res.headers.get("content-type")?.includes("text/html")) return new Response(null, { status: 404 });
       if (res.ok) e.waitUntil(c.put(req, res.clone()).then(() => trim(c)));
       return res;
     }),
