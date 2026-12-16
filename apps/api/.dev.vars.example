@@ -6,6 +6,8 @@ ADMIN_ORIGIN=http://localhost:5174
 PAYMENT_PROVIDER=sandbox
 # Must match apps/realtime/.dev.vars
 TOKEN_SECRET=local-dev-token-secret-change-me
+# Seals staff authenticator-app secrets and hashes recovery codes (admin console two-factor sign-in)
+STAFF_2FA_KEY=local-dev-staff-2fa-key-change-me
 # Must match apps/web/.dev.vars
 PLAYBACK_SECRET=local-dev-playback-secret-change-me
 # ES256 private JWK: node scripts/gen-oidc-key.mjs (only needed for the OIDC provider)

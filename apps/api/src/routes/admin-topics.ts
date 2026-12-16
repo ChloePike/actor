@@ -1,4 +1,4 @@
-import { AdminTopicQuery, SetTopicBlocked } from "@app/contracts";
+import { AdminTopicQuery, SetTopicBlocked, SetTopicCuration } from "@app/contracts";
 import * as topics from "@app/domain/topics";
 import { router } from "../lib/app.ts";
 import { audit } from "../lib/audit.ts";
@@ -20,5 +20,16 @@ export const adminTopicRoutes = router()
     const tag = tagOf(c);
     const view = await topics.setBlocked(ctx, tag, blocked);
     await audit(ctx.db.primary("core"), me.id, "topic.blocked", tag, blocked);
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "topics", tag });
+    return c.json(view);
+  })
+  .put("/topics/:tag/curation", async (c) => {
+    const me = staffOf(c);
+    const input = await body(c, SetTopicCuration);
+    const ctx = c.get("ctx");
+    const tag = tagOf(c);
+    const view = await topics.setCuration(ctx, tag, input);
+    await audit(ctx.db.primary("core"), me.id, "topic.curation", tag, input);
+    await ctx.jobs.dispatch({ type: "public.lists", scope: "topics", tag });
     return c.json(view);
   });

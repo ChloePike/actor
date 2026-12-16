@@ -62,11 +62,14 @@ describe("rate limits and penalties", () => {
   });
 
   it("restricts an account automatically after repeated spam takedowns in a day", async () => {
-    await recordTakedown(ctx(), "ann", "spam");
-    await recordTakedown(ctx(), "ann", "nsfw");
-    await recordTakedown(ctx(), "ann", "spam");
+    const block = (reason: string, actorId: string | null = null) => recordTakedown(ctx(), "ann", { reason, subject: "post", subjectId: "p", actorId });
+    await block("spam");
+    await block("hate");
+    await block("spam");
+    // Staff takedowns for spam do not count toward the automatic limit
+    await block("spam", "staff");
     expect(restricted.has("ann")).toBe(false);
-    await recordTakedown(ctx(), "ann", "spam");
+    await block("spam");
     expect(restricted.get("ann")).toBe(NOW + 24 * HOUR);
   });
 });
@@ -79,6 +82,16 @@ describe("spam text check", () => {
     expect(spamScore("go to https://shop.spam.example/x", rules)).toBe(1);
     expect(spamScore("FREE FOLLOWERS here", rules)).toBe(0.5);
     expect(spamScore("buy buy buy buy buy buy buy now", rules)).toBe(0.5);
+  });
+  it("scores phone numbers, e-mail addresses and contact handles", () => {
+    expect(spamScore("call me on +44 7700 900123 tonight", rules)).toBe(1);
+    expect(spamScore("mail hello@shop.example for details", rules)).toBe(1);
+    expect(spamScore("WeChat: abc_12345", rules)).toBe(1);
+    expect(spamScore("telegram @promo_king", rules)).toBe(1);
+    expect(spamScore("add me on telegram", rules)).toBe(0.5);
+    expect(spamScore("\u52a0\u6211\u5fae\u4fe1 abc12345", rules)).toBe(1);
+    expect(spamScore("on 2026-12-16 we met 3 people at line 5", rules)).toBe(0);
+    expect(spamScore("call me", { ...rules, contactWeight: 0 })).toBe(0);
   });
   it("labels text at the threshold", async () => {
     env.config["antispam.text"] = { terms: ["free followers"], termWeight: 1 };

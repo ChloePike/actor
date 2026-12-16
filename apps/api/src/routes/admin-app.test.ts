@@ -30,6 +30,12 @@ function call(app: Hono<AppEnv>, key: string) {
   return app.request(`${ADMIN_BASE}${url}`, { method });
 }
 
+/** Every staff member manages their own second factors */
+const SECURITY = [
+  "GET /security", "POST /security/totp", "POST /security/totp/confirm", "POST /security/passkeys/options", "POST /security/passkeys",
+  "DELETE /security/factors/:id", "POST /security/recovery-codes",
+];
+
 describe("admin route permissions", () => {
   it("maps every registered admin route to an area, and nothing else", () => {
     expect(registered.filter((k) => !ADMIN_ROUTES[k])).toEqual([]);
@@ -39,11 +45,11 @@ describe("admin route permissions", () => {
   it("keeps the moderator scope", () => {
     expect(allowed("moderator")).toEqual(
       [
-        "GET /accounts", "GET /accounts/:id", "PUT /accounts/:id/status", "GET /accounts/:id/penalties", "POST /accounts/:id/penalties",
+        "GET /accounts", "GET /accounts/export", "GET /accounts/:id", "PUT /accounts/:id/status", "GET /accounts/:id/penalties", "POST /accounts/:id/penalties",
         "GET /characters", "PUT /characters/:id/paused",
-        "GET /reports", "POST /reports/:id", "GET /moderation/blocks", "GET /content", "POST /content/group/:id", "POST /content/:kind/:id", "PUT /content/:kind/:id/nsfw",
-        "GET /series", "GET /series/rules", "GET /boosts",
-        "GET /inbox", "GET /inbox/unread", "POST /inbox/read",
+        "GET /reports", "GET /reports/done", "GET /moderation/counts", "POST /reports/:id", "GET /moderation/blocks", "POST /moderation/blocks/:id", "GET /content", "POST /content/group/:id", "POST /content/:kind/:id", "PUT /content/:kind/:id/nsfw",
+        "GET /links", "GET /links/domains", "PUT /links/domains", "PUT /links/:code/blocked", "GET /series", "GET /series/rules", "POST /series/:id/reports/dismiss", "GET /appeals", "POST /appeals/:id", "GET /boosts", "GET /boosts/stats", "POST /boosts/:id/stop",
+        "GET /inbox", "GET /inbox/unread", "POST /inbox/read", ...SECURITY,
       ].sort(),
     );
   });
@@ -51,18 +57,20 @@ describe("admin route permissions", () => {
   it("gives finance money and config the settings, and neither moderation nor system", () => {
     expect(allowed("finance")).toEqual(
       [
-        "GET /dashboard", "GET /dashboard/export", "GET /accounts", "GET /accounts/:id", "PUT /accounts/:id/cuts", "GET /cuts", "GET /boosts",
-        "GET /orders", "POST /orders/:id/refund", "GET /subscriptions", "GET /subscriptions/summary", "GET /payouts", "POST /payouts/:id",
-        "GET /tips", "GET /plans", "PUT /plans/:id",
-        "GET /inbox", "GET /inbox/unread", "POST /inbox/read",
+        "GET /dashboard", "GET /dashboard/export", "GET /accounts", "GET /accounts/export", "GET /accounts/:id", "PUT /accounts/:id/cuts", "GET /cuts", "GET /boosts", "GET /boosts/stats", "POST /boosts/:id/stop",
+        "GET /orders", "GET /orders/export", "GET /orders/stats", "POST /orders/:id/refund", "GET /subscriptions", "GET /subscriptions/summary", "POST /memberships/:id/cancel", "GET /payouts", "GET /payouts/stats", "POST /payouts/:id", "POST /maintenance/legacy-payouts",
+        "GET /heat-pool/runs", "GET /heat-pool/runs/:month", "GET /heat-pool/runs/:month/export", "POST /heat-pool/runs/:month",
+        "GET /tips", "GET /tips/export", "GET /messages", "GET /messages/export", "GET /plans", "PUT /plans/:id",
+        "GET /inbox", "GET /inbox/unread", "POST /inbox/read", ...SECURITY,
       ].sort(),
     );
     expect(allowed("config")).toEqual(
       [
-        "GET /config", "GET /config-values", "PUT /config/:key", "DELETE /config/:key", "GET /plans", "PUT /plans/:id",
+        "GET /config", "GET /config-values", "GET /config/saved", "PUT /config/:key", "DELETE /config/:key", "GET /referrals/stats", "GET /plans", "PUT /plans/:id",
         "GET /costs", "POST /costs/alerts/:day/:scope/dismiss",
-        "GET /announcements", "POST /announcements", "PUT /announcements/:id", "DELETE /announcements/:id", "GET /copy", "PUT /copy",
-        "GET /inbox", "GET /inbox/unread", "POST /inbox/read",
+        "GET /announcements", "POST /announcements", "PUT /announcements/:id", "DELETE /announcements/:id", "GET /copy", "PUT /copy", "PUT /copy/import",
+        "GET /sounds", "POST /sounds/uploads", "POST /sounds", "PUT /sounds/:id", "POST /sounds/:id",
+        "GET /inbox", "GET /inbox/unread", "POST /inbox/read", ...SECURITY,
       ].sort(),
     );
     expect(allowed("admin")).toEqual([...registered].sort());

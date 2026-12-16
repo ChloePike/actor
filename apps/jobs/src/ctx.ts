@@ -1,4 +1,5 @@
-import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, createLogger, paymentProvider, posterPath, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
+import { originHosts } from "@app/contracts";
+import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, kvPublicCache, createLogger, manualStablecoinPayouts, paymentProvider, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 import type { RateLimiter } from "@app/domain/moderation";
@@ -14,7 +15,8 @@ export function mediaStore(env: Env): MediaStore {
     presignPut: () => Promise.reject(new Error("uploads are not issued from jobs")),
     publicUrl: (key) => `${env.MEDIA_ORIGIN}/${key}`,
     episodePlaybackUrl: () => Promise.reject(new Error("playback URLs are not issued from jobs")),
-    episodePosterUrl: posterPath,
+    episodePosterUrl: () => Promise.reject(new Error("poster URLs are not issued from jobs")),
+    quarantineUrl: () => Promise.reject(new Error("quarantine links are not issued from jobs")),
   };
 }
 
@@ -66,9 +68,12 @@ export function jobCtx(env: Env): Ctx {
     realtime: realtimePort(env),
     media: mediaStore(env),
     payments: paymentProvider({ provider: env.PAYMENT_PROVIDER, webhookSecret: env.PAYMENT_WEBHOOK_SECRET, apiKey: env.PAYMENT_API_KEY, publicOrigin: "" }),
+    stablecoins: manualStablecoinPayouts,
     log,
     recommend: { vectors: vectorizeIndex(env.VECTORS), store: hubRecommendStore(env), events: analyticsEventLog(env.RECOMMEND_EVENTS), model: embedder(env, config) },
     rate: hubRateLimiter(env),
+    ownHosts: originHosts([env.PUBLIC_ORIGIN, env.MEDIA_ORIGIN]),
+    publicCache: env.PUBLIC_CACHE ? kvPublicCache(env.PUBLIC_CACHE) : undefined,
     now: Date.now(),
     viewer: null,
   };

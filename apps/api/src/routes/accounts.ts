@@ -1,4 +1,4 @@
-import { ChangeUsername, ProfilePatch, Username, type AccountCard, type FollowState, type MeView, type ProfileView } from "@app/contracts";
+import { ChangeUsername, ProfilePatch, Username, type AccountCard, type ActingInView, type FollowState, type MeView, type Page, type ProfileView, type ShortView } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as characters from "@app/domain/characters";
@@ -8,6 +8,8 @@ import * as drama from "@app/domain/drama";
 import * as graph from "@app/domain/graph";
 import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
+import * as publiccache from "@app/domain/publiccache";
+import * as recommend from "@app/domain/recommend";
 import * as stories from "@app/domain/stories";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
@@ -47,6 +49,8 @@ export const accountRoutes = router()
       likesPrivate: !!a.likes_private,
       deleteAfter: a.status === "deleting" && a.delete_after ? new Date(a.delete_after).toISOString() : null,
       usernameChangeableAt: changeAt && changeAt > ctx.now ? new Date(changeAt).toISOString() : null,
+      usernameChangeDays: days,
+      birthday: a.birthday,
       timeZone: a.time_zone,
       textFirst: !!a.text_first,
       textFirstRate: a.text_first_rate,
@@ -69,49 +73,25 @@ export const accountRoutes = router()
   })
   .get("/u/:username", async (c) => {
     const ctx = c.get("ctx");
-    const a = await resolve(ctx, c.req.param("username"));
-    const viewerId = ctx.viewer?.id ?? null;
-    const [summaries, rel, ring, card, tippable, known] = await Promise.all([
-      accounts.summaries(ctx, [a.id]),
-      graph.relationship(ctx, a.id),
-      stories.ringOf(ctx, a),
-      a.kind === "character" ? characters.card(ctx, a.id) : Promise.resolve(null),
-      creator.approvedAmong(ctx, [a.id]),
-      viewerId && viewerId !== a.id ? graph.knownFollowers(ctx, viewerId, a.id, KNOWN_SAMPLE) : Promise.resolve(null),
-    ]);
-    const summary = summaries.get(a.id);
-    // An account that blocked the viewer looks like a missing one.
-    if (!summary || rel.blockedBy) throw new AppError("not_found");
-    const [pinned, knownNames] = await Promise.all([
-      a.pinned_post_id && rel.canView ? posts.hydrate(ctx, [a.pinned_post_id], { direct: true }) : Promise.resolve([]),
-      known?.ids.length ? accounts.summaries(ctx, known.ids) : Promise.resolve(new Map()),
-    ]);
+    const username = c.req.param("username").toLowerCase();
+    const kept = await publiccache.profileSnapshot(ctx, username);
+    if (kept) return c.json(kept);
+    const a = await resolve(ctx, username);
+    const profile = await publiccache.profileView(ctx, a);
     // Each visit adds to the viewer's affinity with the account, so revisits count; sent after the response.
     const viewer = ctx.viewer;
     if (viewer && viewer.id !== a.id) c.executionCtx.waitUntil(ctx.jobs.dispatch({ type: "recommend.signal", accountId: viewer.id, signal: "visit", subject: "account", id: a.id }));
-    return c.json({
-      ...summary,
-      bio: a.bio,
-      banner: a.banner_key ? ctx.media.publicUrl(a.banner_key) : null,
-      link: a.link_url,
-      location: a.location,
-      counts: { followers: a.followers, following: a.following, posts: a.posts },
-      isPrivate: !!a.is_private,
-      nsfw: !!a.nsfw_account,
-      likesPrivate: !!a.likes_private,
-      pinned: pinned[0] ?? null,
-      character: card,
-      tippable: tippable.has(a.id),
-      knownFollowers: known ? { sample: known.ids.flatMap((id) => knownNames.get(id) ?? []), total: known.total } : null,
-      viewer: { following: rel.following, followsYou: rel.followsYou, requested: rel.requested, isSelf: ctx.viewer?.id === a.id, manages: rel.manages, canView: rel.canView, blocking: rel.blocking, muting: rel.muting },
-      createdAt: new Date(a.created_at).toISOString(),
-      stories: ring,
-    } satisfies ProfileView);
+    return c.json(profile);
   })
   .get("/u/:username/posts", async (c) => {
     const ctx = c.get("ctx");
     const a = await resolve(ctx, c.req.param("username"));
     return c.json(await posts.byAuthor(ctx, a.id, c.req.query("cursor"), limitOf(c)));
+  })
+  .get("/u/:username/shorts", async (c) => {
+    const ctx = c.get("ctx");
+    const a = await resolve(ctx, c.req.param("username"));
+    return c.json((await posts.shortViews(ctx, await posts.shortsByAuthor(ctx, a.id, c.req.query("cursor"), limitOf(c)))) satisfies Page<ShortView>);
   })
   .get("/u/:username/likes", async (c) => {
     const ctx = c.get("ctx");
@@ -123,10 +103,21 @@ export const accountRoutes = router()
     const a = await resolve(ctx, c.req.param("username"));
     return c.json(await drama.byAccount(ctx, a.id, c.req.query("cursor"), limitOf(c)));
   })
+  .get("/u/:username/acting", async (c) => {
+    const ctx = c.get("ctx");
+    const a = await resolve(ctx, c.req.param("username"));
+    return c.json((a.kind === "character" ? await drama.actingIn(ctx, a.id, limitOf(c, 10, 20)) : { items: [], total: 0 }) satisfies ActingInView);
+  })
   .get("/u/:username/characters", async (c) => {
     const ctx = c.get("ctx");
     const a = await resolve(ctx, c.req.param("username"));
     return c.json({ items: a.kind === "human" ? await accounts.ownedCharacters(ctx, a.id, OWNED_CHARACTERS) : [] } satisfies { items: AccountCard[] });
+  })
+  // Character profiles' "similar Characters" rail
+  .get("/u/:username/similar", async (c) => {
+    const ctx = c.get("ctx");
+    const a = await resolve(ctx, c.req.param("username"));
+    return c.json({ items: a.kind === "character" ? await accounts.similarCharacters(ctx, a.id, limitOf(c, 3, 10)) : [] } satisfies { items: AccountCard[] });
   })
   // Tip the account itself (profile "Tip"); the recipient must be in the creator program.
   .post("/:id/tips", async (c) => {
@@ -140,12 +131,12 @@ export const accountRoutes = router()
     const id = await commerce.tip(ctx, me.id, to, input.points, null, input.note ?? null, c.req.header("idempotency-key") ?? `${me.id}:${ctx.now}`);
     return c.json({ id }, 201);
   })
-  .get("/u/:username/:dir{followers|following}", async (c) => {
+  .get("/u/:username/:dir{followers|following|mutual|known}", async (c) => {
     const ctx = c.get("ctx");
     const a = await resolve(ctx, c.req.param("username"));
-    const page = await graph.list(ctx, a.id, c.req.param("dir") as "followers" | "following", c.req.query("cursor"), limitOf(c));
-    const s = await accounts.summaries(ctx, page.items);
-    return c.json({ items: page.items.map((id) => s.get(id)).filter(Boolean), next: page.next });
+    const q = c.req.query("q")?.trim().slice(0, 50) || undefined;
+    const page = await graph.list(ctx, a.id, c.req.param("dir") as graph.FollowDir, c.req.query("cursor"), limitOf(c), q);
+    return c.json({ items: await accounts.cards(ctx, page.items), next: page.next } satisfies Page<AccountCard>);
   })
   .put("/:id/follow", async (c) => {
     await moderation.checkRate(c.get("ctx"), viewerOf(c).id, "follow");
@@ -154,6 +145,20 @@ export const accountRoutes = router()
   })
   .delete("/:id/follow", async (c) => {
     await graph.unfollow(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
+  })
+  // Profile bell: a notification for each new post of the account
+  .put("/:id/subscribe", async (c) => {
+    await graph.subscribe(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
+    return c.body(null, 204);
+  })
+  .delete("/:id/subscribe", async (c) => {
+    await graph.subscribe(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
+    return c.body(null, 204);
+  })
+  // "Stop recommending this account" (profile menu): the account leaves the viewer's For you feeds.
+  .post("/:id/not-interested", async (c) => {
+    await recommend.stopRecommending(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.body(null, 204);
   })
   .get("/:id/follow-requests", async (c) => c.json(await graph.followRequests(c.get("ctx"), viewerOf(c).id, c.req.param("id"), c.req.query("cursor"), limitOf(c))))

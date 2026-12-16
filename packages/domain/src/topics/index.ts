@@ -6,11 +6,13 @@
 import type { AdminTopicFilter, AdminTopicView, Page, PostView, TopicView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
+import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import * as graph from "../graph/index.ts";
 import * as posts from "../posts/index.ts";
 
 const HOUR = 3600_000;
+const RECOMMENDED_MAX = 10;
 // Posts older than this keep their last score (see the posts score cron in apps/jobs)
 const POST_SCORE_WINDOW = 48 * HOUR;
 const MAX_TAGS_PER_POST = 10;
@@ -94,25 +96,42 @@ export async function refreshScores(ctx: Ctx): Promise<void> {
 /** Trending topics. Cursor = (score, tag); the tag is URI-encoded because cursors are base64 of Latin-1 text. */
 export async function trending(ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<TopicView>> {
   const c = decodeCursor(cursor);
-  const rows = await many<{ tag: string; posts: number; score: number }>(
-    ctx.db.get("content"),
-    `SELECT tag, posts, score FROM topics INDEXED BY topics_trending
-      WHERE score > 0 ${c ? "AND (score, tag) < (?, ?)" : ""} ORDER BY score DESC, tag DESC LIMIT ?`,
-    ...(c ? [Number(c[0]), decodeURIComponent(c[1] ?? ""), limit + 1] : [limit + 1]),
-  );
+  const db = ctx.db.get("content");
+  // Staff-recommended topics lead the first page and stay out of the scored range, so no page repeats them
+  const [pinned, rows] = await Promise.all([
+    c ? [] : many<{ tag: string; posts: number }>(db, "SELECT tag, posts FROM topics INDEXED BY topics_recommended WHERE recommended_at IS NOT NULL AND blocked_at IS NULL ORDER BY recommended_at DESC, tag DESC LIMIT ?", RECOMMENDED_MAX),
+    many<{ tag: string; posts: number; score: number }>(
+      db,
+      `SELECT tag, posts, score FROM topics INDEXED BY topics_trending
+        WHERE score > 0 AND recommended_at IS NULL ${c ? "AND (score, tag) < (?, ?)" : ""} ORDER BY score DESC, tag DESC LIMIT ?`,
+      ...(c ? [Number(c[0]), decodeURIComponent(c[1] ?? ""), limit + 1] : [limit + 1]),
+    ),
+  ]);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return {
-    items: page.map((r) => ({ tag: r.tag, posts: r.posts })),
+    items: [...pinned, ...page].map((r) => ({ tag: r.tag, posts: r.posts })),
     next: rows.length > limit && last ? encodeCursor([last.score, encodeURIComponent(last.tag)]) : null,
   };
 }
 
-/** Topic header; an unknown tag is an empty topic, not an error (the page invites the first post). Blocked = not_found. */
+/**
+ * Topic header with its followers; an unknown tag is an empty topic, not an error (the page invites the first post).
+ * Blocked = not_found.
+ */
 export async function topic(ctx: Ctx, tag: string): Promise<TopicView> {
-  const r = await one<{ tag: string; posts: number; blocked_at: number | null }>(ctx.db.get("content"), "SELECT tag, posts, blocked_at FROM topics WHERE tag = ?", tag);
+  const [r, follow] = await Promise.all([
+    one<{ tag: string; posts: number; blocked_at: number | null; official: number }>(ctx.db.get("content"), "SELECT tag, posts, blocked_at, official FROM topics WHERE tag = ?", tag),
+    accounts.topicFollow(ctx, tag, ctx.viewer?.id ?? null),
+  ]);
   if (r?.blocked_at) throw new AppError("not_found");
-  return r ? { tag: r.tag, posts: r.posts } : { tag, posts: 0 };
+  return { tag: r?.tag ?? tag, posts: r?.posts ?? 0, ...follow, official: !!r?.official };
+}
+
+/** Follow a topic (its posts become For you candidates, see recommend) or stop; blocked topics cannot be followed. */
+export async function follow(ctx: Ctx, accountId: string, tag: string, on: boolean): Promise<void> {
+  if (on) await assertNotBlocked(ctx, tag);
+  await accounts.followTopic(ctx, accountId, tag, on);
 }
 
 /** Topic search (search page, composer picker): tags starting with the query (primary key range, case-insensitive), most posts first; blocked tags left out */
@@ -195,10 +214,33 @@ export async function topPosts(ctx: Ctx, tag: string, cursor: string | undefined
   );
 }
 
-interface AdminTopicRow { tag: string; posts: number; score: number; blocked_at: number | null }
+interface AdminTopicRow { tag: string; posts: number; score: number; blocked_at: number | null; recommended_at: number | null; official: number }
+const ADMIN_COLS = "tag, posts, score, blocked_at, recommended_at, official";
 
-function adminView(r: AdminTopicRow): AdminTopicView {
-  return { tag: r.tag, posts: r.posts, score: r.score, blockedAt: r.blocked_at };
+/** Rows with their followers (core) and posts of the last 7 days (a hashtags range per tag: post ids are time-ordered) */
+async function adminViews(ctx: Ctx, rows: AdminTopicRow[]): Promise<AdminTopicView[]> {
+  if (!rows.length) return [];
+  const tags = rows.map((r) => r.tag);
+  const [followers, week] = await Promise.all([
+    accounts.topicFollowerCounts(ctx, tags),
+    many<{ tag: string; n: number }>(
+      ctx.db.get("content"),
+      "SELECT j.value AS tag, (SELECT COUNT(*) FROM hashtags h WHERE h.tag = j.value AND h.post_id >= ?2) AS n FROM json_each(?1) j",
+      JSON.stringify(tags),
+      newId(ctx.now - 7 * 24 * HOUR).slice(0, 10),
+    ),
+  ]);
+  const weekOf = new Map(week.map((w) => [w.tag.toLowerCase(), w.n]));
+  return rows.map((r) => ({
+    tag: r.tag,
+    posts: r.posts,
+    score: r.score,
+    blockedAt: r.blocked_at,
+    recommendedAt: r.recommended_at,
+    official: !!r.official,
+    followers: followers.get(r.tag.toLowerCase()) ?? 0,
+    week: weekOf.get(r.tag.toLowerCase()) ?? 0,
+  }));
 }
 
 /**
@@ -208,7 +250,7 @@ function adminView(r: AdminTopicRow): AdminTopicView {
 export async function adminList(ctx: Ctx, filter: AdminTopicFilter, q: string, cursor: string | undefined, limit: number): Promise<Page<AdminTopicView>> {
   const db = ctx.db.get("content");
   const c = decodeCursor(cursor);
-  const cols = "tag, posts, score, blocked_at";
+  const cols = ADMIN_COLS;
   let rows: AdminTopicRow[];
   let next: (r: AdminTopicRow) => Array<string | number>;
   const prefix = q.replace(/^#/, "").normalize("NFKC");
@@ -216,7 +258,7 @@ export async function adminList(ctx: Ctx, filter: AdminTopicFilter, q: string, c
     const after = c ? decodeURIComponent(c[0] ?? "") : null;
     rows = await many<AdminTopicRow>(
       db,
-      `SELECT ${cols} FROM topics WHERE tag >= ? AND tag < ? ${after !== null ? "AND tag > ?" : ""} ${filter === "blocked" ? "AND blocked_at IS NOT NULL" : ""} ORDER BY tag LIMIT ?`,
+      `SELECT ${cols} FROM topics WHERE tag >= ? AND tag < ? ${after !== null ? "AND tag > ?" : ""} ${PREFIX_FILTER[filter]} ORDER BY tag LIMIT ?`,
       prefix,
       `${prefix}\u{10FFFF}`,
       ...(after !== null ? [after] : []),
@@ -230,6 +272,17 @@ export async function adminList(ctx: Ctx, filter: AdminTopicFilter, q: string, c
       ...(c ? [Number(c[0]), decodeURIComponent(c[1] ?? ""), limit + 1] : [limit + 1]),
     );
     next = (r) => [r.blocked_at ?? 0, encodeURIComponent(r.tag)];
+  } else if (filter === "recommended") {
+    rows = await many<AdminTopicRow>(
+      db,
+      `SELECT ${cols} FROM topics INDEXED BY topics_recommended WHERE recommended_at IS NOT NULL ${c ? "AND (recommended_at, tag) < (?, ?)" : ""} ORDER BY recommended_at DESC, tag DESC LIMIT ?`,
+      ...(c ? [Number(c[0]), decodeURIComponent(c[1] ?? ""), limit + 1] : [limit + 1]),
+    );
+    next = (r) => [r.recommended_at ?? 0, encodeURIComponent(r.tag)];
+  } else if (filter === "official") {
+    const after = c ? decodeURIComponent(c[0] ?? "") : null;
+    rows = await many<AdminTopicRow>(db, `SELECT ${cols} FROM topics INDEXED BY topics_official WHERE official = 1 ${after !== null ? "AND tag > ?" : ""} ORDER BY tag LIMIT ?`, ...(after !== null ? [after] : []), limit + 1);
+    next = (r) => [encodeURIComponent(r.tag)];
   } else {
     rows = await many<AdminTopicRow>(
       db,
@@ -240,7 +293,33 @@ export async function adminList(ctx: Ctx, filter: AdminTopicFilter, q: string, c
   }
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
-  return { items: page.map(adminView), next: rows.length > limit && last ? encodeCursor(next(last)) : null };
+  return { items: await adminViews(ctx, page), next: rows.length > limit && last ? encodeCursor(next(last)) : null };
+}
+
+const PREFIX_FILTER: Record<AdminTopicFilter, string> = { trending: "", recommended: "AND recommended_at IS NOT NULL", official: "AND official = 1", blocked: "AND blocked_at IS NOT NULL" };
+
+async function adminOne(ctx: Ctx, tag: string): Promise<AdminTopicView> {
+  const r = await one<AdminTopicRow>(ctx.db.get("content"), `SELECT ${ADMIN_COLS} FROM topics WHERE tag = ?`, tag);
+  return (await adminViews(ctx, [r ?? { tag, posts: 0, score: 0, blocked_at: null, recommended_at: null, official: 0 }]))[0]!;
+}
+
+/** Recommend a topic in the trending list and/or mark it official. Either creates the topic when nobody used it yet. */
+export async function setCuration(ctx: Ctx, tag: string, input: { recommended?: boolean; official?: boolean }): Promise<AdminTopicView> {
+  const db = ctx.db.get("content");
+  const rec = input.recommended === undefined ? null : input.recommended ? ctx.now : 0;
+  const official = input.official === undefined ? null : input.official ? 1 : 0;
+  await run(
+    db,
+    `INSERT INTO topics (tag, posts, last_post_at, recommended_at, official) VALUES (?1, 0, ?2, NULLIF(?3, 0), COALESCE(?4, 0))
+     ON CONFLICT(tag) DO UPDATE SET
+       recommended_at = CASE WHEN ?3 IS NULL THEN recommended_at WHEN ?3 = 0 THEN NULL ELSE COALESCE(recommended_at, ?3) END,
+       official = COALESCE(?4, official)`,
+    tag,
+    ctx.now,
+    rec,
+    official,
+  );
+  return adminOne(ctx, tag);
 }
 
 /**
@@ -260,6 +339,5 @@ export async function setBlocked(ctx: Ctx, tag: string, blocked: boolean): Promi
   } else {
     await run(db, "UPDATE topics SET blocked_at = NULL WHERE tag = ?", tag);
   }
-  const r = await one<AdminTopicRow>(db, "SELECT tag, posts, score, blocked_at FROM topics WHERE tag = ?", tag);
-  return r ? adminView(r) : { tag, posts: 0, score: 0, blockedAt: null };
+  return adminOne(ctx, tag);
 }

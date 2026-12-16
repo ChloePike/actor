@@ -1,11 +1,12 @@
 import type { ChatSearchHit, ConversationFilter, ConversationList, ConversationSummary } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Dialog, Icon, IconButton, MenuRow, SearchField, Sheet, Tabs } from "@app/ui";
+import { Button, Chip, Dialog, Icon, IconButton, MenuRow, SearchField, Sheet, UnreadBadge } from "@app/ui";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, Outlet, useNavigate, useParams } from "react-router";
 import { ConversationRow } from "../components/ChatThread.tsx";
 import { Empty, ErrorView, ListSkeleton } from "../components/States.tsx";
+import "../components/chat.css";
 import { api, ApiError } from "../lib/api.ts";
 import { clockTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
@@ -33,7 +34,9 @@ function useInbox(filter: ConversationFilter | null) {
   });
 }
 
-function InboxList({ filter, emptyTitle, emptyText }: { filter: ConversationFilter | null; emptyTitle: "messages.empty.title" | "messages.requests.empty"; emptyText?: "messages.empty.text" }) {
+function InboxList({ filter, emptyTitle, emptyText, active }: { filter: ConversationFilter | null; emptyTitle: "messages.empty.title" | "messages.requests.empty"; emptyText?: "messages.empty.text"; active?: string }) {
+  const t = useT();
+  const navigate = useNavigate();
   const q = useInbox(filter);
   const [menu, setMenu] = useState<ConversationSummary | null>(null);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -47,13 +50,19 @@ function InboxList({ filter, emptyTitle, emptyText }: { filter: ConversationFilt
     io.observe(el);
     return () => io.disconnect();
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
-  if (q.isPending) return <ListSkeleton />;
+  if (q.isPending) return <ListSkeleton rows={7} avatar={48} />;
   if (q.error) return <ErrorView error={q.error} onRetry={() => void q.refetch()} />;
   const items = q.data.pages.flatMap((p) => p.items);
-  if (!items.length) return <Empty icon="message" title={emptyTitle} text={emptyText} />;
+  if (!items.length) {
+    return (
+      <Empty title={emptyTitle} text={emptyText}>
+        {filter === "requests" ? null : <Button onClick={() => navigate("/messages/new")}>{t("messages.newChat")}</Button>}
+      </Empty>
+    );
+  }
   return (
     <>
-      {items.map((c) => <ConversationRow key={c.conversationId} item={c} to={`/messages/${c.conversationId}`} onMenu={filter === "requests" ? undefined : () => setMenu(c)} />)}
+      {items.map((c) => <ConversationRow key={c.conversationId} item={c} to={`/messages/${c.conversationId}`} active={c.conversationId === active} onMenu={filter === "requests" ? undefined : () => setMenu(c)} />)}
       <div ref={sentinel} />
       {q.isFetchingNextPage ? <ListSkeleton rows={2} /> : null}
       {menu ? <ConversationMenu item={menu} onClose={() => setMenu(null)} /> : null}
@@ -123,9 +132,14 @@ function SearchResults({ q }: { q: string }) {
   );
 }
 
+/**
+ * /messages and /messages/:id: the inbox, and the open chat beside it from 700px (boards Messages, Chat). On a phone
+ * the inbox or the chat fills the screen.
+ */
 export default function Messages() {
   const t = useT();
   const navigate = useNavigate();
+  const { id } = useParams();
   const [tab, setTab] = useState(0);
   const [q, setQ] = useState("");
   const [term, setTerm] = useState("");
@@ -136,26 +150,52 @@ export default function Messages() {
   }, [q]);
   const requests = head.data?.requests ?? 0;
   return (
-    <>
-      <PageHeader title={t("messages.title")} trailing={<IconButton variant="plain" icon="compose" label={t("chat.new")} onClick={() => navigate("/messages/new")} />}>
-        <div style={{ padding: "0 16px 8px" }}>
+    <div className="msgs" data-open={id ? "" : undefined}>
+      <section className="msgs__list" aria-label={t("messages.title")}>
+        <div className="msgs__head">
+          <h1>{t("messages.title")}</h1>
+          <IconButton variant="plain" icon="edit" label={t("messages.newChat")} onClick={() => navigate("/messages/new")} />
+        </div>
+        <div className="msgs__search">
           <SearchField label={t("chat.searchAll")} placeholder={t("chat.searchAll")} value={q} onChange={setQ} />
         </div>
-        {term ? null : <Tabs items={TABS.map((x) => t(x.label))} active={tab} onChange={setTab} />}
-      </PageHeader>
-      {term ? (
-        <SearchResults q={term} />
-      ) : (
-        <>
-          {requests ? (
-            <MenuRow onClick={() => navigate("/messages/requests")} trailing={<span className="row" style={{ gap: 6 }}>{requests}<Icon name="back" size={18} className="flip" /></span>}>
-              <span className="row"><Icon name="people" size={20} />{t("messages.requests")}</span>
-            </MenuRow>
-          ) : null}
-          <InboxList key={tab} filter={TABS[tab]!.filter} emptyTitle="messages.empty.title" emptyText="messages.empty.text" />
-        </>
-      )}
-    </>
+        {term ? null : (
+          <div className="msgs__chips" role="group" aria-label={t("messages.filter")}>
+            {TABS.map((x, i) => <Chip key={x.label} selected={i === tab} onClick={() => setTab(i)}>{t(x.label)}</Chip>)}
+          </div>
+        )}
+        {term ? (
+          <SearchResults q={term} />
+        ) : (
+          <>
+            {requests ? (
+              <Link to="/messages/requests" className="msgs__requests">
+                <Icon name="people" size={22} />
+                <span className="grow">{t("messages.requests")}</span>
+                <UnreadBadge count={requests} />
+              </Link>
+            ) : null}
+            <InboxList key={tab} filter={TABS[tab]!.filter} emptyTitle="messages.empty.title" emptyText="messages.empty.text" active={id} />
+          </>
+        )}
+      </section>
+      <section className="msgs__pane">
+        <Outlet />
+      </section>
+    </div>
+  );
+}
+
+/** The chat side with nothing open (desktop only) */
+export function NoChatOpen() {
+  const t = useT();
+  const navigate = useNavigate();
+  return (
+    <div className="msgs__none">
+      <div className="msgs__none-title">{t("messages.none.title")}</div>
+      <div className="msgs__none-text">{t("messages.none.text")}</div>
+      <Button onClick={() => navigate("/messages/new")}>{t("messages.newChat")}</Button>
+    </div>
   );
 }
 

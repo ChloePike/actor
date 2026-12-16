@@ -51,7 +51,7 @@ export function MessageReactions({ items, onToggle }: { items: Array<{ emoji: st
  * Compact composer (iMessage style): shows Send when there is text, otherwise the mic.
  * `onType` fires on every edit (the caller throttles typing indicators).
  */
-export function Composer({ placeholder, onSend, onAdd, onMic, onType }: { placeholder?: string; onSend?: (text: string) => void; onAdd?: () => void; onMic?: () => void; onType?: () => void }) {
+export function Composer({ placeholder, disabled, onSend, onAdd, onMic, onType }: { placeholder?: string; disabled?: boolean; onSend?: (text: string) => void; onAdd?: () => void; onMic?: () => void; onType?: () => void }) {
   const t = useT();
   placeholder ??= t("chat.placeholder");
   const [text, setText] = useState("");
@@ -63,10 +63,11 @@ export function Composer({ placeholder, onSend, onAdd, onMic, onType }: { placeh
   };
   return (
     <div className="sui-composer">
-      <button type="button" className="sui-composer__add" aria-label={t("common.more")} onClick={onAdd}><Icon name="add" size={20} /></button>
+      <button type="button" className="sui-composer__add" aria-label={t("chat.attach")} disabled={disabled} onClick={onAdd}><Icon name="add" size={20} /></button>
       <label className="sui-composer__box">
         <input
           value={text}
+          disabled={disabled}
           placeholder={placeholder}
           aria-label={placeholder}
           dir="auto"
@@ -79,7 +80,7 @@ export function Composer({ placeholder, onSend, onAdd, onMic, onType }: { placeh
         {text ? (
           <button type="button" className="sui-composer__send" aria-label={t("common.send")} onClick={send}><Icon name="send" size={18} strong /></button>
         ) : (
-          <button type="button" className="sui-composer__mic" aria-label={t("chat.voice")} onClick={onMic}><Icon name="mic" size={20} /></button>
+          <button type="button" className="sui-composer__mic" aria-label={t("chat.voice")} disabled={disabled} onClick={onMic}><Icon name="mic" size={20} /></button>
         )}
       </label>
     </div>

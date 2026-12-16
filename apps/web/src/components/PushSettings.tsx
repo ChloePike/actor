@@ -1,12 +1,12 @@
 import type { PublicConfig, QuietHours, QuietHoursView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { MenuRow, Switch, TextField } from "@app/ui";
+import { TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
 import { api } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { disablePush, enablePush, pushState, type PushState } from "../lib/push.ts";
+import { SetLink, SetSwitch } from "./SettingsRows.tsx";
 import { ErrorView, ListSkeleton } from "./States.tsx";
 
 /** Web Push on this device (board SetNotif: the top switch) */
@@ -28,9 +28,7 @@ export function PushToggle() {
   const hint = s === "denied" ? t("push.denied") : available ? t("push.hint") : `${t("push.unsupported")} ${t("push.installHint")}`;
   return (
     <>
-      <MenuRow description={hint} trailing={<Switch label={t("push.enable")} checked={s === "on"} disabled={!available || s === "denied" || toggle.isPending} onChange={(on) => toggle.mutate(on)} />}>
-        {t("push.enable")}
-      </MenuRow>
+      <SetSwitch icon="bell" title={t("push.enable")} sub={hint} checked={s === "on"} disabled={!available || s === "denied" || toggle.isPending} onChange={(on) => toggle.mutate(on)} />
       {toggle.error ? <ErrorView error={toggle.error} /> : null}
     </>
   );
@@ -44,7 +42,6 @@ const fromInput = (v: string) => {
 
 export function QuietHoursEditor() {
   const t = useT();
-  const navigate = useNavigate();
   const qc = useQueryClient();
   const q = useApi<QuietHoursView>(["quiet-hours"], "/me/quiet-hours");
   const [draft, setDraft] = useState<QuietHours | null>(null);
@@ -66,19 +63,15 @@ export function QuietHoursEditor() {
   };
   return (
     <>
-      <MenuRow description={t("quiet.hint")} trailing={<Switch label={t("quiet.title")} checked={v.enabled} disabled={save.isPending} onChange={(on) => set({ enabled: on })} />}>
-        {t("quiet.title")}
-      </MenuRow>
+      <SetSwitch icon="calendar" title={t("quiet.title")} sub={t("quiet.hint")} checked={v.enabled} disabled={save.isPending} onChange={(on) => set({ enabled: on })} />
       {v.enabled ? (
-        <div className="page-section stack">
-          <div className="row" onBlur={() => draft && save.mutate(draft)}>
+        <>
+          <div className="row" style={{ padding: "6px 16px 12px" }} onBlur={() => draft && save.mutate(draft)}>
             <div className="grow"><TextField label={t("quiet.start")} type="time" value={toInput(v.start)} onChange={(s) => set({ start: fromInput(s) })} /></div>
             <div className="grow"><TextField label={t("quiet.end")} type="time" value={toInput(v.end)} onChange={(s) => set({ end: fromInput(s) })} /></div>
           </div>
-          <MenuRow onClick={() => navigate("/settings/character-chats")} trailing={<span className="muted">{t("quiet.setZone")}</span>}>
-            <span className="muted">{q.data.timeZone ? t("quiet.zone", { zone: q.data.timeZone }) : t("quiet.zoneNone")}</span>
-          </MenuRow>
-        </div>
+          <SetLink to="/settings/character-chats" title={q.data.timeZone ? t("quiet.zone", { zone: q.data.timeZone }) : t("quiet.zoneNone")} value={t("quiet.setZone")} />
+        </>
       ) : null}
       {save.error ? <ErrorView error={save.error} /> : null}
     </>

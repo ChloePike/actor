@@ -10,6 +10,8 @@ import { recordActive, utcDay } from "../analytics/index.ts";
 import { effectiveTier } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
+export * from "./twofactor.ts";
+
 export const ACCESS_TTL_SEC = 15 * 60;
 export const REFRESH_TTL_SEC = 60 * 24 * 3600;
 const OTP_TTL_MS = 10 * 60 * 1000;
@@ -143,7 +145,7 @@ async function linkIdentity(ctx: Ctx, provider: "google" | "email", subject: str
 export async function completeSignup(
   ctx: Ctx,
   accountId: string,
-  input: { username: string; displayName: string; birthday: string; locale: string; inviteCode?: string },
+  input: { username: string; displayName: string; birthday: string; locale: string; inviteCode?: string; termsVersion?: string | null },
 ): Promise<boolean> {
   const minAge = await ctx.config.get<number>("age.min_signup", 13);
   if (ageOn(input.birthday, new Date(ctx.now)) < minAge) throw new AppError("age_restricted", "below minimum sign-up age");
@@ -158,11 +160,13 @@ export async function completeSignup(
     throw new AppError("invite_required");
   const done = await run(
     db,
-    "UPDATE accounts SET username = ?, display_name = ?, birthday = ?, locale = ?, status = 'active', updated_at = ? WHERE id = ? AND status = 'pending'",
+    "UPDATE accounts SET username = ?, display_name = ?, birthday = ?, locale = ?, terms_version = ?, terms_accepted_at = ?, status = 'active', updated_at = ? WHERE id = ? AND status = 'pending'",
     input.username,
     input.displayName,
     input.birthday,
     input.locale,
+    input.termsVersion ?? null,
+    input.termsVersion ? ctx.now : null,
     ctx.now,
     accountId,
   );
@@ -178,35 +182,55 @@ export interface IssuedSession {
   expiresIn: number;
 }
 
-export async function issueSession(ctx: Ctx, accountId: string, secret: string, meta: { userAgent?: string; country?: string }): Promise<IssuedSession> {
-  const acct = await one<{ tier: number; verified: string | null; role: StaffRole | null }>(ctx.db.get("core"), "SELECT tier, verified, role FROM accounts WHERE id = ?", accountId);
+/**
+ * staff: a console session, 1 signed in with the email code (or Google) alone, 2 with a second factor too. Only
+ * console sessions put the staff role into their access tokens, so an app session never reaches /api/v1/admin.
+ */
+export async function issueSession(ctx: Ctx, accountId: string, secret: string, meta: { userAgent?: string; country?: string; staff?: 1 | 2 }): Promise<IssuedSession> {
+  const acct = await one<{ tier: number; verified: string | null; role: StaffRole | null; status: string }>(ctx.db.get("core"), "SELECT tier, verified, role, status FROM accounts WHERE id = ?", accountId);
   const sid = newId(ctx.now);
   const refresh = `${sid}.${randomToken(32)}`;
   await run(
     ctx.db.get("core"),
-    "INSERT INTO sessions (id, account_id, token_hash, user_agent, country, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO sessions (id, account_id, token_hash, user_agent, country, staff, created_at, last_used_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     sid,
     accountId,
     await sha256Hex(refresh),
     meta.userAgent?.slice(0, 200) ?? null,
     meta.country ?? null,
+    meta.staff ?? 0,
     ctx.now,
     ctx.now,
     ctx.now + REFRESH_TTL_SEC * 1000,
   );
   await recordActive(ctx, accountId);
   const accessToken = await signToken(
-    { sub: accountId, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: acct ? effectiveTier(acct.tier, acct.verified) : 0, role: acct?.role ?? undefined },
+    {
+      sub: accountId,
+      sid,
+      aud: "access",
+      exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC,
+      tier: acct ? effectiveTier(acct.tier, acct.verified) : 0,
+      role: meta.staff ? (acct?.role ?? undefined) : undefined,
+      ...(acct?.status === "suspended" ? { sus: true as const } : {}),
+    },
     secret,
   );
   return { accessToken, refreshToken: refresh, sessionId: sid, expiresIn: ACCESS_TTL_SEC };
 }
 
-/** Refresh with rotation: the old refresh token dies immediately, limiting the value of a stolen one */
-export async function refreshSession(ctx: Ctx, refreshToken: string, secret: string): Promise<IssuedSession & { accountId: string; role: StaffRole | null }> {
+/**
+ * Refresh with rotation: the old refresh token dies immediately, limiting the value of a stolen one. role is the staff
+ * role for a console session (null for an app session); staff its level (see issueSession).
+ */
+export async function refreshSession(ctx: Ctx, refreshToken: string, secret: string): Promise<IssuedSession & { accountId: string; role: StaffRole | null; staff: 0 | 1 | 2 }> {
   const sid = refreshToken.split(".")[0] ?? "";
   const db = ctx.db.primary("core");
-  const row = await one<{ account_id: string; token_hash: string; expires_at: number; revoked_at: number | null; last_used_at: number }>(db, "SELECT account_id, token_hash, expires_at, revoked_at, last_used_at FROM sessions WHERE id = ?", sid);
+  const row = await one<{ account_id: string; token_hash: string; expires_at: number; revoked_at: number | null; last_used_at: number; staff: 0 | 1 | 2 }>(
+    db,
+    "SELECT account_id, token_hash, expires_at, revoked_at, last_used_at, staff FROM sessions WHERE id = ?",
+    sid,
+  );
   if (!row || row.revoked_at || row.expires_at < ctx.now) throw new AppError("unauthorized");
   if (!safeEqual(row.token_hash, await sha256Hex(refreshToken))) {
     // Replay of a rotated token: revoke the whole session
@@ -214,16 +238,25 @@ export async function refreshSession(ctx: Ctx, refreshToken: string, secret: str
     throw new AppError("unauthorized");
   }
   const acct = await one<{ tier: number; verified: string | null; role: StaffRole | null; status: string }>(db, "SELECT tier, verified, role, status FROM accounts WHERE id = ?", row.account_id);
-  if (!acct || acct.status === "suspended" || acct.status === "deleted") throw new AppError("unauthorized");
+  // A suspended account keeps a session limited to its standing and appeals (the sus claim)
+  if (!acct || acct.status === "deleted") throw new AppError("unauthorized");
   const next = `${sid}.${randomToken(32)}`;
   await run(db, "UPDATE sessions SET token_hash = ?, last_used_at = ? WHERE id = ?", await sha256Hex(next), ctx.now, sid);
   // The first refresh of a UTC day marks the account active for it (DAU); later ones skip the write.
   if (utcDay(row.last_used_at) !== utcDay(ctx.now)) await recordActive(ctx, row.account_id);
   const accessToken = await signToken(
-    { sub: row.account_id, sid, aud: "access", exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC, tier: effectiveTier(acct.tier, acct.verified), role: acct.role ?? undefined },
+    {
+      sub: row.account_id,
+      sid,
+      aud: "access",
+      exp: Math.floor(ctx.now / 1000) + ACCESS_TTL_SEC,
+      tier: effectiveTier(acct.tier, acct.verified),
+      role: row.staff ? (acct.role ?? undefined) : undefined,
+      ...(acct.status === "suspended" ? { sus: true as const } : {}),
+    },
     secret,
   );
-  return { accessToken, refreshToken: next, sessionId: sid, expiresIn: ACCESS_TTL_SEC, accountId: row.account_id, role: acct.role };
+  return { accessToken, refreshToken: next, sessionId: sid, expiresIn: ACCESS_TTL_SEC, accountId: row.account_id, role: row.staff ? acct.role : null, staff: row.staff };
 }
 
 /** Admin console gate: only active staff accounts may sign in there. Read from the primary so a revoked role takes effect at once. */
@@ -233,7 +266,10 @@ export async function staffAccount(ctx: Ctx, accountId: string): Promise<{ id: s
   return { id: accountId, username: a.username, role: a.role };
 }
 
-/** Sign an account out everywhere (suspension): refresh fails at once, access tokens lapse within ACCESS_TTL_SEC. */
+/**
+ * Sign an account out everywhere (suspension): refresh fails at once, access tokens lapse within ACCESS_TTL_SEC. Signing
+ * in again gives a suspended account a token for its standing and appeals only.
+ */
 export async function revokeAllSessions(ctx: Ctx, accountId: string): Promise<string[]> {
   const db = ctx.db.primary("core");
   const live = await many<{ id: string }>(db, "SELECT id FROM sessions WHERE account_id = ? AND revoked_at IS NULL AND expires_at > ?", accountId, ctx.now);

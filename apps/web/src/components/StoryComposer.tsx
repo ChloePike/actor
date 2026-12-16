@@ -1,7 +1,7 @@
-import type { LibraryItemView, SoundView, StoryQuotaView, StudioCharacter } from "@app/contracts";
+import type { LibraryItemView, PublicConfig, SoundView, StoryQuotaView, StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, EmptyState, Icon, type IconName, Sheet, Skeleton, Tabs } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, Icon, type IconName, Sheet, Skeleton } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -61,7 +61,7 @@ const aiItem = (pick: AiPick): Picked => {
   return { source: "library", item: { key: i.key, kind: i.kind, thumb: i.posterUrl ?? i.url, width: i.width, height: i.height, durationMs: i.durationMs, createdAt: "" } };
 };
 
-export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: SharedAnswer; sound?: SoundView; ai?: AiPick; onDone: (username: string) => void }) {
+export function StoryComposer({ answer, sound: reused, ai, onDone, onClose }: { answer?: SharedAnswer; sound?: SoundView; ai?: AiPick; onDone: (username: string) => void; onClose: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -70,6 +70,7 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
   const { acting } = useActing();
   const [asId, setAsId] = useState<string | null>(answer ? (answer.authorId !== me?.id ? answer.authorId : null) : acting?.account.id ?? null);
   const quota = useApi<StoryQuotaView>(["stories", "quota", asId], `/stories/quota${asId ? `?as=${encodeURIComponent(asId)}` : ""}`);
+  const tiers = useApi<PublicConfig>(["config"], "/config").data?.tiers;
   const [picked, setPicked] = useState<Picked | null>(() => (ai?.items.length ? aiItem(ai) : null));
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState(0);
@@ -82,7 +83,8 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
   const [sound, setSound] = useState<PickedSound | null>(reused ? { source: "existing", sound: reused, startMs: 0 } : null);
   const [soundOpen, setSoundOpen] = useState(false);
   const [problem, setProblem] = useState<MessageKey | null>(null);
-  const [limitOpen, setLimitOpen] = useState(false);
+  // "start": the day's Stories were already used on opening (board StoryLimit), so "Got it" leaves the composer
+  const [limitOpen, setLimitOpen] = useState<false | "start" | "share">(false);
   const input = useRef<HTMLInputElement>(null);
   const author = asId ? chars.data?.items.find((c) => c.account.id === asId)?.account : null;
   const name = author?.displayName ?? me?.displayName ?? "";
@@ -90,6 +92,13 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
   const capped = !!quota.data && quota.data.used >= quota.data.limit;
 
   useEffect(() => () => void (picked?.source === "file" && URL.revokeObjectURL(picked.url)), [picked]);
+  const warned = useRef(false);
+  useEffect(() => {
+    if (capped && !warned.current && !answer) {
+      warned.current = true;
+      setLimitOpen("start");
+    }
+  }, [capped, answer]);
 
   const choose = async (file: File | undefined) => {
     setProblem(null);
@@ -120,14 +129,14 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
     onError: (e) => {
       if (e instanceof ApiError && e.code === "story_limit") {
         void quota.refetch();
-        setLimitOpen(true);
+        setLimitOpen("share");
       } else setProblem(e instanceof ApiError ? e.messageKey : "common.error.title");
     },
   });
 
   const share = () => {
     if (!picked) return;
-    if (capped) return setLimitOpen(true);
+    if (capped) return setLimitOpen("share");
     setProblem(null);
     publish.mutate(picked);
   };
@@ -138,16 +147,30 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
 
   const fileInput = <input ref={input} type="file" accept="image/*,video/*" hidden onChange={(e) => void choose(e.target.files?.[0])} />;
   const alert = problem ? <div role="alert" style={{ color: "var(--unread)", padding: "0 16px" }}>{t(problem, { s: MAX_VIDEO_S })}</div> : null;
+  // Board StoryLimit: the daily count of every tier, from the tier config
+  const limitText = tiers
+    ? Object.entries(tiers)
+        .sort(([a], [b]) => Number(a) - Number(b))
+        .map(([tier, e]) => t("stories.limitTier", { tier: t(`membership.tier${Math.min(Number(tier), 2)}` as MessageKey), n: e.storiesPerDay }))
+        .join(" ")
+    : t("stories.limitText", { n: quota.data?.limit ?? 1 });
   const limitDialog = limitOpen ? (
-    <Dialog title={t("error.story_limit")} text={t("stories.limitText", { n: quota.data?.limit ?? 1 })} onClose={() => setLimitOpen(false)}>
+    <Dialog title={t("error.story_limit")} text={limitText} onClose={() => setLimitOpen(false)}>
       <Button onClick={() => navigate("/membership")}>{t("stories.seeMembership")}</Button>
-      <Button variant="secondary" onClick={() => setLimitOpen(false)}>{t("stories.gotIt")}</Button>
+      <Button variant="secondary" onClick={() => (limitOpen === "start" ? onClose() : setLimitOpen(false))}>{t("stories.gotIt")}</Button>
     </Dialog>
   ) : null;
 
   if (!picked) {
-    const tabs: MessageKey[] = ["stories.tabs.album", "stories.tabs.library", "stories.tabs.camera", "stories.tabs.ai"];
+    // Board StoryPick: source chips in this order
+    const tabs: MessageKey[] = ["stories.tabs.album", "stories.tabs.library", "stories.tabs.ai", "stories.tabs.camera"];
     return (
+      <>
+      <div className="edit-head composer__head">
+        <button type="button" className="edit-head__cancel" onClick={onClose}>{t("common.close")}</button>
+        <h1 className="edit-head__title">{t("stories.new")}</h1>
+        <span className="edit-head__cancel" aria-hidden />
+      </div>
       <div className="stack" style={{ paddingTop: 12 }}>
         {chars.data?.items.length && !answer ? (
           <div className="row" style={{ flexWrap: "wrap", gap: 8, padding: "0 16px" }}>
@@ -158,20 +181,23 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
             ))}
           </div>
         ) : null}
-        <Tabs items={tabs.map((k) => t(k))} active={tab} onChange={setTab} />
+        <div className="story-sources">
+          {tabs.map((k, i) => <Chip key={k} selected={tab === i} onClick={() => setTab(i)}>{t(k)}</Chip>)}
+        </div>
         {tab === 0 ? (
-          <EmptyState icon="images" title={t("stories.pick")} text={t("stories.pickText", { s: MAX_VIDEO_S })}>
-            <Button onClick={() => input.current?.click()}>{t("stories.pick")}</Button>
-            <span className="muted">{quotaLine}</span>
-          </EmptyState>
+          <>
+            {quotaLine ? <p className="story-album__hint">{quotaLine}</p> : null}
+            <StoryAlbum onDevice={() => input.current?.click()} onPick={(item) => (setProblem(null), setPicked({ source: "library", item }))} />
+          </>
         ) : null}
         {tab === 1 ? <StoryLibrary onPick={(item) => (setProblem(null), setPicked({ source: "library", item }))} /> : null}
-        {tab === 2 ? <StoryCamera maxSeconds={MAX_VIDEO_S} onCapture={(f) => void choose(f)} /> : null}
-        {tab === 3 ? <AiImageTool targets={["story"]} maxPost={0} onUse={(pick) => (setProblem(null), setNsfw(pick.nsfw), setPicked(aiItem(pick)))} /> : null}
+        {tab === 3 ? <StoryCamera maxSeconds={MAX_VIDEO_S} onCapture={(f) => void choose(f)} /> : null}
+        {tab === 2 ? <AiImageTool targets={["story"]} maxPost={0} onUse={(pick) => (setProblem(null), setNsfw(pick.nsfw), setPicked(aiItem(pick)))} /> : null}
         {alert}
         {fileInput}
         {limitDialog}
       </div>
+      </>
     );
   }
 
@@ -200,7 +226,7 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
           ) : null}
           {TOOLS.filter((x) => (x.kind !== "poll" && x.kind !== "question") || !overlays.some((o) => o.type === x.kind)).map((x) => (
             <button key={x.kind} type="button" className="story-compose__btn" aria-label={t(x.label)} disabled={overlays.length >= MAX_OVERLAYS || publish.isPending} onClick={() => setTool(x.kind)}>
-              <Icon name={x.icon} size={20} />
+              {x.kind === "text" ? <span className="story-compose__aa">Aa</span> : <Icon name={x.icon} size={20} />}
             </button>
           ))}
           <button type="button" className="story-compose__btn" aria-label={t("stories.sound.add")} aria-pressed={!!sound} disabled={publish.isPending} onClick={() => setSoundOpen(true)}>
@@ -253,10 +279,40 @@ export function StoryComposer({ answer, sound: reused, ai, onDone }: { answer?: 
           }}
         />
       ) : null}
-      {soundOpen ? <SoundSheet value={sound} clipMs={clipMs} onChange={setSound} onClose={() => setSoundOpen(false)} /> : null}
+      {soundOpen ? <SoundSheet value={sound} clipMs={clipMs} as={asId ?? undefined} onChange={setSound} onClose={() => setSoundOpen(false)} /> : null}
       {alert}
       {limitDialog}
     </>
+  );
+}
+
+/**
+ * Album tab (board StoryPick). A web app cannot list the phone's album, so the grid holds the viewer's own recent
+ * media (scanned uploads and generated pictures and videos, the library's list) after a first tile that opens the
+ * device picker; on phones that picker also offers the camera.
+ */
+function StoryAlbum({ onDevice, onPick }: { onDevice: () => void; onPick: (item: LibraryItemView) => void }) {
+  const t = useT();
+  return (
+    <div className="story-album">
+      <button type="button" className="story-album__tile story-album__device" onClick={onDevice}>
+        <Icon name="images" size={24} />
+        {t("stories.pick")}
+      </button>
+      <PagedList<LibraryItemView>
+        queryKey={["stories", "library"]}
+        path="/stories/library"
+        skeleton={[0, 1, 2, 3, 4].map((i) => <span key={`s${i}`} className="story-album__tile" aria-hidden />)}
+        empty={<p className="story-album__empty">{t("stories.pickText", { s: MAX_VIDEO_S })}</p>}
+      >
+        {(item) => (
+          <button key={item.key} type="button" className="story-album__tile story-library__item" aria-label={t(item.kind === "video" ? "stories.libraryVideo" : "stories.libraryImage")} onClick={() => onPick(item)}>
+            {item.thumb ? <img src={item.thumb} alt="" loading="lazy" /> : null}
+            {item.kind === "video" ? <Icon name="play" size={18} /> : null}
+          </button>
+        )}
+      </PagedList>
+    </div>
   );
 }
 

@@ -2,9 +2,10 @@ import * as v from "valibot";
 import { TimeZone, Username, type AccountSummary, type Verified } from "./common.ts";
 import type { TierEntitlements } from "./commerce.ts";
 import type { ChatSystemEvent, ConversationKind } from "./chat.ts";
-import type { PostView } from "./content.ts";
+import type { PostView, SoundView } from "./content.ts";
 import type { CharacterStyle } from "./studio.ts";
-import type { BoostSettings } from "./growth.ts";
+import type { LinkMap } from "./links.ts";
+import type { BoostSettings, DecisionSummary } from "./growth.ts";
 import type { DramaPriceBounds } from "./drama.ts";
 import type { StaffRole } from "./admin.ts";
 
@@ -37,12 +38,30 @@ export interface MeView {
   deleteAfter: string | null;
   /** Earliest time the username can change again; null = now */
   usernameChangeableAt: string | null;
+  /** Days between username changes */
+  usernameChangeDays: number;
+  /** ISO date, shown only to the account itself */
+  birthday: string | null;
   /** IANA time zone; null until the first sign-in that sends one */
   timeZone: string | null;
   /** Characters may text this person first (the night's first text, initiated messages) */
   textFirst: boolean;
   /** How often they may */
   textFirstRate: TextFirstRate;
+}
+
+/** Operator details and rule values filled into the legal documents' placeholders (admin config `legal.*`) */
+export interface LegalValues {
+  service: string;
+  company: string;
+  address: string;
+  jurisdiction: string;
+  contactEmail: string;
+  effectiveDate: string;
+  minAge: number;
+  nsfwAge: number;
+  deleteUndoDays: number;
+  exportDays: number;
 }
 
 export const TEXT_FIRST_RATES = ["low", "normal", "often"] as const;
@@ -60,6 +79,8 @@ export interface ProfileView extends AccountSummary {
   bio: string;
   banner: string | null;
   link: string | null;
+  /** Short URLs of the links in `bio` and `link` */
+  links?: LinkMap;
   location: string | null;
   counts: { followers: number; following: number; posts: number };
   isPrivate: boolean;
@@ -88,6 +109,8 @@ export interface ProfileView extends AccountSummary {
     canView: boolean;
     blocking: boolean;
     muting: boolean;
+    /** The viewer gets a notification for each new post (profile bell) */
+    subscribed: boolean;
   };
   createdAt: string;
   /** Live Stories for the avatar ring (unseen = not yet seen by the viewer); null when none are visible */
@@ -123,24 +146,58 @@ export interface PublicConfig {
   /** VAPID public key for Web Push subscriptions; empty when push is not configured */
   vapidPublicKey: string;
   minNsfwAge: number;
+  /** Sign-up is refused below this age (config `age.min_signup`) */
+  minSignupAge: number;
+  /** Days a deletion can be undone (config `account.delete_undo_days`) */
+  deleteUndoDays: number;
+  /** What points buy, shown on the points page: an AI picture (`creation.image_points`), a Character video (`character.generation_points.video`), and a point's value in US cents */
+  pointPrices: { image: number; video: number; centsPerPoint: number };
   dramaPriceBounds: DramaPriceBounds;
   /** Story sound uploads */
   soundLimits: { maxBytes: number; maxSeconds: number };
   googleClientId: string;
   turnstileSiteKey: string;
   /** Switches the web app hides entry points for (admin config `features`) */
-  features: { signupOpen: boolean; paidMessages: boolean };
+  features: { signupOpen: boolean; paidMessages: boolean; boost: boolean; nsfwGeneration: boolean };
   /** The composer offers place suggestions (GET /places); off, a location is a typed label */
   placeSearch: boolean;
+  legal: LegalValues;
+  /** Creator heat pool share of the platform's fees in percent (creator.heat_pool.share); null while the pool is off */
+  heatPoolShare: number | null;
 }
 
-export interface NotificationView { id: string; kind: string; actor: AccountSummary | null; subjectId: string; createdAt: number; read: boolean }
+export interface NotificationView {
+  id: string;
+  kind: string;
+  actor: AccountSummary | null;
+  subjectId: string;
+  createdAt: number;
+  read: boolean;
+  /** Decision notices (penalty_*, content_removed): the statement of reasons; subjectId is the decision id */
+  decision?: DecisionSummary;
+  /** Notices about a post (likes, replies, mentions, reposts, new posts): its first image or video poster */
+  thumb?: string;
+  /** Follow notices: whether the viewer follows the actor back (follow-back button) */
+  followState?: FollowState;
+  /** Grouped likes and reposts of one item: how many other accounts did the same (board Notifications) */
+  others?: number;
+  /** Grouped Character notices (auto-published, waiting in the queue): how many posts */
+  count?: number;
+}
+
+/** What a data export can hold; each is a switch on the export screen */
+export const EXPORT_PARTS = ["content", "messages", "characters", "money"] as const;
+export type ExportPart = (typeof EXPORT_PARTS)[number];
+/** POST /me/export */
+export const DataExportRequest = v.object({ parts: v.pipe(v.array(v.picklist(EXPORT_PARTS)), v.minLength(1), v.maxLength(EXPORT_PARTS.length)) });
+/** GET /me/export: the export being packed, if any; `email` is where the link is sent when it is done */
+export interface DataExportView { id: string; parts: ExportPart[]; status: "pending" | "running"; createdAt: number; email: string | null }
 
 /** GET /me/exports/:id/url: a short-lived link to a data export (subjectId of its export_ready notification) */
 export interface ExportDownloadView { url: string; expiresAt: number }
 
-/** Notification categories the account can switch off; notification kinds outside them (tips, exports) always arrive. */
-export const NOTIFICATION_PREF_KEYS = ["likes", "replies", "mentions", "follows", "followRequests", "messages", "drama", "system"] as const;
+/** Notification categories the account can switch off; notification kinds outside them (exports) always arrive. */
+export const NOTIFICATION_PREF_KEYS = ["likes", "replies", "mentions", "follows", "followRequests", "messages", "drama", "system", "newPosts", "characterQueue", "characterPosts", "earnings", "account"] as const;
 export type NotificationPrefKey = (typeof NOTIFICATION_PREF_KEYS)[number];
 /** GET/PUT /me/notification-prefs: true = on */
 export type NotificationPrefs = Record<NotificationPrefKey, boolean>;
@@ -154,6 +211,7 @@ export const NotificationPrefsPatch = v.partial(
     messages: v.boolean(),
     drama: v.boolean(),
     system: v.boolean(),
+    newPosts: v.boolean(),
   }),
 );
 
@@ -162,7 +220,7 @@ export interface ConversationSummary {
   kind: ConversationKind;
   lastSeq: number;
   lastReadSeq: number;
-  /** The newest text, or a token for other content: [image] [video] [voice] [post] [media] [unsent] [system] */
+  /** The newest text, or a token for other content: [image] [video] [voice] [post] [contact] [location] [music] [media] [unsent] [system] */
   preview: string;
   updatedAt: number;
   /** The other member of a DM */
@@ -177,7 +235,18 @@ export interface ConversationSummary {
   pinned: boolean;
   /** A message request: someone the account does not follow wrote first and it was not accepted yet */
   request: boolean;
+  /**
+   * DMs whose newest message is the viewer's: "read" once the other member read it, else "sent". null otherwise, and
+   * when either side turned read receipts off (then it stays "sent").
+   */
+  receipt: "sent" | "read" | null;
 }
+
+/** text: the answered message's text, or a content token as in ConversationSummary.preview */
+export interface ChatReplyRef { id: string; senderId: string; text: string }
+
+/** A typed place, or one picked from GET /places with its id and coordinates */
+export interface ChatPlace { label: string; placeId: string | null; lat: number | null; lng: number | null }
 
 /** A Story a chat message replies to, frozen on the message */
 export interface ChatStoryRef { storyId: string; authorId: string; previewUrl: string; nsfw: boolean }
@@ -188,9 +257,16 @@ export interface ChatMessageView {
   senderId: string;
   text: string;
   /** kind: MediaKind of the realtime protocol; a video's url is its HLS playlist, posterUrl its first frame */
-  media: Array<{ key: string; kind: number; width: number; height: number; durationMs: number; url: string; posterUrl: string | null }>;
+  media: Array<{ key: string; kind: number; width: number; height: number; durationMs: number; nsfw: boolean; url: string; posterUrl: string | null }>;
   mediaRemoved: boolean;
   story: ChatStoryRef | null;
+  /** The message this one answers, as it was when sent; text is "[unsent]" once that message was unsent */
+  replyTo: ChatReplyRef | null;
+  /** An account shared as a card; account is null when the reader cannot see it */
+  contact: { id: string; account: AccountSummary | null } | null;
+  place: ChatPlace | null;
+  /** A Story sound shared into the chat; view is null once it was taken down or its owner is hidden from the reader */
+  sound: { id: string; view: SoundView | null } | null;
   /** A shared post; view is null when the reader cannot see it (removed, private, blocked) */
   post: { id: string; view: PostView | null } | null;
   mentionIds: string[];
@@ -214,6 +290,8 @@ export interface ChatHistory {
   messages: ChatMessageView[];
   readUpTo: Record<string, number>;
   peer: AccountSummary | null;
+  /** Short URLs of the links in the messages' texts (one map for the page) */
+  links?: LinkMap;
 }
 
 /**
@@ -259,13 +337,20 @@ export interface ContentPrefs {
   nsfwAllowed: boolean;
   mutedWords: string[];
   hiddenKinds: HiddenKind[];
+  /** For you ranks Characters' posts lower */
+  preferHumans: boolean;
+  /** Topics whose posts For you leaves out */
+  notInterestedTopics: string[];
 }
 export const MAX_MUTED_WORDS = 100;
+export const MAX_NOT_INTERESTED_TOPICS = 50;
 export const ContentPrefsPatch = v.partial(
   v.object({
     nsfwDisplay: v.picklist(NSFW_DISPLAYS),
     mutedWords: v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(50))), v.maxLength(MAX_MUTED_WORDS)),
     hiddenKinds: v.array(v.picklist(HIDDEN_KINDS)),
+    preferHumans: v.boolean(),
+    notInterestedTopics: v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(51))), v.maxLength(MAX_NOT_INTERESTED_TOPICS)),
   }),
 );
 

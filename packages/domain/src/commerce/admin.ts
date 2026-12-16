@@ -1,9 +1,10 @@
 /** Staff tools on money: points grants, complimentary membership, subscription records, the tip ledger. */
-import type { AdminSubscriptionView, Page, SubscriptionSummary, TipLedgerRow } from "@app/contracts";
-import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
+import type { AdminSubscriptionView, MessageLedgerRow, OrderStats, Page, PayoutStats, SubscriptionSummary, TipLedgerRow } from "@app/contracts";
+import { AppError, csvLine, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
 import { credit, spend } from "./index.ts";
+import { stopMembership } from "./memberships.ts";
 import { syncTier } from "./orders.ts";
 
 const DAY_MS = 86_400_000;
@@ -31,6 +32,8 @@ export async function adminGrant(ctx: Ctx, actorId: string, accountId: string, p
 export async function adminSetTier(ctx: Ctx, accountId: string, tier: number, days: number | undefined): Promise<number> {
   const db = ctx.db.primary("commerce");
   if (tier === 0) {
+    const renewing = await many<{ id: string }>(db, "SELECT id FROM memberships WHERE account_id = ? AND status IN ('active', 'past_due')", accountId);
+    for (const m of renewing) await stopMembership(ctx, m.id);
     await run(db, "UPDATE subscriptions SET status = 'canceled', current_end = MIN(current_end, ?1) WHERE account_id = ?2 AND status IN ('active', 'past_due') AND current_end > ?1", ctx.now, accountId);
   } else {
     if (!days) throw new AppError("bad_request");
@@ -45,7 +48,10 @@ export async function adminSetTier(ctx: Ctx, accountId: string, tier: number, da
   return syncTier(ctx, accountId);
 }
 
-type SubRow = { id: string; account_id: string; plan_id: string; tier: number; status: AdminSubscriptionView["status"]; current_start: number; current_end: number; provider: string; created_at: number };
+type SubRow = {
+  id: string; account_id: string; plan_id: string; tier: number; status: AdminSubscriptionView["status"]; current_start: number; current_end: number; provider: string; created_at: number;
+  membership_id: string | null; m_status: NonNullable<AdminSubscriptionView["membership"]>["status"] | null; m_cancel: number | null; m_ref: string | null;
+};
 
 /** Newest first, cursor = last id. With an account: that account's periods (subscriptions_account). */
 export async function adminSubscriptions(
@@ -62,15 +68,18 @@ export async function adminSubscriptions(
   if (c) (where.push("s.id < ?"), args.push(c[0]));
   const rows = await many<SubRow>(
     ctx.db.primary("commerce"),
-    `SELECT s.id, s.account_id, s.plan_id, p.tier, s.status, s.current_start, s.current_end, s.provider, s.created_at
-       FROM subscriptions s JOIN plans p ON p.id = s.plan_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY s.id DESC LIMIT ?`,
+    `SELECT s.id, s.account_id, s.plan_id, p.tier, s.status, s.current_start, s.current_end, s.provider, s.created_at,
+         s.membership_id, m.status AS m_status, m.cancel_at_end AS m_cancel, m.provider_ref AS m_ref
+       FROM subscriptions s JOIN plans p ON p.id = s.plan_id LEFT JOIN memberships m ON m.id = s.membership_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY s.id DESC LIMIT ?`,
     ...args,
     limit + 1,
   );
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return {
-    items: page.map((r) => ({ id: r.id, accountId: r.account_id, planId: r.plan_id, tier: r.tier, status: r.status, start: r.current_start, end: r.current_end, provider: r.provider, createdAt: r.created_at })),
+    items: page.map((r) => ({ id: r.id, accountId: r.account_id, planId: r.plan_id, tier: r.tier, status: r.status, start: r.current_start, end: r.current_end, provider: r.provider, createdAt: r.created_at,
+      membership: r.membership_id && r.m_status ? { id: r.membership_id, status: r.m_status, cancelAtEnd: !!r.m_cancel, providerRef: r.m_ref } : null,
+    })),
     next: rows.length > limit && last ? encodeCursor([last.id]) : null,
   };
 }
@@ -126,5 +135,110 @@ export async function tipLedger(ctx: Ctx, f: { days: number; accountId?: string;
       return { id: t.id, fromId: t.from_id, toId: t.to_id, points: t.points, fee: t.points - net, net, subject: t.subject, createdAt: t.created_at };
     }),
     next: rows.length > limit && last ? encodeCursor([last.id]) : null,
+  };
+}
+
+type LedgerFilter = { days: number; accountId?: string; cursor?: string };
+
+/**
+ * Paid messages over the last `days`: the payee's earn row (reason message_received) with its payer's debit, found by
+ * the shared idempotency key. An account filter matches either side through the account index.
+ */
+export async function messageLedger(ctx: Ctx, f: LedgerFilter, limit: number): Promise<Page<Omit<MessageLedgerRow, "from" | "to"> & { fromId: string; toId: string }>> {
+  const since = (ctx.now - f.days * DAY_MS).toString(36).padStart(10, "0");
+  const c = decodeCursor(f.cursor);
+  const before = c ? "AND e.id < ?" : "";
+  const tail = c ? [c[0]] : [];
+  const db = ctx.db.get("commerce");
+  const cols = "e.id, e.account_id AS to_id, e.delta AS net, p.account_id AS from_id, -p.delta AS points, e.created_at";
+  const join = "JOIN points_ledger p ON p.idem_key = substr(e.idem_key, 1, length(e.idem_key) - 5) || ':pay'";
+  const rows = await many<{ id: string; to_id: string; net: number; from_id: string; points: number; created_at: number }>(
+    db,
+    f.accountId
+      ? `SELECT * FROM (
+           SELECT ${cols} FROM points_ledger e INDEXED BY points_ledger_account ${join} WHERE e.account_id = ?1 AND e.reason = 'message_received' AND e.id >= ?2 ${before.replace("?", "?3")}
+           UNION
+           SELECT ${cols} FROM points_ledger p0 INDEXED BY points_ledger_account
+             JOIN points_ledger e ON e.idem_key = substr(p0.idem_key, 1, length(p0.idem_key) - 4) || ':earn'
+             ${join} WHERE p0.account_id = ?1 AND p0.reason = 'message_sent' AND p0.id >= ?2 ${before.replace("?", "?3")}
+         ) ORDER BY id DESC LIMIT ${c ? "?4" : "?3"}`
+      : `SELECT ${cols} FROM points_ledger e INDEXED BY points_ledger_message ${join} WHERE e.reason = 'message_received' AND e.id >= ? ${before} ORDER BY e.id DESC LIMIT ?`,
+    ...(f.accountId ? [f.accountId, since, ...tail, limit + 1] : [since, ...tail, limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({ id: r.id, fromId: r.from_id, toId: r.to_id, points: r.points, fee: r.points - r.net, net: r.net, createdAt: r.created_at })),
+    next: rows.length > limit && last ? encodeCursor([last.id]) : null,
+  };
+}
+
+/** CSV of a ledger (tips or paid messages) over the filter, at most `max` rows, in pages */
+export async function* ledgerCsv(ctx: Ctx, kind: "tips" | "messages", f: Omit<LedgerFilter, "cursor">, max: number): AsyncGenerator<string> {
+  yield csvLine(["time", "payer_id", "payee_id", "points", "fee", "net", ...(kind === "tips" ? ["subject"] : [])]);
+  let cursor: string | undefined;
+  for (let n = 0; n < max; ) {
+    const page = kind === "tips" ? await tipLedger(ctx, { ...f, cursor }, 500) : await messageLedger(ctx, { ...f, cursor }, 500);
+    yield page.items.map((r) => csvLine([new Date(r.createdAt).toISOString(), r.fromId, r.toId, r.points, r.fee, r.net, ...("subject" in r ? [r.subject] : [])])).join("");
+    n += page.items.length;
+    if (!page.next) return;
+    cursor = page.next;
+  }
+}
+
+const monthStart = (now: number) => {
+  const d = new Date(now);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
+};
+
+/** Orders page header: subscriptions, and USD points packs paid this month and the part of them refunded since */
+export async function orderStats(ctx: Ctx): Promise<OrderStats> {
+  const month = monthStart(ctx.now);
+  const commerce = ctx.db.get("commerce");
+  const [subscriptions, paid] = await Promise.all([
+    subscriptionSummary(ctx),
+    many<{ kind: string; status: string; amount: number; n: number }>(
+      commerce,
+      "SELECT kind, status, SUM(amount_minor) AS amount, COUNT(*) AS n FROM orders INDEXED BY orders_paid WHERE paid_at >= ? AND currency = 'USD' GROUP BY kind, status",
+      month,
+    ),
+  ]);
+  const refunded = paid.filter((p) => p.status === "refunded");
+  return {
+    subscriptions,
+    topupMinor: paid.filter((p) => p.kind === "points" && p.status === "paid").reduce((a, p) => a + p.amount, 0),
+    refunds: refunded.reduce((a, p) => a + p.n, 0),
+    refundMinor: refunded.reduce((a, p) => a + p.amount, 0),
+  };
+}
+
+/**
+ * Payouts page header. Points flows come from the dashboard's daily rollup (stats_daily "points:<reason>", today's
+ * row partial); payouts in USD from the payouts table.
+ */
+export async function payoutStats(ctx: Ctx): Promise<PayoutStats> {
+  const month = monthStart(ctx.now);
+  const commerce = ctx.db.get("commerce");
+  const [flow, pending, sent] = await Promise.all([
+    many<{ metric: string; value: number }>(
+      ctx.db.get("core"),
+      "SELECT metric, SUM(value) AS value FROM stats_daily WHERE day >= ? AND metric IN ('points:tip_sent', 'points:message_sent', 'points:unlock_paid', 'points:tip_received', 'points:message_received', 'points:unlock_earned') GROUP BY metric",
+      new Date(month).toISOString().slice(0, 10),
+    ),
+    one<{ n: number; amount: number | null }>(commerce, "SELECT COUNT(*) AS n, SUM(amount_minor) AS amount FROM payouts INDEXED BY payouts_status WHERE status = 'requested' AND currency = 'USD'"),
+    one<{ amount: number | null }>(commerce, "SELECT SUM(amount_minor - fee_minor) AS amount FROM payouts INDEXED BY payouts_status WHERE status = 'sent' AND updated_at >= ? AND currency = 'USD'", month),
+  ]);
+  const f = new Map(flow.map((r) => [r.metric.slice("points:".length), r.value]));
+  const g = (k: string) => f.get(k) ?? 0;
+  const paid = -(g("tip_sent") + g("message_sent") + g("unlock_paid"));
+  const cut = paid - (g("tip_received") + g("message_received") + g("unlock_earned"));
+  return {
+    tips: -g("tip_sent"),
+    messages: -g("message_sent"),
+    cut,
+    cutPct: paid > 0 ? cut / paid : null,
+    pending: pending?.n ?? 0,
+    pendingMinor: pending?.amount ?? 0,
+    sentMinor: sent?.amount ?? 0,
   };
 }

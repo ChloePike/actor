@@ -55,7 +55,7 @@ let jobs: Job[];
 
 function ctx(viewerId: string | null, now = NOW): Ctx {
   const dbs = { core: d1(core), content: d1(content) };
-  const config: Record<string, unknown> = { tiers: TIERS };
+  const config: Record<string, unknown> = { tiers: TIERS, "moderation.sample_rate": 1 };
   return {
     db: { get: (n: "core" | "content") => dbs[n], primary: (n: "core" | "content") => dbs[n] } as unknown as DbSessions,
     config: { get: async (k: string, fb: unknown) => config[k] ?? fb } as unknown as ConfigCache,
@@ -63,6 +63,7 @@ function ctx(viewerId: string | null, now = NOW): Ctx {
     jobs: { dispatch: async (j: Job) => void jobs.push(j), dispatchMany: async (js: Job[]) => void jobs.push(...js) } as unknown as JobBus,
     realtime: { bumpCounter: async () => {} } as unknown as RealtimePort,
     payments: {} as PaymentProvider,
+    stablecoins: { mode: "manual", send: async () => null },
     log: {} as Logger,
     now,
     viewer: viewerId ? { id: viewerId, tier: 0 } : null,

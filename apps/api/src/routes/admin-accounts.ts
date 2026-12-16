@@ -1,4 +1,5 @@
-import { AdminAccountQuery, SetAccountStatus, SetGoldCheck, type AdminAccountDetail } from "@app/contracts";
+import { stream } from "hono/streaming";
+import { AdminAccountQuery, SetAccountStatus, SetGoldCheck, type AdminAccountDetail, type LegacyPayoutsResult } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as auth from "@app/domain/auth";
@@ -16,6 +17,20 @@ export const adminAccountRoutes = router()
     staffOf(c);
     const f = query(c, AdminAccountQuery);
     return c.json(await accounts.adminSearch(c.get("ctx"), f, limitOf(c, 50, 100)));
+  })
+  .get("/accounts/export", async (c) => {
+    staffOf(c);
+    const { cursor: _, ...f } = query(c, AdminAccountQuery);
+    const ctx = c.get("ctx");
+    c.header("content-type", "text/csv; charset=utf-8");
+    c.header("content-disposition", 'attachment; filename="accounts.csv"');
+    return stream(
+      c,
+      async (s) => {
+        for await (const chunk of accounts.accountsCsv(ctx, f, 50_000)) await s.write(chunk);
+      },
+      (e) => ctx.log.error("accounts export failed", { err: String(e) }),
+    );
   })
   .get("/accounts/:id", async (c) => {
     staffOf(c);
@@ -46,7 +61,7 @@ export const adminAccountRoutes = router()
   })
   .put("/accounts/:id/status", async (c) => {
     const me = staffOf(c);
-    const { status } = await body(c, SetAccountStatus);
+    const { status, reason, note } = await body(c, SetAccountStatus);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
     const target = await accounts.adminDetail(ctx, id);
@@ -61,7 +76,7 @@ export const adminAccountRoutes = router()
       const hub = c.env.USER_HUB.getByName(id);
       await Promise.all(sids.map((sid) => hub.disconnectSession(sid)));
     }
-    if (target.status !== status) await moderation.recordSuspension(ctx, me.id, id, status === "suspended", "staff", null);
+    if (target.status !== status) await moderation.recordSuspension(ctx, me.id, id, status === "suspended", reason ?? "other", note?.trim() || null);
     await audit(db, me.id, "account.status", id, { from: target.status, to: status });
     return c.body(null, 204);
   })
@@ -97,4 +112,13 @@ export const adminAccountRoutes = router()
     await ctx.jobs.dispatch({ type: "drama.search_backfill" });
     await audit(ctx.db.primary("core"), me.id, "maintenance.series_search", "series", null);
     return c.body(null, 202);
+  })
+  // One-off after migration commerce/0010: rejects payouts requested under Stripe Connect and returns their points
+  .post("/maintenance/legacy-payouts", async (c) => {
+    const me = staffOf(c);
+    const ctx = c.get("ctx");
+    const result = await commerce.rejectLegacyPayouts(ctx);
+    const core = ctx.db.primary("core");
+    for (const id of result.rejected) await audit(core, me.id, "payout.reject_legacy", id, null);
+    return c.json<LegacyPayoutsResult>(result);
   });

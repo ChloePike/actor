@@ -8,11 +8,12 @@ import {
   type AiImageInfo,
   type AiImageItem,
   type AiSourceView,
+  type PublicConfig,
   type StudioCharacter,
 } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Icon, Points, SearchField, Sheet, Skeleton, Switch, Tabs, TextField } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, Icon, Points, SearchField, Sheet, Skeleton, Switch, Tabs, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -110,12 +111,14 @@ function GenerateForm({ mode, draft, onChange, info, infoPending, busy, error, o
   const t = useT();
   const navigate = useNavigate();
   const chars = useApi<{ items: StudioCharacter[] }>(["me", "characters"], "/me/characters");
+  const nsfwOff = useApi<PublicConfig>(["config"], "/config").data?.features.nsfwGeneration === false;
   const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
   const video = mode === "video";
   const unit = (video ? info?.pointsPerVideo : info?.pointsPerImage) ?? 0;
   const count = video ? 1 : draft.count;
   const cost = unit * count;
   const short = !!info && cost > info.balance;
+  const [noPoints, setNoPoints] = useState(false);
   const fits = info && unit > 0 ? Math.floor(info.balance / unit) : 0;
   const smaller = video ? undefined : [...AI_IMAGE_COUNTS].reverse().find((n) => n < draft.count && n <= fits);
   const look = (id: string | null, name: string, avatar: string | null) => (
@@ -160,13 +163,15 @@ function GenerateForm({ mode, draft, onChange, info, infoPending, busy, error, o
           </div>
         </>
       )}
-      <label className="row" style={{ gap: 12, padding: "14px 16px" }}>
-        <span className="grow">
-          <span style={{ display: "block", fontWeight: 600 }}>{t("ai.nsfw")}</span>
-          <span className="muted" style={{ fontSize: 14 }}>{t("ai.nsfwText")}</span>
-        </span>
-        <Switch checked={draft.nsfw} onChange={(v) => set({ nsfw: v })} label={t("ai.nsfw")} />
-      </label>
+      {nsfwOff ? null : (
+        <label className="row" style={{ gap: 12, padding: "14px 16px" }}>
+          <span className="grow">
+            <span style={{ display: "block", fontWeight: 600 }}>{t("ai.nsfw")}</span>
+            <span className="muted" style={{ fontSize: 14 }}>{t("ai.nsfwText")}</span>
+          </span>
+          <Switch checked={draft.nsfw} onChange={(v) => set({ nsfw: v })} label={t("ai.nsfw")} />
+        </label>
+      )}
       {error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(error instanceof ApiError ? error.messageKey : "common.error.title")}</div> : null}
       <div className="row ai-footer">
         <span className="grow muted" style={{ fontSize: 13 }}>
@@ -176,17 +181,19 @@ function GenerateForm({ mode, draft, onChange, info, infoPending, busy, error, o
             </>
           ) : null}
         </span>
-        <Button disabled={!draft.prompt.trim() || busy || !info || short} onClick={onSubmit}>{t("ai.generate")}</Button>
+        <Button disabled={!draft.prompt.trim() || busy || !info} onClick={() => (short ? setNoPoints(true) : onSubmit())}>{t("ai.generate")}</Button>
       </div>
-      {short ? (
-        <div className="row page-section" style={{ gap: 8 }}>
-          <Button className="grow" onClick={() => navigate("/points")}>{t("ai.topUp")}</Button>
+      {noPoints && info ? (
+        <Dialog title={t("ai.noPoints.title")} text={t(video ? "ai.noPoints.video" : "ai.noPoints.text", { n: count, cost, balance: info.balance })} onClose={() => setNoPoints(false)}>
+          <Button onClick={() => navigate("/points")}>{t("ai.topUp")}</Button>
           {smaller ? (
-            <Button variant="secondary" onClick={() => set({ count: smaller })}>
+            <Button variant="secondary" onClick={() => (set({ count: smaller }), setNoPoints(false))}>
               {t("ai.fewer", { n: smaller })} · <Points value={smaller * unit} size={14} />
             </Button>
-          ) : null}
-        </div>
+          ) : (
+            <Button variant="secondary" onClick={() => setNoPoints(false)}>{t("common.cancel")}</Button>
+          )}
+        </Dialog>
       ) : null}
     </div>
   );
@@ -212,7 +219,7 @@ function SourceField({ value, label, onChange }: { value: AiSourceView | null; l
                 <PagedList<AiSourceView>
                   queryKey={["ai", "sources"]}
                   path="/ai/sources"
-                  skeleton={[0, 1, 2, 3, 4, 5].map((i) => <span key={`s${i}`} className="ai-library__item"><Skeleton height={120} /></span>)}
+                  skeleton={Array.from({ length: 9 }, (_, i) => <span key={`s${i}`} className="ai-library__item" aria-hidden />)}
                   empty={<div style={{ gridColumn: "1 / -1" }}><Empty icon="images" title="ai.source.empty" text="ai.source.emptyText" /></div>}
                 >
                   {(s) => (
@@ -256,14 +263,24 @@ function GenerationPanel({ id, targets, maxPost, onUse, onAgain, again, onBack }
   const video = g.kind === "video";
   if (running(g)) {
     return (
-      <div className="page-section stack" role="status" style={{ alignItems: "center", textAlign: "center", paddingBlock: 48 }}>
-        <div style={{ fontSize: 20, fontWeight: 700 }}>{video ? t("ai.video.generating") : t("ai.generating", { n: g.count })}</div>
-        <div className="muted">{t(video ? "ai.video.generatingText" : "ai.generatingText")}</div>
-        <div className="muted" style={{ fontSize: 13 }}>
-          {t("ai.charged")} <Points value={g.points} size={14} /> {t("ai.chargedRefund")}
+      <div className="stack" style={{ gap: 0 }}>
+        <div role="status" className="ai-progress">
+          <div style={{ fontWeight: 700 }}>{video ? t("ai.video.generating") : t("ai.generating", { n: g.count })}</div>
+          <div className="ai-progress__text">{t(video ? "ai.video.generatingText" : "ai.generatingText")}</div>
+          <div className="ai-progress__bar"><span /></div>
         </div>
-        {/* Once the job has started it cannot be stopped; leaving is still possible and the result is notified. */}
-        <Button variant="secondary" disabled={cancel.isPending} onClick={() => (g.status === "pending" ? cancel.mutate() : onBack())}>{t("common.cancel")}</Button>
+        <div className="ai-grid" style={{ paddingBottom: 0 }}>
+          {Array.from({ length: video ? 1 : g.count }, (_, i) => (
+            <div key={i} className="ai-grid__item" role="img" aria-label={t("ai.generatingTile")} style={{ aspectRatio: g.aspect.replace(":", " / "), cursor: "default" }} />
+          ))}
+        </div>
+        <div className="row ai-footer">
+          <span className="grow muted" style={{ fontSize: 13, lineHeight: "18px" }}>
+            {t("ai.charged")} <Points value={g.points} size={14} />{t("ai.chargedRefund")}
+          </span>
+          {/* Once the job has started it cannot be stopped; leaving is still possible and the result is notified. */}
+          <Button disabled={cancel.isPending} onClick={() => (g.status === "pending" ? cancel.mutate() : onBack())}>{t("common.cancel")}</Button>
+        </div>
       </div>
     );
   }
@@ -365,7 +382,9 @@ function AiLibrary({ targets, maxPost, onUse }: { targets: AiTarget[]; maxPost: 
       <div className="page-section" style={{ paddingBottom: 8 }}>
         <SearchField placeholder={t("ai.librarySearch")} value={q} onChange={setQ} />
       </div>
-      {chars.data?.items.length ? (
+      {chars.isPending ? (
+        <div className="row ai-scroll" aria-hidden>{[0, 1, 2, 3, 4].map((i) => <span key={i} className="chip-skel" />)}</div>
+      ) : chars.data?.items.length ? (
         <div className="row ai-scroll">
           <Chip selected={!character} onClick={() => setCharacter(null)}>{t("ai.libraryAll")}</Chip>
           {chars.data.items.map(({ account: c }) => <Chip key={c.id} selected={character === c.id} onClick={() => setCharacter(c.id)}>{c.displayName}</Chip>)}
@@ -376,7 +395,7 @@ function AiLibrary({ targets, maxPost, onUse }: { targets: AiTarget[]; maxPost: 
         <PagedList<AiGenerationView>
           queryKey={["ai", "library", character, q.trim()]}
           path={`/ai/library${params.toString() ? `?${params}` : ""}`}
-          skeleton={[0, 1, 2, 3, 4, 5].map((i) => <span key={`s${i}`} className="ai-library__item"><Skeleton height={120} /></span>)}
+          skeleton={Array.from({ length: 9 }, (_, i) => <span key={`s${i}`} className="ai-library__item" aria-hidden />)}
           empty={<div style={{ gridColumn: "1 / -1" }}><Empty icon="sparkle" title="ai.libraryEmpty" text="ai.libraryEmptyText" /></div>}
         >
           {(g) => (

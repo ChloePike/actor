@@ -6,17 +6,23 @@ import * as content from "./handlers/character-content.ts";
 import * as creation from "./handlers/creation.ts";
 import * as social from "./handlers/character-social.ts";
 import { sendOtp, staffAlert } from "./handlers/email.ts";
-import { fanoutPost } from "./handlers/fanout.ts";
-import { deleteObjects, image, refreshSeries, transcode } from "./handlers/media.ts";
-import { scan } from "./handlers/moderation.ts";
-import { notify } from "./handlers/notify.ts";
-import { pushDigest, pushSend } from "./handlers/push.ts";
+import { fanoutPost, notifySubscribers } from "./handlers/fanout.ts";
+import { deleteObjects, hold, image, refreshSeries, transcode } from "./handlers/media.ts";
+import { reportCheck, scan } from "./handlers/moderation.ts";
+import { notifyBatch, type NotifyJob } from "./handlers/notify.ts";
+import { announcementPush, pushDigest, pushSend } from "./handlers/push.ts";
 import * as recommend from "./handlers/recommend.ts";
 import { conversationBackfill, extract, night, nightScan, queueNight, syncVectors } from "./handlers/memory.ts";
 import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
+import { runHeatPool } from "@app/domain/creator";
 import { refundTakedown, searchBackfill } from "@app/domain/drama";
+import { shorten } from "@app/domain/links";
+import { recordViews } from "@app/domain/posts";
 import { flushModelUsage } from "./adapters/ai.ts";
+import { purge } from "./adapters/edge-cache.ts";
+import { LOCALES } from "@app/i18n";
+import { refreshPost, refreshProfile, refreshScope } from "@app/domain/publiccache";
 import { subscribed as referralSubscribed } from "@app/domain/referrals";
 import { jobCtx } from "./ctx.ts";
 import { videoLost } from "@app/domain/creation";
@@ -30,23 +36,34 @@ type Handlers = { [K in Job["type"]]: (env: Env, job: Extract<Job, { type: K }>,
 
 const handlers: Handlers = {
   "fanout.post": fanoutPost,
-  notify,
+  "notify.subscribers": notifySubscribers,
+  // The queue consumer delivers notices as a batch (see queue()); this entry serves anything that calls a handler directly
+  notify: async (env, job) => {
+    if ((await notifyBatch(env, [job])).size) throw new Error("notify failed");
+  },
   "push.send": pushSend,
   "push.digest": pushDigest,
+  "announcement.push": announcementPush,
   "referral.subscribed": (env, job) => referralSubscribed(jobCtx(env), job.accountId),
   "email.otp": sendOtp,
   "email.staff_alert": staffAlert,
   "search.index": indexForSearch,
   "search.accounts_backfill": accountsBackfill,
   "moderation.scan": scan,
+  "moderation.report_check": reportCheck,
   "media.transcode": transcode,
   "media.image": image,
   "media.delete": deleteObjects,
+  "media.hold": hold,
+  "cache.purge": purge,
+  "public.lists": (env, job) => refreshScope(jobCtx(env), job.scope, Object.keys(LOCALES), job.tag),
+  "public.refresh": (env, job) => (job.subject === "post" ? refreshPost(jobCtx(env), job.id) : refreshProfile(jobCtx(env), job.id, job.dropName)),
   "character.reply": character.reply,
   "character.comment": social.comment,
   "character.engage": social.engage,
   "character.interact": social.interact,
   "character.autopost": content.autopost,
+  "character.repicture": content.repicture,
   "character.initiate": content.initiate,
   "character.video": content.video,
   "creation.image": creation.image,
@@ -60,12 +77,18 @@ const handlers: Handlers = {
   "memory.conversation_backfill": conversationBackfill,
   "export.account": exportAccount,
   "delete.account": deleteAccount,
+  "links.shorten": async (env, job) => {
+    const ctx = jobCtx(env);
+    await shorten(ctx, job.urls, job.creatorId, ctx.ownHosts ?? []);
+  },
   "posts.privacy": postPrivacy,
   "posts.privacy_backfill": postPrivacyBackfill,
   "payout.process": (env, job) => processPayout(jobCtx(env), job.payoutId),
   "order.refund": (env, job) => processRefund(jobCtx(env), job.orderId),
   "recommend.index": recommend.index,
   "recommend.signal": recommend.signal,
+  "posts.viewed": (env, job) => recordViews(jobCtx(env), job.accountId, job.ids),
+  "creator.heat_pool": (env, job) => runHeatPool(jobCtx(env), job.month),
   "drama.refund": (env, job) => refundTakedown(jobCtx(env), job.seriesId, job.episodeIdx),
   "drama.published": (env, job) => refreshSeries(env, job.episodeId),
   "drama.search_backfill": (env, job) => searchBackfill(jobCtx(env), job.after),
@@ -73,9 +96,18 @@ const handlers: Handlers = {
 
 export default {
   async queue(batch, env, exec): Promise<void> {
+    // Notifications of one batch are delivered together, per recipient; they retry individually.
+    const notices = batch.messages.filter((m) => m.body.type === "notify");
+    const failedNotices = notices.length ? await notifyBatch(env, notices.map((m) => m.body as NotifyJob)) : new Set<NotifyJob>();
+    for (const m of notices) {
+      if (failedNotices.has(m.body as NotifyJob)) {
+        log.error("job.failed", { type: "notify", attempts: m.attempts });
+        m.retry({ delaySeconds: Math.min(300, 5 * 2 ** m.attempts) });
+      } else m.ack();
+    }
     // Messages in a batch are independent; run them concurrently and retry failures individually.
     await Promise.all(
-      batch.messages.map(async (msg) => {
+      batch.messages.filter((m) => m.body.type !== "notify").map(async (msg) => {
         const job = msg.body;
         try {
           await (handlers[job.type] as (env: Env, job: Job, exec: ExecutionContext) => Promise<void>)(env, job, exec);

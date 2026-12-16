@@ -4,6 +4,7 @@ import { one } from "@app/db";
 import * as characters from "@app/domain/characters";
 import * as chat from "@app/domain/chat";
 import * as commerce from "@app/domain/commerce";
+import * as posts from "@app/domain/posts";
 import * as stories from "@app/domain/stories";
 import { config, fillLines, localDay, localHour, parseReply, readOwnTexts, splitBubbles } from "@app/harness";
 import { harnessConfig, mediaFor, modelFor } from "../adapters/ai.ts";
@@ -73,7 +74,28 @@ export async function autopost(env: Env, job: Extract<Job, { type: "character.au
   const chance = await ctx.config.get<number>("character.post_image_chance", 0.25);
   const picture = hasLook(look) && Math.random() < chance ? await generateImage(env, ctx, look, `A photo that goes with this post of yours: "${text}"`, { idemKey: idem }) : null;
   // Publishes directly or lands in the content queue, depending on the Character's publish settings.
-  await characters.publishGenerated(ctx, job.characterId, text, picture ? { media: [picture] } : {});
+  await characters.publishGenerated(ctx, job.characterId, text, { ...(picture ? { media: [picture] } : {}), notifyOwner: true });
+}
+
+/**
+ * A new picture for a queued post, asked for in the studio queue editor (characters.repicture): made from the post's
+ * text in the Character's look, scanned and charged to the owner like an auto-post picture (so it counts as a post
+ * picture in the generation cost split). Nothing made (balance, daily cap, block) marks the run failed.
+ */
+export async function repicture(env: Env, job: Extract<Job, { type: "character.repicture" }>): Promise<void> {
+  const ctx = jobCtx(env);
+  const [p, target] = await Promise.all([persona(env, job.characterId), posts.repictureTarget(ctx, job.postId)]);
+  if (!target) return;
+  const look = p ? lookOf(job.characterId, p) : null;
+  // A provider error ends the run too: the editor shows it failed and the owner can ask again.
+  const picture =
+    look && hasLook(look)
+      ? await generateImage(env, ctx, look, `A photo that goes with this post of yours: "${target.text}"`, { idemKey: `post:repicture:${job.postId}:${job.nonce}` }).catch((e) => {
+          ctx.log.warn("character.repicture_failed", { postId: job.postId, err: String(e) });
+          return null;
+        })
+      : null;
+  await posts.setGeneratedPicture(ctx, job.postId, picture);
 }
 
 /**
@@ -85,6 +107,7 @@ export async function initiate(env: Env, job: Extract<Job, { type: "character.in
   const p = await persona(env, job.characterId);
   if (!p || p.review_status !== "approved" || p.paused || p.production_paused_at || !p.initiate) return;
   const ctx = jobCtx(env);
+  if ((await ctx.config.get<{ textFirst?: boolean }>("features", {})).textFirst === false) return;
   await harnessConfig(ctx.config);
   const [targets, settings, limits] = await Promise.all([characters.initiateTargets(ctx, job.characterId), characters.initiateSettings(ctx), characters.interactionLimits(ctx)]);
   if (!targets.length) return;

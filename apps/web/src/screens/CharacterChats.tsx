@@ -140,7 +140,7 @@ export function CharacterChat() {
       {history.error ? (
         <ErrorView error={history.error} onRetry={() => void history.refetch()} />
       ) : (
-        <MessageList conversationId={conversationId} messages={messages} selfId={id} peerRead={peerRead} loading={history.isPending} />
+        <MessageList conversationId={conversationId} messages={messages} selfId={id} peerRead={peerRead} loading={history.isPending} links={history.data?.links} />
       )}
       {error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(error.messageKey)}</div> : null}
       <div style={{ position: "sticky", bottom: 0, background: "var(--bg)" }}>

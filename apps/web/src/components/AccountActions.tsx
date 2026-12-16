@@ -1,10 +1,12 @@
 import { useT } from "@app/i18n/react";
-import { Button, Dialog, Icon, IconButton, MenuRow, Sheet } from "@app/ui";
+import { Button, Dialog, IconButton, MenuRow, Sheet } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { api } from "../lib/api.ts";
+import { useSession } from "../lib/session.tsx";
 import { ReportSheet } from "./Report.tsx";
+import { showToast } from "./Toast.tsx";
 
 type Kind = "block" | "mute";
 
@@ -23,7 +25,8 @@ export function shareLink(path: string) {
 }
 
 /**
- * Visitor's "more" menu on a profile (board ProfileMenu): share, copy link, mute / unmute, block and report.
+ * Visitor's "more" menu on a profile (board ProfileMenu): share, copy link, stop recommending, mute / unmute, block and
+ * report.
  * Blocking asks for confirmation; unblocking is on the profile itself.
  */
 export function AccountActions({ accountId, username, muting, onChange }: { accountId: string; username: string; muting: boolean; onChange: () => void }) {
@@ -34,38 +37,33 @@ export function AccountActions({ accountId, username, muting, onChange }: { acco
     close();
     onChange();
   });
+  const stop = useMutation({
+    mutationFn: () => api(`/accounts/${accountId}/not-interested`, { method: "POST" }),
+    onSuccess: () => showToast(t("profile.stopRecommendingDone", { username })),
+  });
   const act = (f: () => void) => () => {
     close();
     f();
   };
   return (
     <>
-      <IconButton icon="more" label={t("common.more")} onClick={() => setOpen("menu")} />
+      <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")} />
       {open === "menu"
         ? createPortal(
             <Sheet label={t("common.more")} onClose={close}>
-              <MenuRow onClick={act(() => shareLink(`/u/${username}`))}>
-                <span className="row"><Icon name="share" size={20} />{t("profile.share")}</span>
-              </MenuRow>
-              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/u/${username}`))}>
-                <span className="row"><Icon name="link" size={20} />{t("post.copyLink")}</span>
-              </MenuRow>
-              <MenuRow onClick={() => m.mutate({ kind: "mute", on: !muting })} description={muting ? undefined : t("profile.muteHint")}>
-                <span className="row"><Icon name="eye-off" size={20} />{t(muting ? "profile.unmute" : "profile.mute")}</span>
-              </MenuRow>
-              <MenuRow onClick={() => setOpen("block")}>
-                <span className="row"><Icon name="shield" size={20} />{t("profile.block")}</span>
-              </MenuRow>
-              <MenuRow onClick={() => setOpen("report")}>
-                <span className="row"><Icon name="help" size={20} />{t("report.action")}</span>
-              </MenuRow>
+              <MenuRow onClick={act(() => shareLink(`/u/${username}`))}>{t("profile.share")}</MenuRow>
+              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/u/${username}`))}>{t("post.copyLink")}</MenuRow>
+              <MenuRow onClick={act(() => stop.mutate())}>{t("profile.stopRecommending")}</MenuRow>
+              <MenuRow onClick={() => m.mutate({ kind: "mute", on: !muting })}>{t(muting ? "profile.unmute" : "post.muteAuthor", { username })}</MenuRow>
+              <MenuRow onClick={() => setOpen("block")}>{t("post.blockAuthor", { username })}</MenuRow>
+              <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow>
             </Sheet>,
             document.body,
           )
         : null}
       {open === "block"
         ? createPortal(
-            <Dialog title={t("profile.block")} text={t("profile.blockConfirm")} onClose={close}>
+            <Dialog title={t("post.blockAuthor", { username })} text={t("profile.blockConfirm")} onClose={close}>
               <Button disabled={m.isPending} onClick={() => m.mutate({ kind: "block", on: true })}>{t("profile.block")}</Button>
               <Button variant="secondary" onClick={close}>{t("common.cancel")}</Button>
             </Dialog>,
@@ -73,6 +71,41 @@ export function AccountActions({ accountId, username, muting, onChange }: { acco
           )
         : null}
       {open === "report" ? <ReportSheet subject="account" id={accountId} onClose={close} /> : null}
+    </>
+  );
+}
+
+/** Series page "more" (board DramaSeriesMenu): share, copy link, don't recommend this series, report */
+export function SeriesActions({ seriesId, title }: { seriesId: string; title: string }) {
+  const t = useT();
+  const { signedIn } = useSession();
+  const [open, setOpen] = useState<"menu" | "report" | null>(null);
+  const close = () => setOpen(null);
+  const path = `/s/${seriesId}`;
+  const stop = useMutation({
+    mutationFn: () => api(`/drama/series/${seriesId}/not-interested`, { method: "POST" }),
+    onSuccess: () => showToast(t("drama.notInterestedDone", { title })),
+  });
+  const act = (f: () => void) => () => {
+    close();
+    f();
+  };
+  return (
+    <>
+      <IconButton variant="plain" icon="share" label={t("drama.share")} onClick={() => shareLink(path)} />
+      <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")} />
+      {open === "menu"
+        ? createPortal(
+            <Sheet label={t("common.more")} onClose={close}>
+              <MenuRow onClick={act(() => shareLink(path))}>{t("drama.share")}</MenuRow>
+              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}${path}`))}>{t("post.copyLink")}</MenuRow>
+              {signedIn ? <MenuRow onClick={act(() => stop.mutate())}>{t("drama.notInterested")}</MenuRow> : null}
+              {signedIn ? <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow> : null}
+            </Sheet>,
+            document.body,
+          )
+        : null}
+      {open === "report" ? <ReportSheet subject="series" id={seriesId} onClose={close} /> : null}
     </>
   );
 }

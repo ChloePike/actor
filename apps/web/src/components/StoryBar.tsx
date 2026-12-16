@@ -19,10 +19,10 @@ export function StoryBar() {
   if (q.isPending)
     return (
       <div className="stories" aria-hidden>
-        {Array.from({ length: 6 }, (_, i) => (
+        {Array.from({ length: 9 }, (_, i) => (
           <div key={i} className="stories__item">
             <Skeleton circle height={62} />
-            <Skeleton width={48} height={10} />
+            <Skeleton width={40} height={10} />
           </div>
         ))}
       </div>

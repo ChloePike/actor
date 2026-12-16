@@ -25,9 +25,9 @@ beforeEach(async () => {
 });
 
 describe("episode comments", () => {
-  it("notifies the series owner, queues the AI check, and counts likes once through CounterShard", async () => {
+  it("notifies the series owner, queues the rule-based check, and counts likes once through CounterShard", async () => {
     const c = await comment(as("fan"), "fan", "ep1", "lovely");
-    expect(env.jobs).toContainEqual({ type: "moderation.scan", subject: "comment", id: c.id });
+    expect(env.jobs).toContainEqual({ type: "moderation.scan", subject: "comment", id: c.id, ai: false });
     expect(notices()).toEqual(["op:episode_comment:fan"]);
     await comment(as("op", NOW + 1), "op", "ep1", "thanks");
     expect(notices()).toHaveLength(1);
@@ -66,7 +66,7 @@ describe("episode comments", () => {
     expect(await applyCommentScan(as(null), c.id, ["hate"])).toBe(true);
     expect(await applyCommentScan(as(null), c.id, ["hate"])).toBe(false);
 
-    expect(notices()).toEqual(["troll:comment_flagged:"]);
+    expect(notices()).toEqual(["troll:content_removed:"]);
     expect(env.content.prepare("SELECT comments FROM episodes WHERE id = 'ep1'").get()).toEqual({ comments: 0 });
     expect(env.content.prepare("SELECT subject, owner_id, labels FROM moderation_blocks").all()).toEqual([{ subject: "comment", owner_id: "troll", labels: '["hate"]' }]);
     expect((await comments(as("fan"), "ep1", undefined, 10)).items).toEqual([]);

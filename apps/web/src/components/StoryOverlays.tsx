@@ -57,6 +57,14 @@ function Face({ o }: { o: StoryOverlay | ComposerOverlay }) {
           <span className="story-ov__answer" dir="auto">{o.text}</span>
         </div>
       );
+    case "post":
+      // A shared post (board Share): the input form has no author yet, the stored one does
+      return "username" in o ? (
+        <span className="story-ov__post">
+          <b dir="auto">{o.displayName}</b> <span className="muted">@{o.username}</span>
+          {o.text ? <span className="story-ov__post-text" dir="auto">{o.text}</span> : null}
+        </span>
+      ) : null;
     case "poll":
     case "question":
       return null;
@@ -132,6 +140,13 @@ export function StoryOverlays({ story, onVote, onAnswer }: { story: StoryView; o
             <a key={i} href={o.url} target="_blank" rel="noopener noreferrer nofollow ugc" className="story-ov__item story-ov__item--live" style={style} onPointerDown={stop} onPointerUp={stop}>
               <Face o={o} />
             </a>
+          );
+        }
+        if (o.type === "post") {
+          return (
+            <Link key={i} to={`/p/${o.postId}`} className="story-ov__item story-ov__item--live" style={style} onPointerDown={stop} onPointerUp={stop}>
+              <Face o={o} />
+            </Link>
           );
         }
         if (o.type === "poll") {
@@ -227,7 +242,7 @@ export function OverlayEditor({ overlays, onChange }: { overlays: ComposerOverla
   );
 }
 
-export type OverlayKind = Exclude<StoryOverlayInput["type"], "answer">;
+export type OverlayKind = Exclude<StoryOverlayInput["type"], "answer" | "post">;
 const EMOJI = ["\u{1F60D}", "\u{1F602}", "\u{1F525}", "\u{2728}", "\u{1F389}", "\u{1F4AF}", "\u{1F44F}", "\u{1F64F}", "\u{1F496}", "\u{1F31F}", "\u{1F338}", "\u{2615}", "\u{1F3B5}", "\u{1F308}", "\u{1F440}", "\u{1F973}"];
 const CENTER = { x: 0.5, y: 0.45, scale: 1, rotation: 0 };
 

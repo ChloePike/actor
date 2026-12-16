@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { testCtx, testEnv } from "../testing/index.ts";
-import { addSlot, hiddenIds, liveIds, removeSlot, setHidden } from "./index.ts";
+import { addSlot, curate, hiddenIds, liveIds, pinnedIds, removeSlot, setHidden, setPinned } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -30,5 +30,20 @@ describe("featured slots", () => {
     expect([...(await hiddenIds(ctx, "rising"))]).toEqual(["c1"]);
     await setHidden(ctx, "staff", "rising", "c1", false);
     expect((await hiddenIds(ctx, "rising")).size).toBe(0);
+  });
+
+  it("pins chart entries to the top of the first page only, and leaves hidden ones out", async () => {
+    const ctx = testCtx(testEnv(), null, NOW);
+    await setPinned(ctx, "staff", "characters", "c3", true);
+    await setPinned(ctx, "staff", "characters", "c9", true);
+    await setPinned(ctx, "staff", "characters", "c3", true);
+    expect(await pinnedIds(ctx, "characters")).toEqual(["c3", "c9"]);
+    await setHidden(ctx, "staff", "characters", "c2", true);
+    const page = { items: [{ id: "c1" }, { id: "c2" }, { id: "c3" }], next: "x" };
+    const hydrate = async (ids: string[]) => ids.filter((id) => id !== "c9").map((id) => ({ id }));
+    expect((await curate(ctx, "characters", page, true, hydrate)).items.map((i) => i.id)).toEqual(["c3", "c1"]);
+    expect((await curate(ctx, "characters", page, false, hydrate)).items.map((i) => i.id)).toEqual(["c1"]);
+    await setPinned(ctx, "staff", "characters", "c3", false);
+    expect(await pinnedIds(ctx, "characters")).toEqual(["c9"]);
   });
 });

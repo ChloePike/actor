@@ -1,47 +1,60 @@
 import type { CostAlertView, DashboardDay, DashboardView } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, DataTable, Tag } from "@app/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
-import { Bars, RangeChips, Stat } from "../components/Charts.tsx";
+import { Bars, Stat, useDayRange } from "../components/Charts.tsx";
 import { ExportSheet } from "../components/ExportSheet.tsx";
 import { PageHeader } from "../components/Shell.tsx";
-import { Empty, PanelSkeleton, QueryView } from "../components/States.tsx";
+import { DashSkeleton, Empty, QueryView } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { utcDay } from "../lib/config.ts";
 import { money } from "../lib/format.ts";
 import { useCan } from "../lib/session.tsx";
+import { Button, Icon, Table } from "../ui/index.ts";
 
-const DAY = 86_400_000;
 const sum = (days: DashboardDay[], f: (d: DashboardDay) => number) => days.reduce((n, d) => n + f(d), 0);
+/**
+ * Board AdminDashboard "content volume": people, Characters on their own, and what owners or managers wrote as a
+ * Character. Episodes come from the partner studio on an owner's behalf; takeover chat messages are not told apart.
+ */
+interface VolumeRow { k: "human" | "auto" | "operator"; posts: number; stories: number; episodes: number | null; replies: number; messages: number | null }
+
+function volumeRows(days: DashboardDay[]): VolumeRow[] {
+  const total = (f: (d: DashboardDay) => number) => days.reduce((a, d) => a + f(d), 0);
+  return [
+    { k: "human", posts: total((d) => d.posts.human), stories: total((d) => d.stories.human), episodes: null, replies: total((d) => d.replies.human), messages: total((d) => d.messages.human) },
+    { k: "auto", posts: total((d) => d.posts.character - d.posts.operator), stories: total((d) => d.stories.character - d.stories.operator), episodes: null, replies: total((d) => d.replies.character - d.replies.operator), messages: total((d) => d.messages.character) },
+    { k: "operator", posts: total((d) => d.posts.operator), stories: total((d) => d.stories.operator), episodes: total((d) => d.episodes), replies: total((d) => d.replies.operator), messages: null },
+  ];
+}
+
 const revenueOf = (d: DashboardDay) => d.revenue.subscriptions + d.revenue.points + d.revenue.cuts + d.revenue.boost;
-const pct = (n: number | null, locale: string) => (n === null ? "-" : new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(n));
+const pct = (n: number | null, locale: string) => (n === null ? "—" : new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(n));
 
 /** Daily aggregates rolled up hourly by the jobs Worker; today's row is partial until the day ends (UTC). */
 export default function Dashboard() {
   const t = useT();
   const locale = useLocale();
-  const [range, setRange] = useState<1 | 7 | 30>(7);
+  const { from, to, picker } = useDayRange(92);
   const [exporting, setExporting] = useState(false);
-  const to = utcDay(Date.now());
-  const from = utcDay(Date.now() - (range - 1) * DAY);
-  const q = useQuery({ queryKey: ["dashboard", from, to], queryFn: () => adminApi<DashboardView>("/dashboard", { query: { from, to } }) });
+  const q = useQuery({ queryKey: ["dashboard", from, to], queryFn: () => adminApi<DashboardView>("/dashboard", { query: { from: from!, to: to! } }), enabled: !!from });
   const usd = (cents: number) => money(cents, "USD", locale);
   const n = (v: number) => v.toLocaleString(locale);
 
   return (
     <>
-      <PageHeader title="admin.nav.dashboard">
-        <RangeChips days={range} onChange={setRange} />
-        <Button size="sm" variant="secondary" onClick={() => setExporting(true)}>{t("admin.export.open")}</Button>
+      <PageHeader>
+        {picker}
+        <Button size="sm" variant="secondary" icon="export" onClick={() => setExporting(true)}>{t("admin.export.open")}</Button>
       </PageHeader>
-      {exporting ? <ExportSheet from={from} to={to} onClose={() => setExporting(false)} /> : null}
-      <p className="muted adm-section" style={{ paddingBottom: 0 }}>{t("admin.dash.utcNote")}</p>
-      <QueryView query={q} skeleton={<PanelSkeleton />} isEmpty={(d) => !d.days.length} empty={<Empty icon="trend" title="admin.dash.empty" />}>
+      {exporting ? <ExportSheet from={from ?? utcDay(Date.now())} to={to ?? utcDay(Date.now())} onClose={() => setExporting(false)} /> : null}
+      <QueryView query={q} skeleton={<DashSkeleton stats={5} />} isEmpty={(d) => !d.days.length} empty={<Empty icon="stats" title="admin.dash.empty" />}>
         {({ days, alerts }) => {
           const last = days[days.length - 1]!;
           const retained = [...days].reverse().find((d) => d.retainedD1 !== null)?.retainedD1 ?? null;
+          const retained7 = [...days].reverse().find((d) => d.retainedD7 !== null)?.retainedD7 ?? null;
+          const revenue = sum(days, revenueOf);
           const points = new Map<string, number>();
           for (const d of days) for (const [k, v] of Object.entries(d.points)) points.set(k, (points.get(k) ?? 0) + v);
           const other = sum(days, (d) => d.otherCurrencyOrders);
@@ -51,9 +64,10 @@ export default function Dashboard() {
               <div className="adm-stats">
                 <Stat label={t("admin.dash.signups")} value={n(sum(days, (d) => d.signups))} />
                 <Stat label={t("admin.dash.dau")} value={n(last.dau)} note={t("admin.dash.wau", { n: n(last.wau) })} />
-                <Stat label={t("admin.dash.retainedD1")} value={pct(retained, locale)} />
+                <Stat label={t("admin.dash.retainedD1")} value={pct(retained, locale)} note={`${t("admin.dash.retainedD7")} ${pct(retained7, locale)}`} />
                 <Stat label={t("admin.dash.revenue")} value={usd(sum(days, revenueOf))} note={other ? t("admin.dash.otherCurrency", { n: other }) : undefined} />
                 <Stat label={t("admin.dash.cost")} value={usd(sum(days, (d) => d.cost))} />
+                <Stat label={t("admin.dash.margin")} value={revenue ? pct((revenue - sum(days, (d) => d.cost)) / revenue, locale) : "\u2014"} />
                 <Stat label={t("admin.dash.messages")} value={n(sum(days, (d) => d.messages.human + d.messages.character))} />
               </div>
               {days.length > 1 ? (
@@ -66,7 +80,7 @@ export default function Dashboard() {
               ) : null}
               <section className="adm-section">
                 <h2>{t("admin.dash.byDay")}</h2>
-                <DataTable
+                <Table
                   rows={[...days].reverse()}
                   rowKey={(d) => d.day}
                   columns={[
@@ -82,24 +96,24 @@ export default function Dashboard() {
                     { key: "episodes", header: t("admin.dash.episodes"), align: "end", render: (d) => n(d.episodes) },
                   ]}
                 />
-                <p className="muted">{t("admin.dash.splitNote")}</p>
+                <p className="adm-hint adm-hint--after">{t("admin.dash.splitNote")} {t("admin.dash.utcNote")}</p>
               </section>
               <div className="adm-grid2">
-                <section>
-                  <h2 style={{ margin: "0 0 10px", fontSize: 16 }}>{t("admin.dash.revenueSplit")}</h2>
-                  <DataTable
+                <section className="adm-section">
+                  <h2>{t("admin.dash.revenueSplit")}</h2>
+                  <Table
                     rows={(["subscriptions", "points", "cuts", "boost"] as const).map((k) => ({ k, v: sum(days, (d) => d.revenue[k]) }))}
                     rowKey={(r) => r.k}
                     columns={[
                       { key: "k", header: t("admin.dash.source"), render: (r) => t(`admin.dash.rev.${r.k}`) },
-                      { key: "v", header: t("admin.col.amount"), align: "end", render: (r) => usd(r.v) },
+                      { key: "v", header: t("admin.col.amount"), align: "end", render: (r) => { const total = sum(days, revenueOf); return total ? `${usd(r.v)} \u00b7 ${pct(r.v / total, locale)}` : usd(r.v); } },
                     ]}
                   />
                 </section>
-                <section>
-                  <h2 style={{ margin: "0 0 10px", fontSize: 16 }}>{t("admin.dash.pointsFlow")}</h2>
+                <section className="adm-section">
+                  <h2>{t("admin.dash.pointsFlow")}</h2>
                   {points.size ? (
-                    <DataTable
+                    <Table
                       rows={[...points].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))}
                       rowKey={(r) => r[0]}
                       columns={[
@@ -110,6 +124,22 @@ export default function Dashboard() {
                   ) : <p className="muted">{t("admin.dash.noPoints")}</p>}
                 </section>
               </div>
+              <section className="adm-section">
+                <h2>{t("admin.dash.volume")}</h2>
+                <Table
+                  rows={volumeRows(days)}
+                  rowKey={(r) => r.k}
+                  columns={[
+                    { key: "k", header: t("admin.dash.author"), render: (r) => t(`admin.dash.author.${r.k}`) },
+                    { key: "posts", header: t("admin.dash.posts"), align: "end", render: (r) => n(r.posts) },
+                    { key: "stories", header: t("admin.dash.stories"), align: "end", render: (r) => n(r.stories) },
+                    { key: "episodes", header: t("admin.dash.episodes"), align: "end", render: (r) => (r.episodes === null ? "\u2014" : n(r.episodes)) },
+                    { key: "replies", header: t("admin.dash.replies"), align: "end", render: (r) => n(r.replies) },
+                    { key: "messages", header: t("admin.dash.messages"), align: "end", render: (r) => (r.messages === null ? "\u2014" : n(r.messages)) },
+                  ]}
+                />
+                <p className="adm-hint adm-hint--after">{t("admin.dash.volumeNote")}</p>
+              </section>
             </>
           );
         }}
@@ -128,7 +158,7 @@ export function CostAlerts({ alerts, actions }: { alerts: CostAlertView[]; actio
     <>
       {alerts.map((a) => (
         <div key={`${a.day}:${a.scope}:${a.character?.id ?? ""}`} className="adm-banner" role="alert">
-          <Tag strong>{t("admin.cost.alert")}</Tag>
+          <Icon name="warning" size={16} label={t("admin.cost.alert")} />
           <span style={{ flex: 1 }}>
             {a.scope === "total"
               ? t("admin.cost.alertTotal", { day: a.day, cost: money(a.cost, "USD", locale), limit: money(a.limit, "USD", locale) })

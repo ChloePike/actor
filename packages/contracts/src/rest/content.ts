@@ -1,5 +1,6 @@
 import * as v from "valibot";
 import type { AccountSummary } from "./common.ts";
+import type { LinkMap } from "./links.ts";
 import { EpisodeTip } from "./drama.ts";
 
 export const MediaInput = v.object({
@@ -13,6 +14,9 @@ export const MediaInput = v.object({
 /** Who can see a post: anyone, approved followers, or only the author (and the accounts that manage it) */
 export const POST_VISIBILITIES = ["public", "followers", "private"] as const;
 export type PostVisibility = (typeof POST_VISIBILITIES)[number];
+/** Who can reply to a post: everyone, accounts its author follows, or accounts its text @mentions (the author always can) */
+export const REPLY_POLICIES = ["everyone", "following", "mentioned"] as const;
+export type ReplyPolicy = (typeof REPLY_POLICIES)[number];
 
 /** Images per post */
 export const POST_MEDIA_MAX = 4;
@@ -41,6 +45,10 @@ export const CreatePost = v.object({
   nsfw: v.optional(v.boolean(), false),
   /** Replies take their parent's audience and ignore this */
   visibility: v.optional(v.picklist(POST_VISIBILITIES), "public"),
+  /** Replies take their root's policy and ignore this */
+  replyPolicy: v.optional(v.picklist(REPLY_POLICIES), "everyone"),
+  /** A sound from the music picker (GET /sounds), played with the post */
+  sound: v.optional(v.string()),
   location: v.optional(PostLocation),
   /** Only with a location */
   place: v.optional(PlaceRef),
@@ -66,6 +74,8 @@ export const UpdateDraft = v.partial(
     media: PostImages,
     nsfw: v.boolean(),
     visibility: v.picklist(POST_VISIBILITIES),
+    replyPolicy: v.picklist(REPLY_POLICIES),
+    sound: v.nullable(v.string()),
     location: v.nullable(PostLocation),
     place: v.nullable(PlaceRef),
     scheduledAt: v.nullable(v.pipe(v.string(), v.isoTimestamp())),
@@ -74,6 +84,10 @@ export const UpdateDraft = v.partial(
 
 /** Tips on posts go to the author, who must be in the creator program */
 export const PostTip = EpisodeTip;
+/** Most post ids in one POST /posts/views batch */
+export const POST_VIEWS_MAX = 50;
+/** POST /posts/views: posts the viewer had on screen for a second or more (Shorts: played two seconds), not their own */
+export const PostViews = v.object({ ids: v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(40))), v.minLength(1), v.maxLength(POST_VIEWS_MAX)) });
 
 /** Overlay colors offered by the composer */
 export const OVERLAY_COLORS = ["#ffffff", "#000000", "#f91880", "#ffd400", "#00ba7c", "#1d9bf0"] as const;
@@ -102,6 +116,8 @@ export const StoryOverlayInput = v.variant("type", [
   v.object({ type: v.literal("question"), prompt: Line(80), ...OverlayPlacement }),
   /** Shares one answer to the author's Q&A sticker; the server fills in the question and the answer */
   v.object({ type: v.literal("answer"), storyId: v.string(), responderId: v.string(), ...OverlayPlacement }),
+  /** A post shared to a Story (board Share): the server fills in its author and text; tapping opens the post */
+  v.object({ type: v.literal("post"), postId: v.string(), ...OverlayPlacement }),
 ]);
 export type StoryOverlayInput = v.InferOutput<typeof StoryOverlayInput>;
 
@@ -112,15 +128,20 @@ type Placed = Pick<StoryOverlayInput, "x" | "y" | "scale" | "rotation">;
  * answer text, never who answered.
  */
 export type StoryOverlay =
-  | Exclude<StoryOverlayInput, { type: "mention" | "answer" }>
+  | Exclude<StoryOverlayInput, { type: "mention" | "answer" | "post" }>
   | (Extract<StoryOverlayInput, { type: "mention" }> & { accountId: string })
-  | ({ type: "answer"; prompt: string; text: string } & Placed);
+  | ({ type: "answer"; prompt: string; text: string } & Placed)
+  | ({ type: "post"; postId: string; username: string; displayName: string; text: string } & Placed);
 
-/** A new upload (media) or one of the poster's earlier uploads (library key), never both */
+/**
+ * A new upload (media), one of the poster's earlier uploads (library key), or a public post with a picture (post id:
+ * its first picture with a card of the post on top), exactly one of them
+ */
 export const CreateStory = v.pipe(
   v.object({
     media: v.optional(MediaInput),
     library: v.optional(v.string()),
+    post: v.optional(v.string()),
     overlays: v.optional(
       v.pipe(
         v.array(StoryOverlayInput),
@@ -128,6 +149,7 @@ export const CreateStory = v.pipe(
         v.check((o) => o.filter((x) => x.type === "poll").length <= 1, "one poll per story"),
         v.check((o) => o.filter((x) => x.type === "question").length <= 1, "one question per story"),
         v.check((o) => o.filter((x) => x.type === "answer").length <= 1, "one shared answer per story"),
+        v.check((o) => !o.some((x) => x.type === "post"), "the post card comes from `post`"),
       ),
       [],
     ),
@@ -136,7 +158,7 @@ export const CreateStory = v.pipe(
     sound: v.optional(v.object({ id: v.string(), startMs: v.pipe(v.number(), v.integer(), v.minValue(0)) })),
     asAccountId: v.optional(v.string()),
   }),
-  v.check((s) => !s.media !== !s.library, "media or library"),
+  v.check((s) => [s.media, s.library, s.post].filter((x) => x !== undefined).length === 1, "media, library or post"),
 );
 
 /** POST /sounds: turn an audio upload (media kind "audio") into a sound that Stories can use */
@@ -208,12 +230,22 @@ export interface PostView {
   /** Last text edit after publishing; null if never edited */
   editedAt: string | null;
   visibility: PostVisibility;
+  /** A reply carries its root's policy */
+  replyPolicy: ReplyPolicy;
+  /** null without a sound, or when staff took it down */
+  sound: SoundView | null;
   location: string | null;
   place: PlaceRef | null;
   /** Set when this list entry is a repost: the post shown is the original, reposted by this account */
   repostedBy: AccountSummary | null;
   /** The post this one quotes; unavailable when it is gone or the viewer may not see it */
   quote: QuotedPostView | null;
+  /** Post page replies (`?thread=1`): the first replies to this reply; counts.replies says whether there are more */
+  thread?: PostView[];
+  /** Set on a Short (media holds its one video) */
+  short?: ShortInfo;
+  /** Short URLs of the links in `text`; absent when there are none */
+  links?: LinkMap;
 }
 
 export type QuotedPostView =
@@ -224,6 +256,8 @@ export type QuotedPostView =
 export interface PostDetailView extends PostView {
   /** The author is in the creator program and the viewer does not manage it, so the viewer can tip */
   tippable: boolean;
+  /** The viewer may reply under the thread's reply policy (false when signed out) */
+  canReply: boolean;
 }
 
 /** A draft or scheduled post of the viewer's own account, as the composer resumes it */
@@ -235,6 +269,8 @@ export interface DraftView {
   media: Array<MediaView & { key: string }>;
   nsfw: boolean;
   visibility: PostVisibility;
+  replyPolicy: ReplyPolicy;
+  sound: SoundView | null;
   location: string | null;
   place: PlaceRef | null;
   /** The post a draft quote quotes */
@@ -259,6 +295,8 @@ export interface StoryView {
   seen: boolean;
   /** Distinct viewers; only present for accounts the viewer manages */
   views: number | null;
+  /** The three newest viewers (avatar stack on one's own Story); only for accounts the viewer manages */
+  recentViewers?: AccountSummary[];
   overlays: StoryOverlay[];
   /** Present when the Story has a poll. counts: per option, for managers and for viewers who voted; voted: the viewer's option */
   poll: { counts: number[] | null; voted: number | null } | null;
@@ -279,22 +317,43 @@ export interface StoryView {
 export interface StorySoundView {
   id: string;
   title: string;
-  owner: AccountSummary;
+  /** null for an official sound */
+  owner: AccountSummary | null;
+  official: boolean;
+  artist: string | null;
   url: string;
   startMs: number;
 }
 
-/** GET /sounds/:id */
+/** GET /sounds/:id; also the cards of the music picker (GET /sounds) */
 export interface SoundView {
   id: string;
   title: string;
-  owner: AccountSummary;
+  /** The uploader; null for an official sound, which is the platform's */
+  owner: AccountSummary | null;
+  official: boolean;
+  /** Artist or credit line of an official sound */
+  artist: string | null;
+  cover: string | null;
   url: string;
   durationMs: number;
   /** Stories made with it */
   uses: number;
   createdAt: string;
 }
+
+export const SOUND_LISTS = ["official", "mine", "search"] as const;
+
+/**
+ * GET /sounds: the music picker. official: the platform's sounds; mine: the viewer's own uploads (or those of the
+ * Character `as` it manages); search: titles holding q. Newest first, cursor pages.
+ */
+export const SoundListQuery = v.object({
+  list: v.picklist(SOUND_LISTS),
+  q: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(60))),
+  as: v.optional(v.string()),
+  cursor: v.optional(v.string()),
+});
 
 /** GET /sounds/:id/stories: live Stories using the sound that the viewer may see, newest first */
 export interface SoundStoryView {
@@ -360,3 +419,50 @@ export interface StoryQuotaView {
   used: number;
   ttlHours: number;
 }
+
+// ---------- Shorts ----------
+
+/** What plays with a Short: the video's own track, a sound instead (the video muted), or nothing */
+export const SHORT_AUDIO = ["original", "sound", "mute"] as const;
+export type ShortAudio = (typeof SHORT_AUDIO)[number];
+export const SHORT_CAPTION_MAX = 150;
+
+/**
+ * POST /shorts: publish a Short as a Character the viewer runs (only Characters have Shorts). `videoKey` is the
+ * viewer's own video: one from the AI video tool (usable before it is transcoded) or an upload transcoded through
+ * /me/uploads/complete. `coverKey`: one of the viewer's scanned pictures; without it the picture a generated video
+ * started from, else the transcoded poster.
+ */
+export const CreateShort = v.object({
+  /** A Character the viewer runs; omitted, the viewer posts */
+  asAccountId: v.optional(v.string()),
+  videoKey: v.string(),
+  coverKey: v.optional(v.string()),
+  text: v.pipe(v.string(), v.maxLength(SHORT_CAPTION_MAX)),
+  nsfw: v.optional(v.boolean(), false),
+  visibility: v.optional(v.picklist(POST_VISIBILITIES), "public"),
+  audio: v.picklist(SHORT_AUDIO),
+  /** Required with audio "sound" */
+  sound: v.optional(v.object({ id: v.string(), startMs: v.pipe(v.number(), v.integer(), v.minValue(0)) })),
+  scheduledAt: v.optional(v.pipe(v.string(), v.isoTimestamp())),
+});
+
+export interface ShortInfo {
+  audio: ShortAudio;
+  /** With audio "sound"; null once staff took the sound down (then nothing plays) */
+  sound: StorySoundView | null;
+  cover: string | null;
+  /** The viewer follows the author */
+  following: boolean;
+}
+
+/** An item of GET /shorts and of the profile Shorts tab */
+export interface ShortView extends PostView {
+  short: ShortInfo;
+  /** The author is in the creator program and the viewer does not run it */
+  tippable: boolean;
+}
+
+export const SHORT_FEEDS = ["for-you", "following"] as const;
+/** GET /shorts?feed=: "for-you" ranked per viewer (trending when signed out), "following" the followed Characters' newest */
+export const ShortsQuery = v.object({ feed: v.optional(v.picklist(SHORT_FEEDS), "for-you"), cursor: v.optional(v.string()) });

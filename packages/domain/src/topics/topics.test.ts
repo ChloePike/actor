@@ -2,7 +2,7 @@ import { newId } from "@app/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { adminList, extractHashtags, indexPost, latestPosts, refreshScores, search, setBlocked, topAuthors, topic, topPosts, trending } from "./index.ts";
+import { adminList, extractHashtags, indexPost, latestPosts, refreshScores, search, setBlocked, setCuration, topAuthors, topic, topPosts, trending } from "./index.ts";
 
 describe("extractHashtags", () => {
   it("finds tags after whitespace or punctuation and keeps the first spelling", () => {
@@ -64,6 +64,23 @@ describe("topic Top tab and blocking", () => {
     await refreshScores(ctx());
     expect((await trending(ctx(), undefined, 10)).items.map((t) => t.tag)).toEqual(["film"]);
     expect((await adminList(ctx(), "blocked", "", undefined, 10)).items).toEqual([]);
+  });
+
+  it("puts recommended topics first in trending, once, and marks official ones", async () => {
+    await refreshScores(ctx());
+    const made = await setCuration(ctx(), "Diary", { recommended: true, official: true });
+    expect(made).toMatchObject({ tag: "Diary", posts: 0, recommendedAt: NOW, official: true, followers: 0, week: 0 });
+    expect((await trending(ctx(), undefined, 10)).items.map((t) => t.tag)).toEqual(["Diary", "film"]);
+    expect((await topic(ctx(), "diary")).official).toBe(true);
+    expect((await adminList(ctx(), "official", "", undefined, 10)).items.map((t) => t.tag)).toEqual(["Diary"]);
+    expect((await adminList(ctx(), "trending", "", undefined, 10)).items).toMatchObject([{ tag: "film", week: 3 }]);
+    await setCuration(ctx(), "film", { recommended: true });
+    const first = await trending(ctx(), undefined, 1);
+    expect(first.items.map((t) => t.tag)).toEqual(["film", "Diary"]);
+    expect(first.next).toBeNull();
+    await setCuration(ctx(), "diary", { recommended: false });
+    expect((await adminList(ctx(), "recommended", "", undefined, 10)).items.map((t) => t.tag)).toEqual(["film"]);
+    expect((await adminList(ctx(), "official", "", undefined, 10)).items.map((t) => t.tag)).toEqual(["Diary"]);
   });
 
   it("can block a tag nobody used yet", async () => {

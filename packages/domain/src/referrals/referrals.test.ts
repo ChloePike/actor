@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { attach, codeOf, invites, subscribed } from "./index.ts";
+import { newId } from "@app/core";
+import { adminStats, attach, codeOf, invites, subscribed } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 let env: TestEnv;
@@ -56,5 +57,16 @@ describe("referrals", () => {
     expect(await attach(ctx(), "ann", code, null)).toBeNull();
     expect(await attach(ctx(), "b1", "NOPE", null)).toBeNull();
     expect(await attach(ctx(), "b1", await codeOf(ctx(), "mira"), null)).toBeNull();
+  });
+
+  it("counts this month's invited sign-ups, subscriptions, capped ones and rewards paid", async () => {
+    const code = await codeOf(ctx(), "ann");
+    // Invitees are accounts with time-ordered ids; one from last month stays out
+    const ids = [newId(NOW - 40 * 86_400_000), newId(NOW), newId(NOW + 1), newId(NOW + 2)];
+    for (const id of ids) add(id);
+    for (const [i, id] of ids.entries()) await attach(ctx(NOW + i), id, code, `ip${i}`);
+    await subscribed(ctx(), ids[1]!);
+    env.core.prepare("INSERT INTO stats_daily (day, metric, value) VALUES (?, 'points:invite_reward', 900)").run(new Date(NOW).toISOString().slice(0, 10));
+    expect(await adminStats(ctx())).toEqual({ joined: 3, subscribed: 1, capped: 2, rewardPoints: 900 });
   });
 });

@@ -8,9 +8,10 @@ import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
 import { CHAT_REACTIONS, type ChatMessageView, type ChatSearchMessage, type GroupRole, type MessageQuote } from "@app/contracts";
 import { create, fromBinary, toBinary, type MessageInitShape } from "@bufbuild/protobuf";
-import { MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
+import { MediaRefSchema, MessageContentSchema, ErrorCode, MediaKind } from "@app/contracts/realtime";
 import { AppError, boostChatKey, counterShardOf, newId, statCounterKey, type ErrorCode as ApiErrorCode } from "@app/core";
 import { one } from "@app/db";
+import * as accounts from "@app/domain/accounts";
 import { utcDay } from "@app/domain/analytics";
 import * as commerce from "@app/domain/commerce";
 import * as media from "@app/domain/media";
@@ -22,7 +23,7 @@ import { frame } from "./frames.ts";
 import { groupResponders } from "./group-replies.ts";
 import { messagePrice, type PriceLookup } from "./pricing.ts";
 import { REPLY_QUEUE_SCHEMA, ReplyQueue, type ReplyStep } from "./reply-queue.ts";
-import type { ConversationUpdate } from "./user-hub.ts";
+import type { ConversationUpdate } from "./inbox.ts";
 
 export interface OutgoingMessage {
   clientId: string;
@@ -34,14 +35,24 @@ export interface OutgoingMessage {
   postId?: string;
   /** Members @-mentioned (groups) */
   mentionIds?: string[];
+  /** An account shared as a contact card */
+  accountId?: string;
+  place?: { label: string; placeId: string; lat: number; lng: number };
+  /** A Story sound shared into the chat */
+  soundId?: string;
   /** Only set by the API for Story replies; WebSocket frames never carry it through */
   story?: { storyId: string; authorId: string; previewUrl: string; nsfw: boolean };
 }
 
 type SendResult = { messageId: string; seq: number; createdAt: number; charged: number } | { error: ErrorCode; message: string };
 
-/** A history entry as stored: media by key only, the API adds the URLs and the shared post's card */
-export type StoredMessage = Omit<ChatMessageView, "media" | "post"> & { media: Array<Omit<ChatMessageView["media"][number], "url" | "posterUrl">>; postId: string | null };
+/** A history entry as stored: media by key only, the API adds the URLs and the cards of a shared post, account or sound */
+export type StoredMessage = Omit<ChatMessageView, "media" | "post" | "contact" | "sound"> & {
+  media: Array<Omit<ChatMessageView["media"][number], "url" | "posterUrl">>;
+  postId: string | null;
+  contactId: string | null;
+  soundId: string | null;
+};
 
 /** What a member (or the API, for staff and jobs) sees of the chat itself */
 export interface ConversationState {
@@ -56,11 +67,14 @@ export interface ConversationState {
   removed: boolean;
 }
 
-/** What a forward carries from the original message: its text, media and shared post (a Story reply keeps its text) */
+/** What a forward carries from the original message: its text, media and shared cards (a Story reply keeps its text) */
 export interface ForwardContent {
   text: string;
   media: OutgoingMessage["media"];
   postId: string | null;
+  accountId: string | null;
+  place: OutgoingMessage["place"] | null;
+  soundId: string | null;
 }
 
 type Content = MessageInitShape<typeof MessageContentSchema>;
@@ -79,6 +93,10 @@ interface Member {
 }
 
 const MAX_TEXT = 4000;
+/** How much of the answered message a reply keeps */
+const REPLY_TEXT = 140;
+const MAX_LABEL = 60;
+const MAX_ID = 40;
 const MAX_MEDIA = 10;
 const SCHEMA_VERSION = 2;
 const KIND_TOKEN: Record<number, string> = { [MediaKind.IMAGE]: "[image]", [MediaKind.VIDEO]: "[video]", [MediaKind.AUDIO]: "[voice]" };
@@ -114,8 +132,12 @@ export class Conversation extends DurableObject<RealtimeEnv> {
         ${REPLY_QUEUE_SCHEMA}
         -- One reaction per member and message
         CREATE TABLE IF NOT EXISTS reactions (message_id TEXT NOT NULL, account_id TEXT NOT NULL, emoji TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (message_id, account_id));
+        -- Media an AI block took out of a message (MediaRef bytes and its place), put back if staff overturn the block
+        CREATE TABLE IF NOT EXISTS held_media (message_id TEXT NOT NULL, key TEXT NOT NULL, item BLOB NOT NULL, pos INTEGER NOT NULL, PRIMARY KEY (message_id, key));
       `);
       this.migrate();
+      // An object whose first `init` stored an empty id learns it here when the name is known (a stub of this Worker).
+      if (!this.meta("id") && ctx.id.name) this.setMeta("id", ctx.id.name);
     });
   }
 
@@ -238,7 +260,17 @@ export class Conversation extends DurableObject<RealtimeEnv> {
   async forward(senderId: string, sourceId: string, content: ForwardContent, maxPricePoints: number): Promise<SendResult> {
     return this.post(
       senderId,
-      { clientId: `fwd:${sourceId}`, text: content.text, media: content.media, maxPricePoints, replyToId: "", postId: content.postId ?? undefined },
+      {
+        clientId: `fwd:${sourceId}`,
+        text: content.text,
+        media: content.media,
+        maxPricePoints,
+        replyToId: "",
+        postId: content.postId ?? undefined,
+        accountId: content.accountId ?? undefined,
+        place: content.place ?? undefined,
+        soundId: content.soundId ?? undefined,
+      },
       { ai: false, shared: true, forwarded: true },
     );
   }
@@ -254,11 +286,14 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     if (!r) return "not_found";
     const c = fromBytes(r.content as ArrayBuffer);
     if (r.unsent || c.system || c.media.some((m) => m.kind === MediaKind.AUDIO)) return "not_forwardable";
-    if (!c.text.trim() && !c.media.length && !c.post?.postId) return "not_forwardable";
+    if (!hasContent(c)) return "not_forwardable";
     return {
       text: c.text,
       media: c.media.map((m) => ({ key: m.key, kind: m.kind, width: m.width, height: m.height, durationMs: m.durationMs, nsfw: m.nsfw, placeholder: m.placeholder })),
       postId: c.post?.postId || null,
+      accountId: c.account?.accountId || null,
+      place: c.place?.label ? { label: c.place.label, placeId: c.place.placeId, lat: c.place.lat, lng: c.place.lng } : null,
+      soundId: c.sound?.soundId || null,
     };
   }
 
@@ -268,8 +303,14 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     const sender = members.find((m) => m.account_id === senderId);
     if (!sender) return { error: ErrorCode.FORBIDDEN, message: "not a member" };
     if (this.isRemoved()) return { error: ErrorCode.FORBIDDEN, message: "removed" };
-    if (!msg.text.trim() && !msg.media.length && !msg.postId) return { error: ErrorCode.BAD_FRAME, message: "empty" };
+    // Without its id the message could not be reached again: inbox rows, jobs and frames all need it.
+    const conversationId = this.conversationId();
+    if (!conversationId) return { error: ErrorCode.INTERNAL, message: "conversation id unknown" };
+    if (!msg.text.trim() && !msg.media.length && !msg.postId && !msg.accountId && !msg.place?.label && !msg.soundId) return { error: ErrorCode.BAD_FRAME, message: "empty" };
+    if ([msg.postId, msg.accountId, msg.soundId, msg.place?.placeId].some((x) => (x?.length ?? 0) > MAX_ID) || (msg.place?.label.length ?? 0) > MAX_LABEL) return { error: ErrorCode.BAD_FRAME, message: "too long" };
     if (msg.text.length > MAX_TEXT || msg.media.length > MAX_MEDIA) return { error: ErrorCode.BAD_FRAME, message: "too long" };
+    const p = msg.place;
+    if (p?.placeId && !(Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180)) return { error: ErrorCode.BAD_FRAME, message: "place" };
     if (msg.media.some((m) => !MEDIA_KIND_NAME[m.kind])) return { error: ErrorCode.BAD_FRAME, message: "media kind" };
     // A voice message is a message of its own.
     if (msg.media.some((m) => m.kind === MediaKind.AUDIO) && msg.media.length > 1) return { error: ErrorCode.BAD_FRAME, message: "voice alone" };
@@ -300,7 +341,10 @@ export class Conversation extends DurableObject<RealtimeEnv> {
         )
       : null;
     const memberIds = new Set(members.map((m) => m.account_id));
-    const mentionIds = [...new Set(msg.mentionIds ?? [])].filter((id) => id !== senderId && memberIds.has(id));
+    const named = [...new Set(msg.mentionIds ?? [])].filter((id) => id !== senderId && memberIds.has(id));
+    // Members who do not let the sender @mention them are not marked (who can @mention me); the text stays as written.
+    const allowed = named.length ? await accounts.mentionable(ctx, senderId, named) : new Set<string>();
+    const mentionIds = named.filter((id) => allowed.has(id));
     const characterIds = members.filter((m) => m.kind === "character" && m.account_id !== senderId).map((m) => m.account_id);
 
     // Who answers: only a person's message gets Character replies, so Characters never answer each other.
@@ -312,7 +356,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
         responders = groupResponders({
           characterIds,
           mentionIds,
-          speak: this.meta("speak") !== "0",
+          speak: this.meta("speak") !== "0" && (await ctx.config.get<{ groupSpeak?: boolean }>("features", {})).groupSpeak !== false,
           replyToSenderId: replyTo ?? null,
           recentSenderIds: recent,
           maxMentioned: await ctx.config.get("chat.group_mention_replies", 3),
@@ -320,10 +364,10 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       } else responders = characterIds;
     }
 
-    // Daily cap on a human's messages that Characters answer, by the sender's tier. Paid messages do not count (the
-    // spec's suggestion while that rule is open). In a group the person can still talk to the others: only a message
+    // Daily cap on a human's messages that Characters answer, by the sender's tier. Paid messages count only with
+    // chat.paid_counts_toward_cap (admin Rules). In a group the person can still talk to the others: only a message
     // that @-mentions a Character is refused, otherwise it goes without a Character reply.
-    if (responders.length && !priced) {
+    if (responders.length && (!priced || (await ctx.config.get<boolean>("chat.paid_counts_toward_cap", false)))) {
       const limit = (await entitlementsOf(ctx, senderId))?.chatPerDay ?? null;
       if (limit !== null && !(await own(this.ctx).UserHub.getByName(senderId).useChatQuota(limit, Date.now()))) {
         if (!group || mentionIds.some((id) => characterIds.includes(id))) return { error: ErrorCode.CHAT_LIMIT, message: `limit:${limit}` };
@@ -371,16 +415,21 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       this.sql.exec("UPDATE members SET paid_start = 1 WHERE account_id = ?", senderId);
     }
 
+    const reply = msg.replyToId ? this.replySnapshot(sender, msg.replyToId) : undefined;
     const body: Content = {
       text: msg.text,
       media: msg.media,
-      replyToId: msg.replyToId,
+      replyToId: reply ? msg.replyToId : "",
+      reply,
       story: msg.story,
       post: msg.postId ? { postId: msg.postId } : undefined,
+      account: msg.accountId ? { accountId: msg.accountId } : undefined,
+      place: msg.place?.label ? msg.place : undefined,
+      sound: msg.soundId ? { soundId: msg.soundId } : undefined,
       mentionIds,
       forwarded: opts.forwarded,
     };
-    const preview = msg.text || (msg.media[0] ? KIND_TOKEN[msg.media[0].kind]! : msg.postId ? "[post]" : "");
+    const preview = previewOf(create(MessageContentSchema, body));
     const seq = this.insert(id, senderId, msg.clientId, body, msg.text, charged, now);
     // Marked in the same step as the insert, so no reply check can see the text without its mark.
     if (opts.ai) this.sql.exec("INSERT INTO message_marks (id, ai) VALUES (?, 1) ON CONFLICT(id) DO UPDATE SET ai = 1", id);
@@ -399,7 +448,6 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     this.fanOut({ id, seq, senderId, clientId: msg.clientId, body, now, preview });
 
     // Character recipients: queue a reply (model + memory run in the jobs Worker)
-    const conversationId = this.conversationId();
     const jobs = responders.map((characterId) => ({ type: "character.reply" as const, characterId, conversationId, messageId: id }));
     // Web Push to the people in the chat; the jobs Worker applies their message notification setting and quiet hours
     const pushes = members
@@ -408,6 +456,15 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     if (jobs.length || pushes.length) await ctx.jobs.dispatchMany([...jobs, ...pushes]);
 
     return { messageId: id, seq, createdAt: now, charged };
+  }
+
+  /** What a reply keeps of the message it answers: one the sender sees, not a group event or an unsent one */
+  private replySnapshot(sender: Member, messageId: string): Content["reply"] {
+    const r = this.sql.exec("SELECT sender_id, content, unsent FROM messages WHERE id = ? AND seq > ? AND seq NOT IN (SELECT seq FROM hidden WHERE account_id = ?)", messageId, sender.from_seq, sender.account_id).toArray()[0];
+    if (!r || r.unsent) return undefined;
+    const c = fromBytes(r.content as ArrayBuffer);
+    if (c.system) return undefined;
+    return { messageId, senderId: r.sender_id as string, text: previewOf(c).slice(0, REPLY_TEXT) };
   }
 
   private insert(id: string, senderId: string, clientId: string, body: Content, text: string, charged: number, now: number): number {
@@ -445,8 +502,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     });
     const deliveries = members.map(async (m) => {
       const hub = own(this.ctx).UserHub.getByName(m.account_id);
-      await hub.conversationUpdated(this.hubUpdate(m, members, { seq: e.seq, senderId: e.senderId, preview: e.preview, updatedAt: e.now }));
-      await hub.deliver(bytes);
+      await hub.conversationUpdated(this.hubUpdate(m, members, { seq: e.seq, senderId: e.senderId, preview: e.preview, updatedAt: e.now }), bytes);
     });
     this.ctx.waitUntil(Promise.allSettled([...deliveries, ...this.toWatchers(bytes, null)]));
   }
@@ -726,6 +782,11 @@ export class Conversation extends DurableObject<RealtimeEnv> {
       .toArray();
     const readUpTo: Record<string, number> = {};
     for (const m of this.members()) readUpTo[m.account_id] = m.last_read_seq;
+    // A reply keeps its quote; once the answered message is unsent, only the unsent mark.
+    const quoted = [...new Set(rows.map((r) => (r.unsent ? "" : fromBytes(r.content as ArrayBuffer).reply?.messageId)).filter((x): x is string => !!x))];
+    const unsentQuoted = new Set(
+      quoted.length ? this.sql.exec(`SELECT id FROM messages WHERE unsent = 1 AND id IN (${quoted.map(() => "?").join(",")})`, ...quoted).toArray().map((r) => r.id as string) : [],
+    );
     const reactions = new Map<string, ChatMessageView["reactions"]>();
     if (rows.length) {
       const ids = rows.map((r) => r.id as string);
@@ -743,8 +804,12 @@ export class Conversation extends DurableObject<RealtimeEnv> {
           id: r.id as string,
           senderId: r.sender_id as string,
           text: c.text,
-          media: c.media.map((m) => ({ key: m.key, kind: m.kind, width: m.width, height: m.height, durationMs: m.durationMs })),
+          media: c.media.map((m) => ({ key: m.key, kind: m.kind, width: m.width, height: m.height, durationMs: m.durationMs, nsfw: m.nsfw })),
           mediaRemoved: c.mediaRemoved,
+          replyTo: c.reply?.messageId ? { id: c.reply.messageId, senderId: c.reply.senderId, text: unsentQuoted.has(c.reply.messageId) ? "[unsent]" : c.reply.text } : null,
+          contactId: c.account?.accountId || null,
+          place: c.place?.label ? { label: c.place.label, placeId: c.place.placeId || null, lat: c.place.placeId ? c.place.lat : null, lng: c.place.placeId ? c.place.lng : null } : null,
+          soundId: c.sound?.soundId || null,
           story: c.story ? { storyId: c.story.storyId, authorId: c.story.authorId, previewUrl: c.story.previewUrl, nsfw: c.story.nsfw } : null,
           postId: c.post?.postId || null,
           mentionIds: c.mentionIds,
@@ -773,7 +838,9 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     const hubs = members.map((m) => ({ id: m.account_id, hub: own(this.ctx).UserHub.getByName(m.account_id) }));
     this.ctx.waitUntil(
       Promise.allSettled([
-        ...hubs.map(({ id, hub }) => (id === accountId ? hub.conversationRead(conversationId, upToSeq) : share ? hub.receipt(receipt) : Promise.resolve())),
+        ...hubs.map(({ id, hub }) =>
+          id === accountId ? hub.conversationRead(conversationId, upToSeq) : share ? hub.receipt(receipt, this.isGroup() ? undefined : { conversationId, upToSeq }) : Promise.resolve(),
+        ),
         ...(share ? this.toWatchers(receipt, accountId) : []),
       ]),
     );
@@ -797,14 +864,33 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     return null;
   }
 
-  /** Moderation blocked an image of this message: drop it from the stored content (the object itself is deleted by a job) */
+  /**
+   * Moderation blocked an image of this message: it leaves the stored content and is kept aside until staff review
+   * the block (the object itself is moved to quarantine by a job).
+   */
   removeMedia(messageId: string, key: string): void {
     const row = this.sql.exec("SELECT content FROM messages WHERE id = ?", messageId).toArray()[0];
     if (!row) return;
     const c = fromBytes(row.content as ArrayBuffer);
-    const kept = c.media.filter((m) => m.key !== key);
-    if (kept.length === c.media.length) return;
-    const next = toBinary(MessageContentSchema, create(MessageContentSchema, { ...c, media: kept, mediaRemoved: true }));
+    const pos = c.media.findIndex((m) => m.key === key);
+    if (pos < 0) return;
+    const next = toBinary(MessageContentSchema, create(MessageContentSchema, { ...c, media: c.media.filter((m) => m.key !== key), mediaRemoved: true }));
+    this.sql.exec("INSERT OR REPLACE INTO held_media (message_id, key, item, pos) VALUES (?, ?, ?, ?)", messageId, key, toBinary(MediaRefSchema, c.media[pos]!), pos);
+    this.sql.exec("UPDATE messages SET content = ? WHERE id = ?", next, messageId);
+  }
+
+  /** Staff overturned the block: the media goes back where it was; members see it when they next load the chat. */
+  restoreMedia(messageId: string, key: string): void {
+    const h = this.sql.exec("SELECT item, pos FROM held_media WHERE message_id = ? AND key = ?", messageId, key).toArray()[0];
+    if (!h) return;
+    this.sql.exec("DELETE FROM held_media WHERE message_id = ? AND key = ?", messageId, key);
+    const row = this.sql.exec("SELECT content, unsent FROM messages WHERE id = ?", messageId).toArray()[0];
+    if (!row || row.unsent) return;
+    const c = fromBytes(row.content as ArrayBuffer);
+    const media = [...c.media];
+    media.splice(Math.min(Number(h.pos), media.length), 0, fromBinary(MediaRefSchema, new Uint8Array(h.item as ArrayBuffer)));
+    const stillHeld = this.sql.exec("SELECT 1 FROM held_media WHERE message_id = ? LIMIT 1", messageId).toArray().length > 0;
+    const next = toBinary(MessageContentSchema, create(MessageContentSchema, { ...c, media, mediaRemoved: stillHeld }));
     this.sql.exec("UPDATE messages SET content = ? WHERE id = ?", next, messageId);
   }
 
@@ -845,7 +931,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
         id: r.id as string,
         senderId: r.sender_id as string,
         // The model reads what was sent, not only the words: a photo, a video, a voice message or a shared post.
-        text: c.text || (c.media[0] ? KIND_TOKEN[c.media[0].kind]! : c.post ? "[post]" : ""),
+        text: previewOf(c),
         createdAt: r.created_at as number,
         ai: !!r.ai,
         heavy: !!r.heavy,
@@ -907,12 +993,27 @@ export class Conversation extends DurableObject<RealtimeEnv> {
    * conversation the reporter is in (reporterId null = filed by the system), so a forged report cannot expose
    * someone else's chat even to staff.
    */
-  reportedMessage(messageId: string, reporterId: string | null): { id: string; senderId: string; text: string; media: Array<{ key: string; kind: number }>; createdAt: number } | null {
+  reportedMessage(
+    messageId: string,
+    reporterId: string | null,
+  ): { id: string; senderId: string; text: string; media: Array<{ key: string; kind: number }>; held: Array<{ key: string; kind: number }>; createdAt: number } | null {
     if (reporterId !== null && !this.sql.exec("SELECT 1 FROM members WHERE account_id = ?", reporterId).toArray().length) return null;
     const r = this.sql.exec("SELECT id, sender_id, content, created_at FROM messages WHERE id = ?", messageId).toArray()[0];
     if (!r) return null;
     const c = fromBytes(r.content as ArrayBuffer);
-    return { id: r.id as string, senderId: r.sender_id as string, text: c.text, media: c.media.map((m) => ({ key: m.key, kind: m.kind })), createdAt: r.created_at as number };
+    // Media an AI block took out of the message, still waiting for review
+    const held = this.sql
+      .exec("SELECT item FROM held_media WHERE message_id = ? ORDER BY pos", messageId)
+      .toArray()
+      .map((h) => fromBinary(MediaRefSchema, new Uint8Array(h.item as ArrayBuffer)));
+    return {
+      id: r.id as string,
+      senderId: r.sender_id as string,
+      text: c.text,
+      media: c.media.map((m) => ({ key: m.key, kind: m.kind })),
+      held: held.map((m) => ({ key: m.key, kind: m.kind })),
+      createdAt: r.created_at as number,
+    };
   }
 
   /**
@@ -951,6 +1052,21 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     }
     return { ownerId: this.members().find((m) => m.role === "owner")?.account_id ?? null, changed };
   }
+}
+
+/** The inbox preview of a message: its text, or a token for what it holds */
+function previewOf(c: ReturnType<typeof fromBytes>): string {
+  if (c.text) return c.text;
+  if (c.media[0]) return KIND_TOKEN[c.media[0].kind]!;
+  if (c.post?.postId) return "[post]";
+  if (c.account?.accountId) return "[contact]";
+  if (c.place?.label) return "[location]";
+  if (c.sound?.soundId) return "[music]";
+  return "";
+}
+
+function hasContent(c: ReturnType<typeof fromBytes>): boolean {
+  return !!(c.text.trim() || c.media.length || c.post?.postId || c.account?.accountId || c.place?.label || c.sound?.soundId);
 }
 
 function fromBytes(buf: ArrayBuffer) {

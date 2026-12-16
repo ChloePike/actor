@@ -1,4 +1,4 @@
-import { ContentPrefsPatch, CreateOrder, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, SetInterests, type ExportDownloadView, type LedgerEntry, type MessagingPrivacy, type NotificationView, type PayoutList, type TipTarget } from "@app/contracts";
+import { ChangeMembership, ContentPrefsPatch, CreateOrder, DataExportRequest, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type DataExportView, type EarningsSummary, type ExportDownloadView, type LedgerEntry, type MembershipUsage, type MembershipView, type MessagingPrivacy, type OrderView, type NotificationView, type Page, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
 import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
@@ -10,19 +10,55 @@ import * as commerce from "@app/domain/commerce";
 import * as creator from "@app/domain/creator";
 import * as drama from "@app/domain/drama";
 import * as media from "@app/domain/media";
+import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
+import * as stories from "@app/domain/stories";
 import { many, run } from "@app/db";
 import { createT, resolveLocale, type MessageKey } from "@app/i18n";
 import { router } from "../lib/app.ts";
 import { limit, viewerOf } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
 
+/** Notices whose subject is a post, shown with its thumbnail */
+const POST_KINDS = new Set(["like", "reply", "mention", "repost", "comment_like", "new_post", "character_posted", "queue_pending"]);
+/** Notices from a new follower, shown with a follow-back button */
+const FOLLOW_KINDS = new Set(["follow", "follow_accepted"]);
+
+/** Notices of a decision on the account; their subject is the decision (account_penalties) id */
+const DECISION_KINDS = new Set(["penalty_warn", "penalty_restrict", "penalty_suspend", "content_removed"]);
+
 export const meRoutes = router()
   .get("/notifications", async (c) => {
     const me = viewerOf(c);
     const items = await c.env.USER_HUB.getByName(me.id).notifications(c.req.query("before") ?? null, limitOf(c, 30, 100));
-    const actors = await accounts.summaries(c.get("ctx"), items.map((i) => i.actor_id));
-    return c.json({ items: items.map((i): NotificationView => ({ id: i.id, kind: i.kind, actor: actors.get(i.actor_id) ?? null, subjectId: i.subject_id, createdAt: i.created_at, read: !!i.read })) });
+    const ctx = c.get("ctx");
+    const followers = [...new Set(items.filter((i) => FOLLOW_KINDS.has(i.kind)).map((i) => i.actor_id))];
+    const [actors, decisions, thumbs, following] = await Promise.all([
+      accounts.summaries(ctx, items.map((i) => i.actor_id)),
+      moderation.decisionSummaries(ctx, items.filter((i) => DECISION_KINDS.has(i.kind)).map((i) => i.subject_id)),
+      posts.thumbnails(ctx, [...new Set(items.filter((i) => POST_KINDS.has(i.kind)).map((i) => i.subject_id))]),
+      graph.followStates(ctx, me.id, followers),
+    ]);
+    return c.json({
+      items: items.map((i): NotificationView => {
+        const decision = DECISION_KINDS.has(i.kind) ? decisions.get(i.subject_id) : undefined;
+        const thumb = POST_KINDS.has(i.kind) ? thumbs.get(i.subject_id) : undefined;
+        const followState = FOLLOW_KINDS.has(i.kind) ? following.get(i.actor_id) : undefined;
+        return {
+          id: i.id,
+          kind: i.kind,
+          actor: actors.get(i.actor_id) ?? null,
+          subjectId: i.subject_id,
+          createdAt: i.created_at,
+          read: !!i.read,
+          ...(decision ? { decision } : {}),
+          ...(thumb ? { thumb } : {}),
+          ...(followState ? { followState } : {}),
+          ...(i.n > 1 && accounts.notificationGroupsPeople(i.kind) ? { others: i.n - 1 } : {}),
+          ...(i.n > 1 ? { count: i.n } : {}),
+        };
+      }),
+    });
   })
   .get("/notification-prefs", async (c) => c.json(await accounts.notificationPrefs(c.get("ctx"), viewerOf(c).id)))
   .put("/notification-prefs", async (c) => {
@@ -63,14 +99,19 @@ export const meRoutes = router()
     return c.json(await commerce.balance(ctx, me.id));
   })
   .get("/points/ledger", async (c) => {
-    const me = viewerOf(c);
-    const before = c.req.query("before");
-    const rows = await many<{ id: string; delta: number; bucket: LedgerEntry["bucket"]; reason: string; ref_type: string | null; ref_id: string | null; created_at: number }>(
-      c.get("ctx").db.get("commerce"),
-      `SELECT id, delta, bucket, reason, ref_type, ref_id, created_at FROM points_ledger WHERE account_id = ? ${before ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`,
-      ...(before ? [me.id, before, limitOf(c)] : [me.id, limitOf(c)]),
+    const direction = c.req.query("direction");
+    const page = await commerce.ledger(
+      c.get("ctx"),
+      viewerOf(c).id,
+      { before: c.req.query("cursor") ?? c.req.query("before"), direction: direction === "in" || direction === "out" ? direction : undefined },
+      limitOf(c),
     );
-    return c.json({ items: rows.map((r): LedgerEntry => ({ id: r.id, delta: r.delta, bucket: r.bucket, reason: r.reason, refType: r.ref_type, refId: r.ref_id, createdAt: r.created_at })) });
+    return c.json(page satisfies Page<LedgerEntry>);
+  })
+  .get("/earnings", async (c) => {
+    const from = Number(c.req.query("from")) || 0;
+    const to = Number(c.req.query("to")) || c.get("ctx").now + 60_000;
+    return c.json((await commerce.earningsSummary(c.get("ctx"), viewerOf(c).id, from, to)) satisfies EarningsSummary);
   })
   // A tip notification names the tip; this says what to open: the tipped Story, episode or post, or the tipper.
   .get("/tips/:id/target", async (c) => {
@@ -97,17 +138,32 @@ export const meRoutes = router()
   .post("/orders", async (c) => {
     const me = viewerOf(c);
     const input = await body(c, CreateOrder);
-    const t = createT(resolveLocale(input.locale));
     const back = input.item.kind === "points" ? "/points" : input.item.kind === "character_slot" ? "/studio/slots" : "/membership";
     return c.json(
       await commerce.createOrder(c.get("ctx"), me.id, input.item, {
         returnUrl: (id) => `${c.env.PUBLIC_ORIGIN}${back}?order=${id}`,
-        describe: (o) => (o.kind === "points" ? t("checkout.points", { n: o.points }) : o.kind === "character_slot" ? t("checkout.characterSlot") : t("checkout.plan", { tier: t(`membership.tier${o.tier}` as MessageKey), period: t(o.period === "month" ? "membership.monthly" : "membership.yearly") })),
+        describe: describeOrder(input.locale),
       }),
       201,
     );
   })
-  // Extra Character slots: bought with points (renewed monthly from the balance) or as a paid order (POST /orders)
+  // The auto-renewing membership: cancel at the end of the paid time, resume, change the plan, billing portal
+  .get("/subscription", async (c) => c.json({ membership: (await commerce.membershipOf(c.get("ctx"), viewerOf(c).id)) satisfies MembershipView | null }))
+  .patch("/subscription", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, ChangeMembership);
+    const ctx = c.get("ctx");
+    await limit(c, c.env.RL_WRITE);
+    if ("cancelAtEnd" in input) await commerce.setCancelAtEnd(ctx, me.id, input.cancelAtEnd);
+    else await commerce.changePlan(ctx, me.id, input.planId, describeOrder(input.locale));
+    return c.json({ membership: (await commerce.membershipOf(ctx, me.id)) satisfies MembershipView | null });
+  })
+  .post("/subscription/portal", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    return c.json({ url: await commerce.billingPortal(c.get("ctx"), me.id, `${c.env.PUBLIC_ORIGIN}/membership`) });
+  })
+  // Extra Character slots: bought with points (renewed monthly from the balance) or for good with a paid order (POST /orders)
   .get("/character-slots", async (c) => c.json(await characters.slotsOf(c.get("ctx"), viewerOf(c).id)))
   .post("/character-slots", async (c) => {
     const me = viewerOf(c);
@@ -120,29 +176,52 @@ export const meRoutes = router()
     return c.body(null, 204);
   })
   .get("/orders/:id", async (c) => c.json(await commerce.getOrder(c.get("ctx"), viewerOf(c).id, c.req.param("id"))))
+  .get("/orders", async (c) => c.json((await commerce.ordersOf(c.get("ctx"), viewerOf(c).id, c.req.query("cursor"), limitOf(c))) satisfies Page<OrderView>))
+  .get("/membership/usage", async (c) => {
+    const ctx = c.get("ctx");
+    const me = viewerOf(c);
+    const now = new Date(ctx.now);
+    const [slots, quota, grantedPoints] = await Promise.all([
+      characters.slotsOf(ctx, me.id),
+      stories.quota(ctx, me.id),
+      commerce.grantedSince(ctx, me.id, Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+    ]);
+    return c.json({ characters: { used: slots.used, slots: slots.included + slots.extra.length }, stories: { used: quota.used, limit: quota.limit }, grantedPoints } satisfies MembershipUsage);
+  })
   .get("/subscriptions", async (c) => c.json({ items: await commerce.subscriptionsOf(c.get("ctx"), viewerOf(c).id) }))
   .get("/payout-method", async (c) => c.json({ method: await commerce.payoutMethod(c.get("ctx"), viewerOf(c).id) }))
-  // Payout details are entered on the provider's onboarding page; the user comes back to /wallet?setup=1
-  .post("/payout-method/setup", async (c) => {
+  // A stablecoin address; a changed one is usable after payout.address_change_hold_hours
+  .put("/payout-method", async (c) => {
     const me = viewerOf(c);
+    const input = await body(c, SetPayoutMethod);
     const ctx = c.get("ctx");
     await creator.requireCanWithdraw(ctx, me.id);
-    return c.json(await commerce.startPayoutSetup(ctx, me.id, `${c.env.PUBLIC_ORIGIN}/wallet?setup=1`));
+    await limit(c, c.env.RL_WRITE);
+    return c.json({ method: await commerce.setPayoutMethod(ctx, me.id, input) });
   })
-  .post("/payout-method/refresh", async (c) => c.json({ method: await commerce.refreshPayoutMethod(c.get("ctx"), viewerOf(c).id) }))
+  // ?account= one of the viewer's own Characters; default the viewer (whose list includes payouts from their Characters)
   .get("/payouts", async (c) => {
     const ctx = c.get("ctx");
     const me = viewerOf(c);
-    const [items, quote] = await Promise.all([commerce.payoutsOf(ctx, me.id, c.req.query("before") ?? null, limitOf(c)), commerce.payoutQuote(ctx, me.id, 0)]);
-    return c.json({ items, minPoints: quote.minPoints, currency: quote.currency } satisfies PayoutList);
+    const account = c.req.query("account");
+    if (account) await commerce.requireWithdrawSource(ctx, me.id, account);
+    const before = c.req.query("before") ?? null;
+    const [items, earnings, networks, hold] = await Promise.all([
+      commerce.payoutsOf(ctx, account ? { accountId: account } : { requestedBy: me.id }, before, limitOf(c)),
+      commerce.earningsOf(ctx, account ?? me.id),
+      commerce.payoutNetworks(ctx),
+      commerce.holdFor(ctx, account ?? me.id),
+    ]);
+    return c.json({ items, earnings, networks: commerce.networkViews(networks), hold } satisfies PayoutList);
   })
-  .get("/payouts/quote", async (c) => c.json(await commerce.payoutQuote(c.get("ctx"), viewerOf(c).id, Math.max(0, Math.floor(Number(c.req.query("points")) || 0)))))
+  .get("/payouts/sources", async (c) => c.json({ items: (await commerce.payoutSources(c.get("ctx"), viewerOf(c).id)) satisfies PayoutSource[] }))
+  .get("/payouts/quote", async (c) => c.json((await commerce.payoutQuote(c.get("ctx"), viewerOf(c).id, Math.max(0, Math.floor(Number(c.req.query("points")) || 0)))) satisfies PayoutQuote))
   .post("/payouts", async (c) => {
     const me = viewerOf(c);
-    const { points } = await body(c, v.object({ points: v.pipe(v.number(), v.integer(), v.minValue(1)) }));
+    const { points, accountId } = await body(c, RequestPayout);
     const ctx = c.get("ctx");
     await creator.requireCanWithdraw(ctx, me.id);
-    const id = await commerce.requestPayout(ctx, me.id, points, c.req.header("idempotency-key") ?? `${ctx.now}`);
+    const id = await commerce.requestPayout(ctx, me.id, accountId ?? me.id, points, c.req.header("idempotency-key") ?? `${ctx.now}`);
     return c.json({ id }, 201);
   })
   .put("/message-pricing", async (c) => {
@@ -152,6 +231,8 @@ export const meRoutes = router()
     if (!(await accounts.canConfigure(ctx, me.id, input.accountId))) return c.json({ error: { code: "forbidden", message: "forbidden" } }, 403);
     if (input.startPrice > 0 || input.perMessage > 0) {
       if ((await ctx.config.get<{ paidMessages?: boolean }>("features", {})).paidMessages === false) throw new AppError("forbidden");
+      const caps = await ctx.config.get<{ start: number; perMessage: number }>("chat.price_caps", { start: 5000, perMessage: 200 });
+      if (input.startPrice > caps.start || input.perMessage > caps.perMessage) throw new AppError("price_out_of_range", undefined, { start: caps.start, perMessage: caps.perMessage });
       await creator.requireCreator(ctx, me.id);
     }
     await run(
@@ -232,9 +313,16 @@ export const meRoutes = router()
     await characters.leave(c.get("ctx"), viewerOf(c).id, c.req.param("agencyId"));
     return c.body(null, 204);
   })
+  .get("/export", async (c) => c.json({ current: await accounts.currentExport(c.get("ctx"), viewerOf(c).id) } satisfies { current: DataExportView | null }))
   .post("/export", async (c) => {
-    await c.get("ctx").jobs.dispatch({ type: "export.account", accountId: viewerOf(c).id });
-    return c.body(null, 202);
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const { parts } = await body(c, DataExportRequest);
+    return c.json(await accounts.requestExport(c.get("ctx"), me.id, parts), 202);
+  })
+  .delete("/export", async (c) => {
+    await accounts.cancelExport(c.get("ctx"), viewerOf(c).id);
+    return c.body(null, 204);
   })
   // Signed for the requesting account only; the web edge Worker checks the token and reads the private bucket.
   .get("/exports/:id/url", async (c) => {
@@ -283,3 +371,12 @@ export const meRoutes = router()
     if (!(await accounts.cancelDeletion(c.get("ctx"), viewerOf(c).id))) throw new AppError("not_found");
     return c.body(null, 204);
   });
+
+/** What the provider's checkout page and invoices name a purchase, in the buyer's language */
+function describeOrder(locale: string | undefined): commerce.Describe {
+  const t = createT(resolveLocale(locale));
+  return (o) =>
+    o.kind === "points" ? t("checkout.points", { n: o.points })
+      : o.kind === "character_slot" ? t("checkout.characterSlot")
+      : t("checkout.plan", { tier: t(`membership.tier${o.tier}` as MessageKey), period: t(o.period === "month" ? "membership.monthly" : "membership.yearly") });
+}

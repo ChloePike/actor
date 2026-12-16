@@ -1,28 +1,37 @@
-import { effectiveTier, type PostView, type PostVisibility, type PublicConfig } from "@app/contracts";
+import { effectiveTier, type LinkMap, type PostView, type PostVisibility, type ProfileView, type PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Icon, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, TextField, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
-import { relativeTime } from "../lib/format.ts";
+import { compactNumber, postTimestamp, shortAge } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
+import { useViewRef } from "../lib/views.ts";
 import { VISIBILITY_ICON } from "./ComposeExtras.tsx";
-import { LikeButton } from "./Like.tsx";
+import { FollowButton } from "./AccountRow.tsx";
+import { ImageViewer } from "./ImageViewer.tsx";
+import { Linkify } from "./Linkify.tsx";
+import { LikeButton, useLikeState } from "./Like.tsx";
 import { SharePost } from "./SharePost.tsx";
+import { PostSound } from "./SoundCard.tsx";
 import { PostMenu, type PostGone } from "./PostMenu.tsx";
 import { QuoteCard } from "./QuoteCard.tsx";
 import { TipSheet } from "./TipSheet.tsx";
 import type { MessageKey } from "@app/i18n";
 
-function Action({ icon, label, count, pressed, onClick }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void }) {
+/** Board Motion: repost turns half a turn and thickens, bookmark fills and pops, the count rolls; only after the viewer's own tap */
+function Action({ icon, label, count, pressed, onClick, motion, float }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void; motion?: "repost" | "bookmark"; float?: React.ReactNode }) {
   const t = useT();
+  const [played, setPlayed] = useState(false);
+  const cls = `post__action${motion ? ` post__action--${motion}` : ""}${played ? " is-played" : ""}`;
   return (
-    <button type="button" className="post__action" aria-label={t(label)} aria-pressed={pressed} onClick={onClick}>
-      <Icon name={icon} size={20} />
-      {count ? <span>{count.toLocaleString()}</span> : null}
+    <button type="button" className={cls} aria-label={t(label)} aria-pressed={pressed} onClick={onClick ? () => (setPlayed(true), onClick()) : undefined}>
+      <Icon name={icon} size={20} filled={motion === "bookmark" && pressed} strong={motion === "repost" && pressed} />
+      {count !== undefined ? <span key={played ? count : undefined} className="post__count">{compactNumber(count)}</span> : null}
+      {float}
     </button>
   );
 }
@@ -31,39 +40,71 @@ let native: boolean | undefined;
 /** Safari plays the HLS playlist; elsewhere the original mp4 plays */
 const hlsNative = () => (native ??= document.createElement("video").canPlayType("application/vnd.apple.mpegurl") !== "");
 
-/** One image or video at its own ratio; several images in a two-column grid (the first spans both rows of three). */
-function Media({ post }: { post: PostView }) {
+/**
+ * One image or video at its own ratio; several images in a two-column grid (the first spans both rows of three).
+ * A tap on a picture opens the full-screen viewer; a double-tap likes the post (onDoubleTap) with a heart burst.
+ */
+function Media({ post, onDoubleTap }: { post: PostView; onDoubleTap?: () => void }) {
   const { me } = useSession();
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [burst, setBurst] = useState(0);
+  const tap = useRef<{ at: number; timer: number } | null>(null);
   const m = post.media[0];
   if (!m) return null;
   const masked = post.nsfw && me?.nsfwDisplay !== "show";
+  const images = post.media.filter((x) => x.kind === "image");
+  // A single tap waits for a possible second one before it opens the viewer
+  const onTap = (index: number) => {
+    const prev = tap.current;
+    if (prev && Date.now() - prev.at < 300) {
+      window.clearTimeout(prev.timer);
+      tap.current = null;
+      if (onDoubleTap) {
+        onDoubleTap();
+        setBurst((n) => n + 1);
+      }
+      return;
+    }
+    tap.current = { at: Date.now(), timer: window.setTimeout(() => ((tap.current = null), setViewing(index)), 300) };
+  };
+  const overlay = (
+    <>
+      {burst ? <span key={burst} className="post__burst" aria-hidden><Icon name="heart" size={88} filled /></span> : null}
+      {viewing !== null ? <ImageViewer urls={images.map((x) => x.url)} start={viewing} onClose={() => setViewing(null)} /> : null}
+    </>
+  );
   if (post.media.length === 1) {
     const body =
       m.kind === "video" ? (
         <video src={m.hls && hlsNative() ? m.hls : m.url} poster={m.poster} controls playsInline preload="none" />
       ) : (
-        <img src={m.url} alt="" loading="lazy" decoding="async" width={m.width} height={m.height} />
+        <img src={m.url} alt="" loading="lazy" decoding="async" width={m.width} height={m.height} onClick={() => onTap(0)} style={{ cursor: "zoom-in" }} />
       );
     return (
-      <div className="post__media" style={{ aspectRatio: `${m.width || 4} / ${m.height || 5}`, maxHeight: 640 }}>
+      <div className="post__media" style={{ aspectRatio: `${m.width || 4} / ${m.height || 3}`, maxHeight: 640 }}>
         {masked ? <NsfwMask>{body}</NsfwMask> : body}
+        {overlay}
       </div>
     );
   }
   const grid = (
     <div className={`post__grid post__grid--${post.media.length}`}>
-      {post.media.map((x) => (
-        <img key={x.url} src={x.url} alt="" loading="lazy" decoding="async" />
+      {post.media.map((x, i) => (
+        <img key={x.url} src={x.url} alt="" loading="lazy" decoding="async" onClick={() => onTap(i)} style={{ cursor: "zoom-in" }} />
       ))}
     </div>
   );
-  return <div className="post__media" style={{ aspectRatio: "16 / 10" }}>{masked ? <NsfwMask>{grid}</NsfwMask> : grid}</div>;
+  return <div className="post__media" style={{ aspectRatio: "16 / 10" }}>{masked ? <NsfwMask>{grid}</NsfwMask> : grid}{overlay}</div>;
 }
 
 const TOKEN = /(^|[^\p{L}\p{N}_@.&])([@#])([\p{L}\p{M}\p{N}_]{1,50})/gu;
 
-/** Post text with @mentions linked to profiles and #topics to topic pages */
-function RichText({ text }: { text: string }) {
+/** Post text with links, @mentions linked to profiles and #topics to topic pages */
+function RichText({ text, links }: { text: string; links?: LinkMap }) {
+  return <Linkify text={text} links={links} plain={(s) => <Tokens text={s} />} />;
+}
+
+function Tokens({ text }: { text: string }) {
   const out: React.ReactNode[] = [];
   let last = 0;
   for (const m of text.matchAll(TOKEN)) {
@@ -99,7 +140,7 @@ function RepostButton({ post }: { post: PostView }) {
   const pick = (f: () => void) => () => (setOpen(false), f());
   return (
     <>
-      <Action icon="repost" label={state.on ? "post.undoRepost" : "post.repost"} count={state.n} pressed={state.on} onClick={shareable || state.on ? () => setOpen(true) : undefined} />
+      <Action icon="repost" motion="repost" label={state.on ? "post.undoRepost" : "post.repost"} count={state.n} pressed={state.on} onClick={shareable || state.on ? () => setOpen(true) : undefined} />
       {open
         ? createPortal(
             <Sheet label={t("post.repostMenu")} onClose={() => setOpen(false)}>
@@ -152,18 +193,57 @@ function PostEditor({ post, onDone }: { post: PostView; onDone: (text: string | 
   );
 }
 
+export type PostVariant = "feed" | "detail" | "reply";
+
+/** Follow button of the post page header; the follow state comes from the author's profile (often already cached). */
+function DetailFollow({ post }: { post: PostView }) {
+  const q = useApi<ProfileView>(["profile", post.author.username], `/accounts/u/${post.author.username}`);
+  const v = q.data?.viewer;
+  if (!v || v.isSelf || v.manages || v.blocking) return null;
+  const state = v.following ? "following" : v.requested ? "requested" : "none";
+  return <FollowButton key={state} accountId={post.author.id} initial={state} />;
+}
+
+function DetailAvatar({ post }: { post: PostView }) {
+  const q = useApi<ProfileView>(["profile", post.author.username], `/accounts/u/${post.author.username}`);
+  const st = q.data?.stories;
+  return <Avatar src={post.author.avatar} size={40} alt={post.author.displayName} stories={st?.total} unseen={st?.unseen} />;
+}
+
 /**
- * A feed item, and a reply under a post. Likes and reposts are optimistic; the server merges counts through
+ * A post in three layouts (boards Home and Post): `feed` (lists), `detail` (the post page: larger text, timestamp
+ * and views line, follow button; its "more" menu goes to `menuSlot`, the page header) and `reply` (replies under a
+ * post: avatar column, like and reply only). Likes and reposts are optimistic; the server merges counts through
  * CounterShard. `tippable` (post page only) adds the tip action. `pinned`: shown as the profile's pinned post (the
  * menu then offers to unpin it).
  */
-export function PostCard({ post, tippable, pinned = false }: { post: PostView; tippable?: boolean; pinned?: boolean }) {
+export function PostCard({
+  post,
+  tippable,
+  pinned = false,
+  variant = "feed",
+  menuSlot,
+  replyingTo,
+  onReply,
+}: {
+  post: PostView;
+  tippable?: boolean;
+  pinned?: boolean;
+  variant?: PostVariant;
+  menuSlot?: HTMLElement | null;
+  /** Replies nested under a reply on the post page: the parent's author, shown as "Replying to @x" */
+  replyingTo?: string;
+  /** Post page replies: the reply action opens the reply bar for this post instead of opening it */
+  onReply?: (post: PostView) => void;
+}) {
   const t = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const { me } = useSession();
   const [visibility, setVisibility] = useState<PostVisibility>(post.visibility);
   const [tipping, setTipping] = useState(false);
+  // Board Motion "tip": the amount floats up above the gift and fades out (600ms); the key replays it per tip
+  const [tipped, setTipped] = useState<{ key: number; points: number } | null>(null);
   const [saved, setSaved] = useState(post.viewer.bookmarked);
   const [text, setText] = useState(post.text);
   const [editedAt, setEditedAt] = useState(post.editedAt);
@@ -183,6 +263,8 @@ export function PostCard({ post, tippable, pinned = false }: { post: PostView; t
     if (navigator.share) void navigator.share({ url });
     else void navigator.clipboard.writeText(url);
   };
+  const likeState = useLikeState(`/posts/${post.id}/like`, post.viewer.liked, post.counts.likes);
+  const viewRef = useViewRef(post.id, !!me && !own);
   if (gone) {
     return (
       <div className="post muted" role="status" style={{ padding: 16 }}>
@@ -190,8 +272,111 @@ export function PostCard({ post, tippable, pinned = false }: { post: PostView; t
       </div>
     );
   }
+  const profile = `/u/${post.author.username}`;
+  const name = <NameLine name={post.author.displayName} verified={post.author.verified} ai={post.author.kind === "character"} />;
+  const audience =
+    visibility !== "public" ? (
+      <span title={t(`compose.visibility.${visibility}`)}>
+        {" · "}
+        <Icon name={VISIBILITY_ICON[visibility]} size={13} label={t(`compose.visibility.${visibility}`)} />
+      </span>
+    ) : null;
+  const edited = editedAt ? <span title={new Date(editedAt).toLocaleString()}> · {t("post.edited")}</span> : null;
+  const menu =
+    me && !editing ? (
+      <PostMenu
+        post={{ ...post, visibility }}
+        own={own}
+        pinned={pinned}
+        canEdit={canEdit}
+        saved={saved}
+        onBookmark={(on) => bookmark.mutate(on)}
+        onEdit={() => setEditing(true)}
+        onGone={setGone}
+        onVisibility={setVisibility}
+        inline={variant === "reply"}
+      />
+    ) : null;
+  const place = post.location ? (
+    <span className="post__place">
+      <Icon name="location" size={13} />
+      {post.location}
+    </span>
+  ) : null;
+  const body = editing ? (
+    <PostEditor
+      post={{ ...post, text }}
+      onDone={(next) => {
+        if (next !== null) {
+          setText(next);
+          setEditedAt(new Date().toISOString());
+        }
+        setEditing(false);
+      }}
+    />
+  ) : text ? (
+    <p className="post__text" style={variant === "detail" ? undefined : { cursor: "pointer" }} dir="auto" onClick={variant === "detail" ? undefined : () => navigate(`/p/${post.id}`)}>
+      <RichText text={text} links={post.links} />
+    </p>
+  ) : null;
+  const like = <LikeButton path={`/posts/${post.id}/like`} liked={post.viewer.liked} count={post.counts.likes} showZero state={likeState} />;
+  const likeByTap = me ? () => likeState.set(true) : undefined;
+  const comment = onReply ? (
+    <button type="button" className="post__action" aria-label={t("post.reply")} onClick={() => onReply(post)}>
+      <Icon name="comment" size={20} />
+    </button>
+  ) : (
+    <Link to={`/p/${post.id}`} className="post__action" aria-label={t("post.reply")}>
+      <Icon name="comment" size={20} />
+      {variant !== "reply" ? <span>{compactNumber(post.counts.replies)}</span> : null}
+    </Link>
+  );
+  const sheets = (
+    <>
+      {sharing ? <SharePost
+          postId={post.id}
+          onClose={() => setSharing(false)}
+          reposted={me && post.visibility === "public" ? post.viewer.reposted : undefined}
+          toStory={!!me && post.visibility === "public" && post.media.some((x) => x.kind === "image")}
+        /> : null}
+      {tipping ? <TipSheet to={post.author} path={`/posts/${post.id}/tip`} onSent={(points) => setTipped({ key: Date.now(), points })} onClose={() => setTipping(false)} /> : null}
+    </>
+  );
+
+  if (variant === "reply") {
+    return (
+      <article ref={viewRef} className={replyingTo !== undefined ? "post post--reply post--nested" : "post post--reply"}>
+        <Link to={profile}>
+          <Avatar src={post.author.avatar} size={36} alt={post.author.displayName} />
+        </Link>
+        <div className="grow">
+          <Link to={profile} className="post__byline">
+            {name}
+            <span className="post__handle">
+              @{post.author.username} · {shortAge(post.createdAt)}
+              {edited}
+              {audience}
+            </span>
+          </Link>
+          {replyingTo !== undefined ? <div className="post__replying">{t("post.replyingTo", { username: replyingTo })}</div> : null}
+          {place}
+          {body}
+          <Media post={post} onDoubleTap={likeByTap} />
+          {post.quote ? <QuoteCard quote={post.quote} /> : null}
+          <div className="post__actions">
+            {like}
+            {comment}
+            {menu ? <span className="post__more">{menu}</span> : null}
+          </div>
+        </div>
+        {sheets}
+      </article>
+    );
+  }
+
+  const detail = variant === "detail";
   return (
-    <article className="post">
+    <article ref={viewRef} className={detail ? "post post--detail" : "post"}>
       {pinned ? <div className="post__boost"><Icon name="pin" size={14} /> {t("post.pinned")}</div> : null}
       {post.boosted ? <div className="post__boost">{t("post.boosted")}</div> : null}
       {post.repostedBy ? (
@@ -200,84 +385,102 @@ export function PostCard({ post, tippable, pinned = false }: { post: PostView; t
           {t("post.reposted", { name: post.repostedBy.displayName })}
         </Link>
       ) : null}
-      <div className="post__head">
-        <Link to={`/u/${post.author.username}`}>
-          <Avatar src={post.author.avatar} size={36} alt={post.author.displayName} />
-        </Link>
-        <Link to={`/u/${post.author.username}`} className="post__meta">
-          <NameLine name={post.author.displayName} verified={post.author.verified} ai={post.author.kind === "character"} />
-          <span className="post__handle">
-            @{post.author.username} · {relativeTime(post.createdAt)}
-            {editedAt ? <span title={new Date(editedAt).toLocaleString()}> · {t("post.edited")}</span> : null}
-            {visibility !== "public" ? (
-              <span title={t(`compose.visibility.${visibility}`)}>
-                {" · "}
-                <Icon name={VISIBILITY_ICON[visibility]} size={13} label={t(`compose.visibility.${visibility}`)} />
-              </span>
-            ) : null}
-          </span>
-          {post.location ? (
-            <span className="post__handle row" style={{ gap: 4 }}>
-              <Icon name="location" size={13} />
-              {post.location}
+      {detail ? (
+        <div className="post__head">
+          <Link to={profile}>
+            <DetailAvatar post={post} />
+          </Link>
+          <Link to={profile} className="post__meta">
+            {name}
+            <span className="post__handle">@{post.author.username}</span>
+          </Link>
+          {me ? <DetailFollow post={post} /> : null}
+        </div>
+      ) : (
+        <div className="post__head">
+          <Link to={profile}>
+            <Avatar src={post.author.avatar} size={36} alt={post.author.displayName} />
+          </Link>
+          <Link to={profile} className="post__byline">
+            {name}
+            <span className="post__handle">
+              @{post.author.username} · {shortAge(post.createdAt)}
+              {edited}
+              {audience}
             </span>
+          </Link>
+          {menu}
+        </div>
+      )}
+      {place}
+      {body}
+      <Media post={post} onDoubleTap={likeByTap} />
+      {post.sound ? <PostSound sound={post.sound} /> : null}
+      {post.quote ? <QuoteCard quote={post.quote} /> : null}
+      {detail ? (
+        <div className="post__stamp">
+          {postTimestamp(post.createdAt)}
+          {edited}
+          {audience}
+          {post.counts.views ? (
+            <>
+              {" · "}
+              <b>{compactNumber(post.counts.views)}</b> {t("post.views")}
+            </>
           ) : null}
-        </Link>
-      </div>
-      {editing ? (
-        <PostEditor
-          post={{ ...post, text }}
-          onDone={(next) => {
-            if (next !== null) {
-              setText(next);
-              setEditedAt(new Date().toISOString());
-            }
-            setEditing(false);
-          }}
-        />
-      ) : text ? (
-        <div className="post__text" style={{ cursor: "pointer" }} dir="auto" onClick={() => navigate(`/p/${post.id}`)}>
-          <RichText text={text} />
         </div>
       ) : null}
-      <Media post={post} />
-      {post.quote ? <QuoteCard quote={post.quote} /> : null}
       <div className="post__actions">
-        <LikeButton path={`/posts/${post.id}/like`} liked={post.viewer.liked} count={post.counts.likes} />
-        <Link to={`/p/${post.id}`} className="post__action" aria-label={t("post.reply")}>
-          <Icon name="comment" size={20} />
-          {post.counts.replies ? <span>{post.counts.replies.toLocaleString()}</span> : null}
-        </Link>
+        {like}
+        {comment}
         {me ? <RepostButton post={{ ...post, visibility }} /> : <Action icon="repost" label="post.repost" count={post.counts.reposts} />}
-        <Action icon="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
-        {tippable ? <Action icon="gift" label="post.tip" onClick={() => setTipping(true)} /> : null}
+        <Action icon="bookmark" motion="bookmark" label="post.bookmark" pressed={saved} onClick={() => bookmark.mutate(!saved)} />
+        {tippable ? <Action icon="gift" label="post.tip" onClick={() => setTipping(true)} float={tipped ? <span key={tipped.key} className="post__float" aria-hidden>+{tipped.points}</span> : null} /> : null}
         <Action icon="share" label="post.share" onClick={share} />
-        {me && !editing ? (
-          <PostMenu post={{ ...post, visibility }} own={own} pinned={pinned} canEdit={canEdit} saved={saved} onBookmark={(on) => bookmark.mutate(on)} onEdit={() => setEditing(true)} onGone={setGone} onVisibility={setVisibility} />
-        ) : null}
       </div>
-      {sharing ? <SharePost postId={post.id} onClose={() => setSharing(false)} /> : null}
-      {tipping ? <TipSheet title={t("post.tipTitle", { name: post.author.displayName })} path={`/posts/${post.id}/tip`} onClose={() => setTipping(false)} /> : null}
+      {detail && menu && menuSlot ? createPortal(menu, menuSlot) : null}
+      {sheets}
     </article>
   );
 }
 
-export function PostSkeleton() {
-  return (
-    <div className="post" aria-hidden>
-      <div className="post__head">
-        <Skeleton circle height={36} />
-        <div className="grow stack" style={{ gap: 6 }}>
-          <Skeleton width="30%" />
-          <Skeleton width="20%" height={10} />
+export function PostSkeleton({ variant = "feed" }: { variant?: PostVariant }) {
+  // Board SkPost: reply rows (avatar 36, name and two lines); the detail adds the post above them
+  const reply = (indent = false, key?: number) => (
+    <div key={key} className="post-skel__reply" style={indent ? { paddingLeft: 62 } : undefined} aria-hidden>
+      <Skeleton circle height={36} />
+      <span className="grow stack" style={{ gap: 10 }}><Skeleton width="35%" height={12} /><Skeleton width="85%" height={10} /><Skeleton width="50%" height={10} /></span>
+    </div>
+  );
+  if (variant === "reply") return reply();
+  if (variant === "detail") {
+    return (
+      <div aria-hidden>
+        <div className="row" style={{ padding: "12px 16px" }}>
+          <Skeleton circle height={40} />
+          <span className="grow stack" style={{ gap: 10 }}><Skeleton width="35%" height={12} /><Skeleton width="25%" height={10} /></span>
         </div>
+        <div className="stack" style={{ gap: 12, padding: "4px 16px 12px" }}>
+          <Skeleton width="95%" height={16} />
+          <Skeleton width="70%" height={16} />
+          <span className="post-skel__media" />
+        </div>
+        <div style={{ height: 1, background: "var(--line)" }} />
+        {[false, true, false].map((indent, i) => reply(indent, i))}
       </div>
-      <div className="post__text stack" style={{ gap: 6 }}>
-        <Skeleton width="90%" />
-        <Skeleton width="70%" />
+    );
+  }
+  // Board SkHome: avatar and a 120px name bar, two text bars, a 4:3 media block
+  return (
+    <div className="post-skel" aria-hidden>
+      <div className="row" style={{ gap: 10 }}>
+        <Skeleton circle height={36} />
+        <Skeleton width={120} height={12} />
       </div>
-      <div style={{ aspectRatio: "4 / 3", background: "var(--placeholder)" }} />
-      <div style={{ height: 44 }} />
+      <Skeleton width="90%" height={12} />
+      <Skeleton width="60%" height={12} />
+      <span className="post-skel__media" />
     </div>
   );
 }
+

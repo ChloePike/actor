@@ -4,9 +4,9 @@
  * (boostCounterKey) into boosts.served and boost_daily. A boost ends when its impressions are served or its time is up
  * (settle, every minute) or when the buyer cancels; points for impressions not served go back to the buyer.
  */
-import type { AdminBoostRow, BoostGoal, BoostSettings, BoostStatus, BoostSummary, BoostView, Page } from "@app/contracts";
+import type { AdminBoostRow, BoostGoal, BoostSettings, BoostStats, BoostStatus, BoostSummary, BoostView, Page } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
-import { batch, many, one, stmt } from "@app/db";
+import { batch, many, one, placeholders, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
@@ -83,6 +83,7 @@ function summary(r: Row): BoostSummary {
  * A retried request (same idemKey) returns the boost the first attempt created.
  */
 export async function create(ctx: Ctx, buyerId: string, input: { postId: string; points: number; days: number; goal?: BoostGoal }, idemKey: string): Promise<BoostView> {
+  if ((await ctx.config.get<{ boost?: boolean }>("features", {})).boost === false) throw new AppError("forbidden", "boost off");
   const s = await settings(ctx);
   if (input.points < s.minPoints || input.points > s.maxPoints || input.days > s.maxDays) throw new AppError("bad_request");
   const db = ctx.db.primary("commerce");
@@ -165,8 +166,44 @@ export async function adminList(ctx: Ctx, activeOnly: boolean, cursor: string | 
     ...(c ? [c[0], limit + 1] : [limit + 1]),
   );
   const page = rows.slice(0, limit);
-  const who = await accounts.summaries(ctx, page.map((r) => r.account_id));
-  return { items: page.map((r) => ({ ...summary(r), account: who.get(r.account_id) ?? null })), next: rows.length > limit ? encodeCursor([page[page.length - 1]!.id]) : null };
+  const postIds = [...new Set(page.map((r) => r.post_id))];
+  const [who, found] = await Promise.all([
+    accounts.summaries(ctx, page.map((r) => r.account_id)),
+    postIds.length ? many<{ id: string; text: string; media: string }>(ctx.db.get("content"), `SELECT id, text, media FROM posts WHERE id IN (${placeholders(postIds.length)})`, ...postIds) : [],
+  ]);
+  const thumb = (media: string) => {
+    const m = (JSON.parse(media) as Array<{ key: string; kind: string; poster?: string | null }>)[0];
+    const key = m?.kind === "image" ? m.key : m?.poster;
+    return key ? ctx.media.publicUrl(key) : null;
+  };
+  const postOf = new Map(found.map((p) => [p.id, { text: p.text, thumb: thumb(p.media) }]));
+  return {
+    items: page.map((r) => ({ ...summary(r), account: who.get(r.account_id) ?? null, post: postOf.get(r.post_id) ?? null })),
+    next: rows.length > limit ? encodeCursor([page[page.length - 1]!.id]) : null,
+  };
+}
+
+/** Boosts page header. Today's points used are each boost's budget pro rata to the impressions served today. */
+export async function adminStats(ctx: Ctx): Promise<BoostStats> {
+  const db = ctx.db.get("commerce");
+  const [active, today, s] = await Promise.all([
+    one<{ n: number }>(db, "SELECT COUNT(*) AS n FROM boosts INDEXED BY boosts_active WHERE status = 'active'"),
+    one<{ served: number | null; spent: number | null }>(
+      db,
+      "SELECT SUM(d.impressions) AS served, SUM(d.impressions * 1.0 * b.budget / b.impressions) AS spent FROM boost_daily d INDEXED BY boost_daily_day JOIN boosts b ON b.id = d.boost_id WHERE d.day = ?",
+      new Date(ctx.now).toISOString().slice(0, 10),
+    ),
+    settings(ctx),
+  ]);
+  return { active: active?.n ?? 0, servedToday: today?.served ?? 0, spentToday: Math.round(today?.spent ?? 0), pointsPer1000: s.pointsPer1000 };
+}
+
+/** Staff stop a running boost; like a cancel by the buyer, the unserved part goes back to them. */
+export async function adminStop(ctx: Ctx, id: string): Promise<void> {
+  const r = await row(ctx, id);
+  if (!r) throw new AppError("not_found");
+  if (r.status !== "active") throw new AppError("conflict");
+  await finish(ctx, r, "canceled");
 }
 
 /** The buyer stops a running boost; the points for impressions not served are refunded. */

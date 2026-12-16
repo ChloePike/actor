@@ -6,6 +6,9 @@ export const AI_ASPECTS = ["1:1", "4:5", "9:16", "16:9"] as const;
 export type AiAspect = (typeof AI_ASPECTS)[number];
 export const AI_IMAGE_COUNTS = [1, 2, 4] as const;
 export const AI_PROMPT_MAX = 300;
+/** Video lengths one can ask for; pointsPerVideo buys the first, longer ones cost in proportion */
+export const AI_VIDEO_SECONDS = [5, 10] as const;
+export const videoPrice = (pointsPerVideo: number, seconds: number) => Math.ceil((pointsPerVideo * seconds) / AI_VIDEO_SECONDS[0]);
 
 /**
  * POST /ai/images: generate pictures from a prompt, optionally in the look of a Character the viewer runs (its
@@ -32,12 +35,24 @@ export const AiVideoRequest = v.object({
   sourceKey: v.optional(v.string()),
   aspect: v.picklist(AI_ASPECTS),
   nsfw: v.optional(v.boolean(), false),
+  /** Length; without it the configured default (creation.video.seconds) at pointsPerVideo */
+  seconds: v.optional(v.picklist(AI_VIDEO_SECONDS)),
 });
 
 /** POST /ai/looks/:characterId: candidate reference pictures for a Character from a description; its owner pays */
 export const AiLookRequest = v.object({
   description: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(AI_PROMPT_MAX)),
   count: v.picklist(AI_IMAGE_COUNTS),
+});
+
+/**
+ * POST /ai/avatars: an avatar for a Character that is still being created (the creation wizard), from a description.
+ * Paid like a look candidate (AiLookInfo from GET /ai/avatars/info); the picture is the viewer's own scanned upload,
+ * so it goes in as the new Character's avatarKey. Polled with GET /ai/images/:id.
+ */
+export const AiAvatarRequest = v.object({
+  description: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(AI_PROMPT_MAX)),
+  nsfw: v.optional(v.boolean(), false),
 });
 
 /** GET /ai/images/info: the prices and the viewer's balance */
@@ -47,7 +62,7 @@ export interface AiImageInfo {
   balance: number;
 }
 
-/** GET /ai/looks/:characterId/info: the price per candidate picture and the owner's balance */
+/** GET /ai/looks/:characterId/info and GET /ai/avatars/info: the price per candidate picture and the owner's balance */
 export interface AiLookInfo {
   pointsPerImage: number;
   balance: number;
@@ -85,6 +100,8 @@ export interface AiGenerationView {
   source: { key: string; url: string } | null;
   aspect: AiAspect;
   count: number;
+  /** A video's requested length; null for the default */
+  seconds: number | null;
   nsfw: boolean;
   /** Points charged at the start */
   points: number;

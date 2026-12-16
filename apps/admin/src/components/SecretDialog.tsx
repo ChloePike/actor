@@ -1,12 +1,25 @@
 import type { OidcClientSecret } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Dialog } from "@app/ui";
+import { Button, Modal, useToast } from "../ui/index.ts";
 
 /** Shows a client secret once; only its hash is stored, so it cannot be shown again. */
 export function SecretDialog({ secret, onClose }: { secret: OidcClientSecret; onClose: () => void }) {
   const t = useT();
+  const toast = useToast();
+  const copy = () => void navigator.clipboard.writeText(secret.clientSecret!).then(() => toast(t("admin.copied")));
   return (
-    <Dialog title={t("admin.oidc.secretTitle")} text={secret.clientSecret ? t("admin.oidc.secretText") : undefined} onClose={onClose}>
+    <Modal
+      alert
+      title={t("admin.oidc.secretTitle")}
+      text={secret.clientSecret ? t("admin.oidc.secretText") : undefined}
+      onClose={onClose}
+      footer={
+        <>
+          {secret.clientSecret ? <Button variant="secondary" icon="copy-id" onClick={copy}>{t("admin.oidc.copy")}</Button> : null}
+          <Button onClick={onClose}>{t("common.close")}</Button>
+        </>
+      }
+    >
       <dl className="adm-facts" style={{ gridTemplateColumns: "1fr" }}>
         <dt>{t("admin.oidc.clientId")}</dt>
         <dd className="adm-mono">{secret.clientId}</dd>
@@ -17,8 +30,6 @@ export function SecretDialog({ secret, onClose }: { secret: OidcClientSecret; on
           </>
         ) : null}
       </dl>
-      {secret.clientSecret ? <Button block variant="secondary" onClick={() => void navigator.clipboard.writeText(secret.clientSecret!)}>{t("admin.oidc.copy")}</Button> : null}
-      <Button block onClick={onClose}>{t("common.close")}</Button>
-    </Dialog>
+    </Modal>
   );
 }

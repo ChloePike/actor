@@ -1,5 +1,5 @@
-import type { DraftView, MediaView, Page, PlaceRef, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab } from "@app/contracts";
-import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
+import type { DraftView, MediaView, Page, PlaceRef, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab, ReplyPolicy, ShortAudio, ShortInfo, SoundView } from "@app/contracts";
+import { AppError, decodeCursor, encodeCursor, idFloor, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import { entitlementsOf } from "../config/index.ts";
@@ -7,9 +7,11 @@ import type { Ctx } from "../context.ts";
 import * as commerce from "../commerce/index.ts";
 import * as creator from "../creator/index.ts";
 import * as graph from "../graph/index.ts";
+import * as links from "../links/index.ts";
 import * as media from "../media/index.ts";
 import * as moderation from "../moderation/index.ts";
-import { notifyMentions } from "./mentions.ts";
+import * as stories from "../stories/index.ts";
+import { extractMentions, notifyMentions } from "./mentions.ts";
 
 export interface PostRow {
   id: string;
@@ -23,6 +25,7 @@ export interface PostRow {
   repost_of: string | null;
   root_id: string | null;
   visibility: PostVisibility;
+  reply_policy: ReplyPolicy;
   location: string | null;
   place_id: string | null;
   lat: number | null;
@@ -34,9 +37,13 @@ export interface PostRow {
   boost_until: number | null;
   created_at: number;
   edited_at: number | null;
+  short: number;
+  audio: ShortAudio | null;
+  sound_id: string | null;
+  sound_start: number | null;
 }
 
-const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, root_id, visibility, location, place_id, lat, lng, likes, replies, reposts, views, boost_until, created_at, edited_at";
+const COLS = "id, author_id, kind, text, media, nsfw, reply_to, quote_of, repost_of, root_id, visibility, reply_policy, location, place_id, lat, lng, likes, replies, reposts, views, boost_until, created_at, edited_at, short, audio, sound_id, sound_start";
 
 interface StoredMedia {
   key: string;
@@ -45,6 +52,9 @@ interface StoredMedia {
   height: number;
   hls?: string;
   poster?: string;
+  /** A Short's video: its length and cover picture */
+  durationMs?: number;
+  cover?: string;
 }
 
 /** A picture a Character generated: stored under its own upload prefix and scanned before it is attached */
@@ -63,12 +73,17 @@ export interface CreatePostInput {
   replyTo?: string;
   quoteOf?: string;
   visibility?: PostVisibility;
+  replyPolicy?: ReplyPolicy;
+  /** A sound the author may see (GET /sounds) */
+  sound?: string;
   location?: string;
   /** A place picked from the place search; kept only with a location */
   place?: PlaceRef;
   scheduledAt?: number;
   /** Keep it in the content queue's drafts; scheduledAt is then only the plan */
   draft?: boolean;
+  /** A Short (posts/shorts.ts checks the rest): media is its one video */
+  short?: { audio: ShortAudio; sound?: { id: string; startMs: number }; cover?: { key: string; claim: boolean } };
 }
 
 /**
@@ -77,33 +92,43 @@ export interface CreatePostInput {
  */
 export async function create(ctx: Ctx, actorId: string, input: CreatePostInput): Promise<string> {
   if (!input.text.trim() && !input.media.length) throw new AppError("bad_request", "empty post");
-  assertMedia(actorId, input.media);
+  assertMedia(actorId, input.media, !!input.short);
   if (!(await accounts.canManage(ctx, actorId, input.authorId))) throw new AppError("forbidden");
   const db = ctx.db.get("content");
   const id = newId(ctx.now);
   let rootId: string | null = null;
   let visibility = input.visibility ?? "public";
+  let replyPolicy = input.replyPolicy ?? "everyone";
   if (input.replyTo) {
     const parent = await visiblePost(ctx, input.replyTo, input.authorId);
     rootId = parent.root_id ?? parent.id;
     visibility = parent.visibility;
+    const root = await replyGate(ctx, rootId, input.authorId);
+    if (!root.allowed) throw new AppError("reply_restricted");
+    replyPolicy = root.policy;
   }
+  if (input.sound && !input.short) await stories.sound(ctx, input.sound);
   if (input.quoteOf && (await visiblePost(ctx, input.quoteOf, input.authorId)).visibility !== "public") throw new AppError("forbidden");
   const planned = input.scheduledAt && input.scheduledAt > ctx.now ? input.scheduledAt : null;
   const status = input.draft ? "draft" : planned ? "scheduled" : "published";
-  await media.claimForPost(ctx, actorId, id, input.media);
+  const short = input.short;
+  // The sound is checked before anything is claimed; its use is counted with the insert.
+  const soundUse = short?.audio === "sound" && short.sound ? await stories.useSound(ctx, actorId, short.sound.id, short.sound.startMs) : null;
+  const claimed = short?.cover?.claim ? [...input.media, { key: short.cover.key, kind: "image" as const }] : input.media;
+  await media.claimForPost(ctx, actorId, id, claimed, { untranscoded: !!short });
   let stored: StoredMedia[];
   try {
-    stored = await storedMedia(ctx, input.media);
+    stored = await storedMedia(ctx, input.media, !!short);
+    if (short?.cover) stored[0]!.cover = short.cover.key;
   } catch (e) {
     await media.releasePost(ctx, id);
     throw e;
   }
   try {
-    await run(
+    const insert = stmt(
       db,
-      `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, visibility, location, place_id, lat, lng, author_private, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, visibility, reply_policy, location, place_id, lat, lng, author_private, short, audio, sound_id, sound_start, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       input.authorId,
       actorId === input.authorId ? null : actorId,
@@ -117,12 +142,19 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
       status,
       planned,
       visibility,
+      replyPolicy,
       input.location?.trim() || null,
       ...placeCols(input.location, input.place),
       await authorPrivate(ctx, input.authorId),
+      short ? 1 : 0,
+      short?.audio ?? null,
+      // A Short's sound (audio = 'sound'), else the post's music
+      soundUse ? short!.sound!.id : short ? null : (input.sound ?? null),
+      soundUse ? short!.sound!.startMs : null,
       ctx.now,
       ctx.now,
     );
+    await batch(db, soundUse ? [insert, soundUse] : [insert]);
   } catch (e) {
     await media.releasePost(ctx, id);
     throw e;
@@ -144,21 +176,34 @@ function placeOf(r: { place_id: string | null; lat: number | null; lng: number |
  * Posts carry images (spec: image-and-text posts), or one video made with the AI tool (domain/creation stores those
  * as `u/<id>/gen-*`) and nothing else; each one the actor's own upload.
  */
-function assertMedia(actorId: string, items: StoredMedia[]): void {
+function assertMedia(actorId: string, items: StoredMedia[], short: boolean): void {
   const videos = items.filter((m) => m.kind === "video");
-  if (videos.length && (items.length > 1 || !videos[0]!.key.startsWith(`u/${actorId}/gen-`))) throw new AppError("bad_request", "images or one generated video");
+  // A Short is one video: generated, or an upload transcoded first (claimForPost checks which)
+  if (short ? items.length !== 1 || !videos.length : videos.length && (items.length > 1 || !videos[0]!.key.startsWith(`u/${actorId}/gen-`))) {
+    throw new AppError("bad_request", short ? "one video" : "images or one generated video");
+  }
   // Upload keys are namespaced by uploader (see media.requestUpload).
   if (items.some((m) => !m.key.startsWith(`u/${actorId}/`))) throw new AppError("forbidden");
 }
 
-/** What the post row keeps: an image as given, a video with its HLS playlist and poster (claimed, so transcoded) */
-async function storedMedia(ctx: Ctx, items: StoredMedia[]): Promise<StoredMedia[]> {
+/**
+ * What the post row keeps: an image as given, a video with its HLS playlist and poster (claimed, so transcoded). A
+ * Short's generated video may still be transcoding: the transcode job adds the playlist and poster to the row later.
+ */
+async function storedMedia(ctx: Ctx, items: StoredMedia[], short = false): Promise<StoredMedia[]> {
   return Promise.all(
     items.map(async (m): Promise<StoredMedia> => {
       if (m.kind === "image") return { key: m.key, kind: "image", width: m.width, height: m.height };
-      const v = await media.videoOf(ctx, m.key);
-      if (!v) throw new AppError("bad_request", "video not transcoded");
-      return { key: m.key, kind: "video", width: v.width || m.width, height: v.height || m.height, hls: v.hls, poster: v.poster };
+      const v = await media.videoMeta(ctx, m.key);
+      if (!v || (!v.hls && !short)) throw new AppError("bad_request", "video not transcoded");
+      return {
+        key: m.key,
+        kind: "video",
+        width: v.width || m.width,
+        height: v.height || m.height,
+        ...(v.hls ? { hls: v.hls, poster: v.poster! } : {}),
+        ...(short && v.durationMs ? { durationMs: v.durationMs } : {}),
+      };
     }),
   );
 }
@@ -185,10 +230,13 @@ export async function createGenerated(
   const id = newId(ctx.now);
   // A comment or a quote: the same gate, of a post the Character can see.
   const rootId = input.replyTo ? await visiblePost(ctx, input.replyTo, authorId).then((parent) => parent.root_id ?? parent.id) : null;
+  const gate = rootId ? await replyGate(ctx, rootId, authorId) : null;
+  if (gate && !gate.allowed) throw new AppError("reply_restricted");
+  const replyPolicy = gate?.policy ?? "everyone";
   if (input.quoteOf) await visiblePost(ctx, input.quoteOf, authorId);
   await run(
     ctx.db.get("content"),
-    "INSERT INTO posts (id, author_id, kind, text, media, nsfw, reply_to, root_id, quote_of, status, review, ai_status, publish_at, author_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO posts (id, author_id, kind, text, media, nsfw, reply_to, root_id, quote_of, reply_policy, status, review, ai_status, publish_at, author_private, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?)",
     id,
     authorId,
     input.replyTo ? "reply" : input.quoteOf ? "quote" : "post",
@@ -198,6 +246,7 @@ export async function createGenerated(
     input.replyTo ?? null,
     rootId,
     input.quoteOf ?? null,
+    replyPolicy,
     input.review ? 1 : 0,
     input.review ? null : "pending",
     input.review ? ctx.now : null,
@@ -214,14 +263,14 @@ export async function createGenerated(
  * - A gated draft (ai_status 'pending') is published on pass, or scheduled when planned for later; when blocked it
  *   stays a draft flagged with the labels and the Character's owner is notified.
  * - A published post that is blocked is taken down and filed as a report, so staff can restore false positives. The
- *   author (a Character's owner) of a blocked reply is told its comment was removed.
+ *   author (a Character's owner) gets the takedown notice and can appeal.
  * Every write is conditional on the state that was read, so a redelivered job changes nothing.
  */
 export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Promise<"published" | "scheduled" | "flagged" | "removed" | null> {
   const db = ctx.db.get("content");
-  const p = await one<{ author_id: string; status: string; ai_status: string | null; publish_at: number | null; reply_to: string | null }>(
+  const p = await one<{ author_id: string; status: string; ai_status: string | null; publish_at: number | null; reply_to: string | null; kind: string; posted_by: string | null; review: number }>(
     db,
-    "SELECT author_id, status, ai_status, publish_at, reply_to FROM posts WHERE id = ?",
+    "SELECT author_id, status, ai_status, publish_at, reply_to, kind, posted_by, review FROM posts WHERE id = ?",
     postId,
   );
   if (!p) return null;
@@ -230,7 +279,7 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
       const r = await run(db, "UPDATE posts SET ai_status = 'flagged', ai_labels = ?, updated_at = ? WHERE id = ? AND ai_status = 'pending'", JSON.stringify(labels), ctx.now, postId);
       if (!r.meta.changes) return null;
       const owner = (await accounts.byId(ctx, p.author_id))?.owner_id ?? p.author_id;
-      await moderation.logBlock(ctx, "post", postId, owner, labels, false);
+      await moderation.logBlock(ctx, "post", postId, owner, labels, { strike: false });
       await ctx.jobs.dispatch({ type: "notify", accountId: owner, kind: "post_flagged", actorId: p.author_id, subjectId: postId });
       return "flagged";
     }
@@ -241,13 +290,15 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
     const r = await run(db, "UPDATE posts SET status = 'published', ai_status = NULL, created_at = ?, updated_at = ? WHERE id = ? AND status = 'draft' AND ai_status = 'pending'", ctx.now, ctx.now, postId);
     if (!r.meta.changes) return null;
     await afterPublish(ctx, postId, p.author_id, p.reply_to, { scanned: true });
+    // A Character's auto-post that went out without the queue: its owner hears about it (board Notifications)
+    if (p.kind === "post" && !p.posted_by && !p.review) {
+      const owner = (await accounts.byId(ctx, p.author_id))?.owner_id;
+      if (owner) await ctx.jobs.dispatch({ type: "notify", accountId: owner, kind: "character_posted", actorId: p.author_id, subjectId: postId });
+    }
     return "published";
   }
   if (p.status !== "published") return null;
-  if (!labels.length) {
-    if (!p.reply_to) await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
-    return null;
-  }
+  if (!labels.length) return null;
   // The jobs Worker cannot reach CounterShard, so a reply's parent count is corrected in D1 directly (only if the
   // takedown changed a row); the shard only adds deltas on top.
   await batch(db, [
@@ -255,13 +306,10 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
     ...(p.reply_to ? [stmt(db, "UPDATE posts SET replies = MAX(replies - 1, 0) WHERE id = ? AND changes() = 1", p.reply_to)] : []),
     stmt(db, "INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, 'post', ?, ?, ?)", newId(ctx.now), moderation.SYSTEM_REPORTER, postId, `ai: ${labels.join(", ")}`.slice(0, 500), ctx.now),
   ]);
+  // The takedown record tells the author (a Character's owner) why, and lets them appeal.
   await moderation.logBlock(ctx, "post", postId, p.author_id, labels);
-  const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "recommend.index", subject: "post", id: postId }];
-  if (p.reply_to) {
-    const owner = (await accounts.byId(ctx, p.author_id))?.owner_id ?? p.author_id;
-    jobs.push({ type: "notify", accountId: owner, kind: "comment_flagged", actorId: "", subjectId: postId });
-  }
-  await ctx.jobs.dispatchMany(jobs);
+  await ctx.jobs.dispatch({ type: "public.refresh", subject: "post", id: postId });
+  await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
   return "removed";
 }
 
@@ -273,7 +321,8 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
 export async function afterPublish(ctx: Ctx, postId: string, authorId: string, replyTo: string | null, opts: { scanned?: boolean } = {}): Promise<void> {
   await run(ctx.db.get("core"), "UPDATE accounts SET posts = posts + 1 WHERE id = ?", authorId);
   const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "search.index", postId }];
-  if (!opts.scanned) jobs.push({ type: "moderation.scan", subject: "post", id: postId });
+  // A person's post gets the rule-based spam check, and the AI check only when sampled; generated ones were gated already.
+  if (!opts.scanned) jobs.push({ type: "moderation.scan", subject: "post", id: postId, ai: await moderation.sampled(ctx, authorId) });
   await notifyMentions(ctx, postId, authorId);
   if (replyTo) {
     await ctx.realtime.bumpCounter(replyTo, "replies", 1);
@@ -285,11 +334,12 @@ export async function afterPublish(ctx: Ctx, postId: string, authorId: string, r
     // Characters answer replies to them (character.engage decides whether the parent's author is one).
     jobs.push({ type: "character.engage", postId });
   } else {
-    jobs.push({ type: "fanout.post", postId, authorId });
-    const p = await one<{ text: string }>(ctx.db.get("content"), "SELECT text FROM posts WHERE id = ?", postId);
+    jobs.push({ type: "fanout.post", postId, authorId }, { type: "notify.subscribers", postId, authorId });
+    const p = await one<{ text: string; quote_of: string | null }>(ctx.db.get("content"), "SELECT text, quote_of FROM posts WHERE id = ?", postId);
     if (p?.text.includes("@")) jobs.push({ type: "character.engage", postId });
-    // Recommended only once the text has passed the AI check (applyScan indexes the ones scanned after publishing).
-    if (opts.scanned) jobs.push({ type: "recommend.index", subject: "post", id: postId });
+    if (p?.quote_of) jobs.push({ type: "recommend.signal", accountId: authorId, signal: "repost", subject: "post", id: p.quote_of });
+    // Embedded at once: most posts are never checked. A takedown or block drops the vector again.
+    jobs.push({ type: "recommend.index", subject: "post", id: postId });
   }
   await ctx.jobs.dispatchMany(jobs);
 }
@@ -307,7 +357,7 @@ export async function remove(ctx: Ctx, actorId: string, postId: string): Promise
   }
   // A deleted draft gives its images back for reuse; a published post keeps them in case staff restore it.
   if (r.meta.changes && (p.status === "draft" || p.status === "scheduled")) await media.releasePost(ctx, postId);
-  await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
+  await ctx.jobs.dispatchMany([{ type: "recommend.index", subject: "post", id: postId }, { type: "public.refresh", subject: "post", id: postId }]);
 }
 
 /**
@@ -331,7 +381,8 @@ export async function edit(ctx: Ctx, actorId: string, postId: string, text: stri
   if (p.status === "published") {
     await ctx.jobs.dispatchMany([
       { type: "search.index", postId },
-      { type: "moderation.scan", subject: "post", id: postId },
+      { type: "public.refresh", subject: "post", id: postId },
+      { type: "moderation.scan", subject: "post", id: postId, ai: await moderation.sampled(ctx, p.author_id) },
     ]);
     await notifyMentions(ctx, postId, p.author_id, p.text);
   }
@@ -373,6 +424,29 @@ async function visiblePost(ctx: Ctx, postId: string, viewerId: string | null): P
   return p;
 }
 
+/**
+ * The thread's reply policy and whether the account may reply under it: the root's author and the people who run it
+ * always may; "following" admits accounts the root's author follows, "mentioned" accounts its text @mentions.
+ */
+async function replyGate(ctx: Ctx, rootId: string, accountId: string): Promise<{ policy: ReplyPolicy; allowed: boolean }> {
+  const root = await one<{ author_id: string; reply_policy: ReplyPolicy; text: string }>(ctx.db.get("content"), "SELECT author_id, reply_policy, text FROM posts WHERE id = ?", rootId);
+  if (!root) throw new AppError("not_found");
+  const policy = root.reply_policy;
+  if (policy === "everyone" || (await accounts.canManage(ctx, accountId, root.author_id))) return { policy, allowed: true };
+  if (policy === "following") {
+    const f = await one(ctx.db.get("core"), "SELECT 1 AS ok FROM follows WHERE follower_id = ? AND followee_id = ?", root.author_id, accountId);
+    return { policy, allowed: !!f };
+  }
+  const username = (await accounts.byId(ctx, accountId))?.username;
+  return { policy, allowed: !!username && extractMentions(root.text).includes(username.toLowerCase()) };
+}
+
+/** Whether the account may reply to this post (its thread's root decides); false for unknown posts */
+export async function canReply(ctx: Ctx, postId: string, accountId: string): Promise<boolean> {
+  const p = await one<{ id: string; root_id: string | null }>(ctx.db.get("content"), "SELECT id, root_id FROM posts WHERE id = ? AND status = 'published'", postId);
+  return !!p && (await replyGate(ctx, p.root_id ?? p.id, accountId)).allowed;
+}
+
 export async function like(ctx: Ctx, accountId: string, postId: string, on: boolean): Promise<void> {
   const db = ctx.db.get("content");
   const post = on ? await visiblePost(ctx, postId, accountId) : null;
@@ -390,6 +464,27 @@ export async function like(ctx: Ctx, accountId: string, postId: string, on: bool
       { type: "recommend.signal", accountId, signal: "like", subject: "post", id: postId },
     ]);
   }
+}
+
+/**
+ * POST /posts/views: posts the viewer had on screen (a second or more; Shorts played two seconds), batched by the
+ * client. Nothing is written here: one posts.viewed job per batch counts them (recordViews).
+ */
+export async function queueViews(ctx: Ctx, viewerId: string, ids: string[]): Promise<void> {
+  await moderation.checkRate(ctx, viewerId, "post_views");
+  await ctx.jobs.dispatch({ type: "posts.viewed", accountId: viewerId, ids: [...new Set(ids)] });
+}
+
+/** posts.viewed job: each published post of someone else gets a view (CounterShard), and its author the viewer's heat */
+export async function recordViews(ctx: Ctx, viewerId: string, ids: string[]): Promise<void> {
+  const rows = await many<{ id: string; author_id: string }>(
+    ctx.db.get("content"),
+    "SELECT id, author_id FROM posts WHERE id IN (SELECT value FROM json_each(?)) AND status = 'published' AND author_id <> ?",
+    JSON.stringify(ids),
+    viewerId,
+  );
+  await Promise.all(rows.map((r) => ctx.realtime.bumpCounter(r.id, "views", 1)));
+  await creator.recordViewHeat(ctx, viewerId, rows.map((r) => r.author_id));
 }
 
 export async function bookmark(ctx: Ctx, accountId: string, postId: string, on: boolean): Promise<void> {
@@ -437,14 +532,17 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
   const people = [...new Set([...all, ...quotes.values()].flatMap((r) => (r.root_author ? [r.author_id, r.root_author] : [r.author_id])))];
   const viewer = ctx.viewer?.id;
   const mine = (sql: string) => (viewer && shown.length ? many<{ post_id: string }>(db, sql.replace("$IDS", placeholders(shown.length)), viewer, ...shown) : Promise.resolve([]));
-  const [authors, vis, liked, saved, reposted, filter] = await Promise.all([
+  const soundIds = [...new Set(all.flatMap((r) => (r.sound_id ? [r.sound_id] : [])))];
+  const [authors, vis, liked, saved, reposted, filter, sounds] = await Promise.all([
     accounts.summaries(ctx, people),
     graph.visibility(ctx, people),
     mine("SELECT post_id FROM likes WHERE account_id = ? AND post_id IN ($IDS)"),
     mine("SELECT post_id FROM bookmarks WHERE account_id = ? AND post_id IN ($IDS)"),
     mine("SELECT repost_of AS post_id FROM posts INDEXED BY posts_repost_once WHERE author_id = ? AND kind = 'repost' AND status = 'published' AND repost_of IN ($IDS)"),
     accounts.contentFilter(ctx),
+    soundIds.length ? stories.soundCards(ctx, soundIds) : Promise.resolve(new Map<string, SoundView>()),
   ]);
+  const linksOf = await links.lookup(ctx, all.map((r) => ({ text: r.text, by: r.author_id })));
   const likedSet = new Set(liked.map((r) => r.post_id));
   const savedSet = new Set(saved.map((r) => r.post_id));
   const repostedSet = new Set(reposted.map((r) => r.post_id));
@@ -481,13 +579,29 @@ export async function hydrate(ctx: Ctx, ids: string[], opts: { direct?: boolean 
       boosted: !!r.boost_until && r.boost_until > ctx.now,
       editedAt: r.edited_at ? new Date(r.edited_at).toISOString() : null,
       visibility: r.visibility,
+      replyPolicy: r.reply_policy,
+      sound: (!r.short && r.sound_id && sounds.get(r.sound_id)) || null,
       location: r.location,
       place: placeOf(r),
       repostedBy: entry === r ? null : authors.get(entry.author_id)!,
       quote: r.quote_of ? quoteView(r.quote_of) : null,
+      ...links.withLinks(linksOf(r.text)),
+      ...(r.short ? { short: shortInfo(ctx, r, sounds, vis.followed.has(r.author_id)) } : {}),
     });
   }
   return out;
+}
+
+function shortInfo(ctx: Ctx, r: PostRow, sounds: Map<string, SoundView>, following: boolean): ShortInfo {
+  const video = (JSON.parse(r.media) as StoredMedia[])[0];
+  const s = r.sound_id ? sounds.get(r.sound_id) : undefined;
+  const cover = video?.cover ?? video?.poster;
+  return {
+    audio: r.audio ?? "original",
+    sound: s ? { id: s.id, title: s.title, owner: s.owner, official: s.official, artist: s.artist, url: s.url, startMs: r.sound_start ?? 0 } : null,
+    cover: cover ? ctx.media.publicUrl(cover) : null,
+    following,
+  };
 }
 
 function mediaViews(ctx: Ctx, json: string): MediaView[] {
@@ -565,15 +679,19 @@ export async function byAuthor(ctx: Ctx, authorId: string, cursor: string | unde
   );
 }
 
+/** Replies shown under each reply on the post page; the rest are on that reply's own page */
+export const THREAD_REPLIES = 2;
+
 /**
  * Replies under a post the viewer may see. Blocked and muted authors are excluded in SQL; replies by private authors
- * are left to hydrate, because the viewer may follow them.
+ * are left to hydrate, because the viewer may follow them. `thread`: each reply also carries its first replies (one
+ * read for the whole page, ordered by id per parent).
  */
-export async function replies(ctx: Ctx, postId: string, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+export async function replies(ctx: Ctx, postId: string, cursor: string | undefined, limit: number, opts: { thread?: boolean } = {}): Promise<Page<PostView>> {
   await visiblePost(ctx, postId, ctx.viewer?.id ?? null);
   const db = ctx.db.get("content");
   const ex = await graph.excludedAuthors(ctx);
-  return collect(
+  const page = await collect(
     ctx,
     async (c, n) =>
       (
@@ -581,6 +699,88 @@ export async function replies(ctx: Ctx, postId: string, cursor: string | undefin
           db,
           `SELECT id FROM posts WHERE reply_to = ? AND status = 'published' AND author_id NOT IN (SELECT value FROM json_each(?)) ${c ? "AND id > ?" : ""} ORDER BY id LIMIT ?`,
           ...(c ? [postId, ex, c[0], n] : [postId, ex, n]),
+        )
+      ).map((r) => ({ id: r.id, key: [r.id] })),
+    cursor,
+    limit,
+  );
+  // Every reply on the page is a parent: counts.replies trails new replies until the counter flush.
+  const parents = opts.thread ? page.items.map((p) => p.id) : [];
+  if (!parents.length) return page;
+  const rows = await many<{ id: string }>(
+    db,
+    `SELECT id FROM (
+       SELECT id, ROW_NUMBER() OVER (PARTITION BY reply_to ORDER BY id) AS n FROM posts
+        WHERE reply_to IN (SELECT value FROM json_each(?)) AND status = 'published' AND author_id NOT IN (SELECT value FROM json_each(?)))
+     WHERE n <= ? ORDER BY id`,
+    JSON.stringify(parents),
+    ex,
+    THREAD_REPLIES,
+  );
+  const nested = await hydrate(ctx, rows.map((r) => r.id));
+  return { ...page, items: page.items.map((p) => ({ ...p, thread: nested.filter((r) => r.replyTo === p.id) })) };
+}
+
+/**
+ * A public post shared to a Story (board Share): its first picture, which must have passed the scan, plus what the
+ * card on top shows. The picture is not claimed: the post keeps owning it.
+ */
+export async function storyCard(ctx: Ctx, postId: string, viewerId: string): Promise<{ media: { key: string; width: number; height: number }; nsfw: boolean; username: string; displayName: string; text: string }> {
+  const p = await visiblePost(ctx, postId, viewerId);
+  if (p.visibility !== "public" || p.author_private) throw new AppError("not_found");
+  const row = await one<{ media: string; nsfw: number; text: string }>(ctx.db.get("content"), "SELECT media, nsfw, text FROM posts WHERE id = ?", postId);
+  const image = row ? (JSON.parse(row.media) as StoredMedia[]).find((m) => m.kind === "image") : undefined;
+  if (!row || !image) throw new AppError("story_post_no_image");
+  const [scanned, author] = await Promise.all([
+    one<{ ok: number }>(ctx.db.get("content"), "SELECT 1 AS ok FROM media WHERE key = ? AND status = 'ready' AND (moderation IS NULL OR moderation = 'ok')", image.key),
+    accounts.byId(ctx, p.author_id),
+  ]);
+  if (!scanned || !author?.username) throw new AppError("story_post_no_image");
+  return { media: { key: image.key, width: image.width, height: image.height }, nsfw: !!row.nsfw, username: author.username, displayName: author.display_name, text: row.text.slice(0, 140) };
+}
+
+/** Notification thumbnails: the first image (or a video's poster) of each published post */
+export async function thumbnails(ctx: Ctx, ids: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!ids.length) return out;
+  const rows = await many<{ id: string; media: string }>(ctx.db.get("content"), `SELECT id, media FROM posts WHERE id IN (SELECT value FROM json_each(?)) AND status = 'published' AND media <> '[]'`, JSON.stringify(ids));
+  for (const r of rows) {
+    const m = (JSON.parse(r.media) as StoredMedia[])[0];
+    const key = m ? (m.kind === "video" ? m.poster : m.key) : undefined;
+    if (key) out.set(r.id, ctx.media.publicUrl(key));
+  }
+  return out;
+}
+
+const NEARBY_KM = 25;
+const NEARBY_DAYS = 30;
+
+/**
+ * Explore "Nearby": public posts of the last NEARBY_DAYS with a picked place within about NEARBY_KM of the given
+ * point (a bounding box), newest first. The point comes from the browser and is not stored. Cursor = post id
+ */
+export async function nearby(ctx: Ctx, lat: number, lng: number, cursor: string | undefined, limit: number): Promise<Page<PostView>> {
+  const dLat = NEARBY_KM / 111;
+  const dLng = NEARBY_KM / (111 * Math.max(0.05, Math.cos((lat * Math.PI) / 180)));
+  const db = ctx.db.get("content");
+  const ex = await graph.excludedAuthors(ctx);
+  const floor = idFloor(ctx.now - NEARBY_DAYS * 86_400_000);
+  return collect(
+    ctx,
+    async (c, n) =>
+      (
+        await many<{ id: string }>(
+          db,
+          `SELECT p.id FROM posts p INDEXED BY posts_geo
+            WHERE p.lat IS NOT NULL AND p.lat BETWEEN ? AND ? AND p.lng BETWEEN ? AND ? AND ${PUBLIC_POSTS} AND p.kind IN ('post', 'quote') AND p.id > ? ${c ? "AND p.id < ?" : ""}
+            ORDER BY p.id DESC LIMIT ?`,
+          lat - dLat,
+          lat + dLat,
+          lng - dLng,
+          lng + dLng,
+          ex,
+          floor,
+          ...(c ? [c[0], n] : [n]),
         )
       ).map((r) => ({ id: r.id, key: [r.id] })),
     cursor,
@@ -705,7 +905,7 @@ export async function setBoostUntil(ctx: Ctx, postId: string, until: number | nu
 // Content queue: scheduled posts, drafts, generated drafts waiting for review, and generated drafts in (or blocked by)
 // the AI check.
 
-interface QueueRow {
+export interface QueueRow {
   id: string;
   author_id: string;
   text: string;
@@ -717,10 +917,11 @@ interface QueueRow {
   ai_labels: string | null;
   publish_at: number | null;
   reply_to: string | null;
+  picture_gen: "running" | "failed" | null;
   created_at: number;
 }
 
-const QUEUE_COLS = "id, author_id, text, media, nsfw, status, review, ai_status, ai_labels, publish_at, reply_to, created_at";
+const QUEUE_COLS = "id, author_id, text, media, nsfw, status, review, ai_status, ai_labels, publish_at, reply_to, picture_gen, created_at";
 
 /**
  * One queue tab for the given authors (the caller has checked the viewer manages them).
@@ -744,8 +945,14 @@ export async function queue(ctx: Ctx, authorIds: string[], tab: QueueTab, cursor
   const rows = await many<QueueRow>(ctx.db.get("content"), sql, JSON.stringify(authorIds), ...args, limit + 1);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
-  const people = await accounts.summaries(ctx, page.map((r) => r.author_id));
-  const items = page.flatMap((r): QueueItem[] => {
+  const items = await queueItems(ctx, page);
+  const next = rows.length > limit && last ? encodeCursor(tab === "scheduled" ? [last.publish_at ?? 0, last.id] : [last.id]) : null;
+  return { items, next };
+}
+
+async function queueItems(ctx: Ctx, rows: QueueRow[]): Promise<QueueItem[]> {
+  const people = await accounts.summaries(ctx, rows.map((r) => r.author_id));
+  return rows.flatMap((r): QueueItem[] => {
     const author = people.get(r.author_id);
     if (!author) return [];
     const at = r.status === "published" ? r.created_at : r.publish_at;
@@ -760,11 +967,19 @@ export async function queue(ctx: Ctx, authorIds: string[], tab: QueueTab, cursor
         review: !!r.review,
         ai: r.ai_status ? { status: r.ai_status, labels: r.ai_labels ? (JSON.parse(r.ai_labels) as string[]) : [] } : null,
         publishAt: at === null ? null : new Date(at).toISOString(),
+        picture: r.picture_gen === "running" ? "generating" : r.picture_gen,
       },
     ];
   });
-  const next = rows.length > limit && last ? encodeCursor(tab === "scheduled" ? [last.publish_at ?? 0, last.id] : [last.id]) : null;
-  return { items, next };
+}
+
+/** One queued post (scheduled or draft) of an author the actor manages, for the queue editor */
+export async function queueItem(ctx: Ctx, actorId: string, postId: string): Promise<QueueItem> {
+  const p = await one<QueueRow>(ctx.db.get("content"), `SELECT ${QUEUE_COLS} FROM posts WHERE id = ? AND status IN ('scheduled', 'draft')`, postId);
+  if (!p || !(await accounts.canManage(ctx, actorId, p.author_id))) throw new AppError("not_found");
+  const [item] = await queueItems(ctx, [p]);
+  if (!item) throw new AppError("not_found");
+  return item;
 }
 
 /** Generated drafts waiting for review, per author */
@@ -789,7 +1004,8 @@ export async function backlogCounts(ctx: Ctx, authorIds: string[]): Promise<Map<
   return new Map(rows.map((r) => [r.author_id, r.n]));
 }
 
-async function queued(ctx: Ctx, actorId: string, postId: string): Promise<QueueRow> {
+/** A queued post the actor may change: scheduled or draft, of an author it manages, not in the AI check */
+export async function queued(ctx: Ctx, actorId: string, postId: string): Promise<QueueRow> {
   // A stale replica read is harmless: every write below is conditional on the queued status.
   const p = await one<QueueRow>(ctx.db.get("content"), `SELECT ${QUEUE_COLS} FROM posts WHERE id = ? AND status IN ('scheduled', 'draft')`, postId);
   if (!p) throw new AppError("not_found");
@@ -807,31 +1023,42 @@ export interface QueuePatch {
   /** Media, claimed like on create; ones left out are released */
   media?: StoredMedia[];
   visibility?: PostVisibility;
+  replyPolicy?: ReplyPolicy;
+  sound?: string | null;
   location?: string | null;
   /** Sent with location; a location without it is a typed label */
   place?: PlaceRef | null;
+  /** Replaces the media with this picture of the author (unused, scanned); ignored when media is given */
+  pictureKey?: string;
 }
 
-export async function updateQueued(ctx: Ctx, actorId: string, postId: string, patch: QueuePatch): Promise<void> {
+export async function updateQueued(ctx: Ctx, actorId: string, postId: string, input: QueuePatch): Promise<void> {
   const p = await queued(ctx, actorId, postId);
+  const patch = input.pictureKey && !input.media ? { ...input, media: [await authorPicture(ctx, p.author_id, input.pictureKey)] } : input;
   const text = patch.text ?? p.text;
   const images = patch.media ?? (JSON.parse(p.media) as StoredMedia[]);
   if ((patch.text !== undefined || patch.media !== undefined) && !text.trim() && !images.length) throw new AppError("bad_request", "empty post");
   if (patch.publishAt != null && patch.publishAt <= ctx.now) throw new AppError("bad_request", "publish time is in the past");
   // A reply keeps its parent's audience.
-  if (patch.visibility !== undefined && p.reply_to) throw new AppError("bad_request");
+  if ((patch.visibility !== undefined || patch.replyPolicy !== undefined) && p.reply_to) throw new AppError("bad_request");
+  if (patch.sound) await stories.sound(ctx, patch.sound);
   let stored: StoredMedia[] | null = null;
   if (patch.media) {
-    assertMedia(actorId, patch.media);
-    await media.claimForPost(ctx, actorId, postId, patch.media);
+    // The media are the author's own: a Character's queue is edited by the people who run it.
+    // A Short keeps its video
+    if ((await one<{ short: number }>(ctx.db.get("content"), "SELECT short FROM posts WHERE id = ?", postId))?.short) throw new AppError("bad_request", "a Short keeps its video");
+    assertMedia(p.author_id, patch.media, false);
+    await media.claimForPost(ctx, p.author_id, postId, patch.media);
     stored = await storedMedia(ctx, patch.media);
   }
   const sets: string[] = [];
   const vals: unknown[] = [];
   if (patch.text !== undefined) sets.push("text = ?"), vals.push(patch.text);
   if (patch.nsfw !== undefined) sets.push("nsfw = ?"), vals.push(patch.nsfw ? 1 : 0);
-  if (patch.media !== undefined) sets.push("media = ?"), vals.push(JSON.stringify(stored));
+  if (patch.media !== undefined) sets.push("media = ?", "picture_gen = NULL"), vals.push(JSON.stringify(stored));
   if (patch.visibility !== undefined) sets.push("visibility = ?"), vals.push(patch.visibility);
+  if (patch.replyPolicy !== undefined) sets.push("reply_policy = ?"), vals.push(patch.replyPolicy);
+  if (patch.sound !== undefined) sets.push("sound_id = ?"), vals.push(patch.sound);
   if (patch.location !== undefined) {
     sets.push("location = ?", "place_id = ?", "lat = ?", "lng = ?");
     vals.push(patch.location?.trim() || null, ...placeCols(patch.location, patch.place));
@@ -850,6 +1077,62 @@ export async function updateQueued(ctx: Ctx, actorId: string, postId: string, pa
     postId,
   );
   if (!r.meta.changes) throw new AppError("conflict", "already published");
+}
+
+/** One of the author's own pictures that passed the scan and is free, or already on this post */
+async function authorPicture(ctx: Ctx, authorId: string, key: string): Promise<StoredMedia> {
+  const m = await one<{ width: number | null; height: number | null }>(
+    ctx.db.get("content"),
+    "SELECT width, height FROM media WHERE key = ? AND owner_id = ? AND kind = 'image' AND status = 'ready' AND (moderation IS NULL OR moderation = 'ok')",
+    key,
+    authorId,
+  );
+  if (!m) throw new AppError("forbidden");
+  return { key, kind: "image", width: m.width ?? 0, height: m.height ?? 0 };
+}
+
+/**
+ * Regenerating a queued post's picture (character.repicture): marks it running; false when a run is already going.
+ * The job puts the new picture in with setGeneratedPicture.
+ */
+export async function markRepicture(ctx: Ctx, postId: string): Promise<boolean> {
+  const r = await run(
+    ctx.db.primary("content"),
+    "UPDATE posts SET picture_gen = 'running' WHERE id = ? AND status IN ('scheduled', 'draft') AND ai_status IS NOT 'pending' AND picture_gen IS NOT 'running'",
+    postId,
+  );
+  return r.meta.changes === 1;
+}
+
+/** A queued post whose picture the job regenerates: its author and text, while the run is still wanted */
+export async function repictureTarget(ctx: Ctx, postId: string): Promise<{ authorId: string; text: string } | null> {
+  const p = await one<{ author_id: string; text: string }>(
+    ctx.db.primary("content"),
+    "SELECT author_id, text FROM posts WHERE id = ? AND status IN ('scheduled', 'draft') AND picture_gen = 'running'",
+    postId,
+  );
+  return p ? { authorId: p.author_id, text: p.text } : null;
+}
+
+/**
+ * The regenerated picture replaces the post's media (the old ones are released); null marks the run failed. A post
+ * published meanwhile keeps what it has, and the new picture stays among the author's unused pictures.
+ */
+export async function setGeneratedPicture(ctx: Ctx, postId: string, picture: GeneratedMedia | null): Promise<void> {
+  const db = ctx.db.primary("content");
+  if (!picture) {
+    await run(db, "UPDATE posts SET picture_gen = 'failed' WHERE id = ? AND picture_gen = 'running'", postId);
+    return;
+  }
+  const p = await one<{ author_id: string }>(
+    db,
+    "UPDATE posts SET media = ?, picture_gen = NULL, updated_at = ? WHERE id = ? AND status IN ('scheduled', 'draft') AND picture_gen = 'running' RETURNING author_id",
+    JSON.stringify([picture]),
+    ctx.now,
+    postId,
+  );
+  // Claims the new picture and releases the ones it replaced
+  if (p) await media.claimForPost(ctx, p.author_id, postId, [picture]);
 }
 
 export type ReleaseStatus = "published" | "scheduled" | "checking";
@@ -989,7 +1272,9 @@ export async function repost(ctx: Ctx, accountId: string, postId: string, on: bo
   if (!r.meta.changes) return;
   await ctx.realtime.bumpCounter(postId, "reposts", 1);
   const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "fanout.post", postId: id, authorId: accountId, createdAt: ctx.now }];
-  if (p.author_id !== accountId) jobs.push({ type: "notify", accountId: p.author_id, kind: "repost", actorId: accountId, subjectId: postId });
+  if (p.author_id !== accountId) {
+    jobs.push({ type: "notify", accountId: p.author_id, kind: "repost", actorId: accountId, subjectId: postId }, { type: "recommend.signal", accountId, signal: "repost", subject: "post", id: postId });
+  }
   await ctx.jobs.dispatchMany(jobs);
 }
 
@@ -998,8 +1283,11 @@ export async function detail(ctx: Ctx, postId: string): Promise<PostDetailView> 
   const [p] = await hydrate(ctx, [postId], { direct: true });
   if (!p) throw new AppError("not_found");
   const viewer = ctx.viewer?.id;
-  const tippable = !!viewer && !(await accounts.canManage(ctx, viewer, p.author.id)) && (await creator.status(ctx, p.author.id)) === "approved";
-  return { ...p, tippable };
+  const [tippable, replyable] = await Promise.all([
+    viewer ? accounts.canManage(ctx, viewer, p.author.id).then(async (m) => !m && (await creator.status(ctx, p.author.id)) === "approved") : false,
+    viewer ? canReply(ctx, p.id, viewer) : false,
+  ]);
+  return { ...p, tippable, canReply: replyable };
 }
 
 /**
@@ -1027,14 +1315,14 @@ export async function setVisibility(ctx: Ctx, actorId: string, postId: string, v
     stmt(db, "UPDATE posts SET visibility = ?, updated_at = ? WHERE id = ?", visibility, ctx.now, postId),
     stmt(db, "UPDATE posts SET visibility = ? WHERE root_id = ?", visibility, postId),
   ]);
-  await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
+  await ctx.jobs.dispatchMany([{ type: "recommend.index", subject: "post", id: postId }, { type: "public.refresh", subject: "post", id: postId }]);
 }
 
 /** A draft or scheduled post the actor manages, for the composer to resume (generated drafts stay in the content queue) */
 export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<DraftView> {
-  const p = await one<QueueRow & { visibility: PostVisibility; location: string | null; place_id: string | null; lat: number | null; lng: number | null; quote_of: string | null; updated_at: number }>(
+  const p = await one<QueueRow & { visibility: PostVisibility; reply_policy: ReplyPolicy; sound_id: string | null; location: string | null; place_id: string | null; lat: number | null; lng: number | null; quote_of: string | null; updated_at: number }>(
     ctx.db.get("content"),
-    `SELECT ${QUEUE_COLS}, visibility, location, place_id, lat, lng, quote_of, updated_at FROM posts WHERE id = ? AND status IN ('scheduled', 'draft') AND review = 0 AND ai_status IS NULL`,
+    `SELECT ${QUEUE_COLS}, visibility, reply_policy, sound_id, location, place_id, lat, lng, quote_of, updated_at FROM posts WHERE id = ? AND status IN ('scheduled', 'draft') AND review = 0 AND ai_status IS NULL`,
     postId,
   );
   if (!p || p.status === "published") throw new AppError("not_found");
@@ -1042,6 +1330,7 @@ export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<
   const author = (await accounts.summaries(ctx, [p.author_id])).get(p.author_id);
   if (!author) throw new AppError("not_found");
   const stored = JSON.parse(p.media) as StoredMedia[];
+  const sound = p.sound_id ? ((await stories.soundCards(ctx, [p.sound_id])).get(p.sound_id) ?? null) : null;
   return {
     id: p.id,
     author,
@@ -1049,6 +1338,8 @@ export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<
     media: mediaViews(ctx, p.media).map((m, i) => ({ ...m, key: stored[i]!.key })),
     nsfw: !!p.nsfw,
     visibility: p.visibility,
+    replyPolicy: p.reply_policy,
+    sound,
     location: p.location,
     place: placeOf(p),
     quoteOf: p.quote_of,
@@ -1059,3 +1350,4 @@ export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<
 }
 
 export { fanInThreshold, following } from "./following.ts";
+export { createShort, shortsByAuthor, shortsFollowing, shortViews, trendingShorts, type CreateShortInput } from "./shorts.ts";

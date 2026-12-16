@@ -15,15 +15,21 @@ import { DurableObject } from "cloudflare:workers";
 import { REALTIME_SUBPROTOCOL, decodeClient, ErrorCode, NotificationKind } from "@app/contracts/realtime";
 import { AppError, counterShardOf, createLogger } from "@app/core";
 import { RecommendState, type Feed, type ListItem, type ReadRequest, type ReadResult, type SignalInput } from "@app/domain/recommend/state";
-import { MESSAGES_OFF_BIT, notificationAllowed } from "@app/domain/accounts";
+import { MESSAGES_OFF_BIT } from "@app/domain/accounts";
 import { assertCanChatAs } from "@app/domain/characters";
 import type { LimitedAction } from "@app/domain/moderation";
 import { domainCtx } from "./ctx.ts";
+import { migrateNotificationGroups, storeNotifications, type Notice, type NotificationRow } from "./notify-batch.ts";
 import { frame } from "./frames.ts";
+import { INBOX_MIGRATIONS, INBOX_SCHEMA, INBOX_VERSION, inboxEntry, inboxPeerRead, inboxUpdate, type ConversationEntry, type ConversationUpdate } from "./inbox.ts";
+
+export type { ConversationEntry, ConversationUpdate };
 
 const TIMELINE_CAP = 1000;
 const DAY_MS = 86_400_000;
 const NOTIF_CAP = 500;
+/** Reminders that arrive at most once a day however often their cause repeats */
+const DAILY_KINDS = new Set(["points_low"]);
 const WATCHING_CAP = 50;
 /** A takeover watch lapses this long after its last subscribe; the studio chat renews it well before */
 const WATCH_MS = 5 * 60_000;
@@ -45,38 +51,6 @@ export interface TimelineItem {
   createdAt: number;
 }
 
-export interface ConversationEntry {
-  conversationId: string;
-  kind: "dm" | "group";
-  lastSeq: number;
-  lastReadSeq: number;
-  preview: string;
-  peerId: string;
-  title: string;
-  avatar: string;
-  lastSenderId: string;
-  updatedAt: number;
-  muted: boolean;
-  pinned: boolean;
-  request: boolean;
-}
-
-/** What a Conversation tells each member's hub about a new message */
-export interface ConversationUpdate {
-  conversationId: string;
-  lastSeq: number;
-  preview: string;
-  updatedAt: number;
-  fromSelf: boolean;
-  kind: "dm" | "group";
-  peerId: string;
-  peerKind: "human" | "character";
-  title: string;
-  avatar: string;
-  lastSenderId: string;
-  request: boolean;
-}
-
 /** Inbox tabs; requests are left out of the others */
 export type ConversationFilter = "humans" | "characters" | "groups" | "requests";
 
@@ -87,8 +61,6 @@ const FILTER_SQL: Record<ConversationFilter | "all", string> = {
   groups: "request = 0 AND kind = 'group'",
   requests: "request = 1",
 };
-
-const HUB_SCHEMA = 2;
 
 const NOTIF_KIND: Record<string, NotificationKind> = {
   like: NotificationKind.LIKE,
@@ -115,8 +87,7 @@ export class UserHub extends DurableObject<RealtimeEnv> {
         CREATE TABLE IF NOT EXISTS timeline (post_id TEXT PRIMARY KEY, author_id TEXT NOT NULL, created_at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS timeline_time ON timeline (created_at DESC, post_id DESC);
         CREATE TABLE IF NOT EXISTS notifications (id TEXT PRIMARY KEY, kind TEXT NOT NULL, actor_id TEXT NOT NULL, subject_id TEXT NOT NULL, created_at INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0);
-        CREATE TABLE IF NOT EXISTS conversations (conversation_id TEXT PRIMARY KEY, last_seq INTEGER NOT NULL, last_read_seq INTEGER NOT NULL DEFAULT 0, preview TEXT NOT NULL DEFAULT '', peer_id TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL);
-        CREATE INDEX IF NOT EXISTS conversations_time ON conversations (updated_at DESC);
+        ${INBOX_SCHEMA.join(";\n")};
         CREATE TABLE IF NOT EXISTS chat_sends (at INTEGER NOT NULL);
         CREATE INDEX IF NOT EXISTS chat_sends_at ON chat_sends (at);
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value INTEGER NOT NULL);
@@ -134,27 +105,26 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
-  /** Inbox columns added after the first version; existing rows learn which peers are Characters from D1 once. */
+  /**
+   * Inbox versions after the first (inbox.ts). Version 2 added the columns that tell Characters apart: existing rows
+   * learn which peers are Characters from D1 once.
+   */
   private async migrate(): Promise<void> {
     const v = (this.sql.exec("SELECT value FROM settings WHERE key = 'schema'").toArray()[0]?.value as number | undefined) ?? 1;
-    if (v >= HUB_SCHEMA) return;
-    this.sql.exec(`
-      ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'dm';
-      ALTER TABLE conversations ADD COLUMN peer_kind TEXT NOT NULL DEFAULT 'human';
-      ALTER TABLE conversations ADD COLUMN title TEXT NOT NULL DEFAULT '';
-      ALTER TABLE conversations ADD COLUMN avatar TEXT NOT NULL DEFAULT '';
-      ALTER TABLE conversations ADD COLUMN last_sender TEXT NOT NULL DEFAULT '';
-      ALTER TABLE conversations ADD COLUMN request INTEGER NOT NULL DEFAULT 0;
-      ALTER TABLE conversations ADD COLUMN muted INTEGER NOT NULL DEFAULT 0;
-      ALTER TABLE conversations ADD COLUMN pinned_at INTEGER;
-      CREATE INDEX IF NOT EXISTS conversations_pinned ON conversations (pinned_at DESC) WHERE pinned_at IS NOT NULL;
-    `);
-    const peers = this.sql.exec("SELECT DISTINCT peer_id FROM conversations WHERE peer_id <> '' LIMIT 500").toArray().map((r) => r.peer_id as string);
-    if (peers.length) {
-      const rows = await this.env.DB_CORE.prepare(`SELECT id FROM accounts WHERE kind = 'character' AND id IN (${peers.map(() => "?").join(",")})`).bind(...peers).all<{ id: string }>();
-      for (const r of rows.results) this.sql.exec("UPDATE conversations SET peer_kind = 'character' WHERE peer_id = ?", r.id);
+    if (v >= INBOX_VERSION) return;
+    for (let next = v + 1; next <= INBOX_VERSION; next++) {
+      for (const q of INBOX_MIGRATIONS[next] ?? []) this.sql.exec(q);
+      if (next === 2) await this.learnCharacterPeers();
+      if (next === 4) migrateNotificationGroups(this.sql);
     }
-    this.sql.exec("INSERT INTO settings (key, value) VALUES ('schema', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", HUB_SCHEMA);
+    this.sql.exec("INSERT INTO settings (key, value) VALUES ('schema', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", INBOX_VERSION);
+  }
+
+  private async learnCharacterPeers(): Promise<void> {
+    const peers = this.sql.exec("SELECT DISTINCT peer_id FROM conversations WHERE peer_id <> '' LIMIT 500").toArray().map((r) => r.peer_id as string);
+    if (!peers.length) return;
+    const rows = await this.env.DB_CORE.prepare(`SELECT id FROM accounts WHERE kind = 'character' AND id IN (${peers.map(() => "?").join(",")})`).bind(...peers).all<{ id: string }>();
+    for (const r of rows.results) this.sql.exec("UPDATE conversations SET peer_kind = 'character' WHERE peer_id = ?", r.id);
   }
 
   // ---------- WebSocket ----------
@@ -202,6 +172,9 @@ export class UserHub extends DurableObject<RealtimeEnv> {
             replyToId: m.content?.replyToId ?? "",
             postId: m.content?.post?.postId || undefined,
             mentionIds: m.content?.mentionIds ?? [],
+            accountId: m.content?.account?.accountId || undefined,
+            place: m.content?.place?.label ? { label: m.content.place.label, placeId: m.content.place.placeId, lat: m.content.place.lat, lng: m.content.place.lng } : undefined,
+            soundId: m.content?.sound?.soundId || undefined,
           });
           if ("error" in r) ws.send(frame({ case: "error", value: { code: r.error, message: r.message } }, ack));
           else ws.send(frame({ case: "messageAccepted", value: { conversationId: m.conversationId, clientId: m.clientId, messageId: r.messageId, seq: BigInt(r.seq), createdAtMs: BigInt(r.createdAt), chargedPoints: r.charged } }, ack));
@@ -322,6 +295,14 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     }
   }
 
+  /**
+   * The unread counts cost a scan of the inbox, so an account with no open socket (most Characters, whose chats are
+   * read by their owner now and then) skips it; the next connection's hello carries the counts.
+   */
+  private broadcastUnread(): void {
+    if (this.ctx.getWebSockets().length) this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+  }
+
   /** Close sockets of a revoked session */
   disconnectSession(sessionId: string): void {
     for (const ws of this.ctx.getWebSockets(sessionId)) ws.close(4001, "session revoked");
@@ -334,48 +315,65 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     this.broadcast(bytes);
   }
 
-  /** Another member's read receipt; an account that turned receipts off does not see others' either */
-  receipt(bytes: Uint8Array): void {
+  /**
+   * Another member's read receipt, which it shares; an account that turned receipts off does not see others' either.
+   * The inbox row keeps how far the other member of a DM read, for its sent/read mark.
+   */
+  receipt(bytes: Uint8Array, read?: { conversationId: string; upToSeq: number }): void {
+    if (read) inboxPeerRead(this.sql, read.conversationId, read.upToSeq);
     if (this.setting("no_receipts") !== 1) this.broadcast(bytes);
   }
 
   /** The notify job already filters by accounts.notify_off; this catches jobs queued before a change. */
-  notify(n: { id: string; kind: string; actorId: string; subjectId: string; createdAt: number }): void {
-    if (!notificationAllowed(this.notifyOff, n.kind)) return;
-    this.sql.exec("INSERT OR IGNORE INTO notifications (id, kind, actor_id, subject_id, created_at) VALUES (?, ?, ?, ?, ?)", n.id, n.kind, n.actorId, n.subjectId, n.createdAt);
-    this.sql.exec(`DELETE FROM notifications WHERE id IN (SELECT id FROM notifications ORDER BY id DESC LIMIT -1 OFFSET ${NOTIF_CAP})`);
-    this.broadcast(
-      frame({
-        case: "notification",
-        value: { id: n.id, kind: NOTIF_KIND[n.kind] ?? NotificationKind.SYSTEM, actorId: n.actorId, subjectId: n.subjectId, createdAtMs: BigInt(n.createdAt), count: 1 },
-      }),
-    );
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+  notify(n: Notice): void {
+    this.notifyMany([n]);
   }
 
-  notifications(before: string | null, limit: number) {
+  /**
+   * A batch for this account from the queue consumer: one write pass, one frame per group (likes of one post count as
+   * one) and one unread frame, however many events the batch holds.
+   */
+  notifyMany(items: Notice[]): void {
+    const delivered = storeNotifications(this.sql, this.notifyOff, items, { cap: NOTIF_CAP, dailyKinds: DAILY_KINDS, dayMs: DAY_MS });
+    if (!delivered.length) return;
+    for (const { latest: n, count } of delivered) {
+      this.broadcast(
+        frame({
+          case: "notification",
+          value: { id: n.id, kind: NOTIF_KIND[n.kind] ?? NotificationKind.SYSTEM, actorId: n.actorId, subjectId: n.subjectId, createdAtMs: BigInt(n.createdAt), count },
+        }),
+      );
+    }
+    this.broadcastUnread();
+  }
+
+  notifications(before: string | null, limit: number): NotificationRow[] {
+    const cols = "id, kind, actor_id, subject_id, created_at, read, n, actors";
     const rows = before
-      ? this.sql.exec("SELECT id, kind, actor_id, subject_id, created_at, read FROM notifications WHERE id < ? ORDER BY id DESC LIMIT ?", before, limit).toArray()
-      : this.sql.exec("SELECT id, kind, actor_id, subject_id, created_at, read FROM notifications ORDER BY id DESC LIMIT ?", limit).toArray();
-    return rows as Array<{ id: string; kind: string; actor_id: string; subject_id: string; created_at: number; read: number }>;
+      ? this.sql.exec(`SELECT ${cols} FROM notifications WHERE id < ? ORDER BY id DESC LIMIT ?`, before, limit).toArray()
+      : this.sql.exec(`SELECT ${cols} FROM notifications ORDER BY id DESC LIMIT ?`, limit).toArray();
+    return rows as unknown as NotificationRow[];
   }
 
   setNotificationPrefs(notifyOff: number): void {
     this.notifyOff = notifyOff;
     this.sql.exec("INSERT INTO settings (key, value) VALUES ('notify_off', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", notifyOff);
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
   markNotificationsRead(): void {
     this.sql.exec("UPDATE notifications SET read = 1 WHERE read = 0");
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
-  /** Home timeline (fan-out on write). Stores IDs only; the API hydrates them from D1 replicas. */
-  timelinePush(items: TimelineItem[]): void {
+  /**
+   * Home timeline (fan-out on write). Stores IDs only; the API hydrates them from D1 replicas. `hint`: tell open apps
+   * that new posts arrived (the home "N new posts" pill); off for the author's own posts.
+   */
+  timelinePush(items: TimelineItem[], hint = true): void {
     for (const it of items) this.sql.exec("INSERT OR IGNORE INTO timeline (post_id, author_id, created_at) VALUES (?, ?, ?)", it.postId, it.authorId, it.createdAt);
     if (Math.random() < 0.05) this.sql.exec(`DELETE FROM timeline WHERE post_id IN (SELECT post_id FROM timeline ORDER BY created_at DESC LIMIT -1 OFFSET ${TIMELINE_CAP})`);
-    if (items.length) this.broadcast(frame({ case: "feedHint", value: { newItems: items.length } }));
+    if (items.length && hint) this.broadcast(frame({ case: "feedHint", value: { newItems: items.length } }));
   }
 
   timelineRemoveAuthor(authorId: string): void {
@@ -389,28 +387,11 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     return rows.map((r) => ({ postId: r.post_id as string, authorId: r.author_id as string, createdAt: r.created_at as number }));
   }
 
-  conversationUpdated(e: ConversationUpdate): void {
-    this.sql.exec(
-      `INSERT INTO conversations (conversation_id, last_seq, last_read_seq, preview, peer_id, updated_at, kind, peer_kind, title, avatar, last_sender, request)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(conversation_id) DO UPDATE SET last_seq = MAX(last_seq, excluded.last_seq), preview = excluded.preview, updated_at = excluded.updated_at,
-         title = excluded.title, avatar = excluded.avatar, last_sender = excluded.last_sender, request = excluded.request,
-         last_read_seq = CASE WHEN ? THEN MAX(last_read_seq, excluded.last_seq) ELSE last_read_seq END`,
-      e.conversationId,
-      e.lastSeq,
-      e.fromSelf ? e.lastSeq : 0,
-      e.preview.slice(0, 120),
-      e.peerId,
-      e.updatedAt,
-      e.kind,
-      e.peerKind,
-      e.title,
-      e.avatar,
-      e.lastSenderId,
-      e.request ? 1 : 0,
-      e.fromSelf ? 1 : 0,
-    );
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+  /** `bytes`: the message frame for this account's open sockets, so a message costs one call per member */
+  conversationUpdated(e: ConversationUpdate, bytes?: Uint8Array): void {
+    inboxUpdate(this.sql, e);
+    this.broadcastUnread();
+    if (bytes) this.broadcast(bytes);
   }
 
   /** Unsent newest message: the preview changes, the chat keeps its place and its unread state. */
@@ -420,18 +401,18 @@ export class UserHub extends DurableObject<RealtimeEnv> {
 
   conversationAccepted(conversationId: string): void {
     this.sql.exec("UPDATE conversations SET request = 0 WHERE conversation_id = ?", conversationId);
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
   /** Left, removed, or deleted for this account: the row goes until a new message brings the chat back. */
   conversationRemoved(conversationId: string): void {
     this.sql.exec("DELETE FROM conversations WHERE conversation_id = ?", conversationId);
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
   conversationRead(conversationId: string, upToSeq: number): void {
     this.sql.exec("UPDATE conversations SET last_read_seq = MAX(last_read_seq, ?) WHERE conversation_id = ?", upToSeq, conversationId);
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
   /**
@@ -444,17 +425,17 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     const rows = before
       ? this.sql.exec(`SELECT * FROM conversations WHERE ${where} AND pinned_at IS NULL AND updated_at < ? ORDER BY updated_at DESC LIMIT ?`, before, limit).toArray()
       : this.sql.exec(`SELECT * FROM conversations WHERE ${where} AND ${filter === "requests" ? "1" : "pinned_at IS NULL"} ORDER BY updated_at DESC LIMIT ?`, limit).toArray();
-    return [...pinned, ...rows].map(entry);
+    return [...pinned, ...rows].map((r) => this.entry(r));
   }
 
   conversation(conversationId: string): ConversationEntry | null {
     const r = this.sql.exec("SELECT * FROM conversations WHERE conversation_id = ?", conversationId).toArray()[0];
-    return r ? entry(r) : null;
+    return r ? this.entry(r) : null;
   }
 
   /** The newest chats outside requests, for searching across them */
   recentConversations(limit: number): ConversationEntry[] {
-    return this.sql.exec("SELECT * FROM conversations WHERE request = 0 ORDER BY updated_at DESC LIMIT ?", limit).toArray().map(entry);
+    return this.sql.exec("SELECT * FROM conversations WHERE request = 0 ORDER BY updated_at DESC LIMIT ?", limit).toArray().map((r) => this.entry(r));
   }
 
   requestCount(): number {
@@ -474,7 +455,7 @@ export class UserHub extends DurableObject<RealtimeEnv> {
   /** A muted chat still shows its own unread state but leaves the badge alone. */
   setMuted(conversationId: string, on: boolean): void {
     this.sql.exec("UPDATE conversations SET muted = ? WHERE conversation_id = ?", on ? 1 : 0, conversationId);
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
   /**
@@ -493,6 +474,11 @@ export class UserHub extends DurableObject<RealtimeEnv> {
   watchRecord(seriesId: string, episode: number, at: number): void {
     this.sql.exec("INSERT INTO watching (series_id, episode, updated_at) VALUES (?, ?, ?) ON CONFLICT(series_id) DO UPDATE SET episode = excluded.episode, updated_at = excluded.updated_at", seriesId, episode, at);
     this.sql.exec(`DELETE FROM watching WHERE series_id IN (SELECT series_id FROM watching ORDER BY updated_at DESC LIMIT -1 OFFSET ${WATCHING_CAP})`);
+  }
+
+  watchLast(seriesId: string): number | null {
+    const r = this.sql.exec("SELECT episode FROM watching WHERE series_id = ?", seriesId).toArray()[0];
+    return r ? (r.episode as number) : null;
   }
 
   watchRecent(limit: number): Array<{ seriesId: string; episode: number; at: number }> {
@@ -522,7 +508,7 @@ export class UserHub extends DurableObject<RealtimeEnv> {
   /** A page of the cached "For you" list, or the profile to rank a new one (with the follow timeline for the home feed). */
   recommendRead(feed: Feed, req: ReadRequest): ReadResult {
     const r = this.rec.read(feed, req);
-    if ("miss" in r && feed === "post") {
+    if ("miss" in r && feed !== "series") {
       const rows = this.sql.exec("SELECT post_id, author_id FROM timeline WHERE created_at >= ? ORDER BY created_at DESC LIMIT 200", req.since).toArray();
       r.miss.followed = rows.map((t) => ({ id: t.post_id as string, authorId: t.author_id as string }));
     }
@@ -551,28 +537,13 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     return { messages: m, notifications: n };
   }
 
+  private entry(r: Record<string, unknown>): ConversationEntry {
+    return inboxEntry(r, this.setting("no_receipts") !== 1);
+  }
+
   /** Account deletion: wipe this object */
   async destroy(): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) ws.close(4002, "account deleted");
     await this.ctx.storage.deleteAll();
   }
 }
-
-function entry(r: Record<string, unknown>): ConversationEntry {
-  return {
-    conversationId: r.conversation_id as string,
-    kind: r.kind as "dm" | "group",
-    lastSeq: r.last_seq as number,
-    lastReadSeq: r.last_read_seq as number,
-    preview: r.preview as string,
-    peerId: r.peer_id as string,
-    title: r.title as string,
-    avatar: r.avatar as string,
-    lastSenderId: r.last_sender as string,
-    updatedAt: r.updated_at as number,
-    muted: !!r.muted,
-    pinned: r.pinned_at != null,
-    request: !!r.request,
-  };
-}
-

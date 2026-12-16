@@ -1,4 +1,4 @@
-import { POST_VISIBILITIES, type AccountCard, type PlaceRef, type PlaceView, type PostVisibility, type PublicConfig, type TopicView } from "@app/contracts";
+import { POST_VISIBILITIES, REPLY_POLICIES, type ReplyPolicy, type AccountCard, type PlaceRef, type PlaceView, type PostVisibility, type PublicConfig, type TopicView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import type { IconName } from "@app/ui";
 import { Avatar, Button, Icon, MenuRow, NameLine, Sheet, TextField } from "@app/ui";
@@ -22,7 +22,7 @@ export function tokenAt(text: string, caret: number): { trigger: "@" | "#"; quer
 export function TokenSuggestions({ token, onPick }: { token: { trigger: "@" | "#"; query: string }; onPick: (value: string) => void }) {
   const t = useT();
   const q = encodeURIComponent(token.trigger === "@" ? `@${token.query}` : token.query);
-  const people = useApi<{ items: AccountCard[] }>(["search", "accounts", token.query], `/search/accounts?q=${q}&limit=6`, token.trigger === "@" && token.query.length > 0);
+  const people = useApi<{ items: AccountCard[] }>(["search", "accounts", token.query, "mention"], `/search/accounts?q=${q}&limit=6&mention=1`, token.trigger === "@" && token.query.length > 0);
   const tags = useApi<{ items: TopicView[] }>(["search", "topics", token.query], `/search/topics?q=${q}&limit=6`, token.trigger === "#" && token.query.length > 0);
   const rows =
     token.trigger === "@"
@@ -48,6 +48,21 @@ export function TokenSuggestions({ token, onPick }: { token: { trigger: "@" | "#
   );
 }
 
+export const REPLY_POLICY_ICON: Record<ReplyPolicy, IconName> = { everyone: "language", following: "people", mentioned: "at-sign" };
+
+/** Board Compose "who can reply"; replies follow their thread's root */
+export function ReplyPolicySheet({ value, onChange, onClose }: { value: ReplyPolicy; onChange: (v: ReplyPolicy) => void; onClose: () => void }) {
+  const t = useT();
+  return createPortal(
+    <Sheet title={t("compose.replyPolicy")} onClose={onClose}>
+      {REPLY_POLICIES.map((v) => (
+        <ChoiceRow key={v} label={t(`compose.replyPolicy.${v}`)} selected={v === value} onSelect={() => (onChange(v), onClose())} />
+      ))}
+    </Sheet>,
+    document.body,
+  );
+}
+
 export function VisibilitySheet({ value, onChange, onClose }: { value: PostVisibility; onChange: (v: PostVisibility) => void; onClose: () => void }) {
   const t = useT();
   return createPortal(
@@ -64,7 +79,7 @@ export function VisibilitySheet({ value, onChange, onClose }: { value: PostVisib
  * The post's place: a typed label, or with place search on (config `placeSearch`) a place picked from the suggestions,
  * which keeps its id and coordinates. Editing the text after a pick makes it a plain label again.
  */
-export function LocationSheet({ value, onChange, onClose }: { value: string; onChange: (label: string, place: PlaceRef | null) => void; onClose: () => void }) {
+export function LocationSheet({ value, submitLabel, onChange, onClose }: { value: string; submitLabel?: string; onChange: (label: string, place: PlaceRef | null) => void; onClose: () => void }) {
   const t = useT();
   const [text, setText] = useState(value);
   const cfg = useApi<PublicConfig>(["config"], "/config");
@@ -85,7 +100,7 @@ export function LocationSheet({ value, onChange, onClose }: { value: string; onC
           </div>
         ) : null}
         {places.error ? <span className="muted" role="status">{t(places.error instanceof ApiError ? places.error.messageKey : "compose.locationSearchFailed")}</span> : null}
-        <Button type="submit" block>{t("common.save")}</Button>
+        <Button type="submit" block>{submitLabel ?? t("common.save")}</Button>
         {value ? <Button variant="secondary" block onClick={() => (onChange("", null), onClose())}>{t("compose.locationClear")}</Button> : null}
       </form>
     </Sheet>,

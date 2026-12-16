@@ -1,21 +1,26 @@
 /**
- * Extra Character slots (functional spec): bought one at a time on any tier, 30 days each, with points (renewed from
- * the balance by the 10-minute cron until stopped) or paid directly (an order per period). Characters beyond the
- * owner's slots are paused, newest first, and resume when slots come back; nothing is deleted.
+ * Extra Character slots (functional spec): bought one at a time on any tier, with points (30 days each, renewed from
+ * the balance by the 10-minute cron until stopped) or paid once in money (a permanent slot, order sku "permanent").
+ * Dollar slots from before were 30-day periods (sku "new" or the slot renewed) and run to their end. Characters beyond
+ * the owner's slots are paused, newest first, and resume when slots come back; nothing is deleted.
  */
 import type { CharacterSlots, CharacterSlotView, TierEntitlements } from "@app/contracts";
 import { AppError, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import * as commerce from "../commerce/index.ts";
-import { effectiveTier } from "../config/index.ts";
+import { CONFIG_DEFAULTS, effectiveTier } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
 export const SLOT_PERIOD_MS = 30 * 86_400_000;
+/** paid_until of a permanent slot: the largest JS date, so every "paid_until > now" check keeps it */
+export const PERMANENT_UNTIL = 8_640_000_000_000_000;
+/** Order sku of a permanent slot (its id is the order's) */
+export const PERMANENT_SKU = "permanent";
 
 export async function slotPrice(ctx: Ctx): Promise<{ points: number; priceMinor: number; currency: string }> {
   const [points, price] = await Promise.all([
     ctx.config.get<number>("character.extra_slot_points", 200),
-    ctx.config.get<{ priceMinor: number; currency: string }>("character.extra_slot_price", { priceMinor: 199, currency: "USD" }),
+    ctx.config.get<{ priceMinor: number; currency: string }>("character.permanent_slot_price", CONFIG_DEFAULTS["character.permanent_slot_price"]),
   ]);
   return { points, priceMinor: price.priceMinor, currency: price.currency.toUpperCase() };
 }
@@ -52,7 +57,7 @@ export async function slotsOf(ctx: Ctx, ownerId: string): Promise<CharacterSlots
   ]);
   return {
     included: base,
-    extra: rows.map((r) => ({ id: r.id, method: r.method, paidUntil: r.paid_until, renew: !!r.renew })),
+    extra: rows.map((r) => ({ id: r.id, method: r.method, paidUntil: r.paid_until >= PERMANENT_UNTIL ? null : r.paid_until, renew: !!r.renew })),
     used: used?.n ?? 0,
     pricePoints: price.points,
     priceMinor: price.priceMinor,
@@ -83,22 +88,19 @@ export async function setRenewal(ctx: Ctx, ownerId: string, slotId: string, rene
   if (!r.meta.changes) throw new AppError("not_found");
 }
 
-/** The order of a direct payment names the slot it renews; a new slot's sku is "new" (contracts OrderItem). */
-export async function checkSlotOrder(ctx: Ctx, ownerId: string, slotId: string | undefined): Promise<string> {
-  if (!slotId) return "new";
-  const s = await one(ctx.db.primary("core"), "SELECT 1 AS x FROM character_slots WHERE id = ? AND owner_id = ? AND method = 'order'", slotId, ownerId);
-  if (!s) throw new AppError("not_found");
-  return slotId;
-}
-
 /**
- * A paid order: a new slot (its id is the order's) or one more period of an existing one, from its end or from now
- * if it lapsed. Redelivery adds nothing: the slot keeps the last order it was paid by.
+ * A paid order. sku "permanent": a slot of its own (its id is the order's) that never ends. Orders from before
+ * permanent slots: a new 30-day slot ("new") or one more period of an existing one, from its end or from now if it
+ * lapsed. Redelivery adds nothing: the slot keeps the last order it was paid by.
  */
 export async function addPaidPeriod(ctx: Ctx, ownerId: string, orderId: string, sku: string): Promise<void> {
   const core = ctx.db.primary("core");
-  if (sku === "new") {
-    await run(core, "INSERT OR IGNORE INTO character_slots (id, owner_id, method, paid_until, renew, periods, last_order, created_at) VALUES (?, ?, 'order', ?, 0, 1, ?, ?)", orderId, ownerId, ctx.now + SLOT_PERIOD_MS, orderId, ctx.now);
+  if (sku === PERMANENT_SKU || sku === "new") {
+    await run(
+      core,
+      "INSERT OR IGNORE INTO character_slots (id, owner_id, method, paid_until, renew, periods, last_order, created_at) VALUES (?, ?, 'order', ?, 0, 1, ?, ?)",
+      orderId, ownerId, sku === PERMANENT_SKU ? PERMANENT_UNTIL : ctx.now + SLOT_PERIOD_MS, orderId, ctx.now,
+    );
   } else {
     await run(
       core,
@@ -109,9 +111,18 @@ export async function addPaidPeriod(ctx: Ctx, ownerId: string, orderId: string, 
   await syncSlots(ctx, ownerId);
 }
 
-/** A refunded order takes its period back (from now if it already started). */
+/** A refunded or disputed order takes its slot back: a permanent one ends now, a period from now if it already started. */
 export async function revokePaidPeriod(ctx: Ctx, ownerId: string, orderId: string, sku: string): Promise<void> {
-  await run(ctx.db.primary("core"), "UPDATE character_slots SET paid_until = MAX(?, paid_until - ?) WHERE id = ? AND owner_id = ?", ctx.now, SLOT_PERIOD_MS, sku === "new" ? orderId : sku, ownerId);
+  const core = ctx.db.primary("core");
+  if (sku === PERMANENT_SKU) await run(core, "UPDATE character_slots SET paid_until = MIN(paid_until, ?) WHERE id = ? AND owner_id = ?", ctx.now, orderId, ownerId);
+  else await run(core, "UPDATE character_slots SET paid_until = MAX(?, paid_until - ?) WHERE id = ? AND owner_id = ?", ctx.now, SLOT_PERIOD_MS, sku === "new" ? orderId : sku, ownerId);
+  await syncSlots(ctx, ownerId);
+}
+
+/** A dispute closed in our favour gives a permanent slot back; a 30-day period it ended is not reinstated. */
+export async function restorePaidSlot(ctx: Ctx, ownerId: string, orderId: string, sku: string): Promise<void> {
+  if (sku !== PERMANENT_SKU) return;
+  await run(ctx.db.primary("core"), "UPDATE character_slots SET paid_until = ? WHERE id = ? AND owner_id = ?", PERMANENT_UNTIL, orderId, ownerId);
   await syncSlots(ctx, ownerId);
 }
 
@@ -121,8 +132,9 @@ export async function revokePaidPeriod(ctx: Ctx, ownerId: string, orderId: strin
  */
 export async function syncSlots(ctx: Ctx, ownerId: string): Promise<void> {
   const core = ctx.db.primary("core");
-  const [allowed, rows] = await Promise.all([
+  const [allowed, overflow, rows] = await Promise.all([
     allowance(ctx, ownerId),
+    ctx.config.get<"pause" | "keep">("character.slot_overflow", "pause"),
     many<{ id: string; slot_paused: number }>(
       core,
       `SELECT a.id, c.slot_paused FROM accounts a JOIN characters c ON c.account_id = a.id
@@ -131,7 +143,8 @@ export async function syncSlots(ctx: Ctx, ownerId: string): Promise<void> {
     ),
   ]);
   const writes = rows.flatMap((r, i) => {
-    const paused = i >= allowed ? 1 : 0;
+    // "keep" leaves running Characters as they are; slots still limit creating new ones
+    const paused = i >= allowed ? (overflow === "keep" ? r.slot_paused : 1) : 0;
     return r.slot_paused === paused ? [] : [stmt(core, "UPDATE characters SET slot_paused = ?, updated_at = ? WHERE account_id = ?", paused, ctx.now, r.id)];
   });
   if (writes.length) await batch(core, writes);

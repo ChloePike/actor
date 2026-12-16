@@ -14,10 +14,12 @@ export interface AccessClaims {
   exp: number;
   /** Subscription tier, cached to avoid a lookup per request; tier changes force a refresh */
   tier?: number;
-  /** Staff role (StaffRole in contracts) */
+  /** Staff role (StaffRole in contracts); only console sessions carry it */
   role?: "admin" | "moderator" | "finance" | "config";
-  /** Audience: access token or rt (realtime ticket) */
-  aud: "access" | "rt";
+  /** Suspended account: the token reaches only the routes a suspended account keeps (standing and appeals) */
+  sus?: true;
+  /** Audience: access token, rt (realtime ticket) or 2fa (console sign-in waiting for a second factor) */
+  aud: "access" | "rt" | "2fa";
 }
 
 const enc = new TextEncoder();

@@ -27,6 +27,7 @@ export const worker = defineWorker({
     DB_COMMERCE: bindings.d1({ name: D1.commerce }),
     MEDIA: bindings.r2({ name: R2.media }),
     JOBS: bindings.queue<import("@app/core").Job>({ name: QUEUES.jobs }),
+    PUBLIC_CACHE: bindings.kv({ id: process.env.PUBLIC_CACHE_KV_ID }),
     // Recommendations: content vectors and the impression/interaction log
     VECTORS: bindings.vectorize({ name: VECTORIZE.content }),
     RECOMMEND_EVENTS: bindings.analyticsEngineDataset({ name: ANALYTICS.recommend }),
@@ -64,6 +65,8 @@ export const worker = defineWorker({
     PAYMENT_WEBHOOK_SECRET: bindings.secret(),
     PLAYBACK_SECRET: bindings.secret(),
     LLM_API_KEY: bindings.secret(),
+    // Seals staff TOTP secrets and keys the recovery-code hashes; changing it voids every enrolled authenticator app
+    STAFF_2FA_KEY: bindings.secret(),
   },
 });
 

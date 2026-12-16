@@ -1,4 +1,6 @@
 import type { ConversationInfo, ConversationList, ConversationSummary, ForwardResult } from "@app/contracts";
+import type { MessageContentSchema } from "@app/contracts/realtime";
+import type { MessageInitShape } from "@bufbuild/protobuf";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Icon, MenuRow, NameLine, Sheet } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -6,15 +8,37 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
+import { realtime } from "../lib/realtime.ts";
 import { Empty, ListSkeleton, QueryView } from "./States.tsx";
 
 const MAX_TARGETS = 10;
 
-/**
- * Forward one message into other chats of the viewer's (board ChatMsgMenu, "Forward"). Paid DMs among the picks are
- * quoted first: the highest price is shown and agreed to before sending.
- */
+/** Forward one message into other chats of the viewer's (board ChatMsgMenu, "Forward"). */
 export function ForwardSheet({ conversationId, messageId, onClose }: { conversationId: string; messageId: string; onClose: () => void }) {
+  return (
+    <ChatPickSheet
+      onSend={(to, maxPricePoints) => api<ForwardResult>(`/chat/conversations/${conversationId}/messages/${messageId}/forward`, { method: "POST", body: { to, maxPricePoints } })}
+      onClose={onClose}
+    />
+  );
+}
+
+/** Send new content (a sound, from its page) into chats of the viewer's, one message per chat over the WebSocket. */
+export function ShareToChatSheet({ content, onClose }: { content: MessageInitShape<typeof MessageContentSchema>; onClose: () => void }) {
+  const send = async (to: string[], maxPricePoints: number): Promise<ForwardResult> => ({
+    items: await Promise.all(
+      to.map(async (conversationId) => {
+        const f = await realtime.request({ case: "sendMessage", value: { conversationId, clientId: crypto.randomUUID(), content: { ...content, maxPricePoints } } }).catch(() => null);
+        const ok = f?.body.case === "messageAccepted" ? f.body.value : null;
+        return { conversationId, messageId: ok?.messageId ?? null, charged: ok?.chargedPoints ?? 0, error: ok ? null : "send_failed" };
+      }),
+    ),
+  });
+  return <ChatPickSheet onSend={send} onClose={onClose} />;
+}
+
+/** Picks up to 10 chats. Paid DMs among the picks are quoted first: the highest price is shown and agreed to before sending. */
+function ChatPickSheet({ onSend, onClose }: { onSend: (to: string[], maxPricePoints: number) => Promise<ForwardResult>; onClose: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const list = useApi<ConversationList>(["conversations", "forward"], "/chat/conversations?limit=50");
@@ -31,7 +55,7 @@ export function ForwardSheet({ conversationId, messageId, onClose }: { conversat
         setPrice(max);
         return null;
       }
-      return api<ForwardResult>(`/chat/conversations/${conversationId}/messages/${messageId}/forward`, { method: "POST", body: { to: [...picked], maxPricePoints: max } });
+      return onSend([...picked], max);
     },
     onSuccess: (r) => {
       if (!r) return;

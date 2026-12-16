@@ -44,14 +44,23 @@ export const characterRoutes = router()
     const input = await body(c, v.object({ characterId: v.optional(v.string()) }));
     return c.json({ approved: await posts.approveAll(ctx, await scope(ctx, me.id, input.characterId)) });
   })
+  .get("/queue/:postId", async (c) => c.json(await posts.queueItem(c.get("ctx"), viewerOf(c).id, c.req.param("postId"))))
   .patch("/queue/:postId", async (c) => {
     const input = await body(c, UpdateQueuedPost);
     await posts.updateQueued(c.get("ctx"), viewerOf(c).id, c.req.param("postId"), {
       text: input.text,
       nsfw: input.nsfw,
       publishAt: input.publishAt === undefined ? undefined : input.publishAt === null ? null : Date.parse(input.publishAt),
+      pictureKey: input.pictureKey,
     });
     return c.body(null, 204);
+  })
+  // A new picture for a queued post, generated from its text; the owner pays like for any picture of the Character
+  .post("/queue/:postId/picture", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    await characters.repicture(c.get("ctx"), me.id, c.req.param("postId"));
+    return c.body(null, 202);
   })
   .post("/queue/:postId/:action{approve|publish}", async (c) => {
     const status = await posts.release(c.get("ctx"), viewerOf(c).id, c.req.param("postId"), c.req.param("action") === "publish");
@@ -61,6 +70,7 @@ export const characterRoutes = router()
     await posts.remove(c.get("ctx"), viewerOf(c).id, c.req.param("postId"));
     return c.body(null, 204);
   })
+  .get("/:id/pictures", async (c) => c.json(await characters.pictures(c.get("ctx"), viewerOf(c).id, c.req.param("id"), c.req.query("cursor"), limitOf(c, 30, 60))))
   // Owner takeover: the Character's chats, read and written as the Character. Sending goes through the Conversation
   // object like any message, so it is stored, delivered and keeps the Character's AI quiet there.
   .get("/:id/conversations", async (c) => {

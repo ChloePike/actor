@@ -1,7 +1,8 @@
 import { useT } from "@app/i18n/react";
 import { Avatar, BottomNav, Button, Icon, IconButton, UnreadBadge, type BottomNavKey } from "@app/ui";
-import { useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router";
+import { Toaster } from "../components/Toast.tsx";
 import { AccountSwitcher } from "../components/AccountSwitcher.tsx";
 import { AnnouncementBar } from "../components/AnnouncementBar.tsx";
 import { useUnread } from "../components/Unread.ts";
@@ -70,20 +71,57 @@ const BOTTOM: Record<BottomNavKey, string> = { home: "/", drama: "/drama", compo
 
 function activeBottom(path: string): BottomNavKey | null {
   if (path === "/") return "home";
-  if (path.startsWith("/drama")) return "drama";
+  // Shorts sit with drama in the bottom nav's video tab (boards ShortsMobile)
+  if (path.startsWith("/drama") || path.startsWith("/shorts")) return "drama";
   if (path.startsWith("/messages")) return "messages";
   if (path.startsWith("/u/") || path === "/me" || path.startsWith("/settings")) return "profile";
   return null;
 }
 
+/**
+ * The inbox and an open chat use the full width beside the side nav (list and chat side by side, no rail), and so
+ * does the Shorts feed (the video box with its arrows, board Shorts).
+ */
+const SPLIT = /^\/messages(\/(?!new$|requests$)[^/]+)?$|^\/shorts(\/(?!make$)[^/]+)?$/;
+/**
+ * An open chat, a new chat, group settings, the Character wizard, the AI tool, the composer, edit profile and boost
+ * setup fill the phone screen, without the bottom nav (they carry their own actions)
+ */
+const FULL = /^\/messages\/(?!requests$).+|^\/studio\/new$|^\/ai\/images|^\/compose(\/story)?$|^\/shorts\/make|^\/settings\/profile$|^\/p\/[^/]+\/boost$|^\/boosts\/[^/]+$/;
+
+/** Stories play beside the side nav on wider screens (board Story): the stage takes the main column and the rail */
+const STAGE = /^\/stories\//;
+
+/**
+ * Board Motion "page": a pushed page slides in from the end edge in 320ms on phones and fades in 120ms on wider
+ * screens; back and replace navigations do not move. Reduced motion keeps only the short fade.
+ */
+function usePageMotion(pathname: string) {
+  const main = useRef<HTMLElement>(null);
+  const type = useNavigationType();
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) return void (first.current = false);
+    const el = main.current;
+    if (!el || type !== "PUSH" || !el.animate) return;
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const phone = (el.parentElement?.clientWidth ?? 0) < 700;
+    const rtl = getComputedStyle(el).direction === "rtl";
+    if (phone && !still) el.animate([{ transform: `translateX(${rtl ? -100 : 100}%)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.8,.2,1)" });
+    else el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "linear" });
+  }, [pathname, type]);
+  return main;
+}
+
 export function AppShell() {
   const { pathname } = useLocation();
   const unread = useUnread();
+  const main = usePageMotion(pathname);
   return (
-    <div className="shell">
+    <div className="shell" data-split={SPLIT.test(pathname) || undefined} data-full={FULL.test(pathname) || undefined} data-stage={STAGE.test(pathname) || undefined}>
       <div className="shell__row">
         <Sidebar />
-        <main className="shell__main">
+        <main ref={main} className="shell__main">
           <AnnouncementBar />
           <Outlet />
         </main>
@@ -91,6 +129,7 @@ export function AppShell() {
           <RightRail />
         </aside>
       </div>
+      <Toaster />
       <div className="shell__bottom">
         <BottomNav
           active={activeBottom(pathname)}
@@ -106,16 +145,31 @@ export function AppShell() {
   );
 }
 
-/** Sticky page header used by every screen (title + optional back button + tabs). */
-export function PageHeader({ title, back, children, trailing }: { title?: React.ReactNode; back?: boolean; children?: React.ReactNode; trailing?: React.ReactNode }) {
+/** Back within the app; a page opened directly (first history entry) goes home instead of leaving the site. */
+export function goBack(navigate: ReturnType<typeof useNavigate>, fallback = "/") {
+  void ((window.history.state as { idx?: number } | null)?.idx ? navigate(-1) : navigate(fallback, { replace: true }));
+}
+
+/**
+ * Sticky page header used by every screen (title + optional back button + tabs). As on the boards: a sub-page with
+ * a back button or a subtitle has a 16px title (and the 12px subtitle), a top-level page a 20px one.
+ */
+export function PageHeader({ title, subtitle, back, children, trailing }: { title?: React.ReactNode; subtitle?: React.ReactNode; back?: boolean; children?: React.ReactNode; trailing?: React.ReactNode }) {
   const t = useT();
   const navigate = useNavigate();
   return (
     <header className="page-header">
       {title ? (
-        <div className="page-header__title">
-          {back ? <IconButton variant="plain" icon="back" label={t("common.back")} onClick={() => navigate(-1)} /> : null}
-          <span className="grow">{title}</span>
+        <div className={`page-header__title${back ? " page-header__title--back" : ""}`}>
+          {back ? <IconButton variant="plain" icon="back" label={t("common.back")} onClick={() => goBack(navigate)} /> : null}
+          {back || subtitle ? (
+            <div className="grow">
+              <div className="page-header__text">{title}</div>
+              {subtitle ? <div className="page-header__sub">{subtitle}</div> : null}
+            </div>
+          ) : (
+            <h1 className="grow page-header__h1">{title}</h1>
+          )}
           {trailing}
         </div>
       ) : null}

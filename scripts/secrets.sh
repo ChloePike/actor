@@ -15,6 +15,10 @@ for w in sp-api sp-realtime; do cf workers secrets update TOKEN_SECRET --worker 
 PLAYBACK_SECRET="$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')"
 for w in sp-api sp-web; do cf workers secrets update PLAYBACK_SECRET --worker "$w" --text "$PLAYBACK_SECRET" --type secret_text; done
 
+# Staff two-factor sign-in: seals authenticator-app secrets and keys recovery-code hashes. Replacing it later voids
+# every enrolled authenticator app (staff then sign in with a passkey or a recovery code, or an admin resets them).
+cf workers secrets update STAFF_2FA_KEY --worker sp-api --text "$(node -e 'console.log(require("crypto").randomBytes(32).toString("base64url"))')" --type secret_text
+
 for name in GOOGLE_CLIENT_SECRET TURNSTILE_SECRET; do put sp-api "$name"; done
 # Jobs needs the payment key too: it sends approved payouts to the provider.
 for name in R2_ACCOUNT_ID R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY PAYMENT_API_KEY PAYMENT_WEBHOOK_SECRET; do

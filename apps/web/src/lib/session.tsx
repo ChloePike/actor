@@ -22,11 +22,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     void refresh().finally(() => setReady(true));
     return () => void off();
   }, []);
-  useEffect(() => {
-    if (signedIn) realtime.start();
-    else realtime.stop();
-  }, [signedIn]);
   const me = useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/accounts/me"), enabled: signedIn });
+  // A suspended account has no realtime access (only its standing and appeals)
+  const live = signedIn && me.data?.status !== "suspended";
+  useEffect(() => {
+    if (live) realtime.start();
+    else realtime.stop();
+  }, [live]);
   return <SessionContext.Provider value={{ ready: ready && (!signedIn || !me.isPending), signedIn, me: me.data ?? null }}>{children}</SessionContext.Provider>;
 }
 

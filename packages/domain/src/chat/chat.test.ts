@@ -75,7 +75,8 @@ describe("asset library", () => {
     const a = await add("u/mira/a.jpg", ["Beach", "sunset ", "beach"]);
     expect(a.tags).toEqual(["beach", "sunset"]);
     expect(env.content.prepare("SELECT ref FROM media WHERE key = 'u/mira/a.jpg'").get()).toEqual({ ref: "asset:mira" });
-    expect(env.jobs).toEqual([{ type: "moderation.scan", subject: "media", id: "u/mira/a.jpg" }]);
+    expect(env.jobs).toEqual([]);
+    expect(env.content.prepare("SELECT key FROM image_scan_queue").all()).toEqual([{ key: "u/mira/a.jpg" }]);
     await expect(add("u/mira/a.jpg", [])).rejects.toMatchObject({ code: "media_in_use" });
     await expect(add("u/mira/v.mp4", [], "video")).rejects.toMatchObject({ code: "media_in_use" });
     // Only those who manage the Character see or change its library.
@@ -114,7 +115,7 @@ describe("asset library", () => {
     env.jobs.length = 0;
     await takeDownMedia(ctx(), "u/mira/bad.jpg", ["hate"]);
     expect(env.core.prepare("SELECT COUNT(*) AS n FROM character_assets").get()).toEqual({ n: 0 });
-    expect(env.jobs[0]).toEqual({ type: "media.delete", keys: ["u/mira/bad.jpg"], prefixes: [] });
+    expect(env.jobs).toContainEqual({ type: "media.hold", blockId: expect.any(String) });
   });
 });
 
@@ -262,14 +263,15 @@ describe("forwarding", () => {
   const media = (key: string, kind: string, ref: string | null, moderation: string | null, status = "ready") =>
     env.content.prepare("INSERT INTO media (key, owner_id, kind, status, moderation, ref, created_at) VALUES (?, 'alice', ?, ?, ?, ?, 0)").run(key, kind, status, moderation, ref);
 
-  it("takes scanned images and videos, never voice, library assets or unscanned media", async () => {
+  it("takes images and videos that are not blocked, never voice or library assets", async () => {
     media("u/alice/a.jpg", "image", "message:dm-x:m1", "ok");
     media("u/alice/b.mp4", "video", "message:dm-x:m2", "ok");
     media("u/alice/c.webm", "audio", "message:dm-x:m3", null);
     media("u/mira/d.jpg", "image", "asset:mira", "ok");
     media("u/alice/e.jpg", "image", "message:dm-x:m4", null);
-    await expect(assertForwardableMedia(ctx(), ["u/alice/a.jpg", "u/alice/b.mp4"])).resolves.toBeUndefined();
-    for (const key of ["u/alice/c.webm", "u/mira/d.jpg", "u/alice/e.jpg", "missing.jpg"]) {
+    media("u/alice/f.jpg", "image", "message:dm-x:m5", "blocked");
+    await expect(assertForwardableMedia(ctx(), ["u/alice/a.jpg", "u/alice/b.mp4", "u/alice/e.jpg"])).resolves.toBeUndefined();
+    for (const key of ["u/alice/c.webm", "u/mira/d.jpg", "u/alice/f.jpg", "missing.jpg"]) {
       await expect(assertForwardableMedia(ctx(), ["u/alice/a.jpg", key])).rejects.toMatchObject({ code: "not_forwardable" });
     }
   });
@@ -292,6 +294,8 @@ describe("a reported group", () => {
       { subject_id: "grp-2", status: "open" },
     ]);
     expect(env.jobs).toContainEqual(expect.objectContaining({ type: "notify", accountId: "bob", kind: "report_actioned" }));
-    expect(env.core.prepare("SELECT account_id, kind, reason FROM account_penalties").all()).toEqual([{ account_id: "alice", kind: "takedown", reason: "group" }]);
+    expect(env.core.prepare("SELECT account_id, kind, reason, subject, subject_id FROM account_penalties").all()).toEqual([
+      { account_id: "alice", kind: "takedown", reason: "harassment", subject: "group", subject_id: "grp-1" },
+    ]);
   });
 });

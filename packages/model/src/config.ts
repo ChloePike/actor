@@ -21,6 +21,8 @@ export const DEFAULT_ROUTES: Record<Purpose, Route> = {
   post: TEXT,
   moderation: TEXT,
   moderation_image: TEXT,
+  // The same vision-capable Hyperouter model as the image check: reading text off a picture is the cheap case of it
+  image_text: TEXT,
   copy: TEXT,
 };
 

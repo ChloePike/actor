@@ -5,7 +5,7 @@ import { MIGRATION_DIRS } from "@app/db";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx, RealtimePort } from "../context.ts";
 import { reel } from "../stories/index.ts";
-import { SYSTEM_REPORTER, queue, report, setRemoved } from "./index.ts";
+import { SYSTEM_REPORTER, queue, report, setNsfw, setRemoved } from "./index.ts";
 
 const migrations = new URL("../../../db/", import.meta.url).pathname;
 
@@ -49,10 +49,11 @@ function ctx(viewer: Ctx["viewer"] = null): Ctx {
   return {
     db: { get: (n: "core" | "content") => dbs[n], primary: (n: "core" | "content") => dbs[n] } as unknown as DbSessions,
     config: { get: async (_k: string, fb: unknown) => fb } as unknown as ConfigCache,
-    media: { publicUrl: (k: string) => `https://m.test/${k}`, episodePosterUrl: (id: string) => `https://m.test/poster/${id}` } as MediaStore,
+    media: { publicUrl: (k: string) => `https://m.test/${k}`, episodePosterUrl: async (id: string) => `https://m.test/poster/${id}` } as unknown as MediaStore,
     jobs: { dispatch: async (j: Job) => void jobs.push(j) } as unknown as JobBus,
     realtime: {} as RealtimePort,
     payments: {} as PaymentProvider,
+    stablecoins: { mode: "manual", send: async () => null },
     log: {} as Logger,
     now: NOW,
     viewer,
@@ -87,7 +88,33 @@ describe("moderation queue", () => {
   });
 });
 
+describe("moderation queue filters", () => {
+  it("filters by reason, AI and account, and adds the report count, the AI verdict and the author's record", async () => {
+    await report({ ...ctx(), now: NOW }, "bob", "post", "p1", "unmarked_nsfw");
+    await report({ ...ctx(), now: NOW + 1 }, "carol", "post", "p1", "unmarked_nsfw");
+    await report({ ...ctx(), now: NOW + 2 }, SYSTEM_REPORTER, "story", "s1", "ai: hate");
+    await report({ ...ctx(), now: NOW + 3 }, "bob", "account", "alice", "spam");
+    content.prepare("INSERT INTO moderation_blocks (id, subject, subject_id, owner_id, labels, scores, created_at) VALUES ('b1', 'post', 'p1', 'alice', '[\"hate\"]', '{\"hate\":0.94}', 0)").run();
+    core.prepare("INSERT INTO account_penalties (id, account_id, kind, reason, created_at) VALUES ('x', 'alice', 'takedown', 'spam', 0)").run();
+    const nsfw = await queue(ctx(), undefined, 10, { reason: "unmarked_nsfw" });
+    expect(nsfw.items.map((r) => r.reporterId)).toEqual(["bob", "carol"]);
+    expect(nsfw.items[0]).toMatchObject({ openCount: 2, ai: { labels: ["hate"], scores: { hate: 0.94 } }, history: 1 });
+    expect((await queue(ctx(), undefined, 10, { reason: "ai" })).items.map((r) => r.subject)).toEqual(["story"]);
+    expect((await queue(ctx(), undefined, 10, { q: "@alice" })).items.map((r) => r.subject)).toEqual(["post", "post", "account"]);
+    expect((await queue(ctx(), undefined, 10, { q: "s1" })).items.map((r) => r.subject)).toEqual(["story"]);
+  });
+
+  it("tells the author about an added NSFW mark only when asked", async () => {
+    await setNsfw(ctx(), "post", "p1", true);
+    expect(jobs).toEqual([]);
+    await setNsfw(ctx(), "post", "p1", true, true);
+    expect(content.prepare("SELECT nsfw FROM posts WHERE id = 'p1'").get()).toEqual({ nsfw: 1 });
+    expect(jobs).toEqual([expect.objectContaining({ type: "notify", kind: "nsfw_marked", accountId: "alice", subjectId: "p1" })]);
+  });
+});
+
 describe("takedown and restore", () => {
+  const refresh = { type: "public.refresh", subject: "post", id: "p1" };
   it("removes a post, closes its open reports, and restores it", async () => {
     await report(ctx(), "bob", "post", "p1", "spam");
     await setRemoved(ctx(), "post", "p1", true);
@@ -95,7 +122,7 @@ describe("takedown and restore", () => {
     expect(content.prepare("SELECT status FROM reports").get()).toEqual({ status: "actioned" });
     await setRemoved(ctx(), "post", "p1", false);
     expect(content.prepare("SELECT status FROM posts WHERE id = 'p1'").get()).toEqual({ status: "published" });
-    expect(jobs).toEqual([{ type: "search.index", postId: "p1" }, { type: "search.index", postId: "p1" }]);
+    expect(jobs).toEqual([{ type: "moderation.report_check", subject: "post", id: "p1" }, expect.objectContaining({ type: "notify", kind: "content_removed" }), refresh, { type: "search.index", postId: "p1" }, { type: "recommend.index", subject: "post", id: "p1" }, refresh, { type: "search.index", postId: "p1" }, { type: "recommend.index", subject: "post", id: "p1" }]);
   });
 
   it("hides a removed Story from the reel until restored", async () => {

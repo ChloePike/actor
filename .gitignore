@@ -4,6 +4,7 @@ dist
 **/.cloudflare/state
 **/.cloudflare/types
 **/.cloudflare/tmp
+**/.cloudflare/e2e
 *.local
 .env*
 !.env.example
@@ -11,3 +12,5 @@ dist
 !.dev.vars.example
 coverage
 .claude/worktrees/
+e2e/.auth
+e2e/test-results

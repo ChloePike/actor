@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import { block } from "../graph/index.ts";
 import { takeDownMedia } from "../moderation/index.ts";
@@ -98,6 +99,58 @@ describe("mentions", () => {
   });
 });
 
+describe("who can @mention me", () => {
+  it("leaves out accounts whose policy does not let the author mention them, in notifications and the picker", async () => {
+    const policy = env.core.prepare("UPDATE accounts SET mention_policy = ? WHERE id = ?");
+    policy.run("nobody", "carol");
+    policy.run("following", "bobby");
+    policy.run("following", "dave");
+    // bobby follows alice; dave follows nobody
+    await say("alice", "hey @bobby @carol @dave");
+    expect(mentions()).toEqual(["bobby"]);
+    const picked = async (q: string) => (await accounts.search(ctx("alice"), q, undefined, 10, { mention: true })).map((a) => a.id);
+    expect(await picked("@bobby")).toEqual(["bobby"]);
+    expect(await picked("@carol")).toEqual([]);
+    expect(await picked("@dave")).toEqual([]);
+    expect((await accounts.search(ctx("alice"), "@carol", undefined, 10)).map((a) => a.id)).toEqual(["carol"]);
+    expect([...(await accounts.mentionable(ctx("alice"), "alice", ["bobby", "carol", "dave", "mira"]))].sort()).toEqual(["bobby", "mira"]);
+  });
+});
+
+describe("queued post pictures", () => {
+  const picture = (owner: string, key: string) => {
+    env.content.prepare("INSERT INTO media (key, owner_id, kind, status, moderation, width, height, created_at) VALUES (?, ?, 'image', 'ready', 'ok', 4, 5, 0)").run(key, owner);
+    return key;
+  };
+
+  it("swaps a Character's queued picture for one of its unused pictures, edited by its owner", async () => {
+    const old = picture("mira", "u/mira/gen-1.jpg");
+    const id = await posts.createGenerated(ctx(null), "mira", { text: "pier", nsfw: false, review: true, media: [{ key: old, kind: "image", width: 4, height: 5 }] });
+    const next = picture("mira", "u/mira/gen-2.jpg");
+    await expect(posts.updateQueued(ctx("alice"), "alice", id, { pictureKey: picture("alice", "u/alice/1.jpg") })).rejects.toMatchObject({ code: "forbidden" });
+    await posts.updateQueued(ctx("alice"), "alice", id, { pictureKey: next });
+    expect((await posts.queueItem(ctx("alice"), "alice", id)).media.map((m) => m.url)).toEqual(["https://m.test/u/mira/gen-2.jpg"]);
+    expect([ref(old), ref(next)]).toEqual([null, `post:${id}`]);
+    await expect(posts.queueItem(ctx("carol"), "carol", id)).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("puts a regenerated picture in, or marks the run failed; one run at a time", async () => {
+    const old = picture("mira", "u/mira/gen-1.jpg");
+    const id = await posts.createGenerated(ctx(null), "mira", { text: "pier", nsfw: false, review: true, media: [{ key: old, kind: "image", width: 4, height: 5 }] });
+    expect(await posts.markRepicture(ctx(null), id)).toBe(true);
+    expect(await posts.markRepicture(ctx(null), id)).toBe(false);
+    expect((await posts.queueItem(ctx("alice"), "alice", id)).picture).toBe("generating");
+    const fresh = picture("mira", "u/mira/gen-3.jpg");
+    await posts.setGeneratedPicture(ctx(null), id, { key: fresh, kind: "image", width: 4, height: 5 });
+    const item = await posts.queueItem(ctx("alice"), "alice", id);
+    expect([item.picture, item.media.map((m) => m.url)]).toEqual([null, ["https://m.test/u/mira/gen-3.jpg"]]);
+    expect([ref(old), ref(fresh)]).toEqual([null, `post:${id}`]);
+    await posts.markRepicture(ctx(null), id);
+    await posts.setGeneratedPicture(ctx(null), id, null);
+    expect((await posts.queueItem(ctx("alice"), "alice", id)).picture).toBe("failed");
+  });
+});
+
 describe("reposts", () => {
   it("adds a feed entry, counts once, notifies, and can be undone", async () => {
     const p = await say("alice", "hello");
@@ -133,7 +186,8 @@ describe("images and drafts", () => {
     const a = upload("alice", 1);
     const id = await say("alice", "", { media: [a] });
     expect(ref(a.key)).toBe(`post:${id}`);
-    expect(env.jobs).toContainEqual({ type: "moderation.scan", subject: "media", id: a.key });
+    expect(env.content.prepare("SELECT key FROM image_scan_queue").all()).toEqual([{ key: a.key }]);
+    expect(env.jobs).not.toContainEqual({ type: "moderation.scan", subject: "media", id: a.key });
     await expect(say("alice", "again", { media: [a] })).rejects.toMatchObject({ code: "media_in_use" });
     await expect(say("bobby", "theirs", { media: [upload("alice", 2)] })).rejects.toMatchObject({ code: "forbidden" });
     await expect(say("alice", "video", { media: [{ ...upload("alice", 3), kind: "video" }] })).rejects.toMatchObject({ code: "bad_request" });
@@ -238,5 +292,25 @@ describe("mentions on edit", () => {
     env.jobs.length = 0;
     await posts.edit(ctx("alice"), "alice", p, "hi @carol");
     expect(mentions()).toEqual([]);
+  });
+});
+
+describe("who can reply", () => {
+  it("admits the people the author follows or mentions, and the author's managers, down the whole thread", async () => {
+    env.core.prepare("INSERT INTO follows (follower_id, followee_id, created_at) VALUES ('mira', 'carol', 0)").run();
+    const fol = await say("mira", "followed only", { replyPolicy: "following" });
+    await expect(say("bobby", "hi", { replyTo: fol })).rejects.toMatchObject({ code: "reply_restricted" });
+    const r1 = await say("carol", "hi", { replyTo: fol, replyPolicy: "everyone" });
+    // A reply carries the root's policy, and replying under it is gated by the root too
+    expect((await posts.hydrate(ctx("bobby"), [r1]))[0]!.replyPolicy).toBe("following");
+    await expect(say("bobby", "hey", { replyTo: r1 })).rejects.toMatchObject({ code: "reply_restricted" });
+    await say("alice", "as the owner", { replyTo: r1 });
+    expect((await posts.detail(ctx("bobby"), fol)).canReply).toBe(false);
+    expect((await posts.detail(ctx("carol"), fol)).canReply).toBe(true);
+
+    const men = await say("mira", "hey @dave", { replyPolicy: "mentioned" });
+    await expect(say("carol", "hi", { replyTo: men })).rejects.toMatchObject({ code: "reply_restricted" });
+    await say("dave", "hi", { replyTo: men });
+    expect(await posts.canReply(ctx(null), men, "dave")).toBe(true);
   });
 });

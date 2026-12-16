@@ -1,9 +1,11 @@
 import { serveExport } from "./download.ts";
+import { serveLink } from "./link.ts";
 import { servePlayback } from "./playback.ts";
+import { serveQuarantine } from "./quarantine.ts";
 
 /**
- * Runs only for share links (/u/:username, /p/:id, /s/:id), episode media (/play/*, see playback.ts) and account
- * exports (/dl/*, see download.ts). Fetches the static index.html,
+ * Runs only for share links (/u/:username, /p/:id, /s/:id), episode media (/play/*, see playback.ts), account
+ * exports (/dl/*, see download.ts), outbound link redirects (/l, /l/*, see link.ts) and objects held for AI block review (/q/*, see quarantine.ts). Fetches the static index.html,
  * injects meta tags and a plain-text summary for crawlers, and caches the result at the edge.
  * The SPA still boots normally on top of it; nothing is hydrated server-side.
  */
@@ -61,15 +63,21 @@ async function lookup(env: Env, path: string): Promise<Meta | null> {
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === "/l" || url.pathname.startsWith("/l/")) return serveLink(request, env, ctx);
     if (url.pathname.startsWith("/play/")) return servePlayback(request, env, ctx);
     if (url.pathname.startsWith("/dl/")) return serveExport(request, env);
+    if (url.pathname.startsWith("/q/")) return serveQuarantine(request, env);
     const cache = caches.default;
     const cacheKey = new Request(url.origin + url.pathname, { method: "GET" });
     const hit = await cache.match(cacheKey);
     if (hit) return hit;
 
     const shell = await env.ASSETS.fetch(new Request(new URL("/", url), request));
-    const meta = await lookup(env, url.pathname);
+    // Meta tags are only for crawlers: a failed read serves the plain shell (not cached) instead of an error page
+    const meta = await lookup(env, url.pathname).catch((e: unknown) => {
+      console.warn("share lookup failed", e);
+      return null;
+    });
     if (!meta) return shell;
 
     const title = `${meta.title} · ${env.SITE_NAME}`;

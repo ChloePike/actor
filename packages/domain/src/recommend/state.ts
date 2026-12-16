@@ -4,8 +4,9 @@
  * Durable Object and the tests run the same code.
  */
 
-export type Feed = "post" | "series";
-export type Source = "vector" | "follow" | "affinity" | "creator" | "trending" | "explore" | "promoted";
+/** "short": the Shorts "For you", ranked from posts that are Shorts */
+export type Feed = "post" | "series" | "short";
+export type Source = "vector" | "follow" | "affinity" | "topic" | "creator" | "trending" | "explore" | "promoted";
 
 /** One entry of a ranked list: item id, author, score and the source that brought it in (logged with impressions) */
 export interface ListItem {
@@ -24,6 +25,8 @@ export interface Profile {
   affinity: Array<{ id: string; score: number }>;
   /** Items served within the seen window, and items marked "not interested" (kept until the cap pushes them out) */
   seen: string[];
+  /** Authors marked "stop recommending this account": none of their items are candidates in either feed */
+  hiddenAuthors: string[];
   /** Recent posts from followed accounts (home feed only; filled in by the UserHub from its timeline) */
   followed?: Array<{ id: string; authorId: string }>;
 }
@@ -55,6 +58,8 @@ export interface SignalInput {
    * page is ranked with the change.
    */
   negative?: { feed: Feed; itemId: string };
+  /** "Stop recommending this account" (authorId): affinity down as for "not interested", the author is left out of both feeds and the cached lists are dropped */
+  hideAuthor?: boolean;
   now: number;
   interestHalfLifeMs: number;
   affinityHalfLifeMs: number;
@@ -94,6 +99,7 @@ export class RecommendState {
       "CREATE TABLE IF NOT EXISTS rec_list (feed TEXT PRIMARY KEY, list_id TEXT NOT NULL, items TEXT NOT NULL, pos INTEGER NOT NULL, at INTEGER NOT NULL)",
       "CREATE TABLE IF NOT EXISTS rec_avoid (id INTEGER PRIMARY KEY CHECK (id = 1), vec TEXT NOT NULL, at INTEGER NOT NULL)",
       "CREATE TABLE IF NOT EXISTS rec_hidden (feed TEXT NOT NULL, item_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (feed, item_id))",
+      "CREATE TABLE IF NOT EXISTS rec_hidden_authors (author_id TEXT PRIMARY KEY, at INTEGER NOT NULL)",
     ])
       sql(ddl);
   }
@@ -144,9 +150,14 @@ export class RecommendState {
       this.sql("DELETE FROM rec_hidden WHERE feed = ? AND item_id NOT IN (SELECT item_id FROM rec_hidden WHERE feed = ? ORDER BY at DESC LIMIT ?)", feed, feed, HIDDEN_CAP);
       this.sql("DELETE FROM rec_list WHERE feed = ?", feed);
     }
+    if (s.hideAuthor && s.authorId) {
+      this.sql("INSERT INTO rec_hidden_authors (author_id, at) VALUES (?, ?) ON CONFLICT(author_id) DO UPDATE SET at = excluded.at", s.authorId, s.now);
+      this.sql("DELETE FROM rec_hidden_authors WHERE author_id NOT IN (SELECT author_id FROM rec_hidden_authors ORDER BY at DESC LIMIT ?)", HIDDEN_CAP);
+      this.sql("DELETE FROM rec_list");
+    }
     if (s.authorId) {
       const row = this.sql("SELECT score, at FROM rec_affinity WHERE author_id = ?", s.authorId)[0] as { score: number; at: number } | undefined;
-      const score = (row ? row.score * decay(s.affinityHalfLifeMs, s.now - row.at) : 0) + (s.negative ? -s.weight : s.weight);
+      const score = (row ? row.score * decay(s.affinityHalfLifeMs, s.now - row.at) : 0) + (s.negative || s.hideAuthor ? -s.weight : s.weight);
       this.sql("INSERT INTO rec_affinity (author_id, score, at) VALUES (?, ?, ?) ON CONFLICT(author_id) DO UPDATE SET score = excluded.score, at = excluded.at", s.authorId, score, s.now);
       if (!row && (this.sql("SELECT COUNT(*) AS n FROM rec_affinity")[0]!.n as number) > AFFINITY_CAP) {
         const weakest = this.affinity(s.affinityHalfLifeMs, s.now).slice(AFFINITY_CAP);
@@ -169,6 +180,7 @@ export class RecommendState {
       avoid: avoid ? (JSON.parse(avoid.vec) as number[]) : null,
       affinity: this.affinity(req.affinityHalfLifeMs, req.now).slice(0, req.affinityLimit),
       seen,
+      hiddenAuthors: this.sql("SELECT author_id FROM rec_hidden_authors").map((r) => r.author_id as string),
     };
   }
 

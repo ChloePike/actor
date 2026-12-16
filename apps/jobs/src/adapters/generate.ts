@@ -1,4 +1,4 @@
-import { AppError, newId } from "@app/core";
+import { AppError, MEDIA_CACHE_CONTROL, newId } from "@app/core";
 import { run } from "@app/db";
 import * as characters from "@app/domain/characters";
 import * as commerce from "@app/domain/commerce";
@@ -45,20 +45,33 @@ export async function fileBytes(f: GeneratedFile): Promise<Uint8Array> {
 
 const stream = (bytes: Uint8Array) => new Response(bytes).body!;
 
-/** The image classifier on a downscaled copy; true when nothing crosses its threshold. Blocks are logged. */
-export async function imageAllowed(env: Env, ctx: Ctx, bytes: Uint8Array, subjectId: string, ownerId: string): Promise<boolean> {
+/** The image classifier on a downscaled copy: the labels that cross their threshold (none = allowed) */
+export async function imageLabels(env: Env, ctx: Ctx, bytes: Uint8Array): Promise<string[]> {
   const small = await env.IMAGES.input(stream(bytes)).transform({ width: SCAN_SIZE, height: SCAN_SIZE, fit: "scale-down" }).output({ format: "image/jpeg", quality: 80, anim: false });
   const dataUrl = `data:image/jpeg;base64,${await new Response(small.image({ encoding: "base64" })).text()}`;
-  const blocked = await blockingLabels(ctx, await imageModerator(await modelFor(env, ctx.config)).check({ kind: "image", content: dataUrl }));
-  if (blocked.length) await logBlock(ctx, "media", subjectId, ownerId, blocked);
+  return blockingLabels(ctx, await imageModerator(await modelFor(env, ctx.config)).check({ kind: "image", content: dataUrl }));
+}
+
+/**
+ * imageLabels as a yes/no; blocks are logged without a takedown record or review: a generated file that fails never
+ * went live.
+ */
+export async function imageAllowed(env: Env, ctx: Ctx, bytes: Uint8Array, subjectId: string, ownerId: string): Promise<boolean> {
+  const blocked = await imageLabels(env, ctx, bytes);
+  if (blocked.length) await logBlock(ctx, "media", subjectId, ownerId, blocked, { strike: false });
   return !blocked.length;
+}
+
+/** Key of a generated file stored as the owner's upload */
+export function generatedKey(ownerId: string, kind: "image" | "video", contentType: string, now: number): string {
+  const ext = kind === "video" ? "mp4" : contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
+  return `u/${ownerId}/gen-${newId(now)}.${ext}`;
 }
 
 /** Stores a scanned file as the Character's own upload (so takedowns and its library cover it). */
 export async function storeMedia(env: Env, ctx: Ctx, characterId: string, bytes: Uint8Array, kind: "image" | "video", contentType: string, size: { width: number; height: number; durationMs?: number }): Promise<string> {
-  const ext = kind === "video" ? "mp4" : contentType.includes("png") ? "png" : contentType.includes("webp") ? "webp" : "jpg";
-  const key = `u/${characterId}/gen-${newId(ctx.now)}.${ext}`;
-  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType } });
+  const key = generatedKey(characterId, kind, contentType, ctx.now);
+  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType, cacheControl: MEDIA_CACHE_CONTROL } });
   await run(
     ctx.db.get("content"),
     "INSERT OR IGNORE INTO media (key, owner_id, kind, bytes, width, height, duration_ms, status, moderation, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'ready', 'ok', ?)",
@@ -74,7 +87,11 @@ export async function charge(ctx: Ctx, look: Look, points: number, idemKey: stri
     await commerce.spend(ctx, look.ownerId, points, "generation", { type: "character", id: look.characterId }, `gen:${idemKey}`);
     return true;
   } catch (e) {
-    if (e instanceof AppError && e.code === "payment_required") return false;
+    if (e instanceof AppError && e.code === "payment_required") {
+      // Board SetNotif "low points": the owner learns why the Character's pictures stopped (the hub keeps one a day)
+      await ctx.jobs.dispatch({ type: "notify", accountId: look.ownerId, kind: "points_low", actorId: look.characterId, subjectId: look.characterId });
+      return false;
+    }
     if (String(e).includes("idem_key")) return true;
     throw e;
   }

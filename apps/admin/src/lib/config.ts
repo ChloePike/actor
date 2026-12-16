@@ -1,3 +1,4 @@
+import type { ConfigSaved } from "@app/contracts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "./api.ts";
 
@@ -9,6 +10,15 @@ export function useConfigValues<T extends Record<string, unknown>>(keys: Array<k
   });
 }
 
+/** The shipped defaults of config keys (what "reset to default" restores) */
+export function useConfigDefaults<T extends Record<string, unknown>>(keys: Array<keyof T & string>) {
+  return useQuery({
+    queryKey: ["config-defaults", ...keys],
+    queryFn: async () => (await adminApi<{ defaults: T }>("/config-values", { query: { keys: keys.join(",") } })).defaults,
+    staleTime: Infinity,
+  });
+}
+
 /** Saves one key; applies without a deploy (ConfigCache) and is written to the audit log with before and after. */
 export function useSaveConfig(onSaved?: () => void) {
   const qc = useQueryClient();
@@ -17,8 +27,19 @@ export function useSaveConfig(onSaved?: () => void) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["config-values"] });
       void qc.invalidateQueries({ queryKey: ["config"] });
+      void qc.invalidateQueries({ queryKey: ["config-saved"] });
+      void qc.invalidateQueries({ queryKey: ["series", "rules"] });
       onSaved?.();
     },
+  });
+}
+
+/** The latest audited change of any of the keys, for a page header's "last saved" line */
+export function useLastSaved(keys: readonly string[], enabled = true) {
+  return useQuery({
+    queryKey: ["config-saved", ...keys],
+    queryFn: async () => (await adminApi<{ saved: ConfigSaved | null }>("/config/saved", { query: { keys: keys.join(",") } })).saved,
+    enabled,
   });
 }
 

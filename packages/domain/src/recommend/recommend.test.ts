@@ -105,7 +105,7 @@ const feedIds = async (viewer: string, cursor?: string, limit = 50, now = NOW, p
 const authorsOf = (page: { items: Array<{ author: { id: string } }> }) => page.items.map((p) => p.author.id);
 
 describe("ranking", () => {
-  const w: Weights = { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4, creator: 0.5 };
+  const w: Weights = { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4, creator: 0.5, topic: 1, character: 2 };
   const cand = (id: string, authorId: string, o: Partial<Candidate> = {}): Candidate => ({
     id,
     authorId,
@@ -216,6 +216,19 @@ describe("home For you", () => {
     expect((await feedIds("adult")).items.map((p) => p.id)).toContain(nsfw);
   });
 
+  it("leaves out posts in topics the viewer is not interested in, and ranks Characters lower for viewers who prefer people", async () => {
+    env.core.prepare("UPDATE accounts SET kind = 'character' WHERE id = 'cats'").run();
+    env.core.prepare("INSERT INTO characters (account_id, review_status, created_at, updated_at) VALUES ('cats', 'approved', 0, 0)").run();
+    post("cats", "a cat", { score: 9 });
+    post("dogs", "a dog", { score: 5 });
+    const golf = post("news", "the open #Golf", { score: 7 });
+    expect(authorsOf(await feedIds("viewer"))).toEqual(["cats", "news", "dogs"]);
+    env.core.prepare(`UPDATE accounts SET prefer_humans = 1, not_interested_topics = '["golf"]' WHERE id = 'adult'`).run();
+    const page = await feedIds("adult");
+    expect(page.items.map((p) => p.id)).not.toContain(golf);
+    expect(authorsOf(page)).toEqual(["dogs", "cats"]);
+  });
+
   it("keeps boosted posts out of the organic ranking and shows them in labeled promoted slots", async () => {
     env.config["recommend.promoted_every"] = 3;
     const boosted = post("blue", "buy my thing", { score: 1000, likes: 500, views: 600, boostUntil: NOW + HOUR });
@@ -267,7 +280,7 @@ describe("indexing and signals", () => {
     const own = post("viewer", "my own post");
     await signal("viewer", "like", "post", own);
     const r = await store.read("viewer", "post", { listId: null, offset: 0, limit: 1, maxAgeMs: 1, seenTtlMs: 1, affinityHalfLifeMs: 1, affinityLimit: 10, since: 0, now: NOW });
-    expect(r).toEqual({ miss: { interest: null, avoid: null, affinity: [], seen: [], followed: [] } });
+    expect(r).toEqual({ miss: { interest: null, avoid: null, affinity: [], seen: [], hiddenAuthors: [], followed: [] } });
   });
 
   it("decays affinity with time", async () => {

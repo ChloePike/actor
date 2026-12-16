@@ -14,6 +14,7 @@
     "./commerce": "./src/commerce/index.ts",
     "./creator": "./src/creator/index.ts",
     "./boost": "./src/boost/index.ts",
+    "./links": "./src/links/index.ts",
     "./geo": "./src/geo/index.ts",
     "./referrals": "./src/referrals/index.ts",
     "./push": "./src/push/index.ts",
@@ -28,6 +29,7 @@
     "./analytics": "./src/analytics/index.ts",
     "./featured": "./src/featured/index.ts",
     "./system": "./src/system/index.ts",
+    "./publiccache": "./src/publiccache/index.ts",
     "./context": "./src/context.ts",
     "./testing": "./src/testing/index.ts"
   },

@@ -5,18 +5,43 @@
 export type Job =
   | { type: "fanout.post"; postId: string; authorId: string; createdAt?: number; after?: string }
   | { type: "notify"; accountId: string; kind: string; actorId: string; subjectId: string }
+  /** new_post notifications to the author's post subscribers (profile bell), one page per run */
+  | { type: "notify.subscribers"; postId: string; authorId: string; after?: string }
   /** A push without an in-app notification (chat messages: subjectId is the conversation) */
   | { type: "push.send"; accountId: string; kind: string; actorId: string; subjectId: string }
   /** The summary push at the end of the account's quiet hours */
   | { type: "push.digest"; accountId: string }
+  /** An announcement's Web Push, one page of subscribed accounts per run (after = last account id) */
+  | { type: "announcement.push"; id: string; after?: string }
   /** A paid subscription: the inviter's reward if this account was referred */
   | { type: "referral.subscribed"; accountId: string }
   | { type: "media.transcode"; key: string; ownerId: string; target: "post" | "story" | "episode" | "chat"; refId: string }
   | { type: "media.image"; key: string; ownerId: string }
   /** R2 objects of removed content: exact keys, and prefixes (HLS output) to list and delete */
   | { type: "media.delete"; keys: string[]; prefixes: string[] }
-  /** "episode" scans the episode's poster frame; "comment" is an episode comment; "answer" a Q&A answer ("<storyId>:<responderId>") */
-  | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode" | "comment" | "answer"; id: string }
+  /**
+   * Move an AI block's objects to where moderation_blocks.objects says they belong (quarantine, back to the public
+   * bucket, or deleted). It reads the row, so jobs that run out of order end in the same place.
+   */
+  | { type: "media.hold"; blockId: string }
+  /**
+   * Drop edge-cached copies of objects that were quarantined or deleted (at most PURGE_MAX_URLS keys per job): public
+   * media by its MEDIA_ORIGIN URL, episode objects by the web Worker's Cache API path (episodeCachePath)
+   */
+  /**
+   * Rebuild or drop the public snapshot of a post or profile after a change (edit, takedown, restore, audience,
+   * profile edit). `dropName` is a username the account left. Recomputed from D1, so out-of-order jobs end the same.
+   */
+  | { type: "public.lists"; scope: "featured" | "copy" | "announcements" | "topics" | "charts"; tag?: string }
+  | { type: "public.refresh"; subject: "post" | "profile"; id: string; dropName?: string }
+  | { type: "cache.purge"; media: string[]; episodes: string[] }
+  /**
+   * "episode" scans the episode's poster frame; "comment" is an episode comment; "answer" a Q&A answer ("<storyId>:<responderId>").
+   * `ai: false`: a person's text that was not sampled gets the rule-based spam check only; unset is the full check (content our own models wrote).
+   */
+  | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode" | "comment" | "answer"; id: string; ai?: boolean }
+  /** The AI check a first report asks for: it files a verdict beside the report and takes nothing down */
+  | { type: "moderation.report_check"; subject: "post" | "story" | "comment" | "account" | "series" | "episode"; id: string }
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }
   /**
    * A Character writes under a post: answering a reply to it or an @mention, or by itself in a proactive round
@@ -24,6 +49,8 @@ export type Job =
    */
   | { type: "character.comment"; characterId: string; postId: string; reason?: "reply" | "mention" | "proactive"; quote?: boolean }
   | { type: "character.autopost"; characterId: string; kind: "post" | "story" }
+  /** A new picture for a queued post (studio queue editor); nonce keeps each request's generation apart */
+  | { type: "character.repicture"; characterId: string; postId: string; nonce: string }
   /** A reply or a post with @mentions was published: the Characters it concerns answer (characters.responders) */
   | { type: "character.engage"; postId: string }
   /** One proactive round of a Character: likes, a follow, a comment or quote (characters.roundFor) */
@@ -55,6 +82,8 @@ export type Job =
   | { type: "email.otp"; email: string; code: string; locale: string }
   /** Admin email about a generation-cost overrun (analytics.checkBudgets); cost and limit in USD cents */
   | { type: "email.staff_alert"; kind: "cost_total" | "cost_character"; day: string; cost: number; limit: number; character?: string }
+  /** Give links found in content their short codes (domain/links.shorten); creatorId is the first author */
+  | { type: "links.shorten"; urls: string[]; creatorId?: string }
   | { type: "search.index"; postId: string }
   /** One-off backfill: search.index for every active account, a page per run (after = accounts rowid) */
   | { type: "search.accounts_backfill"; after?: number }
@@ -62,7 +91,7 @@ export type Job =
   | { type: "posts.privacy"; authorId: string }
   /** One-off backfill: posts.privacy for every private account, a page per run */
   | { type: "posts.privacy_backfill"; after?: string }
-  | { type: "export.account"; accountId: string }
+  | { type: "export.account"; accountId: string; exportId: string }
   | { type: "delete.account"; accountId: string }
   | { type: "payout.process"; payoutId: string }
   | { type: "order.refund"; orderId: string }
@@ -76,10 +105,15 @@ export type Job =
   | { type: "recommend.index"; subject: "post" | "series"; id: string }
   /** An interaction that feeds the account's interest vector and author affinity (kept in its UserHub) */
   /** A "topic" subject (signal "interest") adds the embedding of the tag to the interest vector */
-  | { type: "recommend.signal"; accountId: string; signal: RecommendSignal; subject: "post" | "series" | "account" | "topic"; id: string };
+  | { type: "recommend.signal"; accountId: string; signal: RecommendSignal; subject: "post" | "series" | "account" | "topic"; id: string }
+  /** The creator heat pool of a UTC month (YYYY-MM): computes the shares once, then pays a page and queues the rest */
+  | { type: "creator.heat_pool"; month: string }
+  /** A batch of posts the account saw on screen (POST /posts/views): view counts and the authors' heat */
+  | { type: "posts.viewed"; accountId: string; ids: string[] };
 
 /** not_interested is negative: it hides the item and lowers similar items and the author (recommend.applySignal). */
-export type RecommendSignal = "like" | "reply" | "bookmark" | "follow" | "visit" | "watched" | "not_interested" | "interest";
+/** repost (reposts and quotes) only feeds the heat pool unless recommend.signals gives it a weight. */
+export type RecommendSignal = "like" | "reply" | "bookmark" | "follow" | "visit" | "watched" | "repost" | "not_interested" | "interest";
 
 export type JobType = Job["type"];
 

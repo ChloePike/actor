@@ -58,6 +58,7 @@ function ctx(viewer: string | null): Ctx {
     jobs: { dispatch: async (j: Job) => void jobs.push(j), dispatchMany: async (js: Job[]) => void jobs.push(...js) } as unknown as JobBus,
     realtime: { bumpCounter: async () => {} } as unknown as RealtimePort,
     payments: {} as PaymentProvider,
+    stablecoins: { mode: "manual", send: async () => null },
     log: {} as Logger,
     now: ++clock,
     viewer: viewer ? { id: viewer, tier: 0 } : null,
@@ -182,6 +183,18 @@ describe("private accounts", () => {
     content.prepare("INSERT INTO stories (id, author_id, media, expires_at, created_at) VALUES ('s1', 'alice', '{\"key\":\"k\",\"kind\":\"image\",\"width\":1,\"height\":1}', ?, 0)").run(NOW + 3600_000);
     await expect(stories.reel(ctx("carol"), "alice")).rejects.toMatchObject({ code: "not_found" });
     expect((await stories.reel(ctx("alice"), "alice")).items).toHaveLength(1);
+  });
+});
+
+describe("follow lists", () => {
+  it("lists mutual follows of an account and followers the viewer knows", async () => {
+    await follow(ctx("bob"), "bob", "carol");
+    await follow(ctx("carol"), "carol", "bob");
+    await follow(ctx("bob"), "bob", "dave");
+    await follow(ctx("dave"), "dave", "carol");
+    expect((await list(ctx("bob"), "bob", "mutual", undefined, 20)).items).toEqual(["carol"]);
+    expect((await list(ctx("dave"), "carol", "known", undefined, 20)).items).toEqual([]);
+    expect((await list(ctx("carol"), "dave", "known", undefined, 20)).items).toEqual(["bob"]);
   });
 });
 

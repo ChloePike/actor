@@ -1,4 +1,4 @@
-import { CreateHighlight, CreatePost, CreateReport, CreateSound, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
+import { CreateHighlight, CreatePost, CreateShort, ShortsQuery, type ShortView, CreateReport, CreateSound, SoundListQuery, type Page, type SoundView, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, PostViews, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
 import { ErrorCode } from "@app/contracts/realtime";
 import { AppError, decodeCursor, encodeCursor, photonGeocoder } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -6,6 +6,7 @@ import * as commerce from "@app/domain/commerce";
 import * as geo from "@app/domain/geo";
 import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
+import * as publiccache from "@app/domain/publiccache";
 import * as recommend from "@app/domain/recommend";
 import * as stories from "@app/domain/stories";
 import { many } from "@app/db";
@@ -31,6 +32,8 @@ export const contentRoutes = router()
       replyTo: input.replyTo,
       quoteOf: input.quoteOf,
       visibility: input.visibility,
+      replyPolicy: input.replyPolicy,
+      sound: input.sound,
       location: input.location,
       place: input.place,
       scheduledAt: input.scheduledAt ? Date.parse(input.scheduledAt) : undefined,
@@ -61,6 +64,8 @@ export const contentRoutes = router()
       nsfw: input.nsfw,
       media: input.media,
       visibility: input.visibility,
+      replyPolicy: input.replyPolicy,
+      sound: input.sound,
       location: input.location,
       place: input.place,
       publishAt: input.scheduledAt === undefined ? undefined : input.scheduledAt === null ? null : Date.parse(input.scheduledAt),
@@ -69,7 +74,7 @@ export const contentRoutes = router()
   })
   // Published now, or scheduled when the draft has a future publish time
   .post("/drafts/:id/publish", async (c) => c.json({ status: await posts.release(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false) }))
-  .get("/posts/:id", async (c) => c.json(await posts.detail(c.get("ctx"), c.req.param("id"))))
+  .get("/posts/:id", async (c) => c.json(await publiccache.postPage(c.get("ctx"), c.req.param("id"))))
   .patch("/posts/:id", async (c) => {
     const me = viewerOf(c);
     await limit(c, c.env.RL_WRITE);
@@ -81,7 +86,14 @@ export const contentRoutes = router()
     await posts.remove(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
     return c.body(null, 204);
   })
-  .get("/posts/:id/replies", async (c) => c.json(await posts.replies(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c))))
+  // Batches of posts seen on screen (heat pool views, post view counts); queued, no D1 write here
+  .post("/posts/views", async (c) => {
+    const me = viewerOf(c);
+    const { ids } = await body(c, PostViews);
+    await posts.queueViews(c.get("ctx"), me.id, ids);
+    return c.body(null, 204);
+  })
+  .get("/posts/:id/replies", async (c) => c.json(await posts.replies(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c), { thread: c.req.query("thread") === "1" })))
   .put("/posts/:id/like", async (c) => {
     await posts.like(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
     return c.body(null, 204);
@@ -144,19 +156,39 @@ export const contentRoutes = router()
   })
   // Home: "For you" is the viewer's ranked list cached in their UserHub (one DO call per page, D1 and Vectorize only on
   // a refill); "Following" is the UserHub timeline (one DO call) plus fan-in of large accounts, hydrated from replicas.
-  .get("/feed/for-you", async (c) => c.json(await recommend.forYou(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
+  .get("/feed/for-you", async (c) => {
+    const ctx = c.get("ctx");
+    return c.json(ctx.viewer ? await recommend.forYou(ctx, c.req.query("cursor"), limitOf(c)) : await publiccache.explorePosts(ctx, c.req.query("cursor"), limitOf(c)));
+  })
   .get("/feed/following", async (c) => {
     const me = viewerOf(c);
     const hub = c.env.USER_HUB.getByName(me.id);
     // The timeline holds IDs only; posts that are gone or now hidden (block, mute) are topped up by collect().
     return c.json(await posts.following(c.get("ctx"), me.id, (before, n) => hub.timeline(before, n), c.req.query("cursor"), limitOf(c)));
   })
+  // Shorts: vertical videos (posts with short = 1); likes, replies, tips and reports use the post routes.
+  .post("/shorts", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    const input = await body(c, CreateShort);
+    await moderation.checkRate(c.get("ctx"), me.id, "post");
+    const { asAccountId, scheduledAt, ...rest } = input;
+    const id = await posts.createShort(c.get("ctx"), me.id, { ...rest, authorId: asAccountId ?? me.id, scheduledAt: scheduledAt ? Date.parse(scheduledAt) : undefined });
+    return c.json({ id }, 201);
+  })
+  .get("/shorts", async (c) => {
+    const me = viewerOf(c);
+    const { feed, cursor } = query(c, ShortsQuery);
+    const ctx = c.get("ctx");
+    const page = feed === "following" ? await posts.shortsFollowing(ctx, me.id, cursor, limitOf(c, 6, 20)) : await recommend.shortsForYou(ctx, cursor, limitOf(c, 6, 20));
+    return c.json((await posts.shortViews(ctx, page)) satisfies Page<ShortView>);
+  })
   .get("/search/posts", async (c) => c.json({ items: await posts.search(c.get("ctx"), (c.req.query("q") ?? "").slice(0, 100), limitOf(c)) }))
   .post("/stories", async (c) => {
     const me = viewerOf(c);
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreateStory);
-    const id = await stories.create(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, media: input.media, library: input.library, overlays: input.overlays, nsfw: input.nsfw, sound: input.sound });
+    const id = await stories.create(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, media: input.media, library: input.library, post: input.post, overlays: input.overlays, nsfw: input.nsfw, sound: input.sound });
     return c.json({ id }, 201);
   })
   .post("/sounds", async (c) => {
@@ -165,6 +197,11 @@ export const contentRoutes = router()
     const input = await body(c, CreateSound);
     const id = await stories.createSound(c.get("ctx"), me.id, { authorId: input.asAccountId ?? me.id, key: input.key, title: input.title, durationMs: input.durationMs });
     return c.json({ id }, 201);
+  })
+  .get("/sounds", async (c) => {
+    const me = viewerOf(c);
+    const { cursor, ...input } = query(c, SoundListQuery);
+    return c.json((await stories.soundList(c.get("ctx"), me.id, input, cursor, limitOf(c, 20, 50))) satisfies Page<SoundView>);
   })
   .get("/sounds/:id", async (c) => {
     viewerOf(c);

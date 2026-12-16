@@ -1,10 +1,10 @@
 import type { CreatorStatus, PublicConfig, StudioCharacter, StudioEpisode, StudioEpisodes, StudioSeries, StudioSeriesDetail } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Dialog, Skeleton, Tabs } from "@app/ui";
+import { Button, Chip, Dialog, IconButton, Sheet, Skeleton } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { EPISODE_TABS, EpisodeActions, episodeTab, SeriesForm, SeriesSettingsForm, StudioEpisodeRow, StudioSeriesRow } from "../components/DramaStudio.tsx";
+import { EPISODE_TABS, EpisodeActions, episodeTab, type EpisodeTab, SERIES_SETTINGS_FORM, SeriesForm, SeriesSettingsForm, StudioEpisodeRow, StudioSeriesRow } from "../components/DramaStudio.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { SeriesAnalytics } from "../components/SeriesAnalytics.tsx";
 import { pricingLine } from "../components/Series.tsx";
@@ -39,7 +39,7 @@ export function StudioDramaList() {
   const navigate = useNavigate();
   return (
     <>
-      <PageHeader back title={t("studio.drama.title")} trailing={<Button size="sm" onClick={() => navigate("/studio/drama/new")}>{t("studio.drama.new")}</Button>} />
+      <PageHeader back title={t("studio.drama.title")} trailing={<Button size="sm" onClick={() => navigate("/studio/drama/new")}>{t("studio.drama.newShort")}</Button>} />
       <PagedList<StudioSeries>
         queryKey={["drama", "mine"]}
         path="/drama/mine"
@@ -121,7 +121,7 @@ export function StudioSeriesSettings() {
   const q = both(both(s, creator), cfg);
   return (
     <>
-      <PageHeader back title={t("studio.drama.settings")} />
+      <PageHeader back title={t("studio.drama.settings")} trailing={q.data ? <Button size="sm" type="submit" form={SERIES_SETTINGS_FORM}>{t("common.save")}</Button> : null} />
       <QueryView query={q} skeleton={<div className="page-section stack"><Skeleton width="40%" /><ListSkeleton rows={3} lines={2} avatar={18} /></div>}>
         {([[series, cr], config]) => (
           <SeriesSettingsForm
@@ -141,9 +141,14 @@ export function StudioSeriesSettings() {
   );
 }
 
+/** "Up to 18 / 24" or "3 episodes", the studio header subtitle */
+function progressOf(t: ReturnType<typeof useT>, s: StudioSeriesDetail): string {
+  return s.plannedEpisodes ? t("studio.drama.progress", { n: s.episodes, total: s.plannedEpisodes }) : t("drama.episodes", { n: s.episodes });
+}
+
 /**
- * /studio/drama/:id: one series and the episodes the connected studio delivered (board DramaEpisodes). Episodes are
- * made elsewhere; here the owner schedules, publishes, unpublishes and takes them down.
+ * /studio/drama/:id: the episodes the connected studio delivered (board DramaEpisodes), the series' settings behind
+ * the gear. Episodes are made elsewhere; here the owner schedules, publishes, unpublishes and takes them down.
  */
 export function StudioSeriesHome() {
   const t = useT();
@@ -152,8 +157,9 @@ export function StudioSeriesHome() {
   const qc = useQueryClient();
   const s = useApi<StudioSeriesDetail>(["studio", "series", id], `/drama/studio/series/${id}`);
   const eps = useApi<StudioEpisodes>(["studio", "episodes", id], `/drama/studio/series/${id}/episodes`);
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState<EpisodeTab>("all");
   const [open, setOpen] = useState<StudioEpisode | null>(null);
+  const [menu, setMenu] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const takeDown = useMutation({
     mutationFn: () => api(`/drama/series/${id}`, { method: "DELETE" }),
@@ -169,46 +175,50 @@ export function StudioSeriesHome() {
     void qc.invalidateQueries({ queryKey: ["series", id] });
     void qc.invalidateQueries({ queryKey: ["drama", "mine"] });
   };
-  const current = EPISODE_TABS[tab]!;
+  const series = s.data;
+  const go = (to: string) => {
+    setMenu(false);
+    navigate(to);
+  };
   return (
     <>
-      <PageHeader back title={s.data?.title ?? t("studio.drama.title")} />
-      <QueryView query={both(s, eps)} skeleton={<><FormSkeleton /><ListSkeleton rows={4} lines={2} avatar={0} /></>}>
+      <PageHeader
+        back
+        title={series?.title ?? t("studio.drama.title")}
+        subtitle={series ? progressOf(t, series) : undefined}
+        trailing={series ? <IconButton variant="plain" icon="settings" label={t("studio.drama.menu")} onClick={() => setMenu(true)} /> : null}
+      />
+      <QueryView query={both(s, eps)} skeleton={<ListSkeleton rows={5} lines={2} avatar={44} />}>
         {([series, list]) => {
+          const shown = list.items.filter((e) => tab === "all" || episodeTab(e) === tab);
           const next = list.items.filter((e) => e.status === "ready" && e.publishAt && e.publishAt > Date.now()).sort((a, b) => a.publishAt! - b.publishAt!)[0];
-          const shown = list.items.filter((e) => current === "all" || episodeTab(e) === current);
           return (
             <>
-              <div className="page-section row" style={{ alignItems: "flex-start" }}>
-                <div className="series-card__cover" style={{ width: 72, flex: "none", backgroundImage: series.cover ? `url("${series.cover}")` : undefined }} />
-                <div className="grow stack" style={{ gap: 2 }}>
-                  <strong className="ellipsis">{series.title}</strong>
-                  <span className="muted" style={{ fontSize: 14 }}>{[t(`drama.status.${series.status}`), t("studio.drama.lead", { name: series.lead.displayName })].join(" · ")}</span>
-                  <span className="muted" style={{ fontSize: 13 }}>
-                    {[
-                      series.plannedEpisodes ? t("studio.drama.progress", { n: series.episodes, total: series.plannedEpisodes }) : t("drama.episodes", { n: series.episodes }),
-                      next ? t("studio.drama.nextAt", { time: plannedTime(next.publishAt!) }) : null,
-                    ].filter(Boolean).join(" · ")}
-                  </span>
-                  <span className="muted" style={{ fontSize: 13 }}>
-                    {[pricingLine(t, series.pricing), series.pricing.mode !== "free" ? t("studio.drama.seriesUnlocks", { n: list.seriesUnlocks }) : null].filter(Boolean).join(" · ")}
-                  </span>
-                </div>
+              <div className="drama-chips studio-ep-tabs" role="group" aria-label={t("studio.episode.heading")}>
+                {EPISODE_TABS.map((k) => <Chip key={k} selected={tab === k} onClick={() => setTab(k)}>{t(`studio.episode.tab.${k}`)}</Chip>)}
               </div>
-              <SettingRow icon="edit" label={t("studio.drama.edit")} onClick={() => navigate(`/studio/drama/${id}/edit`)} />
-              <SettingRow icon="points" label={t("studio.drama.settings")} onClick={() => navigate(`/studio/drama/${id}/pricing`)} />
-              {series.status === "draft" ? null : <SettingRow icon="play" label={t("studio.drama.viewPage")} onClick={() => navigate(`/s/${id}`)} />}
-              <SettingRow icon="delete" label={t("studio.drama.takeDown")} onClick={() => { takeDown.reset(); setConfirm(true); }} />
-
-              {series.status === "draft" ? null : <SeriesAnalytics id={id} />}
-              <div className="page-section"><strong>{t("studio.episode.heading")}</strong></div>
-              <Tabs items={EPISODE_TABS.map((k) => t(`studio.episode.tab.${k}`))} active={tab} onChange={setTab} />
+              <div className="stats-label studio-ep-meta">
+                {[
+                  next ? t("studio.drama.nextAt", { time: plannedTime(next.publishAt!) }) : null,
+                  pricingLine(t, series.pricing),
+                  series.pricing.mode !== "free" ? t("studio.drama.seriesUnlocks", { n: list.seriesUnlocks }) : null,
+                ].filter(Boolean).join(" · ")}
+              </div>
               {shown.length ? (
                 shown.map((e) => <StudioEpisodeRow key={e.id} e={e} onOpen={() => setOpen(e)} />)
               ) : (
                 <Empty icon="video" title={list.items.length ? "studio.episode.emptyTab" : "studio.episode.empty.title"} text={list.items.length ? undefined : "studio.episode.empty.text"} />
               )}
               {open ? <EpisodeActions key={open.id} e={open} onClose={() => setOpen(null)} onDone={refresh} /> : null}
+              {menu ? (
+                <Sheet title={t("studio.drama.menu")} onClose={() => setMenu(false)}>
+                  <SettingRow icon="edit" label={t("studio.drama.edit")} onClick={() => go(`/studio/drama/${id}/edit`)} />
+                  <SettingRow icon="points" label={t("studio.drama.settings")} onClick={() => go(`/studio/drama/${id}/pricing`)} />
+                  {series.status === "draft" ? null : <SettingRow icon="trend" label={t("studio.analytics.heading")} onClick={() => go(`/studio/drama/${id}/stats`)} />}
+                  {series.status === "draft" ? null : <SettingRow icon="play" label={t("studio.drama.viewPage")} onClick={() => go(`/s/${id}`)} />}
+                  <SettingRow icon="delete" label={t("studio.drama.takeDown")} onClick={() => { setMenu(false); takeDown.reset(); setConfirm(true); }} />
+                </Sheet>
+              ) : null}
               {confirm ? (
                 <Dialog title={t("studio.drama.takeDownTitle", { title: series.title })} text={t("studio.drama.takeDownText")} onClose={() => setConfirm(false)}>
                   <SaveError error={takeDown.error} />
@@ -219,6 +229,21 @@ export function StudioSeriesHome() {
             </>
           );
         }}
+      </QueryView>
+    </>
+  );
+}
+
+/** /studio/drama/:id/stats (board DramaStats) */
+export function StudioSeriesStats() {
+  const t = useT();
+  const id = useParams().id!;
+  const s = useApi<StudioSeriesDetail>(["studio", "series", id], `/drama/studio/series/${id}`);
+  return (
+    <>
+      <PageHeader back title={s.data?.title ?? t("studio.drama.title")} subtitle={t("studio.analytics.heading")} />
+      <QueryView query={s} skeleton={<div className="stat-grid" aria-busy>{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} height={78} />)}</div>}>
+        {(series) => <SeriesAnalytics id={id} freeEpisodes={series.pricing.mode === "per_episode" ? series.pricing.freeEpisodes : null} />}
       </QueryView>
     </>
   );

@@ -3,7 +3,7 @@ import type { Ctx } from "../context.ts";
 import { block } from "../graph/index.ts";
 import { report, setRemoved } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { create, createSound, reel, sound, soundStories } from "./index.ts";
+import { create, createOfficialSound, createSound, editOfficialSound, officialSounds, reel, sound, soundList, soundStories } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 let env: TestEnv;
@@ -60,5 +60,59 @@ describe("sounds", () => {
 
     await setRemoved(ctx("carol"), "sound", id, false);
     expect((await reel(ctx("carol"), "alice")).items[0]?.sound).toMatchObject({ id });
+  });
+});
+
+describe("official sounds and the music picker", () => {
+  const official = (n: number, title: string, artist = "Studio") => createOfficialSound(ctx("carol"), "carol", { key: upload("carol", n, "audio"), title, artist, coverKey: null, durationMs: 60_000 });
+  const titles = async (viewer: string, list: "official" | "mine" | "search", q?: string, cursor?: string, limit = 10) => {
+    const p = await soundList(ctx(viewer), viewer, { list, q }, cursor, limit);
+    return { titles: p.items.map((x) => x.title), next: p.next };
+  };
+
+  it("shows an official sound as the platform's, with its artist and cover, and pages the Official tab", async () => {
+    const cover = upload("carol", 9, "image");
+    const id = await createOfficialSound(ctx("carol"), "carol", { key: upload("carol", 1, "audio"), title: "Morning Light", artist: "House Band", coverKey: cover, durationMs: 90_000 });
+    expect(await sound(ctx("alice"), id)).toMatchObject({ official: true, owner: null, artist: "House Band", cover: `https://m.test/${cover}` });
+    expect(env.content.prepare("SELECT ref FROM media WHERE key = ?").get(cover)).toEqual({ ref: `sound-cover:${id}` });
+    await official(2, "Rain Walk");
+    await official(3, "Night Drive");
+    const first = await titles("alice", "official", undefined, undefined, 2);
+    expect(first.titles).toEqual(["Night Drive", "Rain Walk"]);
+    expect((await titles("alice", "official", undefined, first.next!, 2)).titles).toEqual(["Morning Light"]);
+    // A Story with it shows no owner
+    await create(ctx("alice"), "alice", { authorId: "alice", media: image("alice", 5), nsfw: false, sound: { id, startMs: 0 } });
+    expect((await reel(ctx("bobby"), "alice")).items[0]?.sound).toMatchObject({ id, owner: null, official: true, artist: "House Band" });
+  });
+
+  it("lists one's own sounds apart from the official ones, and searches titles", async () => {
+    await createSound(ctx("alice"), "alice", { authorId: "alice", key: upload("alice", 1, "audio"), title: "Rainy Window", durationMs: 30_000 });
+    await createSound(ctx("bobby"), "bobby", { authorId: "bobby", key: upload("bobby", 1, "audio"), title: "Rain Dance", durationMs: 30_000 });
+    await official(1, "Rain Walk");
+    // A two-letter non-Latin title, as CJK titles often are
+    await official(2, "\u665a\u5b89");
+    expect((await titles("alice", "mine")).titles).toEqual(["Rainy Window"]);
+    expect((await titles("carol", "mine")).titles).toEqual([]);
+    expect((await titles("alice", "search", "rain")).titles).toEqual(["Rain Walk", "Rain Dance", "Rainy Window"]);
+    const paged = await titles("alice", "search", "rain", undefined, 2);
+    expect((await titles("alice", "search", "rain", paged.next!, 2)).titles).toEqual(["Rainy Window"]);
+    // A short query only looks through the official sounds
+    expect((await titles("alice", "search", "\u665a\u5b89")).titles).toEqual(["\u665a\u5b89"]);
+    expect((await titles("alice", "search", "ra")).titles).toEqual(["Rain Walk"]);
+    // Blocked owners' sounds drop out; edits are searchable
+    await block(ctx("bobby"), "bobby", "alice", "block");
+    expect((await titles("alice", "search", "rain")).titles).toEqual(["Rain Walk", "Rainy Window"]);
+    const id = (await officialSounds(ctx("carol"), undefined, 10)).items.find((x) => x.title === "Rain Walk")!.id;
+    await editOfficialSound(ctx("carol"), "carol", id, { title: "Sunny Walk", artist: "", coverKey: null });
+    expect((await titles("alice", "search", "sunny")).titles).toEqual(["Sunny Walk"]);
+    expect(await sound(ctx("alice"), id)).toMatchObject({ artist: null });
+  });
+
+  it("is taken down without a strike on the staff member who uploaded it", async () => {
+    const id = await official(1, "Rain Walk");
+    await setRemoved(ctx("carol"), "sound", id, true);
+    expect((await titles("alice", "official")).titles).toEqual([]);
+    expect((await officialSounds(ctx("carol"), undefined, 10)).items).toMatchObject([{ id, removed: true }]);
+    expect(env.core.prepare("SELECT COUNT(*) AS n FROM account_penalties").get()).toEqual({ n: 0 });
   });
 });

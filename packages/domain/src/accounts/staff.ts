@@ -59,12 +59,13 @@ export async function resolveRef(ctx: Ctx, ref: string): Promise<{ id: string; u
 }
 
 export async function staff(ctx: Ctx): Promise<StaffView[]> {
-  const rows = await many<{ id: string; username: string | null; display_name: string; role: StaffRole; last: number | null }>(
+  const rows = await many<{ id: string; username: string | null; display_name: string; role: StaffRole; last: number | null; tfa: number }>(
     ctx.db.primary("core"),
-    `SELECT a.id, a.username, a.display_name, a.role, (SELECT MAX(last_used_at) FROM sessions s WHERE s.account_id = a.id) AS last
+    `SELECT a.id, a.username, a.display_name, a.role, (SELECT MAX(last_used_at) FROM sessions s WHERE s.account_id = a.id) AS last,
+       EXISTS (SELECT 1 FROM staff_factors f WHERE f.account_id = a.id AND f.enabled_at IS NOT NULL) AS tfa
        FROM accounts a WHERE a.role IS NOT NULL ORDER BY a.role, a.username`,
   );
-  return rows.map((r) => ({ id: r.id, username: r.username, displayName: r.display_name, role: r.role, lastActiveAt: r.last }));
+  return rows.map((r) => ({ id: r.id, username: r.username, displayName: r.display_name, role: r.role, lastActiveAt: r.last, twoFactor: !!r.tfa }));
 }
 
 /**

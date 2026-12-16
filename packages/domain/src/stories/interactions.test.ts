@@ -264,8 +264,8 @@ describe("Q&A sticker", () => {
     await answer(ctx("bob", NOW + 1), "bob", id, "again");
     await answer(ctx("carol", NOW + 2), "carol", id, "kind");
     expect(env.jobs.filter((j) => j.type === "moderation.scan")).toEqual([
-      { type: "moderation.scan", subject: "answer", id: `${id}:bob` },
-      { type: "moderation.scan", subject: "answer", id: `${id}:carol` },
+      { type: "moderation.scan", subject: "answer", id: `${id}:bob`, ai: false },
+      { type: "moderation.scan", subject: "answer", id: `${id}:carol`, ai: false },
     ]);
     expect(await answerText(ctx(null), `${id}:bob`)).toEqual({ text: "nasty", responderId: "bob" });
     expect(await applyAnswerScan(ctx(null), `${id}:carol`, [])).toBe(false);
@@ -354,5 +354,25 @@ describe("tips", () => {
     await expect(tip(ctx("alice"), "alice", id, 10, null, "k1")).rejects.toMatchObject({ code: "bad_request" });
     await tip(ctx("bob"), "bob", id, 10, null, "k2");
     expect(points("chara")).toEqual({ balance: 0, earnings: 8 });
+  });
+});
+
+describe("post to Story", () => {
+  it("puts a public post's scanned picture on the viewer's Story with a post card, never claiming the picture", async () => {
+    content.prepare("INSERT INTO posts (id, author_id, text, media, status, created_at, updated_at) VALUES ('p1', 'bob', 'hello there', ?, 'published', 0, 0)").run(JSON.stringify([{ key: "u/bob/1.jpg", kind: "image", width: 800, height: 600 }]));
+    content.prepare("INSERT INTO posts (id, author_id, text, media, status, created_at, updated_at) VALUES ('p2', 'bob', 'no picture', '[]', 'published', 0, 0)").run();
+    upload("bob", 1);
+    content.prepare("UPDATE media SET status = 'ready', ref = 'post:p1' WHERE key = 'u/bob/1.jpg'").run();
+
+    const id = await create(ctx("alice"), "alice", { authorId: "alice", post: "p1", nsfw: false });
+    const story = (await reel(ctx("carol"), "alice")).items.find((s) => s.id === id)!;
+    expect(story.media).toMatchObject({ kind: "image", url: "https://m.test/u/bob/1.jpg" });
+    expect(story.overlays).toEqual([expect.objectContaining({ type: "post", postId: "p1", username: "bob", displayName: "Bob", text: "hello there" })]);
+    expect(content.prepare("SELECT ref FROM media WHERE key = 'u/bob/1.jpg'").get()).toEqual({ ref: "post:p1" });
+
+    await expect(create(ctx("alice"), "alice", { authorId: "alice", post: "p2", nsfw: false })).rejects.toMatchObject({ code: "story_post_no_image" });
+    // The post's picture outlives the Story
+    await remove(ctx("alice"), "alice", id);
+    expect(count("SELECT COUNT(*) AS n FROM media WHERE key = 'u/bob/1.jpg'")).toBe(1);
   });
 });

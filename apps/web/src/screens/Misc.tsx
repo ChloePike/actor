@@ -7,6 +7,7 @@ import { Empty } from "../components/States.tsx";
 import { ApiError, request } from "../lib/api.ts";
 import { useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { LegalLink } from "../components/LegalLink.tsx";
 
 export function NotFound() {
   const t = useT();
@@ -61,6 +62,7 @@ export function OAuthConsent() {
         <ul className="muted" style={{ margin: 0 }}>
           {info.scopes.map((s) => <li key={s}>{s}</li>)}
         </ul>
+        {info.scopes.some((s) => s.startsWith("drama:")) ? <LegalLink doc="drama-partner-terms" /> : null}
         <Button onClick={() => void approve()}>{t("oauth.allow")}</Button>
         <Button variant="secondary" onClick={() => history.back()}>{t("oauth.deny")}</Button>
       </div>

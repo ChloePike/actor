@@ -5,7 +5,9 @@ import { one } from "@app/db";
 import { CONFIG_DEFAULTS } from "@app/domain/config";
 import * as accounts from "@app/domain/accounts";
 import * as chat from "@app/domain/chat";
+import * as links from "@app/domain/links";
 import * as posts from "@app/domain/posts";
+import * as stories from "@app/domain/stories";
 import type { Context } from "hono";
 import type { AppEnv } from "./app.ts";
 
@@ -68,9 +70,11 @@ interface HubEntry {
   muted: boolean;
   pinned: boolean;
   request: boolean;
+  peerReadSeq: number;
 }
 
-async function summarize(c: Context<AppEnv>, list: HubEntry[]): Promise<ConversationSummary[]> {
+/** `accountId`: whose inbox this is (the viewer, or a Character its owner reads as) */
+async function summarize(c: Context<AppEnv>, accountId: string, list: HubEntry[]): Promise<ConversationSummary[]> {
   const ctx = c.get("ctx");
   const people = await accounts.summaries(ctx, list.flatMap((l) => [l.peerId, l.kind === "group" ? l.lastSenderId : ""]).filter(Boolean));
   return list.map((l) => ({
@@ -88,12 +92,13 @@ async function summarize(c: Context<AppEnv>, list: HubEntry[]): Promise<Conversa
     muted: l.muted,
     pinned: l.pinned,
     request: l.request,
+    receipt: l.kind === "dm" && l.lastSenderId === accountId ? (l.peerReadSeq >= l.lastSeq ? "read" : "sent") : null,
   }));
 }
 
 /** An account's chats, newest first (pinned on top), read from its UserHub. A Character's are read by its owner (takeover). */
 export async function conversationList(c: Context<AppEnv>, accountId: string, filter: ConversationFilter | null, before: number | null, limit: number): Promise<ConversationSummary[]> {
-  return summarize(c, await c.env.USER_HUB.getByName(accountId).conversations(filter, before, limit));
+  return summarize(c, accountId, await c.env.USER_HUB.getByName(accountId).conversations(filter, before, limit));
 }
 
 /**
@@ -107,22 +112,29 @@ export async function chatHistory(c: Context<AppEnv>, accountId: string, convers
   const ctx = c.get("ctx");
   const postIds = [...new Set(page.messages.map((m) => m.postId).filter((id): id is string => !!id))];
   const videoKeys = page.messages.flatMap((m) => m.media.filter((x) => x.kind === MediaKind.VIDEO).map((x) => x.key));
-  const [peer, cards, videos, receiptsOff] = await Promise.all([
-    peerId ? accounts.summaries(ctx, [peerId]).then((s) => s.get(peerId) ?? null) : null,
+  const contactIds = page.messages.map((m) => m.contactId).filter((id): id is string => !!id);
+  const soundIds = page.messages.map((m) => m.soundId).filter((id): id is string => !!id);
+  const [people, cards, videos, receiptsOff, sounds] = await Promise.all([
+    accounts.summaries(ctx, [...new Set([...(peerId ? [peerId] : []), ...contactIds])]),
     posts.hydrate(ctx, postIds, { direct: true }),
     chat.videoUrls(ctx, videoKeys),
     chat.receiptsOff(ctx, memberIds),
+    stories.soundCards(ctx, soundIds),
   ]);
+  const peer = peerId ? (people.get(peerId) ?? null) : null;
+  const linksOf = await links.lookup(ctx, page.messages.map((m) => ({ text: m.text, by: m.senderId })));
   const byPost = new Map(cards.map((p) => [p.id, p]));
-  const messages = page.messages.map(({ postId, ...m }) => ({
+  const messages = page.messages.map(({ postId, contactId, soundId, ...m }) => ({
     ...m,
     post: postId ? { id: postId, view: byPost.get(postId) ?? null } : null,
+    contact: contactId ? { id: contactId, account: people.get(contactId) ?? null } : null,
+    sound: soundId ? { id: soundId, view: sounds.get(soundId) ?? null } : null,
     media: m.media.map((x) => {
       const v = x.kind === MediaKind.VIDEO ? videos.get(x.key) : undefined;
       return { ...x, url: v?.url ?? ctx.media.publicUrl(x.key), posterUrl: v?.posterUrl ?? null };
     }),
   }));
-  return { messages, readUpTo: chat.visibleReads(page.readUpTo, accountId, receiptsOff), peer };
+  return { messages, readUpTo: chat.visibleReads(page.readUpTo, accountId, receiptsOff), peer, ...links.withLinks(Object.assign({}, ...page.messages.map((m) => linksOf(m.text)))) };
 }
 
 /** The chat itself as the member sees it: members, settings, and for a DM the price of the next message and presence. */
@@ -169,7 +181,7 @@ export async function searchAll(c: Context<AppEnv>, accountId: string, q: string
   const recent = await c.env.USER_HUB.getByName(accountId).recentConversations(SEARCH_FAN_OUT);
   const found = await Promise.all(recent.map((r) => c.env.CONVERSATION.getByName(r.conversationId).search(accountId, q, 3)));
   const hits = recent.map((r, i) => ({ entry: r, messages: found[i]! })).filter((h) => h.messages.length);
-  const summaries = await summarize(c, hits.map((h) => h.entry));
+  const summaries = await summarize(c, accountId, hits.map((h) => h.entry));
   return hits.map((h, i) => ({ conversation: summaries[i]!, messages: h.messages }));
 }
 

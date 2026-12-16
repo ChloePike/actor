@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
-import { relativeTime } from "../lib/format.ts";
+import { relativeTime, shortAge } from "../lib/format.ts";
+import { shareLink } from "./AccountActions.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { HighlightActions, SaveToHighlight } from "./Highlights.tsx";
 import { PagedList } from "./PagedList.tsx";
@@ -14,6 +15,7 @@ import type { SharedAnswer } from "./StoryComposer.tsx";
 import { Empty, ListSkeleton } from "./States.tsx";
 import { StoryOverlays } from "./StoryOverlays.tsx";
 import { ReportSheet } from "./Report.tsx";
+import { soundCredit } from "./SoundCard.tsx";
 import { TipSheet } from "./TipSheet.tsx";
 
 const IMAGE_MS = 5000;
@@ -48,15 +50,14 @@ export function StoryStage({ onClose, children }: { onClose: () => void; childre
   );
 }
 
+/** Board SkStory: four empty segments, avatar and name, the reply bar; white tints because the box stays dark */
 export function StorySkeleton() {
   const t = useT();
   return (
     <div className="story__chrome" role="status" aria-label={t("common.loading")}>
-      <div className="story__progress"><Skeleton height={3} /></div>
-      <div className="story__head">
-        <Skeleton circle height={32} />
-        <Skeleton width={120} height={12} />
-      </div>
+      <div className="story__progress story-skel__bars" aria-hidden>{[0, 1, 2, 3].map((i) => <span key={i} />)}</div>
+      <div className="story-skel__head" aria-hidden><span /><span /></div>
+      <div className="story-skel__reply" aria-hidden />
     </div>
   );
 }
@@ -271,26 +272,34 @@ export function StoryViewer({
           <Avatar src={account.avatar} size={32} alt={account.displayName} />
           <NameLine name={account.displayName} verified={account.verified} ai={account.kind === "character"} />
         </Link>
-        <span className="story__time">{highlight ? highlight.title : relativeTime(story.createdAt)}</span>
+        <span className="story__time">{highlight ? highlight.title : shortAge(story.createdAt)}</span>
         {story.sound ? (
           <span style={{ marginInlineStart: "auto" }}>
             <IconButton variant="plain" icon={muted ? "volume-off" : "volume"} label={t(muted ? "stories.unmute" : "stories.mute")} aria-pressed={muted} onClick={() => setMuted(!muted)} />
           </span>
         ) : null}
-        {reel.canManage ? null : (
-          <span style={{ marginInlineStart: story.sound ? undefined : "auto" }}>
+        {/* Board StoryOwn: one's own Story has the manage menu up here as well */}
+        <span style={{ marginInlineStart: story.sound ? undefined : "auto" }}>
+          {reel.canManage ? (
+            <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
+          ) : (
             <IconButton variant="plain" icon="more" label={t("report.action")} aria-haspopup="dialog" onClick={() => setReporting(true)} />
-          </span>
-        )}
+          )}
+        </span>
       </div>
       {story.sound ? (
         <Link to={`/sounds/${story.sound.id}`} className="story__sound">
           <Icon name="music" size={14} />
-          {story.sound.title} · {story.sound.owner.displayName}
+          {story.sound.title} · {soundCredit(story.sound, t)}
         </Link>
       ) : null}
       {reel.canManage ? (
         <div className="story__foot">
+          {story.recentViewers?.length ? (
+            <span className="story__stack" aria-hidden>
+              {story.recentViewers.map((v) => <Avatar key={v.id} src={v.avatar} size={24} alt="" />)}
+            </span>
+          ) : null}
           <button type="button" className="story__views grow" aria-haspopup="dialog" onClick={() => setViewersOpen(true)}>
             {t("stories.views", { n: story.views ?? 0 })}
             {story.likes ? <> · {t("stories.likes", { n: story.likes })}</> : null}
@@ -300,6 +309,8 @@ export function StoryViewer({
               {t("stories.answers", { n: story.answers ?? 0 })}
             </button>
           ) : null}
+          <IconButton variant="plain" icon="share" label={t("post.share")} onClick={() => shareLink(`/stories/${account.username}`)} />
+          {/* Same menu as the header's button; a different name keeps the two apart for assistive tech */}
           <IconButton variant="plain" icon="more" label={t("stories.manage")} aria-haspopup="dialog" onClick={() => setMenuOpen(true)} />
         </div>
       ) : (
@@ -318,7 +329,7 @@ export function StoryViewer({
       {answering ? <AnswerSheet storyId={story.id} prompt={questionPrompt(story)} onSent={() => patch(story.id, { answered: true })} onClose={() => setAnswering(false)} /> : null}
       {answersOpen ? <StoryAnswers authorId={account.id} storyId={story.id} prompt={questionPrompt(story)} count={story.answers ?? 0} onClose={() => setAnswersOpen(false)} /> : null}
       {reporting ? <ReportSheet subject="story" id={story.id} onClose={() => setReporting(false)} /> : null}
-      {tipping ? <TipSheet title={t("stories.tip.title", { name: account.displayName })} path={`/stories/${story.id}/tip`} onClose={() => setTipping(false)} /> : null}
+      {tipping ? <TipSheet to={account} path={`/stories/${story.id}/tip`} onClose={() => setTipping(false)} /> : null}
       {menuOpen
         ? createPortal(
             <Sheet label={t("stories.manage")} onClose={() => setMenuOpen(false)}>
@@ -369,18 +380,13 @@ function StoryViewers({ storyId, views, onClose }: { storyId: string; views: num
           empty={<Empty icon="profile" title="stories.viewersEmpty" />}
         >
           {(v) => (
-            <AccountRow
-              key={v.account.id}
-              account={v.account}
-              trailing={
-                <span className="row muted" style={{ gap: 6, fontSize: 13 }}>
-                  {v.reaction ? <span role="img" aria-label={t("stories.viewerReacted", { emoji: v.reaction })}>{v.reaction}</span> : null}
-                  {v.liked ? <span className="sui-like-on" role="img" aria-label={t("stories.viewerLiked")}><Icon name="heart" size={16} /></span> : null}
-                  {v.replied ? <span>{t("stories.viewerReplied")}</span> : null}
-                  {relativeTime(v.viewedAt)}
-                </span>
-              }
-            />
+            // Board StoryViewers: 40px avatar, name, and what the viewer did ("replied" over "liked")
+            <Link key={v.account.id} to={`/u/${v.account.username}`} className="story-viewer">
+              <Avatar src={v.account.avatar} size={40} alt="" />
+              <span className="grow" style={{ minWidth: 0 }}><NameLine name={v.account.displayName} verified={v.account.verified} ai={v.account.kind === "character"} /></span>
+              {v.reaction ? <span role="img" aria-label={t("stories.viewerReacted", { emoji: v.reaction })}>{v.reaction}</span> : null}
+              {v.replied || v.liked ? <span className="story-viewer__did">{t(v.replied ? "stories.viewerReplied" : "stories.viewerLiked")}</span> : null}
+            </Link>
           )}
         </PagedList>
       </div>

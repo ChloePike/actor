@@ -35,7 +35,7 @@ const Topics = v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.max
 const Appearance = v.pipe(v.string(), v.maxLength(300));
 const Mode = v.picklist(["self", "agency"]);
 const Hour = v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(23));
-export const MAX_REF_IMAGES = 4;
+export const MAX_REF_IMAGES = 6;
 
 export const CreateCharacter = v.object({
   username: Username,
@@ -115,6 +115,8 @@ export interface CharacterSettings {
   pending: number;
   /** The viewer may change settings (owner or manager); editors only work the queue */
   canConfigure: boolean;
+  /** The viewer owns the Character (only the owner withdraws its earnings) */
+  isOwner: boolean;
   /** Scheduler: its time zone and active hours there, [activeFrom, activeTo), wrapping past midnight */
   timeZone: string;
   activeFrom: number;
@@ -147,7 +149,9 @@ export interface CharacterSlots {
   extra: CharacterSlotView[];
   /** Characters owned (not deleted) */
   used: number;
+  /** Points per 30 days */
   pricePoints: number;
+  /** Price of a permanent slot, paid once */
   priceMinor: number;
   currency: string;
 }
@@ -155,8 +159,9 @@ export interface CharacterSlots {
 export interface CharacterSlotView {
   id: string;
   method: "points" | "order";
-  paidUntil: number;
-  /** Points slots renew from the balance until stopped; paid slots run out unless another period is bought */
+  /** null: a permanent slot paid once in money; otherwise the end of the paid period */
+  paidUntil: number | null;
+  /** Points slots renew from the balance until stopped; 30-day money slots bought before permanent ones run out */
   renew: boolean;
 }
 
@@ -187,6 +192,8 @@ export interface QueueItem {
   ai: { status: "pending" | "flagged"; labels: string[] } | null;
   /** Planned time (pending, scheduled), publish time (published), or null for an unscheduled draft */
   publishAt: string | null;
+  /** Its picture being regenerated (POST /characters/queue/:postId/picture), or the last try that made nothing */
+  picture: "generating" | "failed" | null;
 }
 
 export const UpdateQueuedPost = v.partial(
@@ -195,6 +202,8 @@ export const UpdateQueuedPost = v.partial(
     nsfw: v.boolean(),
     /** ISO time; null clears the plan (scheduled posts go back to drafts) */
     publishAt: v.nullable(v.pipe(v.string(), v.isoTimestamp())),
+    /** Replaces the post's pictures with this one: an unused picture of the author that passed the scan (GET /characters/:id/pictures) */
+    pictureKey: v.string(),
   }),
 );
 

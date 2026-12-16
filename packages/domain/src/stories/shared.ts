@@ -1,4 +1,5 @@
 import type { AccountSummary, MediaView, StoryOverlay, StorySoundView, StoryView } from "@app/contracts";
+import { many, placeholders } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import type { Ctx } from "../context.ts";
 import * as creator from "../creator/index.ts";
@@ -54,7 +55,7 @@ export function mediaView(ctx: Ctx, m: StoredMedia): MediaView {
  */
 export const STORY_SELECT = `SELECT s.id, s.media, s.nsfw, s.views, s.likes, s.answers, s.overlays, s.poll_counts, s.created_at,
     v.viewer_id IS NOT NULL AS seen, COALESCE(v.liked, 0) AS liked, v.reaction, p.option AS voted, a.story_id IS NOT NULL AS answered,
-    snd.id AS sound_id, snd.title AS sound_title, snd.owner_id AS sound_owner, snd.media_key AS sound_key, s.sound_start_ms
+    snd.id AS sound_id, snd.title AS sound_title, snd.owner_id AS sound_owner, snd.media_key AS sound_key, snd.official AS sound_official, snd.artist AS sound_artist, s.sound_start_ms
   FROM stories s
   LEFT JOIN sounds snd ON snd.id = s.sound_id AND snd.removed_at IS NULL
   LEFT JOIN story_views v ON v.story_id = s.id AND v.viewer_id = ?
@@ -80,6 +81,8 @@ export interface StoryRow {
   sound_title: string | null;
   sound_owner: string | null;
   sound_key: string | null;
+  sound_official: number | null;
+  sound_artist: string | null;
   sound_start_ms: number | null;
 }
 
@@ -90,11 +93,23 @@ export interface StoryRow {
 export async function storyViews(ctx: Ctx, rows: StoryRow[], canManage: boolean): Promise<StoryView[]> {
   const overlays = rows.map((r) => (r.overlays ? (JSON.parse(r.overlays) as StoryOverlay[]) : []));
   const mentioned = overlays.flat().flatMap((o) => (o.type === "mention" ? [o.accountId] : []));
-  const named = [...new Set([...mentioned, ...rows.flatMap((r) => (r.sound_owner ? [r.sound_owner] : []))])];
+  // Managers see the newest three viewers of each Story as an avatar stack
+  const recent = canManage && rows.length
+    ? await many<{ story_id: string; viewer_id: string }>(
+        ctx.db.get("content"),
+        `SELECT story_id, viewer_id FROM (SELECT story_id, viewer_id, ROW_NUMBER() OVER (PARTITION BY story_id ORDER BY created_at DESC, viewer_id DESC) AS n
+           FROM story_views WHERE story_id IN (${placeholders(rows.length)})) WHERE n <= 3`,
+        ...rows.map((r) => r.id),
+      )
+    : [];
+  const named = [...new Set([...mentioned, ...rows.flatMap((r) => (r.sound_owner && !r.sound_official ? [r.sound_owner] : [])), ...recent.map((v) => v.viewer_id)])];
   const people = named.length ? await accounts.summaries(ctx, named) : new Map<string, AccountSummary>();
   const soundOf = (r: StoryRow): StorySoundView | null => {
-    const owner = r.sound_owner ? people.get(r.sound_owner) : undefined;
-    return r.sound_id && owner ? { id: r.sound_id, title: r.sound_title!, owner, url: ctx.media.publicUrl(r.sound_key!), startMs: r.sound_start_ms ?? 0 } : null;
+    if (!r.sound_id) return null;
+    const official = !!r.sound_official;
+    const owner = official ? null : r.sound_owner ? people.get(r.sound_owner) : undefined;
+    if (owner === undefined) return null;
+    return { id: r.sound_id, title: r.sound_title!, owner, official, artist: r.sound_artist, url: ctx.media.publicUrl(r.sound_key!), startMs: r.sound_start_ms ?? 0 };
   };
   return rows.map((r, i): StoryView => {
     const counts = r.poll_counts ? (JSON.parse(r.poll_counts) as number[]) : null;
@@ -105,6 +120,7 @@ export async function storyViews(ctx: Ctx, rows: StoryRow[], canManage: boolean)
       createdAt: new Date(r.created_at).toISOString(),
       seen: !!r.seen,
       views: canManage ? r.views : null,
+      ...(canManage ? { recentViewers: recent.flatMap((v) => (v.story_id === r.id && people.get(v.viewer_id)) || []) } : {}),
       overlays: overlays[i]!.flatMap((o): StoryOverlay[] => {
         if (o.type !== "mention") return [o];
         const a = people.get(o.accountId);

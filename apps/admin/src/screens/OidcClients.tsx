@@ -1,6 +1,5 @@
 import type { OidcClientSecret, OidcClientView } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button, DataTable, Tag } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Confirm } from "../components/Confirm.tsx";
@@ -10,6 +9,7 @@ import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { date } from "../lib/format.ts";
+import { Badge, Button, Table, IconButton, RowActions } from "../ui/index.ts";
 
 /** Partner studios that sign creators in through our OIDC provider and deliver drama episodes. */
 export default function OidcClients() {
@@ -32,14 +32,14 @@ export default function OidcClients() {
 
   return (
     <>
-      <PageHeader title="admin.nav.oidc">
-        <Button size="sm" onClick={() => setCreating(true)}>{t("admin.oidc.new")}</Button>
+      <PageHeader>
+        <Button size="sm" variant="secondary" icon="add" onClick={() => setCreating(true)}>{t("admin.oidc.new")}</Button>
       </PageHeader>
       <ErrorLine error={disable.error} />
-      <QueryView query={q} skeleton={<TableSkeleton rows={3} />} isEmpty={(d) => !d.items.length} empty={<Empty icon="lock" title="admin.oidc.empty" text="admin.oidc.emptyText" />}>
+      <QueryView query={q} skeleton={<TableSkeleton rows={3} />} isEmpty={(d) => !d.items.length} empty={<Empty icon="reserved" title="admin.oidc.empty" text="admin.oidc.emptyText" />}>
         {(d) => (
           <div className="adm-table-pad">
-            <DataTable
+            <Table
               rows={d.items}
               rowKey={(c) => c.clientId}
               columns={[
@@ -48,19 +48,16 @@ export default function OidcClients() {
                 { key: "uris", header: t("admin.oidc.redirectUris"), render: (c) => <span className="adm-mono">{c.redirectUris.join(" ")}</span> },
                 { key: "scopes", header: t("admin.oidc.scopes"), render: (c) => c.scopes.join(" ") },
                 { key: "type", header: t("admin.col.kind"), render: (c) => t(c.confidential ? "admin.oidc.typeConfidential" : "admin.oidc.typePublic") },
-                { key: "status", header: t("admin.col.status"), render: (c) => <Tag strong={!!c.disabledAt}>{t(c.disabledAt ? "admin.oidc.disabled" : "admin.oidc.active")}</Tag> },
+                { key: "status", header: t("admin.col.status"), render: (c) => <Badge tone={!!c.disabledAt ? "warning" : "neutral"}>{t(c.disabledAt ? "admin.oidc.disabled" : "admin.oidc.active")}</Badge> },
                 { key: "created", header: t("admin.col.created"), render: (c) => date(c.createdAt, locale) },
                 {
                   key: "actions",
-                  header: "",
-                  align: "end",
+                  header: t("admin.col.actions"),
                   render: (c) => (
-                    <span className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
-                      {c.confidential ? <Button size="sm" variant="secondary" onClick={() => { rotate.reset(); setRotating(c); }}>{t("admin.oidc.rotate")}</Button> : null}
-                      <Button size="sm" variant="secondary" disabled={disable.isPending} onClick={() => disable.mutate({ id: c.clientId, disabled: !c.disabledAt })}>
-                        {t(c.disabledAt ? "admin.oidc.enable" : "admin.oidc.disable")}
-                      </Button>
-                    </span>
+                    <RowActions>
+                      {c.confidential ? <IconButton icon="key" label={t("admin.oidc.rotate")} size="sm" onClick={() => { rotate.reset(); setRotating(c); }} /> : null}
+                      <IconButton icon="play" label={t(c.disabledAt ? "admin.oidc.enable" : "admin.oidc.disable")} size="sm" disabled={disable.isPending} onClick={() => disable.mutate({ id: c.clientId, disabled: !c.disabledAt })} />
+                    </RowActions>
                   ),
                 },
               ]}

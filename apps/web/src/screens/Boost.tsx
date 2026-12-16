@@ -1,18 +1,21 @@
 import { BOOST_GOALS, type BoostGoal, type BoostSummary, type BoostView, type PointsBalance, type PostDetailView, type PublicConfig } from "@app/contracts";
+import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Button, Dialog, Icon, MenuRow, Points, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
-import { DailyBars, fillDays, PostLine, Stat } from "../components/Growth.tsx";
+import { DailyBars, fillDays, PostLine, Stat, StatsSkeleton } from "../components/Growth.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { Empty, ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
 import { api } from "../lib/api.ts";
 import { compactNumber, relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { LegalLink } from "../components/LegalLink.tsx";
 
 const DAY = 86_400_000;
+const METRIC_ORDER: BoostGoal[] = ["followers", "chats", "views"];
 const GOAL_ICON: Record<BoostGoal, IconName> = { views: "trend", followers: "invite", chats: "message" };
 const impressionsFor = (points: number, per1000: number) => Math.floor((points * 1000) / Math.max(1, per1000));
 
@@ -55,53 +58,65 @@ function BoostForm({ post, settings }: { post: PostDetailView; settings: PublicC
   });
   if (post.nsfw || post.visibility !== "public" || post.replyTo) {
     return (
-      <>
+      <div className="boost-form">
         <PostLine post={post} />
-        <Empty icon="failed" title="boost.rejected.title" text="boost.rejected.text">
-          <Button variant="secondary" onClick={() => navigate(`/u/${post.author.username}`)}>{t("boost.rejected.pick")}</Button>
-        </Empty>
-      </>
+        <div className="boost-state">
+          <Empty icon="failed" title="boost.rejected.title" text={post.nsfw ? "boost.rejected.nsfw" : "boost.rejected.text"}>
+            <Button variant="secondary" onClick={() => navigate(`/u/${post.author.username}`)}>{t("boost.rejected.pick")}</Button>
+          </Empty>
+        </div>
+      </div>
     );
   }
   const have = balance.data?.balance ?? 0;
   const short = !!balance.data && have < points;
+  const bought = impressionsFor(points, settings.pointsPer1000);
   return (
-    <>
+    <div className="boost-form">
       <PostLine post={post} />
+      <div className="boost-label">{t("boost.goal")}</div>
       <div role="radiogroup" aria-label={t("boost.goal")}>
-        <div className="page-section muted" style={{ fontSize: 12, paddingBottom: 0 }}>{t("boost.goal")}</div>
         {BOOST_GOALS.map((g) => (
-          <MenuRow key={g} onClick={() => setGoal(g)} trailing={<span role="radio" aria-checked={goal === g}>{goal === g ? <Icon name="read" size={18} /> : null}</span>}>
-            <span className="row"><Icon name={GOAL_ICON[g]} size={18} />{t(`boost.goal.${g}`)}</span>
-          </MenuRow>
+          <button key={g} type="button" role="radio" aria-checked={goal === g} className="choice-row boost-goal" onClick={() => setGoal(g)}>
+            <span className="toggle-row__icon"><Icon name={GOAL_ICON[g]} size={18} /></span>
+            <span className="grow">{t(`boost.goal.${g}`)}</span>
+            <span className={goal === g ? "radio radio--on" : "radio"} aria-hidden />
+          </button>
         ))}
       </div>
-      <section className="page-section stack">
-        <label className="stack" style={{ gap: 4 }}>
-          <span className="row"><b className="grow">{t("boost.budget")}</b><Points value={points} /></span>
-          <input type="range" min={settings.minPoints} max={settings.maxPoints} step={Math.max(1, Math.round(settings.minPoints / 2))} value={points} onChange={(e) => setPoints(Number(e.target.value))} />
-          <span className="row muted" style={{ fontSize: 12 }}><span className="grow">{settings.minPoints.toLocaleString()}</span><span>{settings.maxPoints.toLocaleString()}</span></span>
-        </label>
-        <label className="stack" style={{ gap: 4 }}>
-          <span className="row"><b className="grow">{t("boost.days")}</b><span>{t("boost.daysValue", { n: days })}</span></span>
-          <input type="range" min={1} max={settings.maxDays} step={1} value={days} onChange={(e) => setDays(Number(e.target.value))} />
-          <span className="row muted" style={{ fontSize: 12 }}><span className="grow">{t("boost.daysValue", { n: 1 })}</span><span>{t("boost.daysValue", { n: settings.maxDays })}</span></span>
-        </label>
-        <div className="card stack" style={{ gap: 8 }}>
-          <b>{t("boost.estimate")}</b>
-          <div className="row"><span className="grow muted">{t("boost.impressions")}</span><span>{t("boost.impressionsValue", { n: compactNumber(impressionsFor(points, settings.pointsPer1000)) })}</span></div>
-          <div className="row"><span className="grow muted">{t("boost.mark")}</span><span>{t("boost.markYes")}</span></div>
-        </div>
-        <div className="row">
-          <Points value={points} />
-          <span className="grow muted">{t("boost.balance", { n: have.toLocaleString() })}</span>
-          {short ? <Button variant="secondary" onClick={() => navigate("/points")}>{t("points.topup")}</Button> : null}
-        </div>
-        {short ? <span className="muted">{t("boost.notEnough")}</span> : null}
-        <Button block disabled={short || start.isPending || !balance.data} onClick={() => start.mutate()}>{t("boost.start")}</Button>
-        {start.error ? <ErrorView error={start.error} /> : null}
-      </section>
-    </>
+      <Slider label={t("boost.budget")} value={points} min={settings.minPoints} max={settings.maxPoints} step={Math.max(1, Math.round(settings.minPoints / 2))} onChange={setPoints} display={<Points value={points} />} format={(n) => n.toLocaleString()} />
+      <Slider label={t("boost.days")} value={days} min={1} max={settings.maxDays} step={1} onChange={setDays} display={t("boost.daysValue", { n: days })} format={(n) => t("boost.daysValue", { n })} />
+      <div className="boost-label">{t("boost.estimate")}</div>
+      <div className="boost-fact"><span className="muted">{t("boost.impressions")}</span><span>{t("boost.impressionsCount", { n: bought.toLocaleString() })}</span></div>
+      <p className="boost-fact__note">{t("boost.impressionsRefund")}</p>
+      <div className="boost-fact"><span className="muted">{t("boost.mark")}</span><span>{t("boost.markYes")}</span></div>
+      <div className="page-section"><LegalLink doc="paid-services" /></div>
+      {start.error ? <ErrorView error={start.error} /> : null}
+      <div className="grow" />
+      <div className="boost-bar">
+        <span className="grow boost-bar__note">
+          <Points value={points} /> · {t("boost.balance", { n: have.toLocaleString() })}
+          {short ? <span className="boost-bar__short">{t("boost.notEnough")}</span> : null}
+        </span>
+        {short ? (
+          <Button onClick={() => void navigate("/points")}>{t("points.topup")}</Button>
+        ) : (
+          <Button disabled={start.isPending || !balance.data} onClick={() => start.mutate()}>{t("boost.start")}</Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Board Boost slider: label and value on one line, the track, then the two ends */
+function Slider({ label, value, min, max, step, onChange, display, format }: { label: string; value: number; min: number; max: number; step: number; onChange: (n: number) => void; display: React.ReactNode; format: (n: number) => string }) {
+  const fill = max > min ? ((value - min) / (max - min)) * 100 : 0;
+  return (
+    <label className="boost-slider">
+      <span className="boost-slider__head"><span className="boost-slider__label">{label}</span><span className="boost-slider__value">{display}</span></span>
+      <input type="range" className="range" min={min} max={max} step={step} value={value} style={{ "--fill": `${fill}%` } as React.CSSProperties} aria-valuetext={format(value)} onChange={(e) => onChange(Number(e.target.value))} />
+      <span className="boost-slider__ends"><span>{format(min)}</span><span>{format(max)}</span></span>
+    </label>
   );
 }
 
@@ -113,7 +128,7 @@ export function BoostDetail() {
   return (
     <>
       <PageHeader back title={t("boost.title")} />
-      <QueryView query={q} skeleton={<ListSkeleton rows={4} lines={2} avatar={0} />}>
+      <QueryView query={q} skeleton={<StatsSkeleton post />}>
         {(b) => <BoostResults boost={b} />}
       </QueryView>
     </>
@@ -137,37 +152,40 @@ function BoostResults({ boost: b }: { boost: BoostView }) {
   const now = Date.now();
   const daily = fillDays(b.daily, b.createdAt, Math.min(now, b.endedAt ?? b.endsAt), (d) => d.impressions);
   const sign = (n: number) => (n > 0 ? `+${n.toLocaleString()}` : n.toLocaleString());
-  // The goal's own metric comes first; the other two follow
-  const metric: Record<BoostGoal, React.ReactNode> = {
-    views: <Stat key="views" label={t("boost.newViews")} value={sign(b.results.views)} hint={b.goal === "views" ? t("boost.goalTag") : undefined} />,
-    followers: <Stat key="followers" label={t("boost.newFollowers")} value={sign(b.results.followers)} hint={b.goal === "followers" ? t("boost.goalTag") : undefined} />,
-    chats: <Stat key="chats" label={t("boost.newChats")} value={sign(b.results.chats)} hint={b.goal === "chats" ? t("boost.goalTag") : undefined} />,
-  };
+  // Board BoostRunning: spend, impressions, then the goal's metric and one more
+  const tiles = [b.goal, ...METRIC_ORDER.filter((g) => g !== b.goal)].slice(0, 2);
+  const metricLabel: Record<BoostGoal, MessageKey> = { views: "boost.newViews", followers: "boost.newFollowers", chats: "boost.newChats" };
+  const head = b.post ? <PostLine post={b.post} /> : <div className="page-section muted">{t("boost.postGone")}</div>;
   return (
     <>
-      {b.post ? <PostLine post={b.post} /> : <div className="page-section muted">{t("boost.postGone")}</div>}
+      {/* Board BoostDone: the summary replaces the live numbers, centred below the post */}
       {!active ? (
-        <Empty icon="trend" title="boost.done.title">
-          <span className="muted">{t(`boost.done.text.${b.goal}`, { points: b.spent.toLocaleString(), impressions: compactNumber(b.served), n: (b.goal === "views" ? b.results.views : b.results[b.goal]).toLocaleString() })}</span>
-          {b.post ? <Button onClick={() => navigate(`/p/${b.postId}/boost`)}>{t("boost.again")}</Button> : null}
-          {b.post ? <Button variant="secondary" onClick={() => navigate(`/analytics?account=${b.post!.author.id}`)}>{t("boost.dashboard")}</Button> : null}
-        </Empty>
-      ) : null}
-      <div className="stat-grid">
-        <Stat label={t("boost.spent")} value={`${b.spent.toLocaleString()} / ${b.budget.toLocaleString()}`} hint={t("common.points")} />
-        <Stat label={t("boost.impressions")} value={compactNumber(b.served)} hint={active ? t("boost.daysLeft", { n: Math.max(1, Math.ceil((b.endsAt - now) / DAY)) }) : t(`boost.status.${b.status}`)} />
-        {[b.goal, ...BOOST_GOALS.filter((g) => g !== b.goal)].map((g) => metric[g])}
-        <Stat label={t("boost.newLikes")} value={sign(b.results.likes)} />
-        <Stat label={t("boost.newReplies")} value={sign(b.results.replies)} />
-        <Stat label={t("boost.newReposts")} value={sign(b.results.reposts)} />
-      </div>
-      <DailyBars label={t("boost.daily")} items={daily} />
-      {active ? (
-        <section className="page-section stack">
-          <Button variant="secondary" block onClick={() => setConfirm(true)}>{t("boost.cancel")}</Button>
-          {cancel.error ? <ErrorView error={cancel.error} /> : null}
-        </section>
-      ) : null}
+        <div className="boost-form">
+          {head}
+          <div className="boost-state">
+            <Empty title="boost.done.title">
+              <span className="muted">{t(`boost.done.text.${b.goal}`, { points: b.spent.toLocaleString(), impressions: compactNumber(b.served), n: b.results[b.goal].toLocaleString() })}</span>
+              {b.post ? <Button onClick={() => navigate(`/p/${b.postId}/boost`)}>{t("boost.again")}</Button> : null}
+              {b.post ? <Button variant="secondary" onClick={() => navigate(`/analytics?account=${b.post!.author.id}`)}>{t("boost.dashboard")}</Button> : null}
+            </Empty>
+          </div>
+        </div>
+      ) : (
+        <div className="boost-form">
+          {head}
+          <div className="stat-grid">
+            <Stat label={t("boost.spent")} value={`${b.spent.toLocaleString()} / ${b.budget.toLocaleString()}`} hint={t("common.points")} />
+            <Stat label={t("boost.impressions")} value={compactNumber(b.served)} hint={t("boost.daysLeft", { n: Math.max(1, Math.ceil((b.endsAt - now) / DAY)) })} />
+            {tiles.map((g) => <Stat key={g} label={t(metricLabel[g])} value={sign(b.results[g])} />)}
+          </div>
+          <DailyBars label={t("boost.daily")} items={daily} />
+          <div className="grow" />
+          <section className="page-section stack">
+            <Button variant="secondary" block onClick={() => setConfirm(true)}>{t("boost.cancel")}</Button>
+            {cancel.error ? <ErrorView error={cancel.error} /> : null}
+          </section>
+        </div>
+      )}
       {confirm ? (
         <Dialog title={t("boost.cancelTitle")} text={t("boost.cancelText")} onClose={() => setConfirm(false)}>
           <Button disabled={cancel.isPending} onClick={() => cancel.mutate()}>{t("boost.end")}</Button>

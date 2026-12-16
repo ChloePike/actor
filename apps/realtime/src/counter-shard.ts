@@ -5,13 +5,13 @@
  * Keys are post ids, "e:<episodeId>" (episodeCounterKey) for episodes, whose comment count is the replies field, or
  * "c:<commentId>" (commentCounterKey) for episode comments, which only count likes,, "s:<day>:<metric>"
  * (statCounterKey) for a dashboard metric, whose count rides the views field and is flushed into core stats_daily,
- * "b:<postId>:<day>" (boostCounterKey) for promoted impressions, flushed (views field) into the post's running
+ * "l:<code>" (linkClickKey) for short link clicks (views field, flushed into content short_links), "b:<postId>:<day>" (boostCounterKey) for promoted impressions, flushed (views field) into the post's running
  * boost in DB_COMMERCE, or "m:<accountId>" (boostChatKey) for new chats with an account, flushed (views field) into
  * its running boost.
  */
 import type { RealtimeEnv } from "./env.ts";
 import { DurableObject } from "cloudflare:workers";
-import { boostChatKey, boostCounterKey, commentCounterKey, createLogger, episodeCounterKey, statCounterKey } from "@app/core";
+import { boostChatKey, boostCounterKey, commentCounterKey, createLogger, episodeCounterKey, linkClickKey, statCounterKey } from "@app/core";
 
 const FLUSH_MS = 5_000;
 const log = createLogger({ do: "CounterShard" });
@@ -19,6 +19,7 @@ type Field = "likes" | "replies" | "reposts" | "views";
 const FIELDS: Field[] = ["likes", "replies", "reposts", "views"];
 const EPISODE = episodeCounterKey("");
 const COMMENT = commentCounterKey("");
+const LINK = linkClickKey("");
 const STAT = statCounterKey("", "").slice(0, 2);
 const BOOST = boostCounterKey("", 0).slice(0, 2);
 const CHATS = boostChatKey("");
@@ -54,12 +55,25 @@ function target(key: string): { sql: string; id: string } {
   return { sql: "SELECT likes, replies, reposts, views FROM posts WHERE id = ?", id: key };
 }
 
-function flush(db: D1Database, r: { post_id: string } & Record<Field, number>): D1PreparedStatement {
+function flush(db: D1Database, r: { post_id: string } & Record<Field, number>): D1PreparedStatement[] {
   if (r.post_id.startsWith(EPISODE)) {
-    return db.prepare("UPDATE episodes SET likes = MAX(likes + ?, 0), comments = MAX(comments + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.views, r.post_id.slice(EPISODE.length));
+    const id = r.post_id.slice(EPISODE.length);
+    // The reposts field of an episode key counts starts (content/0036); views count plays to the end.
+    const out = [db.prepare("UPDATE episodes SET likes = MAX(likes + ?, 0), comments = MAX(comments + ?, 0), views = MAX(views + ?, 0), starts = starts + MAX(?, 0) WHERE id = ?").bind(r.likes, r.replies, r.views, r.reposts, id)];
+    // Plays also count for the series: its total and the day's row (weekly chart, content/0030; studio stats)
+    if (r.views > 0) out.push(db.prepare("UPDATE series SET views = views + ? WHERE id = (SELECT series_id FROM episodes WHERE id = ?)").bind(r.views, id));
+    if (r.views > 0 || r.reposts > 0) {
+      out.push(
+        db
+          .prepare("INSERT INTO series_views_daily (series_id, day, views, starts) SELECT series_id, ?, ?, ? FROM episodes WHERE id = ? ON CONFLICT(series_id, day) DO UPDATE SET views = views + excluded.views, starts = starts + excluded.starts")
+          .bind(Math.floor(Date.now() / 86_400_000), Math.max(r.views, 0), Math.max(r.reposts, 0), id),
+      );
+    }
+    return out;
   }
-  if (r.post_id.startsWith(COMMENT)) return db.prepare("UPDATE episode_comments SET likes = MAX(likes + ?, 0) WHERE id = ?").bind(r.likes, r.post_id.slice(COMMENT.length));
-  return db.prepare("UPDATE posts SET likes = MAX(likes + ?, 0), replies = MAX(replies + ?, 0), reposts = MAX(reposts + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.reposts, r.views, r.post_id);
+  if (r.post_id.startsWith(LINK)) return r.views > 0 ? [db.prepare("UPDATE short_links SET clicks = clicks + ? WHERE code = ?").bind(r.views, r.post_id.slice(LINK.length))] : [];
+  if (r.post_id.startsWith(COMMENT)) return [db.prepare("UPDATE episode_comments SET likes = MAX(likes + ?, 0) WHERE id = ?").bind(r.likes, r.post_id.slice(COMMENT.length))];
+  return [db.prepare("UPDATE posts SET likes = MAX(likes + ?, 0), replies = MAX(replies + ?, 0), reposts = MAX(reposts + ?, 0), views = MAX(views + ?, 0) WHERE id = ?").bind(r.likes, r.replies, r.reposts, r.views, r.post_id)];
 }
 
 function statFlush(db: D1Database, key: string, n: number): D1PreparedStatement {
@@ -99,7 +113,7 @@ export class CounterShard extends DurableObject<RealtimeEnv> {
     if (!rows.length) return;
     // Three databases, one batch each: each group's deltas are subtracted only once its own batch succeeded.
     const groups: Array<[D1Database, typeof rows, (db: D1Database, r: (typeof rows)[number]) => D1PreparedStatement[]]> = [
-      [this.env.DB_CONTENT, rows.filter((r) => !r.post_id.startsWith(BOOST) && !r.post_id.startsWith(STAT) && !r.post_id.startsWith(CHATS)), (db, r) => [flush(db, r)]],
+      [this.env.DB_CONTENT, rows.filter((r) => !r.post_id.startsWith(BOOST) && !r.post_id.startsWith(STAT) && !r.post_id.startsWith(CHATS)), flush],
       [this.env.DB_COMMERCE, rows.filter((r) => r.post_id.startsWith(BOOST) || r.post_id.startsWith(CHATS)), (db, r) => (r.post_id.startsWith(CHATS) ? flushChats(db, r) : flushBoost(db, r))],
       [this.env.DB_CORE, rows.filter((r) => r.post_id.startsWith(STAT)), (db, r) => [statFlush(db, r.post_id, r.views)]],
     ];

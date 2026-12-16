@@ -1,6 +1,6 @@
 import type { EpisodeCommentView, EpisodeView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, IconButton, Icon, NameLine, Sheet } from "@app/ui";
+import { Avatar, IconButton, Icon, NameLine, Sheet } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -12,6 +12,7 @@ import { useSession } from "../lib/session.tsx";
 import { LikeButton } from "./Like.tsx";
 import { ReportMenu } from "./Report.tsx";
 import { Empty, ErrorView, ListSkeleton } from "./States.tsx";
+import { Linkify } from "./Linkify.tsx";
 import { TipSheet } from "./TipSheet.tsx";
 
 /** Like, comment and tip buttons of the player rail. Likes are optimistic; counts merge through CounterShard. */
@@ -115,7 +116,7 @@ function CommentsSheet({ episode, count, onCount, onClose }: { episode: EpisodeV
                     <NameLine name={c.author.displayName} verified={c.author.verified} ai={c.author.kind === "character"} />
                     <span className="muted">{relativeTime(c.createdAt)}</span>
                   </div>
-                  <div dir="auto">{c.text}</div>
+                  <div dir="auto"><Linkify text={c.text} links={c.links} /></div>
                 </div>
                 <LikeButton path={`/drama/comments/${c.id}/like`} liked={c.liked} count={c.likes} size={18} />
                 {c.mine ? (
@@ -129,9 +130,14 @@ function CommentsSheet({ episode, count, onCount, onClose }: { episode: EpisodeV
           </>
         )}
       </div>
-      <form className="ep-comments__composer" onSubmit={submit}>
-        <input className="sui-field__input grow" value={text} maxLength={280} dir="auto" placeholder={t("drama.comments.placeholder", { n: episode.idx })} aria-label={t("drama.comments.placeholder", { n: episode.idx })} onChange={(e) => setText(e.target.value)} />
-        <Button type="submit" disabled={!text.trim() || send.isPending}>{t("common.send")}</Button>
+      {/* The board's composer pill; episode comments are text only, so no attach or voice button */}
+      <form className="sui-composer ep-comments__composer" onSubmit={submit}>
+        <label className="sui-composer__box">
+          <input value={text} maxLength={280} dir="auto" placeholder={t("drama.comments.placeholder", { n: episode.idx })} aria-label={t("drama.comments.placeholder", { n: episode.idx })} onChange={(e) => setText(e.target.value)} />
+          {text.trim() ? (
+            <button type="submit" className="sui-composer__send" aria-label={t("common.send")} disabled={send.isPending}><Icon name="send" size={18} strong /></button>
+          ) : null}
+        </label>
       </form>
       {send.error ? <div role="alert" className="ep-comments__error">{send.error instanceof ApiError ? t(send.error.messageKey) : t("common.error.title")}</div> : null}
     </Sheet>,

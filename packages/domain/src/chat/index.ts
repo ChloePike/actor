@@ -2,19 +2,24 @@
  * The D1 side of chat: who may message whom (privacy, message requests) and a Character's asset library. Messages
  * and membership live in the Conversation Durable Objects; the Worker layer calls these before and around them.
  */
-import type { AssetPrices, CharacterAssetView, DmPolicy, MessagingPrivacy, Page } from "@app/contracts";
+import type { AssetPrices, CharacterAssetView, DmPolicy, MentionPolicy, MessagingPrivacy, Page } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { many, one, placeholders, run } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
+import * as media from "../media/index.ts";
 import * as stories from "../stories/index.ts";
 
 export async function privacy(ctx: Ctx, accountId: string): Promise<MessagingPrivacy> {
-  const r = await one<{ dm_policy: DmPolicy; show_online: number; read_receipts: number }>(ctx.db.get("core"), "SELECT dm_policy, show_online, read_receipts FROM accounts WHERE id = ?", accountId);
+  const r = await one<{ dm_policy: DmPolicy; mention_policy: MentionPolicy; show_online: number; read_receipts: number }>(
+    ctx.db.get("core"),
+    "SELECT dm_policy, mention_policy, show_online, read_receipts FROM accounts WHERE id = ?",
+    accountId,
+  );
   if (!r) throw new AppError("not_found");
-  return { dmPolicy: r.dm_policy, showOnline: !!r.show_online, readReceipts: !!r.read_receipts };
+  return { dmPolicy: r.dm_policy, mentionPolicy: r.mention_policy, showOnline: !!r.show_online, readReceipts: !!r.read_receipts };
 }
 
 export async function setPrivacy(ctx: Ctx, actorId: string, accountId: string, patch: Partial<MessagingPrivacy>): Promise<MessagingPrivacy> {
@@ -23,8 +28,8 @@ export async function setPrivacy(ctx: Ctx, actorId: string, accountId: string, p
   const next = { ...cur, ...patch };
   await run(
     ctx.db.get("core"),
-    "UPDATE accounts SET dm_policy = ?, show_online = ?, read_receipts = ?, updated_at = ? WHERE id = ?",
-    next.dmPolicy, next.showOnline ? 1 : 0, next.readReceipts ? 1 : 0, ctx.now, accountId,
+    "UPDATE accounts SET dm_policy = ?, mention_policy = ?, show_online = ?, read_receipts = ?, updated_at = ? WHERE id = ?",
+    next.dmPolicy, next.mentionPolicy, next.showOnline ? 1 : 0, next.readReceipts ? 1 : 0, ctx.now, accountId,
   );
   return next;
 }
@@ -53,7 +58,7 @@ export async function blockedBetween(ctx: Ctx, a: string, b: string): Promise<bo
 
 /**
  * Media of a message being forwarded. The forward carries the same objects (no copy), so only media that is safe to
- * show in another chat goes: scanned images and transcoded videos that passed moderation. Voice messages are never
+ * show in another chat goes: images and transcoded videos that are not blocked. Voice messages are never
  * scanned, and a Character's library assets are paid per fan, so neither can be forwarded (not_forwardable).
  */
 export async function assertForwardableMedia(ctx: Ctx, keys: string[]): Promise<void> {
@@ -61,7 +66,7 @@ export async function assertForwardableMedia(ctx: Ctx, keys: string[]): Promise<
   if (!uniq.length) return;
   const rows = await many<{ key: string }>(
     ctx.db.get("content"),
-    `SELECT key FROM media WHERE key IN (${placeholders(uniq.length)}) AND moderation = 'ok' AND status = 'ready' AND kind IN ('image', 'video') AND (ref IS NULL OR ref NOT LIKE 'asset:%')`,
+    `SELECT key FROM media WHERE key IN (${placeholders(uniq.length)}) AND (moderation IS NULL OR moderation = 'ok') AND status = 'ready' AND kind IN ('image', 'video') AND (ref IS NULL OR ref NOT LIKE 'asset:%')`,
     ...uniq,
   );
   if (rows.length !== uniq.length) throw new AppError("not_forwardable");
@@ -216,7 +221,7 @@ export async function addAsset(
     row.tags,
     row.created_at,
   );
-  if (input.kind === "image") await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: input.key });
+  if (input.kind === "image") await media.queueScans(ctx, actorId, [input.key]);
   return view(ctx, row, await videoUrls(ctx, input.kind === "video" ? [input.key] : []));
 }
 
@@ -226,9 +231,15 @@ export async function removeAsset(ctx: Ctx, actorId: string, characterId: string
   await run(ctx.db.get("core"), "DELETE FROM character_assets WHERE id = ? AND character_id = ?", assetId, characterId);
 }
 
-/** Moderation blocked the object: it leaves the library (the caller deletes the object). */
-export async function dropBlockedAsset(ctx: Ctx, key: string): Promise<void> {
-  await run(ctx.db.get("core"), "DELETE FROM character_assets WHERE media_key = ?", key);
+/** Moderation blocked the object: it leaves the library. Returns the row, so an overturned block can put it back. */
+export async function dropBlockedAsset(ctx: Ctx, key: string): Promise<Record<string, unknown> | null> {
+  return one<Record<string, unknown>>(ctx.db.get("core"), "DELETE FROM character_assets WHERE media_key = ? RETURNING *", key);
+}
+
+/** An overturned block returns the asset to the library as it was; sends already recorded still count. */
+export async function restoreAsset(ctx: Ctx, row: Record<string, unknown>): Promise<void> {
+  const cols = ["id", "character_id", "media_key", "kind", "width", "height", "duration_ms", "tags", "created_at"];
+  await run(ctx.db.get("core"), `INSERT OR IGNORE INTO character_assets (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`, ...cols.map((c) => row[c] ?? null));
 }
 
 /** Library rows read when matching a request; newest first */

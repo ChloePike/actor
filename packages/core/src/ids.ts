@@ -22,6 +22,11 @@ export function boostCounterKey(postId: string, now: number): string {
   return `b:${postId}:${new Date(now).toISOString().slice(0, 10)}`;
 }
 
+/** CounterShard key of a short link's clicks (views field); flushed into content short_links */
+export function linkClickKey(code: string): string {
+  return `l:${code}`;
+}
+
 /** CounterShard key of an episode comment; only its likes field is stored */
 export function commentCounterKey(commentId: string): string {
   return `c:${commentId}`;

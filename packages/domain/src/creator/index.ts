@@ -2,13 +2,16 @@
  * Creator program: gates wallet, payouts, tips, paid messages and drama pricing. Membership is per operator account
  * and covers its Characters: a Character without its own row has its owner's status.
  */
-import type { CreatorAnalytics, CreatorCheck, CreatorStatus, CreatorView } from "@app/contracts";
-import { AppError, idFloor } from "@app/core";
+import type { CreatorAnalytics, CreatorCheck, CreatorRates, CreatorStatus, CreatorView } from "@app/contracts";
+import { AppError, decodeCursor, encodeCursor, idFloor } from "@app/core";
 import { many, one, placeholders, run } from "@app/db";
+import * as commerce from "../commerce/index.ts";
 import { CONFIG_DEFAULTS, entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
+import { heatSettings } from "./heat.ts";
 
 export type { CreatorStatus };
+export * from "./heat.ts";
 
 const DAY = 86_400_000;
 
@@ -78,7 +81,7 @@ export async function checks(ctx: Ctx, accountId: string): Promise<CreatorCheck[
     ),
     one<{ n: number }>(
       core,
-      `SELECT COUNT(*) AS n FROM account_penalties WHERE account_id IN (${placeholders(ids.length)}) AND kind IN ('takedown', 'restrict') AND created_at >= ?`,
+      `SELECT COUNT(*) AS n FROM account_penalties WHERE account_id IN (${placeholders(ids.length)}) AND kind IN ('takedown', 'restrict') AND reversed_at IS NULL AND created_at >= ?`,
       ...ids,
       ctx.now - cleanDays * DAY,
     ),
@@ -92,11 +95,25 @@ export async function checks(ctx: Ctx, accountId: string): Promise<CreatorCheck[
 }
 
 export async function view(ctx: Ctx, accountId: string): Promise<CreatorView> {
-  const [row, list, agreement, reapplyDays] = await Promise.all([
-    one<{ status: CreatorStatus; decided_at: number | null }>(ctx.db.get("core"), "SELECT status, decided_at FROM creator_program WHERE account_id = ?", accountId),
+  const core = ctx.db.get("core");
+  const [row, list, agreement, reapplyDays, cleanDays, ids] = await Promise.all([
+    one<{ status: CreatorStatus; applied_at: number | null; decided_at: number | null }>(core, "SELECT status, applied_at, decided_at FROM creator_program WHERE account_id = ?", accountId),
     checks(ctx, accountId),
     ctx.config.get<string>("creator.agreement_version", CONFIG_DEFAULTS["creator.agreement_version"]),
     num(ctx, "creator.reapply_days"),
+    num(ctx, "creator.clean_days"),
+    family(ctx, accountId),
+  ]);
+  const [strike, priced] = await Promise.all([
+    list.find((c) => c.key === "clean")?.ok
+      ? null
+      : one<{ id: string }>(
+          core,
+          `SELECT id FROM account_penalties WHERE account_id IN (${placeholders(ids.length)}) AND kind IN ('takedown', 'restrict') AND reversed_at IS NULL AND created_at >= ? ORDER BY created_at DESC LIMIT 1`,
+          ...ids,
+          ctx.now - cleanDays * DAY,
+        ),
+    one<{ n: number }>(core, `SELECT COUNT(*) AS n FROM message_pricing WHERE account_id IN (${placeholders(ids.length)}) AND (start_price > 0 OR per_message > 0)`, ...ids),
   ]);
   const reapplyAt = row?.status === "rejected" && row.decided_at ? row.decided_at + reapplyDays * DAY : null;
   return {
@@ -105,7 +122,10 @@ export async function view(ctx: Ctx, accountId: string): Promise<CreatorView> {
     eligible: list.every((c) => c.ok) && !(reapplyAt && reapplyAt > ctx.now),
     reapplyAt: reapplyAt && reapplyAt > ctx.now ? reapplyAt : null,
     agreement,
+    appliedAt: row?.applied_at ?? null,
     decidedAt: row?.decided_at ?? null,
+    strikeId: strike?.id ?? null,
+    pricedAccounts: priced?.n ?? 0,
   };
 }
 
@@ -128,9 +148,76 @@ export async function apply(ctx: Ctx, accountId: string, agreement: string): Pro
   );
 }
 
+/** Decides an open application; a decided one (approved, suspended, rejected) is left as it is, so a retry is a no-op */
 export async function decide(ctx: Ctx, adminId: string, accountId: string, approve: boolean, note?: string): Promise<void> {
-  const r = await run(ctx.db.get("core"), "UPDATE creator_program SET status = ?, decided_at = ?, decided_by = ?, note = ? WHERE account_id = ?", approve ? "approved" : "rejected", ctx.now, adminId, note ?? null, accountId);
+  const r = await run(ctx.db.get("core"), "UPDATE creator_program SET status = ?, decided_at = ?, decided_by = ?, note = ? WHERE account_id = ? AND status = 'applied'", approve ? "approved" : "rejected", ctx.now, adminId, note ?? null, accountId);
   if (r.meta.changes) await ctx.jobs.dispatch({ type: "notify", accountId, kind: approve ? "creator_approved" : "creator_rejected", actorId: "", subjectId: accountId });
+}
+
+/**
+ * Removes a member from the program (suspended, with the reason in note) or reinstates one. A removed member keeps
+ * access to the wallet to withdraw what was already earned (requireCanWithdraw). Repeating the same change is a no-op.
+ */
+export async function setSuspended(ctx: Ctx, adminId: string, accountId: string, suspended: boolean, reason: string): Promise<boolean> {
+  const [from, to] = suspended ? ["approved", "suspended"] : ["suspended", "approved"];
+  const r = await run(
+    ctx.db.primary("core"),
+    "UPDATE creator_program SET status = ?, decided_at = ?, decided_by = ?, note = ? WHERE account_id = ? AND status = ?",
+    to, ctx.now, adminId, reason, accountId, from,
+  );
+  if (!r.meta.changes) {
+    if ((await status(ctx, accountId)) === to) return false;
+    throw new AppError("conflict");
+  }
+  await ctx.jobs.dispatch({ type: "notify", accountId, kind: suspended ? "creator_suspended" : "creator_reinstated", actorId: "", subjectId: accountId });
+  return true;
+}
+
+/** Admin list of members by status, latest decision first; cursor = "<decided_at>:<account id>" */
+export async function members(ctx: Ctx, st: "approved" | "suspended", cursor: string | undefined, limit: number): Promise<{ items: Array<{ accountId: string; status: "approved" | "suspended"; decidedAt: number | null; note: string | null }>; next: string | null }> {
+  const c = decodeCursor(cursor);
+  const rows = await many<{ account_id: string; decided_at: number | null; note: string | null }>(
+    ctx.db.get("core"),
+    `SELECT account_id, decided_at, note FROM creator_program WHERE status = ? ${c ? "AND (COALESCE(decided_at, 0), account_id) < (?, ?)" : ""} ORDER BY COALESCE(decided_at, 0) DESC, account_id DESC LIMIT ?`,
+    ...(c ? [st, Number(c[0]), c[1], limit + 1] : [st, limit + 1]),
+  );
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({ accountId: r.account_id, status: st, decidedAt: r.decided_at, note: r.note })),
+    next: rows.length > limit && last ? encodeCursor([String(last.decided_at ?? 0), last.account_id]) : null,
+  };
+}
+
+/** The rates that apply to the account now: platform cuts and where they come from, payout fee, hold and networks */
+export async function rates(ctx: Ctx, accountId: string): Promise<CreatorRates> {
+  const [overrides, acct, cuts, goldCuts, feePct, hold, networks, heat] = await Promise.all([
+    commerce.cutOverrides(ctx, accountId, undefined, 10),
+    one<{ verified: string | null }>(ctx.db.get("core"), "SELECT verified FROM accounts WHERE id = ?", accountId),
+    ctx.config.get<Record<string, number>>("commerce.cuts", CONFIG_DEFAULTS["commerce.cuts"]),
+    ctx.config.get<Record<string, number>>("commerce.gold_cuts", CONFIG_DEFAULTS["commerce.gold_cuts"]),
+    commerce.cutPct(ctx, accountId, "payout"),
+    commerce.holdFor(ctx, accountId),
+    commerce.payoutNetworks(ctx),
+    heatSettings(ctx),
+  ]);
+  const gold = acct?.verified === "gold";
+  const override = new Map(overrides.items.map((o) => [o.category, o.pct]));
+  const cut = (k: "tip" | "message" | "drama") => {
+    const o = override.get(k);
+    if (o !== undefined) return { pct: o, source: "override" as const };
+    const table = gold ? goldCuts : cuts;
+    return { pct: table[k] ?? CONFIG_DEFAULTS[gold ? "commerce.gold_cuts" : "commerce.cuts"][k] ?? 0, source: gold ? ("gold" as const) : ("default" as const) };
+  };
+  return {
+    cuts: { tip: cut("tip"), message: cut("message"), drama: cut("drama") },
+    gold,
+    payoutFeePct: feePct,
+    payoutFeeOverride: override.has("payout"),
+    hold,
+    networks: commerce.networkViews(networks),
+    heatPool: heat.enabled ? { share: Math.round(heat.share * 1000) / 10, goldShare: Math.round(heat.goldShare * 1000) / 10 } : null,
+  };
 }
 
 /**
@@ -144,6 +231,13 @@ export async function poolAuthors(ctx: Ctx, operators: number): Promise<string[]
   if (!ops.length) return [];
   const chars = await many<{ id: string }>(core, `SELECT id FROM accounts INDEXED BY accounts_owner WHERE owner_id IN (${placeholders(ops.length)}) AND status = 'active'`, ...ops);
   return [...ops, ...chars.map((c) => c.id)];
+}
+
+/** A post's first picture, or its video's poster, as a public URL */
+function thumbOf(ctx: Ctx, media: string): string | null {
+  const m = (JSON.parse(media || "[]") as Array<{ key: string; kind: string; poster?: string }>)[0];
+  if (!m) return null;
+  return m.kind === "video" ? (m.poster ? ctx.media.publicUrl(m.poster) : null) : ctx.media.publicUrl(m.key);
 }
 
 /** Followers and interactions per day, one entry for each day that has either */
@@ -165,7 +259,7 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
   const content = ctx.db.get("content");
   const commerce = ctx.db.get("commerce");
   const [acct, daily, inter, top, ledger, st, perDay] = await Promise.all([
-    one<{ followers: number; kind: string }>(core, "SELECT followers, kind FROM accounts WHERE id = ?", accountId),
+    one<{ followers: number; kind: string; display_name: string }>(core, "SELECT followers, kind, display_name FROM accounts WHERE id = ?", accountId),
     many<{ day: string; n: number }>(
       core,
       "SELECT date(created_at / 1000, 'unixepoch') AS day, COUNT(*) AS n FROM follows INDEXED BY follows_followee WHERE followee_id = ? AND created_at >= ? GROUP BY day ORDER BY day",
@@ -178,9 +272,9 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
       accountId,
       floor,
     ),
-    many<{ id: string; text: string; views: number; likes: number }>(
+    many<{ id: string; text: string; views: number; likes: number; media: string }>(
       content,
-      "SELECT id, substr(text, 1, 140) AS text, views, likes FROM posts INDEXED BY posts_author WHERE author_id = ? AND status = 'published' AND kind <> 'reply' AND id >= ? ORDER BY views DESC LIMIT 3",
+      "SELECT id, substr(text, 1, 140) AS text, views, likes, media FROM posts INDEXED BY posts_author WHERE author_id = ? AND status = 'published' AND kind <> 'reply' AND id >= ? ORDER BY views DESC LIMIT 3",
       accountId,
       floor,
     ),
@@ -230,9 +324,10 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
   const spent = ledger.filter((l) => l.bucket === "balance" && l.total < 0 && l.reason !== "grant_expired").reduce((n, l) => n - l.total, 0) - Math.max(0, sum("refund", "balance"));
   return {
     days,
+    displayName: acct?.display_name ?? "",
     followers: { total: acct?.followers ?? 0, gained: daily.reduce((n, d) => n + d.n, 0) },
     interactions: { likes: inter?.likes ?? 0, replies: inter?.replies ?? 0, reposts: inter?.reposts ?? 0 },
-    revenue: st === "approved" || st === "suspended" ? { tips: sum("tip_received", "earnings"), messages: sum("message_received", "earnings"), drama: sum("unlock_earned", "earnings") } : null,
+    revenue: st === "approved" || st === "suspended" ? { tips: sum("tip_received", "earnings"), messages: sum("message_received", "earnings"), drama: sum("unlock_earned", "earnings"), heatPool: sum("heat_pool", "earnings") } : null,
     spent: Math.max(0, spent) + genPoints,
     chats: character ? (chats?.n ?? 0) : null,
     paidChats: character ? (paid?.n ?? 0) : null,
@@ -244,6 +339,6 @@ export async function analytics(ctx: Ctx, accountId: string, days: number): Prom
         }
       : null,
     daily: mergeDays(daily, perDay),
-    topPosts: top,
+    topPosts: top.map((p) => ({ id: p.id, text: p.text, views: p.views, likes: p.likes, thumb: thumbOf(ctx, p.media) })),
   };
 }

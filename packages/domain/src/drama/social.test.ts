@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { balance } from "../commerce/index.ts";
 import type { Ctx } from "../context.ts";
-import { episodeScanSource, markEpisodeClean, setRemoved, takeDownEpisode } from "../moderation/index.ts";
+import { decideAppeal, episodeScanSource, fileAppeal, markEpisodeClean, queue, report, setRemoved, takeDownEpisode } from "../moderation/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { comment, comments, deleteComment, like, refundTakedown, search, series, takeDown, tip, unlock, upsertSeries } from "./index.ts";
+import { analytics, searchEpisodes, comment, comments, deleteComment, follow, following, like, playback, recordStart, refundTakedown, search, series, takeDown, tip, unlock, upsertSeries } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 let env: TestEnv;
@@ -109,6 +109,44 @@ describe("unlocks", () => {
   });
 });
 
+describe("playback renewal", () => {
+  const renew = (who: string | null, ep: string, now = NOW) => playback(as(who, now), ep).then((r) => r.hls, (e: { code: string }) => e.code);
+
+  it("renews free episodes for anyone and paid ones for buyers only", async () => {
+    expect(await renew(null, "ep1")).toBe("https://m.test/play/ep1");
+    expect(await renew("fan", "ep2")).toBe("forbidden");
+    await unlock(as("fan"), "fan", seriesId, 2);
+    expect(await renew("fan", "ep2")).toBe("https://m.test/play/ep2");
+    expect(await renew("fan", "ep3")).toBe("not_found");
+  });
+
+  it("stops renewing once a takedown refunded the unlock, and after a restore too", async () => {
+    await unlock(as("fan"), "fan", seriesId, 2);
+    await setRemoved(as(null), "episode", "ep2", true);
+    expect(await renew("fan", "ep2")).toBe("not_found");
+    await drainRefunds();
+    await setRemoved(as(null), "episode", "ep2", false);
+    expect(await renew("fan", "ep2")).toBe("forbidden");
+    expect(await renew("fan", "ep1")).toBe("https://m.test/play/ep1");
+  });
+
+  it("keeps renewing for whole-series buyers and tippers", async () => {
+    env.content.prepare("UPDATE series SET pricing = ? WHERE id = ?").run(JSON.stringify({ mode: "per_episode", freeEpisodes: 1, pricePerEpisode: 30, seriesPrice: 50, freeForTippers: true }), seriesId);
+    await unlock(as("fan"), "fan", seriesId, 0);
+    expect(await renew("fan", "ep2")).toBe("https://m.test/play/ep2");
+    env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, created_at, updated_at) VALUES ('tipper', 'human', 'tipper', 'Tipper', 0, 0)").run();
+    fund("tipper", 100);
+    expect(await renew("tipper", "ep2")).toBe("forbidden");
+    await tip(as("tipper"), "tipper", "ep1", 10, null, "t1");
+    expect(await renew("tipper", "ep2")).toBe("https://m.test/play/ep2");
+  });
+
+  it("gives no poster URL while the AI block on the poster stands", async () => {
+    env.content.prepare("UPDATE episodes SET poster_moderation = 'blocked' WHERE id = 'ep1'").run();
+    expect((await series(as("fan"), seriesId))!.episodeList.map((e) => e.poster)).toEqual([null, "https://m.test/poster/ep2"]);
+  });
+});
+
 describe("takedown refunds", () => {
   it("refunds an episode's buyers once, claws back the creator's share and revokes access", async () => {
     await unlock(as("fan"), "fan", seriesId, 2);
@@ -119,7 +157,7 @@ describe("takedown refunds", () => {
     await refundTakedown(as(null), seriesId, 2);
     expect(points("fan").balance).toBe(100);
     expect(points("op").earnings).toBe(0);
-    const ledger = env.commerce.prepare("SELECT account_id, delta, bucket FROM points_ledger WHERE reason = 'refund' ORDER BY account_id").all();
+    const ledger = env.commerce.prepare("SELECT account_id, delta, bucket FROM points_ledger WHERE reason IN ('refund', 'clawback') ORDER BY account_id").all();
     expect(ledger).toEqual([{ account_id: "fan", delta: 30, bucket: "balance" }, { account_id: "op", delta: -24, bucket: "earnings" }]);
 
     // Restored: the refunded buyer pays again under a fresh key, and can be refunded again later.
@@ -132,13 +170,13 @@ describe("takedown refunds", () => {
     expect(points("fan").balance).toBe(100);
   });
 
-  it("claws back only what is left of the creator's earnings", async () => {
+  it("claws back the creator's whole share even past zero", async () => {
     await unlock(as("fan"), "fan", seriesId, 2);
     env.commerce.prepare("UPDATE points_balance SET earnings = 10 WHERE account_id = 'op'").run();
     await setRemoved(as(null), "episode", "ep2", true);
     await drainRefunds();
     expect(points("fan").balance).toBe(100);
-    expect(points("op").earnings).toBe(0);
+    expect(env.commerce.prepare("SELECT earnings FROM points_balance WHERE account_id = 'op'").get()).toEqual({ earnings: -14 });
   });
 
   it("skips the refund when the takedown was reverted before the job ran", async () => {
@@ -167,6 +205,55 @@ describe("takedown refunds", () => {
     expect((await balance(as("fan"), "fan")).balance).toBe(100);
   });
 
+  it("takes reports on a series, shows it in the queue and closes them on takedown", async () => {
+    await report(as("fan"), "fan", "series", seriesId, "spam");
+    const page = await queue({ ...as("mod"), viewer: { id: "mod", tier: 0, role: "moderator" } }, undefined, 10);
+    expect(page.items[0]!.target).toMatchObject({ kind: "series", id: seriesId, author: { id: "op" }, removed: false });
+    await setRemoved({ ...as("mod"), viewer: { id: "mod", tier: 0, role: "moderator" } }, "series", seriesId, true);
+    expect(env.content.prepare("SELECT status FROM reports WHERE subject = 'series'").get()).toEqual({ status: "actioned" });
+    expect(env.jobs.some((j) => j.type === "notify" && j.kind === "report_actioned" && j.accountId === "fan")).toBe(true);
+  });
+
+  it("revokes refunded whole-series and per-episode unlocks, so a restore by appeal leaves them locked", async () => {
+    env.core.prepare("INSERT INTO accounts (id, kind, username, display_name, created_at, updated_at) VALUES ('fan2', 'human', 'fan2', 'Fan 2', 0, 0), ('mod', 'human', 'mod', 'Mod', 0, 0), ('mod2', 'human', 'mod2', 'Mod 2', 0, 0)").run();
+    fund("fan2", 100);
+    env.content.prepare("UPDATE series SET pricing = ? WHERE id = ?").run(JSON.stringify({ mode: "per_episode", freeEpisodes: 1, pricePerEpisode: 30, seriesPrice: 50 }), seriesId);
+    await unlock(as("fan"), "fan", seriesId, 0);
+    await unlock(as("fan2"), "fan2", seriesId, 2);
+    const open = async (who: string) => (await series(as(who), seriesId))!.episodeList.map((e) => [e.idx, e.locked, e.hls !== null]);
+    expect(await open("fan")).toEqual([[1, false, true], [2, false, true]]);
+    expect(await open("fan2")).toEqual([[1, false, true], [2, false, true]]);
+
+    await setRemoved({ ...as("mod"), viewer: { id: "mod", tier: 0, role: "moderator" } }, "series", seriesId, true);
+    await drainRefunds();
+    expect([points("fan").balance, points("fan2").balance]).toEqual([100, 100]);
+    expect(env.commerce.prepare("SELECT account_id, episode_idx FROM unlocks WHERE refunded_at IS NOT NULL ORDER BY account_id").all()).toEqual([
+      { account_id: "fan", episode_idx: 0 },
+      { account_id: "fan2", episode_idx: 2 },
+    ]);
+
+    const decision = (env.core.prepare("SELECT id FROM account_penalties WHERE subject = 'series'").get() as { id: string }).id;
+    const appeal = await fileAppeal(as("op"), "op", decision, "Nothing wrong with it");
+    env.jobs.length = 0;
+    await decideAppeal(as("mod2"), "mod2", appeal.appeal!.id, "reversed", null);
+    // Back on the shelf with the free episode open; what was refunded has to be unlocked again
+    expect(await open("fan")).toEqual([[1, false, true], [2, true, false]]);
+    expect(await open("fan2")).toEqual([[1, false, true], [2, true, false]]);
+    expect(env.jobs.some((j) => j.type === "drama.refund")).toBe(false);
+    await unlock(as("fan2", NOW + 10), "fan2", seriesId, 2);
+    expect(points("fan2").balance).toBe(70);
+    expect(await open("fan2")).toEqual([[1, false, true], [2, false, true]]);
+  });
+
+  it("tells each refunded viewer once", async () => {
+    await unlock(as("fan"), "fan", seriesId, 2);
+    await setRemoved(as(null), "episode", "ep2", true);
+    env.jobs.length = 0;
+    await refundTakedown(as(null), seriesId, 2);
+    await refundTakedown(as(null), seriesId, 2);
+    expect(env.jobs.filter((j) => j.type === "notify" && j.kind === "unlock_refunded")).toEqual([{ type: "notify", accountId: "fan", kind: "unlock_refunded", actorId: "", subjectId: seriesId }]);
+  });
+
   it("scans each episode poster once", async () => {
     expect(await episodeScanSource(as(null), "ep1")).toEqual({ imageKey: "poster", ownerId: "op" });
     await markEpisodeClean(as(null), "ep1");
@@ -179,7 +266,7 @@ describe("takedown refunds", () => {
     const e = env.content.prepare("SELECT status, poster_moderation FROM episodes WHERE id = 'ep2'").get();
     expect(e).toEqual({ status: "removed", poster_moderation: "blocked" });
     expect(env.content.prepare("SELECT subject, subject_id, reporter_id FROM reports").all()).toEqual([{ subject: "episode", subject_id: "ep2", reporter_id: "system" }]);
-    expect(env.jobs.some((j) => j.type === "notify" && j.kind === "media_blocked" && j.accountId === "op")).toBe(true);
+    expect(env.jobs.some((j) => j.type === "notify" && j.kind === "content_removed" && j.accountId === "op")).toBe(true);
     await drainRefunds();
     expect(points("fan").balance).toBe(100);
   });
@@ -197,5 +284,42 @@ describe("series search", () => {
     await setRemoved(as(null), "series", seriesId, true);
     expect(await search(as(null), "pier", 10)).toEqual([]);
     expect(await search(as(null), "  ", 10)).toEqual([]);
+  });
+});
+
+describe("following and studio stats", () => {
+  it("lists followed series with the viewer's progress and the next scheduled episode", async () => {
+    await follow(as("fan"), "fan", seriesId, true);
+    const ctx = as("fan");
+    ctx.realtime.watching = { recent: async () => [{ seriesId, episode: 1, at: NOW }], last: async () => 1, record: async () => {} };
+    const [f] = await following(ctx, "fan");
+    expect(f).toMatchObject({ id: seriesId, watched: 1, nextAt: new Date(NOW + 3_600_000).toISOString() });
+  });
+
+  it("counts plays, starts and new followers per period against the period before", async () => {
+    const day = Math.floor(NOW / 86_400_000);
+    const row = env.content.prepare("INSERT INTO series_views_daily (series_id, day, views, starts, follows) VALUES (?, ?, ?, ?, ?)");
+    row.run(seriesId, day, 30, 50, 4);
+    row.run(seriesId, day - 8, 10, 20, 1);
+    await follow(as("fan"), "fan", seriesId, true);
+    await recordStart(as("fan"), "ep1");
+    expect(env.bumps).toContainEqual(["e:ep1", "reposts", 1]);
+    const week = await analytics(as("op"), "op", seriesId, "7d");
+    expect(week).toMatchObject({ views: 30, newFollowers: 5, completion: 0.6, previous: { views: 10, newFollowers: 1, completion: 0.5 } });
+    expect((await analytics(as("op"), "op", seriesId, "all")).previous).toBeNull();
+  });
+});
+
+describe("episode search", () => {
+  it("finds published episodes by a title term of 3+ characters or by a 2-character term", async () => {
+    env.content.prepare("UPDATE episodes SET title = 'The Pier at night' WHERE id = 'ep2'").run();
+    expect((await searchEpisodes(as("fan"), "pier", 5)).map((e) => [e.id, e.free, e.series.id])).toEqual([["ep2", false, seriesId]]);
+    expect((await searchEpisodes(as("fan"), "at", 5)).map((e) => e.id)).toEqual(["ep2"]);
+    // Not yet published: not found until it is
+    env.content.prepare("UPDATE episodes SET title = 'Pier again' WHERE id = 'ep3'").run();
+    expect((await searchEpisodes(as("fan"), "pier", 5)).map((e) => e.id)).toEqual(["ep2"]);
+    env.content.prepare("UPDATE episodes SET status = 'published' WHERE id = 'ep3'").run();
+    expect((await searchEpisodes(as("fan"), "pier", 5)).map((e) => e.id).sort()).toEqual(["ep2", "ep3"]);
+    expect((await searchEpisodes(as("fan"), "Episode 1", 5)).map((e) => [e.id, e.free])).toEqual([["ep1", true]]);
   });
 });

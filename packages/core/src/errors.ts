@@ -36,6 +36,24 @@ export type ErrorCode =
   | "character_slots_full"
   | "ai_unavailable"
   | "ai_source_invalid"
+  | "character_no_look"
+  | "account_suspended"
+  | "appeal_closed"
+  | "appeal_exists"
+  | "appeal_own_decision"
+  | "payout_method_missing"
+  | "payout_method_on_hold"
+  | "payout_address_invalid"
+  | "payout_below_minimum"
+  | "tx_hash_invalid"
+  | "two_factor_invalid"
+  | "two_factor_required"
+  | "topic_follow_limit"
+  | "story_post_no_image"
+  | "reply_restricted"
+  | "membership_active"
+  | "card_declined"
+  | "heat_pool_disabled"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -69,6 +87,7 @@ const STATUS: Record<ErrorCode, number> = {
   identity_in_use: 409,
   likes_private: 403,
   boost_not_eligible: 403,
+  topic_follow_limit: 409,
   creator_not_eligible: 403,
   price_out_of_range: 400,
   episode_has_unlocks: 409,
@@ -76,6 +95,23 @@ const STATUS: Record<ErrorCode, number> = {
   character_slots_full: 402,
   ai_unavailable: 503,
   ai_source_invalid: 400,
+  character_no_look: 409,
+  account_suspended: 403,
+  appeal_closed: 410,
+  appeal_exists: 409,
+  appeal_own_decision: 403,
+  payout_method_missing: 409,
+  payout_method_on_hold: 409,
+  payout_address_invalid: 400,
+  payout_below_minimum: 400,
+  tx_hash_invalid: 400,
+  two_factor_invalid: 400,
+  two_factor_required: 409,
+  story_post_no_image: 422,
+  reply_restricted: 403,
+  membership_active: 409,
+  card_declined: 402,
+  heat_pool_disabled: 409,
   internal: 500,
 };
 

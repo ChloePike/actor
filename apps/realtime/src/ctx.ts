@@ -3,7 +3,7 @@
  * The ConfigCache lives at module scope and is shared by the isolate.
  */
 import type { RealtimeEnv } from "./env.ts";
-import { ConfigCache, DbSessions, createLogger, posterPath, queueJobBus, type MediaStore, unconfiguredPaymentProvider } from "@app/core";
+import { ConfigCache, DbSessions, createLogger, queueJobBus, type MediaStore, manualStablecoinPayouts, unconfiguredPaymentProvider } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 import type { RateLimiter } from "@app/domain/moderation";
@@ -15,7 +15,8 @@ const noMedia: MediaStore = {
   presignPut: () => Promise.reject(new Error("not available in realtime")),
   publicUrl: (key) => key,
   episodePlaybackUrl: () => Promise.reject(new Error("not available in realtime")),
-  episodePosterUrl: posterPath,
+  episodePosterUrl: () => Promise.reject(new Error("not available in realtime")),
+  quarantineUrl: () => Promise.reject(new Error("not available in realtime")),
 };
 /** Rate limits counted in each account's UserHub */
 export function hubRateLimiter(hubs: DurableObjectNamespace<UserHub>): RateLimiter {
@@ -34,6 +35,7 @@ export function domainCtx(env: RealtimeEnv, realtime: RealtimePort, viewer: Ctx[
     realtime,
     media: noMedia,
     payments: unconfiguredPaymentProvider,
+    stablecoins: manualStablecoinPayouts,
     log: createLogger({ worker: "realtime" }),
     rate,
     now: Date.now(),

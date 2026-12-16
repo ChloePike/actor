@@ -1,24 +1,34 @@
-import { EpisodeComment, EpisodeTip, RecordWatch, SeriesSettings, StudioEpisodeAction, UpsertSeries, type DramaShelfSections, type EpisodeCommentTarget, type EpisodeCommentView, type Page, type SeriesAnalytics, type SeriesDetail, type StudioEpisodes, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
+import { SERIES_STATS_PERIODS, EpisodeComment, EpisodeTip, RecordWatch, SeriesSettings, ShelfQuery, StudioEpisodeAction, UpsertSeries, type DramaShelfSections, type EpisodeCommentTarget, type EpisodeCommentView, type EpisodePlayback, type Page, type SeriesAnalytics, type SeriesDetail, type SeriesView, type StudioEpisodes, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
 import { AppError } from "@app/core";
 import * as drama from "@app/domain/drama";
-import * as featured from "@app/domain/featured";
 import * as moderation from "@app/domain/moderation";
+import * as publiccache from "@app/domain/publiccache";
 import * as recommend from "@app/domain/recommend";
 import { resolveLocale } from "@app/i18n";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
 import { viewerOf } from "../lib/guards.ts";
-import { body, limitOf } from "../lib/validate.ts";
+import { body, limitOf, query } from "../lib/validate.ts";
 
 export const dramaRoutes = router()
-  .get("/shelf", async (c) => c.json(await drama.shelf(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
+  .get("/shelf", async (c) => {
+    const q = query(c, ShelfQuery);
+    return c.json((await publiccache.dramaShelf(c.get("ctx"), q.genre, q.cursor, limitOf(c))) satisfies Page<SeriesView>);
+  })
+  // Weekly chart; series staff took off the drama chart are left out
+  .get("/chart", async (c) => {
+    return c.json((await publiccache.dramaChart(c.get("ctx"), c.req.query("cursor"), limitOf(c))) satisfies Page<SeriesView>);
+  })
   // Theater rows above the full ranking; the featured row is the "drama" featured placement
   .get("/sections", async (c) => {
-    const ctx = c.get("ctx");
-    const ids = (await featured.liveIds(ctx, "drama")).map((i) => i.id);
-    return c.json((await drama.sections(ctx, resolveLocale(c.req.query("locale")), ids)) satisfies DramaShelfSections);
+    return c.json((await publiccache.dramaSections(c.get("ctx"), resolveLocale(c.req.query("locale")))) satisfies DramaShelfSections);
   })
   .get("/feed", async (c) => c.json(await recommend.dramaForYou(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
+  // Series menu "don't recommend this series": it and ones like it drop out of the drama For you feed
+  .post("/series/:id/not-interested", async (c) => {
+    await recommend.notInterested(c.get("ctx"), viewerOf(c).id, c.req.param("id"), "series");
+    return c.body(null, 204);
+  })
   .get("/following", async (c) => c.json({ items: await drama.following(c.get("ctx"), viewerOf(c).id) }))
   .get("/mine", async (c) => c.json((await drama.mine(c.get("ctx"), viewerOf(c).id, c.req.query("cursor"), limitOf(c))) satisfies Page<StudioSeries>))
   .get("/studio/series/:id", async (c) => c.json((await drama.studioSeries(c.get("ctx"), viewerOf(c).id, c.req.param("id"))) satisfies StudioSeriesDetail))
@@ -69,7 +79,15 @@ export const dramaRoutes = router()
     if (r.success && r.output.episode) await drama.recordWatch(ctx, me.id, c.req.param("id"), r.output.episode);
     return c.body(null, 204);
   })
-  .get("/series/:id/analytics", async (c) => c.json((await drama.analytics(c.get("ctx"), viewerOf(c).id, c.req.param("id"))) satisfies SeriesAnalytics))
+  .post("/episodes/:id/started", async (c) => {
+    viewerOf(c);
+    await drama.recordStart(c.get("ctx"), c.req.param("id"));
+    return c.body(null, 204);
+  })
+  .get("/series/:id/analytics", async (c) => {
+    const { period } = query(c, v.object({ period: v.optional(v.picklist(SERIES_STATS_PERIODS), "all") }));
+    return c.json((await drama.analytics(c.get("ctx"), viewerOf(c).id, c.req.param("id"), period)) satisfies SeriesAnalytics);
+  })
   .post("/series/:id/unlock", async (c) => {
     const { episode } = await body(c, v.object({ episode: v.pipe(v.number(), v.integer(), v.minValue(0)) }));
     await drama.unlock(c.get("ctx"), viewerOf(c).id, c.req.param("id"), episode);
@@ -83,6 +101,7 @@ export const dramaRoutes = router()
     await drama.like(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false);
     return c.body(null, 204);
   })
+  .get("/episodes/:id/playback", async (c) => c.json((await drama.playback(c.get("ctx"), c.req.param("id"))) satisfies EpisodePlayback))
   .get("/episodes/:id/comments", async (c) => c.json((await drama.comments(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c))) satisfies Page<EpisodeCommentView>))
   .post("/episodes/:id/comments", async (c) => {
     const { text } = await body(c, EpisodeComment);

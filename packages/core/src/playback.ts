@@ -7,8 +7,18 @@
 import { base64url, fromBase64url } from "./ids.ts";
 import { hmacKey } from "./tokens.ts";
 
-/** Long enough to watch a short episode with pauses; a stale URL is refreshed by refetching the episode list. */
-export const PLAYBACK_TTL_SEC = 3600;
+/**
+ * Short, so that a refund (which revokes the unlock) ends playback within minutes without any check at the edge. The
+ * player renews the token through the API (GET /drama/episodes/:id/playback) before it runs out, and the API checks
+ * access again each time; segments and playlists stay a single HMAC at the edge.
+ */
+export const PLAYBACK_TTL_SEC = 300;
+/**
+ * Poster tokens expire at the end of the next whole window, so a poster URL stays the same (and browser-cacheable) for
+ * a window and works for one to two windows. An episode that is hidden (taken down, unpublished, series removed) gets
+ * no new poster URL, so its old ones die within two windows.
+ */
+export const POSTER_WINDOW_SEC = 21_600;
 export const EPISODE_PLAYLIST = "master.m3u8";
 export const EPISODE_POSTER = "poster.jpg";
 
@@ -68,20 +78,41 @@ export function playbackPath(episodeId: string, token: string): string {
   return `/play/${episodeId}/${token}/${EPISODE_PLAYLIST}`;
 }
 
-/** Posters are shown on locked episodes too, so they need no token. */
-export function posterPath(episodeId: string): string {
-  return `/play/${episodeId}/${EPISODE_POSTER}`;
+/**
+ * Posters are shown on locked episodes too, so any viewer of a visible episode gets one, but only through a token of
+ * their own scope: a poster token opens the poster and nothing else, and a playback token does not open the poster.
+ */
+export function posterExpiry(nowSec: number): number {
+  return (Math.floor(nowSec / POSTER_WINDOW_SEC) + 2) * POSTER_WINDOW_SEC;
 }
 
-/** Maps a /play/ path to its object key in the private bucket; token is null only for the poster. */
-export function parsePlaybackPath(pathname: string): { episodeId: string; token: string | null; key: string } | null {
+export function signPoster(secret: string, episodeId: string, exp: number): Promise<string> {
+  return signScoped(secret, `poster:${episodeId}`, exp);
+}
+
+export function verifyPoster(secret: string, episodeId: string, token: string, nowSec = Math.floor(Date.now() / 1000)): Promise<boolean> {
+  return verifyScoped(secret, `poster:${episodeId}`, token, nowSec);
+}
+
+export function posterPath(episodeId: string, token: string): string {
+  return `/play/${episodeId}/${token}/${EPISODE_POSTER}`;
+}
+
+/** Maps a /play/ path to its object key in the private bucket; `poster` says which token scope the path needs. */
+export function parsePlaybackPath(pathname: string): { episodeId: string; token: string; key: string; poster: boolean } | null {
   if (!pathname.startsWith("/play/")) return null;
-  const [episodeId, ...rest] = pathname.slice(6).split("/");
+  const [episodeId, token, ...file] = pathname.slice(6).split("/");
   if (!episodeId || !EPISODE_ID.test(episodeId)) return null;
-  if (rest.length === 1 && rest[0] === EPISODE_POSTER) return { episodeId, token: null, key: `${episodePrefix(episodeId)}/${EPISODE_POSTER}` };
-  const [token, ...file] = rest;
   if (!token || file.length < 1 || file.length > 2 || !file.every((p) => FILE_PART.test(p))) return null;
-  return { episodeId, token, key: `${episodePrefix(episodeId)}/${file.join("/")}` };
+  return { episodeId, token, key: `${episodePrefix(episodeId)}/${file.join("/")}`, poster: file.length === 1 && file[0] === EPISODE_POSTER };
+}
+
+/**
+ * The web edge Worker keeps episode objects in its Cache API under this path on the site origin (by object key, not by
+ * token). Purging this URL through the Cloudflare API clears it in every colo.
+ */
+export function episodeCachePath(key: string): string {
+  return `/__episode-cache/${key}`;
 }
 
 /**
@@ -122,4 +153,34 @@ export function exportPath(accountId: string, exportId: string, token: string): 
 export function parseExportPath(pathname: string): { token: string; key: string } | null {
   const m = /^\/dl\/([0-9a-z]+\.[A-Za-z0-9_-]+)\/([0-9a-z]{20})\/([0-9]{13})\.json$/.exec(pathname);
   return m ? { token: m[1]!, key: exportKey(m[2]!, m[3]!) } : null;
+}
+
+/**
+ * Objects of an AI block waiting for review are moved out of the public media bucket into the private bucket under
+ * quarantine/<key> (an episode poster, already private, moves within that bucket). Only staff see them, through /q/<token>/<key> on the web edge Worker with a short-lived token the
+ * API signs per object.
+ */
+export const QUARANTINE_URL_TTL_SEC = 900;
+
+export function quarantineKey(key: string): string {
+  return `quarantine/${key}`;
+}
+
+export function signQuarantine(secret: string, key: string, exp: number): Promise<string> {
+  return signScoped(secret, `quarantine:${key}`, exp);
+}
+
+export function verifyQuarantine(secret: string, key: string, token: string, nowSec = Math.floor(Date.now() / 1000)): Promise<boolean> {
+  return verifyScoped(secret, `quarantine:${key}`, token, nowSec);
+}
+
+export function quarantinePath(key: string, token: string): string {
+  return `/q/${token}/${key}`;
+}
+
+/** Upload keys (u/<owner>/...) and episode posters (e/<episodeId>/poster.jpg) only, with no empty or dot segments */
+export function parseQuarantinePath(pathname: string): { token: string; key: string } | null {
+  const m = /^\/q\/([0-9a-z]+\.[A-Za-z0-9_-]+)\/(u\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+|e\/[0-9a-z]{20}\/poster\.jpg)$/.exec(pathname);
+  if (!m || m[2]!.split("/").some((p) => p === "." || p === "..")) return null;
+  return { token: m[1]!, key: m[2]! };
 }

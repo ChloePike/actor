@@ -1,5 +1,7 @@
+import { heatPoolNotice } from "@app/contracts";
 import { sendPush, type Job, type PushSubscriptionKeys } from "@app/core";
 import * as push from "@app/domain/push";
+import * as system from "@app/domain/system";
 import { createT, resolveLocale, type MessageKey } from "@app/i18n";
 import { jobCtx } from "../ctx.ts";
 
@@ -28,7 +30,7 @@ export async function pushFor(env: Env, job: { accountId: string; kind: string; 
   }
   if (p.action !== "send") return;
   const t = createT(resolveLocale(p.locale));
-  const body = t(`notifications.kind.${job.kind}` as MessageKey, { name: p.actor.name });
+  const body = t(`notifications.kind.${job.kind}` as MessageKey, { name: p.actor.name, ...(job.kind === "heat_pool_paid" ? heatPoolNotice(job.subjectId) : {}) });
   // One topic per conversation, so a burst of messages replaces itself instead of stacking up
   const topic = job.kind === "message" ? `m${job.subjectId}` : undefined;
   await sendAll(env, p.subscriptions, { title: t("push.title"), body, url: push.pushUrl(job.kind, job.subjectId, p.actor.username), tag: topic ?? job.kind }, topic);
@@ -51,4 +53,25 @@ export async function pushDigest(env: Env, job: Extract<Job, { type: "push.diges
   if (!n) return;
   const t = createT(resolveLocale(d.locale));
   await sendAll(env, d.subscriptions, { title: t("push.title"), body: t("push.digest", { n }), url: "/notifications", tag: "digest" }, "digest");
+}
+
+/**
+ * An announcement sent as a push: a page of its audience per run, each account through the same plan as any
+ * notification (kind "announcement", in the "system" preference; quiet hours hold or drop it). Opens the home page.
+ */
+export async function announcementPush(env: Env, job: Extract<Job, { type: "announcement.push" }>): Promise<void> {
+  if (!env.VAPID_PRIVATE_KEY) return;
+  const ctx = jobCtx(env);
+  const page = await system.announcementPushPage(ctx, job.id, job.after);
+  if (!page) return;
+  for (const accountId of page.accounts) {
+    const p = await push.plan(ctx, accountId, "announcement", "");
+    if (p.action === "hold") {
+      await env.JOBS.send({ type: "push.digest", accountId }, { contentType: "json", delaySeconds: Math.min(MAX_DELAY_SEC, Math.ceil((p.until - ctx.now) / 1000)) });
+      continue;
+    }
+    if (p.action !== "send") continue;
+    await sendAll(env, p.subscriptions, { title: page.announcement.title, body: page.announcement.body, url: "/", tag: `a${job.id}` }, `a${job.id}`);
+  }
+  if (page.next) await ctx.jobs.dispatch({ type: "announcement.push", id: job.id, after: page.next });
 }

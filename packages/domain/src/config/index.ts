@@ -1,9 +1,9 @@
-import { BLUE_TIER, effectiveTier, type CostBudget, type DramaCategory, type DramaPriceBounds, type ModelPrice, type TierEntitlements } from "@app/contracts";
+import { BLUE_TIER, effectiveTier, type CostBudget, type DramaCategory, type DramaPriceBounds, type ModelPrice, type PayoutNetworks, type TierEntitlements } from "@app/contracts";
 import type { ConfigSource } from "@app/core";
 import { many, one, run, stmt, batch } from "@app/db";
 import { HARNESS_DEFAULTS } from "@app/harness/config";
 import { MODEL_CONFIG_DEFAULTS } from "@app/model/config";
-import type { TextFirstRate } from "@app/contracts";
+import type { HeatWeights, TextFirstRate } from "@app/contracts";
 import type { Ctx } from "../context.ts";
 
 export interface InteractionLimits {
@@ -54,7 +54,7 @@ export const INITIATE_DEFAULTS: InitiateSettings = { gapHours: { low: 72, normal
  * Numbers are reasonable placeholders; all are editable in the admin console and apply immediately.
  */
 export const CONFIG_DEFAULTS = {
-  /** US cents per point (display and payout conversion) */
+  /** US cents per point (display and payout conversion; payouts are in USD stablecoins) */
   "points.usd_cents_per_point": 1,
   /** Platform cut in percent per category; gold check accounts use gold_cuts. Per-account overrides: cut_overrides */
   "commerce.cuts": { tip: 20, message: 20, drama: 20 } as Record<string, number>,
@@ -67,12 +67,35 @@ export const CONFIG_DEFAULTS = {
   ],
   /** Bounds on creator drama pricing, in points (DramaPriceBounds); maxFreeEpisodes null = no limit */
   "drama.pricing_bounds": { episodePrice: { min: 5, max: 200 }, seriesPrice: { min: 100, max: 1200 }, maxFreeEpisodes: null } satisfies DramaPriceBounds,
-  /** Minimum payout, in points */
-  "payout.min_points": 5000,
-  /** Payout currency; amounts are points x points.usd_cents_per_point */
-  "payout.currency": "USD",
-  /** Payout fee, percent of the amount */
+  /** Payout fee, percent of the amount (per-account overrides: cut_overrides "payout") */
   "payout.fee_pct": 0,
+  /**
+   * Stablecoin payout networks by id (PayoutNetwork): tokens paid there, smallest payout in points, a flat network fee
+   * in USD cents and the explorer link for a transaction hash. Removing a network stops new payout methods on it.
+   */
+  "payout.crypto.networks": {
+    ethereum: { name: "Ethereum", family: "evm", tokens: ["USDC", "USDT"], minPoints: 20_000, feeMinor: 500, explorer: "https://etherscan.io/tx/{tx}" },
+    base: { name: "Base", family: "evm", tokens: ["USDC"], minPoints: 5000, feeMinor: 10, explorer: "https://basescan.org/tx/{tx}" },
+    arbitrum: { name: "Arbitrum One", family: "evm", tokens: ["USDC", "USDT"], minPoints: 5000, feeMinor: 20, explorer: "https://arbiscan.io/tx/{tx}" },
+    polygon: { name: "Polygon", family: "evm", tokens: ["USDC", "USDT"], minPoints: 5000, feeMinor: 10, explorer: "https://polygonscan.com/tx/{tx}" },
+    bsc: { name: "BNB Smart Chain", family: "evm", tokens: ["USDC", "USDT"], minPoints: 5000, feeMinor: 20, explorer: "https://bscscan.com/tx/{tx}" },
+    tron: { name: "Tron", family: "tron", tokens: ["USDT"], minPoints: 5000, feeMinor: 200, explorer: "https://tronscan.org/#/transaction/{tx}" },
+    solana: { name: "Solana", family: "solana", tokens: ["USDC", "USDT"], minPoints: 5000, feeMinor: 10, explorer: "https://solscan.io/tx/{tx}" },
+  } as PayoutNetworks,
+  /**
+   * Days an earnings credit is held before it can be withdrawn (refund and dispute window): hold_days for established
+   * payees, new_hold_days for a payee (a Character's owner) younger than new_account_days or never paid out yet.
+   * Stablecoin payouts cannot be reversed.
+   */
+  "payout.hold_days": 14,
+  "payout.new_hold_days": 30,
+  "payout.new_account_days": 90,
+  /** Hours before a changed payout address can be used */
+  "payout.address_change_hold_hours": 48,
+  /** Smallest payout in points on any network (each network's own minimum still applies); 0 = network minimums only */
+  "payout.min_points": 0,
+  /** Business days a payout request may wait for review before staff are alerted (staff inbox, area payouts) */
+  "payout.review_days": 3,
   /**
    * Entitlements per tier, from the functional spec: 0 not subscribed / 1 Basic / 2 Blue.
    * chatPerDay null = unlimited. Gold check accounts get Blue entitlements (see BLUE_TIER).
@@ -82,9 +105,11 @@ export const CONFIG_DEFAULTS = {
     "1": { characterSlots: 3, storiesPerDay: 5, autoPostsPerDay: 3, autoStory: false, proactiveComments: false, chatPerDay: 300, monthlyPoints: 300, editContent: true, priority: false, monetization: false, blueCheck: false },
     "2": { characterSlots: 10, storiesPerDay: 20, autoPostsPerDay: 10, autoStory: true, proactiveComments: true, chatPerDay: null, monthlyPoints: 1000, editContent: true, priority: true, monetization: true, blueCheck: true },
   } satisfies Record<string, TierEntitlements>,
-  /** Price of an extra Character slot per 30 days, in points, or paid directly */
+  /** Price of an extra Character slot: per 30 days in points (renewed from the balance), or once in money for good */
   "character.extra_slot_points": 200,
-  "character.extra_slot_price": { priceMinor: 199, currency: "USD" },
+  "character.permanent_slot_price": { priceMinor: 999, currency: "USD" },
+  /** Characters beyond the owner's slots (after a membership or extra slot ends): "pause" them, or "keep" them running */
+  "character.slot_overflow": "pause" as "pause" | "keep",
   /** Daily caps and loop guards of Character auto-interaction (characters/interact.ts) */
   "character.interaction": INTERACTION_DEFAULTS,
   /** Messages Characters start (characters.initiateTargets) */
@@ -101,6 +126,7 @@ export const CONFIG_DEFAULTS = {
   "boost.max_points": 50_000,
   "boost.max_days": 7,
   "boost.allow_nsfw": false,
+  /** Upper end of the impressions estimate on the boost form, as a multiple of the bought impressions */
   /** Place search in the composer: "photon" (OpenStreetMap search by komoot) or "off" (a typed label only) */
   "geo.provider": "off" as string,
   /**
@@ -120,21 +146,51 @@ export const CONFIG_DEFAULTS = {
     follow: { max: 200, minutes: 60 },
     ai_copy: { max: 30, minutes: 60 },
     geo_search: { max: 120, minutes: 60 },
+    // POST /posts/views batches: the web app sends one at most every 30 s, plus one when the page is hidden
+    post_views: { max: 240, minutes: 60 },
   } as Record<string, { max: number; minutes: number }>,
   /** Share of each limit a rate-limited account keeps, and the default length of a rate limit */
   "antispam.restricted_factor": 0.1,
   "antispam.restrict_hours": 24,
+  /** Days after a takedown or penalty during which the affected account can appeal it */
+  "moderation.appeal_days": 180,
+  /** Days objects of an AI block stay in quarantine for review; then they are deleted unless an open appeal needs them */
+  "moderation.quarantine_days": 30,
+  /**
+   * AI checks of what people publish (posts, replies, Stories, comments, Q&A answers, chat images, avatars, Character
+   * profiles) are spot checks: the share of items checked (0..1), and a separate share for accounts younger than
+   * `new_account_days`. 0 = never. Reports can start a check too (`check_on_report`), which only informs staff.
+   * Content our own models generate is always checked.
+   */
+  "moderation.sample_rate": 0,
+  "moderation.sample_rate_new": 0,
+  "moderation.new_account_days": 7,
+  "moderation.check_on_report": true,
+  /**
+   * Image spam scan: a cheap vision model reads the text in each image people upload (and whether it shows a QR
+   * code); the text goes through antispam.text and a QR code counts as a link. `exempt`: account ids left out. `batch`: pictures per model call (the shared prompt
+   * comes first, so the provider can cache it); queued pictures are read by the minute cron.
+   */
+  "antispam.image_scan": { enabled: true, exempt: [] as string[], batch: 8 },
   /** Spam blocks within a day that rate-limit the account automatically; 0 = never */
   "antispam.auto_restrict_after": 3,
-  /** Spam and ad text check (moderation/spam.ts) */
+  /**
+   * Spam and ad text check (moderation/spam.ts), rule-based and always on for people's texts. contactWeight: score of
+   * a phone number, an e-mail address or a contact handle ("add me on ..."); `handles` are the apps and phrases that
+   * make a mention count (the shipped list, with its Chinese phrases, is harness data/spam-contacts.json).
+   */
   "antispam.text": {
     maxLinks: 2,
+    contactWeight: 1,
+    handles: [] as string[],
     domains: [] as string[],
     terms: ["buy followers", "free followers", "click the link in my bio", "dm me for promo", "guaranteed profit", "crypto giveaway", "whatsapp me", "telegram me"] as string[],
     termWeight: 0.5,
     maxRepeat: 0.5,
     threshold: 1,
   },
+  /** Links in user content: true = every /l/<code> click first shows a "you are leaving" page with the target domain */
+  "links.interstitial": false,
   /** During quiet hours: true = one summary push when the window ends, false = drop the pushes */
   "push.quiet_digest": true,
   /** Creator program requirements (functional spec "Creator program") */
@@ -142,7 +198,21 @@ export const CONFIG_DEFAULTS = {
   "creator.min_posts_30d": 10,
   "creator.clean_days": 90,
   "creator.reapply_days": 30,
-  "creator.agreement_version": "2026-12",
+  "creator.agreement_version": "2026-12-15",
+  /**
+   * Creator heat pool (boards AdminPayRates, CreatorProgram): on the 1st (UTC) share × the previous month's platform
+   * fees in points is paid to eligible creators and their Characters by heat score. gold_share is the gold check
+   * rate; a gold account's score is weighted by gold_share / share. The pool stays within [min_points, max_points]
+   * and never above the fees unless min_points says so; accounts below min_score get nothing.
+   */
+  "creator.heat_pool.enabled": true,
+  "creator.heat_pool.share": 0.45,
+  "creator.heat_pool.gold_share": 0.45,
+  "creator.heat_pool.min_points": 0,
+  "creator.heat_pool.max_points": 200_000,
+  "creator.heat_pool.min_score": 100,
+  /** Points of score per distinct person; acting beats passive watching, following counts most, five viewers make one like */
+  "creator.heat_pool.weights": { like: 1, bookmark: 2, reply: 3, repost: 4, follow: 5, watch: 1, view: 0.2 } as HeatWeights,
   /** Recent posts from this many random creator-program members join the "For you" candidates (creator pool) */
   "recommend.creator_authors": 30,
   /** Minimum ages for sign-up and for NSFW */
@@ -152,11 +222,23 @@ export const CONFIG_DEFAULTS = {
   "account.username_change_days": 30,
   /** Undo period of an account deletion: signing in within it restores the account */
   "account.delete_undo_days": 30,
+  /**
+   * Operator details filled into the legal documents (packages/i18n/src/legal); empty until the operator sets them,
+   * shown as [name] in the documents. effective_date is free text, written as it should appear.
+   */
+  "legal.service_name": "",
+  "legal.company": "",
+  "legal.address": "",
+  "legal.jurisdiction": "",
+  "legal.contact_email": "",
+  "legal.effective_date": "",
   /** Story lifetime in hours */
   "story.ttl_hours": 24,
   /** Longest Story video; enforced at creation and again after transcoding, when the real duration is known */
   "story.max_video_seconds": 60,
   /** Story sound uploads (audio): largest file and longest track. A Story plays at most its own length of it. */
+  /** Every staff member needs a second factor (authenticator app or passkey) to sign in to the admin console */
+  "staff.require_2fa": true as boolean,
   "sound.max_bytes": 10 * 1024 * 1024,
   "sound.max_seconds": 600,
   /** Accounts with this many followers are read on demand by followers instead of fanned out on write */
@@ -188,10 +270,18 @@ export const CONFIG_DEFAULTS = {
   "chat.asset_points": { image: 3, video: 60 },
   /** Nothing in the library fits a photo request: a new photo of the Character is generated (its owner pays the generation) */
   "chat.asset_generate": true,
+  /** Library photos and videos cost chat.asset_points; off = reused assets are free (generated ones are still charged) */
+  "chat.asset_reuse_paid": true,
+  /** Highest prices an account may set for paid messages */
+  "chat.price_caps": { start: 5000, perMessage: 200 },
+  /** "Free for accounts I follow" on paid messages, for accounts that never saved their pricing */
+  "chat.exempt_followed_default": true,
+  /** Paid messages count toward the daily Character chat cap (tiers chatPerDay) */
+  "chat.paid_counts_toward_cap": false,
   /** Points per picture generated from the composer (domain/creation), paid by the person who asks */
   "creation.image_points": 3,
   /** Points per video generated from the composer, and its length and resolution (clamped to the video route's range) */
-  "creation.video_points": 45,
+  "creation.video_points": 60,
   "creation.video": { seconds: 5, resolution: "720p" },
   /** Chance per 10-minute slot that a proactive Character runs a round of likes, follows and comments (0-1) */
   "character.proactive_comment_rate": 0.15,
@@ -208,9 +298,9 @@ export const CONFIG_DEFAULTS = {
   /** Time zone for the local day and clock of an account that has none set (accounts.time_zone) */
   "ai.default_timezone": "UTC",
   /** Recommendation ranking weights; each feature is scaled to 0..1 (see recommend/README.md) */
-  "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4, creator: 0.5 },
+  "recommend.weights": { similarity: 3, affinity: 2, follow: 1.5, freshness: 1, engagement: 1.5, trending: 1, priority: 0.5, language: 0.5, explore: 1, avoid: 4, creator: 0.5, topic: 1, character: 2 },
   /** Signal weights added to the interest vector and to the author's affinity per interaction (interest: a topic picked in onboarding) */
-  "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2, not_interested: 3, interest: 3 },
+  "recommend.signals": { like: 1, reply: 2, bookmark: 1.5, follow: 3, visit: 0.5, watched: 2, repost: 0, not_interested: 3, interest: 3 },
   /** Items at least this similar to what the viewer marked "not interested" are ranked lower (weights.avoid) */
   "recommend.avoid_similarity": 0.6,
   /** Each further item from the same author in one list is multiplied by this; and capped per list */
@@ -235,8 +325,11 @@ export const CONFIG_DEFAULTS = {
   "recommend.engagement_prior": 50,
   /** One promoted (boosted) slot per this many items in the home feed; 0 turns promoted slots off */
   "recommend.promoted_every": 8,
+  /** Explore Character charts (most followed, rising): fewest followers to be listed, and whether NSFW accounts are */
+  "charts.min_followers": 0,
+  "charts.allow_nsfw": true,
   /** Switches; the public ones are also in /config (see FeatureFlags in contracts) */
-  "features": { signupOpen: true, paidMessages: true, characterComments: true, autopost: true },
+  "features": { signupOpen: true, paidMessages: true, characterComments: true, autopost: true, textFirst: true, groupSpeak: true, boost: true, nsfwGeneration: true },
   /**
    * Model unit prices in USD (per million tokens, or per call for calls that report no tokens), keyed by model id.
    * Hyperouter reports each call's cost itself, which wins over these; they cover Workers AI and providers that don't.

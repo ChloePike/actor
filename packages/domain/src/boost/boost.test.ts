@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
-import { cancel, create, list, settle, spentFor, view } from "./index.ts";
+import { adminStats, adminStop, cancel, create, list, settle, spentFor, view } from "./index.ts";
 
 const NOW = 1_800_000_000_000;
 const DAY = 86_400_000;
@@ -75,6 +75,17 @@ describe("boost", () => {
     expect((await view(as("chloe"), "chloe", b.id)).spent).toBe(21);
     expect(balanceOf("chloe")).toBe(929);
     expect((await list(as("chloe"), "chloe", undefined, 10)).items.map((x) => x.id)).toEqual([b.id, a.id]);
+  });
+
+  it("lets staff stop a running boost with the refund of a cancel, and counts today's delivery", async () => {
+    const a = await create(as("chloe"), "chloe", { postId: "p1", points: 200, days: 1 }, "a");
+    serve("p1", 250, new Date(NOW).toISOString().slice(0, 10));
+    expect(await adminStats(as("staff"))).toMatchObject({ active: 1, servedToday: 250, spentToday: 50 });
+    await adminStop(as("staff"), a.id);
+    expect(await view(as("chloe"), "chloe", a.id)).toMatchObject({ status: "canceled", spent: 50 });
+    expect(balanceOf("chloe")).toBe(950);
+    await expect(adminStop(as("staff"), a.id)).rejects.toMatchObject({ code: "conflict" });
+    expect((await adminStats(as("staff"))).active).toBe(0);
   });
 
   it("boosts a Character's post for its operator, and refuses what may not be promoted", async () => {

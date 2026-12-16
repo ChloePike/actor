@@ -5,11 +5,12 @@
  *
  * Every generation is paid up front by the requester (ledger reason `generation`): pictures `creation.image_points`
  * each (ref `ai_image:<id>`), a video `creation.video_points` (ref `ai_video:<id>`), a look candidate the Character's
- * `character.generation_points.image` (ref the Character, so it counts as the owner's spending on it). The
+ * `character.generation_points.image` (ref the Character, so it counts as the owner's spending on it; an avatar made
+ * in the creation wizard, before the Character exists, is a look without one, ref `ai_image:<id>`). The
  * `creation.image` / `creation.video` jobs generate, scan and store the results as the requester's own uploads and
  * refund what failed (or everything on cancel before the job started).
  */
-import type { AiAspect, AiCopyAction, AiCopyResult, AiGenerationKind, AiGenerationStatus, AiGenerationView, AiImageItem, AiSourceView, Page } from "@app/contracts";
+import { videoPrice, type AiAspect, type AiCopyAction, type AiCopyResult, type AiGenerationKind, type AiGenerationStatus, type AiGenerationView, type AiImageItem, type AiSourceView, type Page } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { many, one, placeholders, run } from "@app/db";
 import { stripFences, type ModelProvider } from "@app/model";
@@ -43,6 +44,8 @@ export interface GenerationRow {
   source_key: string | null;
   frame_key: string | null;
   provider_job: string | null;
+  /** A video's length; null = config creation.video.seconds */
+  seconds: number | null;
   started_at: number | null;
   created_at: number;
 }
@@ -69,8 +72,9 @@ export async function lookPoints(ctx: Ctx): Promise<number> {
   return Math.max(0, points.image);
 }
 
+// A look without a Character is an avatar for one still being created: no Character to count it against yet.
 const refOf = (r: Pick<GenerationRow, "id" | "kind" | "character_id">) =>
-  r.kind === "look" ? { type: "character", id: r.character_id! } : { type: r.kind === "video" ? "ai_video" : "ai_image", id: r.id };
+  r.kind === "look" && r.character_id ? { type: "character", id: r.character_id } : { type: r.kind === "video" ? "ai_video" : "ai_image", id: r.id };
 
 async function views(ctx: Ctx, rows: GenerationRow[]): Promise<AiGenerationView[]> {
   const stored = rows.flatMap((r) => JSON.parse(r.items) as StoredItem[]);
@@ -91,6 +95,7 @@ async function views(ctx: Ctx, rows: GenerationRow[]): Promise<AiGenerationView[
     source: r.source_key ? { key: r.source_key, url: ctx.media.publicUrl(r.source_key) } : null,
     aspect: r.aspect,
     count: r.count,
+    seconds: r.seconds,
     nsfw: !!r.nsfw,
     points: r.points,
     refunded: r.refunded,
@@ -122,23 +127,32 @@ async function assertRuns(ctx: Ctx, accountId: string, characterId: string | und
   if (c?.kind !== "character" || !(await accounts.canManage(ctx, accountId, characterId))) throw new AppError("forbidden");
 }
 
-/** A picture to start from: the requester's own image upload that passed the scan */
-async function assertSource(ctx: Ctx, accountId: string, key: string | undefined): Promise<void> {
+/**
+ * A picture to start from: the requester's own image upload that passed the scan, or a reference picture of the
+ * Character the generation is for (its owner uploaded those; a manager may start from them too).
+ */
+async function assertSource(ctx: Ctx, accountId: string, key: string | undefined, characterId?: string): Promise<void> {
   if (!key) return;
-  const m = await one(ctx.db.get("content"), "SELECT 1 AS x FROM media WHERE key = ? AND owner_id = ? AND kind = 'image' AND status = 'ready' AND moderation = 'ok'", key, accountId);
+  const ref = characterId ? await one(ctx.db.get("core"), "SELECT 1 AS x FROM characters WHERE account_id = ? AND instr(ref_images, ?) > 0", characterId, JSON.stringify(key)) : null;
+  const m = await one(
+    ctx.db.get("content"),
+    `SELECT 1 AS x FROM media WHERE key = ? ${ref ? "" : "AND owner_id = ?"} AND kind = 'image' AND status = 'ready' AND (moderation IS NULL OR moderation = 'ok')`,
+    ...(ref ? [key] : [key, accountId]),
+  );
   if (!m) throw new AppError("ai_source_invalid");
 }
 
 /** Charges the requester, stores the generation and queues its job; a short balance refuses before anything is stored. */
-async function start(ctx: Ctx, input: Omit<GenerationRow, "id" | "refunded" | "status" | "items" | "frame_key" | "provider_job" | "started_at" | "created_at">): Promise<AiGenerationView> {
+async function start(ctx: Ctx, input: Omit<GenerationRow, "id" | "refunded" | "status" | "items" | "frame_key" | "provider_job" | "seconds" | "started_at" | "created_at"> & { seconds?: number }): Promise<AiGenerationView> {
+  if (input.nsfw && (await ctx.config.get<{ nsfwGeneration?: boolean }>("features", {})).nsfwGeneration === false) throw new AppError("forbidden", "nsfw generation off");
   const id = newId(ctx.now);
-  const row: GenerationRow = { ...input, id, refunded: 0, status: "pending", items: "[]", frame_key: null, provider_job: null, started_at: null, created_at: ctx.now };
+  const row: GenerationRow = { ...input, seconds: input.seconds ?? null, id, refunded: 0, status: "pending", items: "[]", frame_key: null, provider_job: null, started_at: null, created_at: ctx.now };
   if (row.points > 0) await commerce.spend(ctx, row.account_id, row.points, "generation", refOf(row), `gen:ai:${id}`);
   try {
     await run(
       ctx.db.get("core"),
-      "INSERT INTO ai_generations (id, kind, account_id, character_id, prompt, aspect, count, nsfw, points, source_key, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
-      id, row.kind, row.account_id, row.character_id, row.prompt, row.aspect, row.count, row.nsfw, row.points, row.source_key, ctx.now,
+      "INSERT INTO ai_generations (id, kind, account_id, character_id, prompt, aspect, count, nsfw, points, source_key, seconds, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+      id, row.kind, row.account_id, row.character_id, row.prompt, row.aspect, row.count, row.nsfw, row.points, row.source_key, row.seconds, ctx.now,
     );
     await ctx.jobs.dispatch(row.kind === "video" ? { type: "creation.video", id, attempt: 0 } : { type: "creation.image", id });
   } catch (e) {
@@ -159,7 +173,7 @@ export async function startImages(
   input: { prompt: string; characterId?: string; sourceKey?: string; aspect: AiAspect; count: number; nsfw: boolean },
 ): Promise<AiGenerationView> {
   await assertRuns(ctx, accountId, input.characterId);
-  await assertSource(ctx, accountId, input.sourceKey);
+  await assertSource(ctx, accountId, input.sourceKey, input.characterId);
   return start(ctx, {
     kind: "image",
     account_id: accountId,
@@ -173,14 +187,18 @@ export async function startImages(
   });
 }
 
-/** One video, from `sourceKey` (the requester's scanned picture) or from a picture the job generates first. */
+/**
+ * One video, from `sourceKey` (the requester's scanned picture) or from a picture the job generates first. `seconds`
+ * prices it in proportion (videoPrice); without it the configured default length costs pointsPerVideo.
+ */
 export async function startVideo(
   ctx: Ctx,
   accountId: string,
-  input: { prompt: string; characterId?: string; sourceKey?: string; aspect: AiAspect; nsfw: boolean },
+  input: { prompt: string; characterId?: string; sourceKey?: string; aspect: AiAspect; nsfw: boolean; seconds?: number },
 ): Promise<AiGenerationView> {
   await assertRuns(ctx, accountId, input.characterId);
-  await assertSource(ctx, accountId, input.sourceKey);
+  await assertSource(ctx, accountId, input.sourceKey, input.characterId);
+  const points = await videoPoints(ctx);
   return start(ctx, {
     kind: "video",
     account_id: accountId,
@@ -189,8 +207,9 @@ export async function startVideo(
     aspect: input.aspect,
     count: 1,
     nsfw: input.nsfw ? 1 : 0,
-    points: await videoPoints(ctx),
+    points: input.seconds ? videoPrice(points, input.seconds) : points,
     source_key: input.sourceKey ?? null,
+    seconds: input.seconds,
   });
 }
 
@@ -210,6 +229,25 @@ export async function startLook(ctx: Ctx, ownerId: string, characterId: string, 
     count: input.count,
     nsfw: c.nsfw,
     points: (await lookPoints(ctx)) * input.count,
+    source_key: null,
+  });
+}
+
+/**
+ * An avatar for a Character that does not exist yet (the creation wizard): one square picture from a description,
+ * stored as a look generation without a Character and paid like a look candidate. The picture is the requester's own
+ * scanned upload, so it goes in as the new Character's avatarKey.
+ */
+export async function startAvatar(ctx: Ctx, accountId: string, input: { description: string; nsfw: boolean }): Promise<AiGenerationView> {
+  return start(ctx, {
+    kind: "look",
+    account_id: accountId,
+    character_id: null,
+    prompt: input.description,
+    aspect: "1:1",
+    count: 1,
+    nsfw: input.nsfw ? 1 : 0,
+    points: await lookPoints(ctx),
     source_key: null,
   });
 }
@@ -284,19 +322,48 @@ export async function finish(ctx: Ctx, id: string, stored: StoredItem[]): Promis
   if (!r) return;
   const items = stored.slice(0, r.count);
   const back = r.count ? Math.round((r.points * (r.count - items.length)) / r.count) : 0;
-  const status = items.length ? "done" : "failed";
-  const changed = await run(ctx.db.primary("core"), "UPDATE ai_generations SET status = ?, items = ?, refunded = ? WHERE id = ? AND status = 'running'", status, JSON.stringify(items), back, id);
-  if (changed.meta.changes !== 1) return;
+  // Pictures staff released while the job ran are already in `items` (restorePicture); they stay, refunded like the
+  // other blocked ones. One statement, so a release cannot land between reading and writing the list.
+  const done = await one<{ status: string }>(
+    ctx.db.primary("core"),
+    `UPDATE ai_generations SET
+       items = (SELECT json_group_array(json(value)) FROM (SELECT value FROM json_each(ai_generations.items) UNION ALL SELECT value FROM json_each(?2))),
+       status = CASE WHEN json_array_length(items) + json_array_length(?2) > 0 THEN 'done' ELSE 'failed' END,
+       refunded = ?3
+     WHERE id = ?1 AND status = 'running' RETURNING status`,
+    id,
+    JSON.stringify(items),
+    back,
+  );
+  if (!done) return;
   await refund(ctx, r, back);
   const notice = NOTICE[r.kind];
-  if (notice) await ctx.jobs.dispatch({ type: "notify", accountId: r.account_id, kind: items.length ? notice[0] : notice[1], actorId: "", subjectId: id });
+  if (notice) await ctx.jobs.dispatch({ type: "notify", accountId: r.account_id, kind: done.status === "done" ? notice[0] : notice[1], actorId: "", subjectId: id });
+}
+
+/**
+ * A picture the AI check blocked and staff released (moderation review): it joins the generation's results. Its points
+ * were refunded when it was blocked (or are refunded by finish, when released while the job still runs), so it comes
+ * free.
+ */
+export async function restorePicture(ctx: Ctx, id: string, item: StoredItem): Promise<void> {
+  await run(
+    ctx.db.primary("core"),
+    `UPDATE ai_generations SET items = json_insert(items, '$[#]', json(?)), status = CASE WHEN status = 'running' THEN 'running' ELSE 'done' END
+     WHERE id = ? AND status IN ('running', 'done', 'failed') AND instr(items, ?) = 0`,
+    JSON.stringify(item),
+    id,
+    JSON.stringify(item.key),
+  );
 }
 
 /**
  * A generated video whose transcode failed for good (the queue gave up): it can never be used, so the generation
- * becomes `failed`, its points come back and the requester is told.
+ * becomes `failed`, its points come back and the requester is told. A Short that already took it plays the original
+ * file, so a claimed video stays as it is.
  */
 export async function videoLost(ctx: Ctx, accountId: string, key: string): Promise<void> {
+  if (await one(ctx.db.get("content"), "SELECT 1 AS x FROM media WHERE key = ? AND ref IS NOT NULL", key)) return;
   const r = await one<GenerationRow>(
     ctx.db.primary("core"),
     "SELECT * FROM ai_generations WHERE account_id = ? AND kind = 'video' AND status = 'done' AND instr(items, ?) > 0",
@@ -337,13 +404,13 @@ async function listed(ctx: Ctx, where: string[], args: unknown[], cursor: string
   return { items: await views(ctx, rows), next: rows.length === limit ? encodeCursor([rows.at(-1)!.id]) : null };
 }
 
-/** The requester's own pictures that passed the scan, newest first: what a generation can start from */
-export async function sources(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number): Promise<Page<AiSourceView>> {
+/** The requester's own pictures that passed the scan, newest first: what a generation can start from; `unused`: only those nothing holds */
+export async function sources(ctx: Ctx, accountId: string, cursor: string | undefined, limit: number, opts: { unused?: boolean } = {}): Promise<Page<AiSourceView>> {
   const c = decodeCursor(cursor);
   const rows = await many<{ key: string; width: number | null; height: number | null; created_at: number }>(
     ctx.db.get("content"),
     `SELECT key, width, height, created_at FROM media INDEXED BY media_owner_recent
-      WHERE owner_id = ? AND kind = 'image' AND status = 'ready' AND moderation = 'ok' AND key LIKE 'u/%'
+      WHERE owner_id = ? AND kind = 'image' AND status = 'ready' AND (moderation IS NULL OR moderation = 'ok') AND key LIKE 'u/%' ${opts.unused ? "AND ref IS NULL" : ""}
         ${c ? "AND (created_at, key) < (?, ?)" : ""}
       ORDER BY created_at DESC, key DESC LIMIT ?`,
     accountId,
