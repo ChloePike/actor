@@ -8,7 +8,7 @@ import { CutSheet } from "../components/AccountStanding.tsx";
 import { tierKey } from "../components/AccountPanel.tsx";
 import { SavedMeta } from "../components/SavedMeta.tsx";
 import { PageHeader } from "../components/Shell.tsx";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { ChangeConfirm, useReviewedSave } from "../components/ChangeConfirm.tsx";
 import { PayoutTiers, RuleSections, Rules } from "../components/Rules.tsx";
 import { PRICE_SECTIONS } from "../components/rule-defs.ts";
@@ -30,17 +30,10 @@ export default function Pricing() {
   const config = useCan("config");
   const cuts = useCan("cuts");
   const rules = useParams().tab === "rules";
-  const navigate = useNavigate();
   const tierName = (path: string[]) => `${t("admin.pricing.tiers")}: ${t(tierKey(Number(path[0])))} / ${TIER_FIELDS.has(path[1]!) ? t(`admin.tier.${path[1] as keyof TierEntitlements}`) : path[1]}`;
   return (
     <>
       <PageHeader meta={config ? <SavedMeta keys={[...new Set([...PRICE_SECTIONS.flatMap((s) => s.rules.map((r) => r.key)), "points.packs", SLOT_PRICE, "tiers", ...CUT_KEYS, "payout.crypto.networks"])]} /> : undefined} />
-      {config ? (
-        <div className="adm-toolbar">
-          <Chip selected={!rules} onClick={() => navigate("/pricing")}>{t("admin.pricing.tab.prices")}</Chip>
-          <Chip selected={rules} onClick={() => navigate("/pricing/rules")}>{t("admin.pricing.tab.rules")}</Chip>
-        </div>
-      ) : null}
       {rules && config ? <Rules /> : config ? (
         <RuleSections
           sections={PRICE_SECTIONS}
@@ -82,9 +75,9 @@ function Packs() {
                 rowKey={(r) => String(r.i)}
                 columns={[
                   { key: "sku", header: t("admin.pricing.sku"), render: (r) => <TextField label={t("admin.pricing.sku")} value={r.sku} onChange={(sku) => edit(r.i, { sku: sku.toLowerCase() })} /> },
-                  { key: "points", header: t("admin.pricing.points"), render: (r) => <TextField label={t("admin.pricing.points")} inputMode="numeric" value={r.points} onChange={(points) => edit(r.i, { points })} /> },
-                  { key: "price", header: t("admin.plan.price"), render: (r) => <TextField label={t("admin.plan.price")} inputMode="numeric" value={r.priceMinor} onChange={(priceMinor) => edit(r.i, { priceMinor })} /> },
-                  { key: "shown", header: t("admin.pricing.shown"), render: (r) => (isInt(r.priceMinor) && /^[A-Z]{3}$/.test(r.currency) ? money(Number(r.priceMinor), r.currency, locale) : "—") },
+                  { key: "points", header: t("admin.pricing.points"), align: "end", render: (r) => <TextField label={t("admin.pricing.points")} inputMode="numeric" value={r.points} onChange={(points) => edit(r.i, { points })} /> },
+                  { key: "price", header: t("admin.plan.price"), align: "end", render: (r) => <TextField label={t("admin.plan.price")} inputMode="numeric" value={r.priceMinor} onChange={(priceMinor) => edit(r.i, { priceMinor })} /> },
+                  { key: "shown", header: t("admin.pricing.shown"), align: "end", render: (r) => (isInt(r.priceMinor) && /^[A-Z]{3}$/.test(r.currency) ? money(Number(r.priceMinor), r.currency, locale) : "—") },
                   { key: "currency", header: t("admin.plan.currency"), render: (r) => <TextField label={t("admin.plan.currency")} value={r.currency} onChange={(currency) => edit(r.i, { currency: currency.toUpperCase() })} /> },
                   { key: "x", header: t("admin.col.actions"), render: (r) => <Button size="sm" variant="secondary" onClick={() => setDraft(rows.filter((_, j) => j !== r.i))}>{t("admin.remove")}</Button> },
                 ]}

@@ -263,7 +263,7 @@ function Announcements() {
                 { key: "locale", header: t("admin.ann.locale"), render: (a) => (a.locale ? LOCALES[a.locale as Locale]?.name ?? a.locale : t("admin.ann.allLocales")) },
                 { key: "method", header: t("admin.ann.method"), render: (a) => t(a.push ? "admin.ann.method.push" : "admin.ann.method.banner") },
                 { key: "window", header: t("admin.ann.window"), render: (a) => `${dateTime(a.startsAt, locale)} - ${a.endsAt ? dateTime(a.endsAt, locale) : t("admin.ann.noEnd")}` },
-                { key: "views", header: t("admin.ann.views"), render: (a) => (a.views ? a.views.toLocaleString(locale) : "—") },
+                { key: "views", header: t("admin.ann.views"), align: "end", render: (a) => (a.views ? a.views.toLocaleString(locale) : "—") },
                 { key: "dismissals", header: t("admin.ann.dismissals"), render: (a) => (a.dismissals ? a.dismissals.toLocaleString(locale) : "—") },
                 { key: "state", header: t("admin.col.status"), render: (a) => <Tag strong={state(a) === "live"}>{t(`admin.ann.state.${state(a)}`)}</Tag> },
                 { key: "actions", header: t("admin.col.actions"), render: (a) => (a.cancelledAt ? null : <ConfirmButton size="sm" variant="secondary" disabled={cancel.isPending} label={t("admin.ann.cancel")} title={t("admin.confirm.announcement.title")} text={t("admin.confirm.announcement.text")} onConfirm={() => cancel.mutate(a.id)} />) },

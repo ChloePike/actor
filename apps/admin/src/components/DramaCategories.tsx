@@ -102,7 +102,7 @@ function CategorySeries({ category, all }: { category: DramaCategory; all: Drama
             columns={[
               { key: "title", header: t("admin.col.series"), render: (s) => s.title },
               { key: "lead", header: t("admin.col.lead"), render: (s) => `@${s.lead.username}` },
-              { key: "episodes", header: t("admin.col.episodes"), render: (s) => s.episodes },
+              { key: "episodes", header: t("admin.col.episodes"), align: "end", render: (s) => s.episodes },
               { key: "actions", header: t("admin.col.actions"), render: (s) => <Chip selected onClick={() => change.mutate({ series: s.id, on: false })}>{t("admin.cat.unassign")}</Chip> },
             ]}
           />

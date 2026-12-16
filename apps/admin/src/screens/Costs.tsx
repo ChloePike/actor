@@ -81,9 +81,9 @@ export default function Costs() {
                       { key: "model", header: t("admin.cost.model"), render: (u) => <span className="adm-mono">{u.model}</span> },
                       { key: "calls", header: t("admin.cost.calls"), render: (u) => n(u.calls) },
                       { key: "failures", header: t("admin.cost.failures"), render: (u) => n(u.failures) },
-                      { key: "in", header: t("admin.cost.inputTokens"), render: (u) => n(u.inputTokens) },
-                      { key: "out", header: t("admin.cost.outputTokens"), render: (u) => n(u.outputTokens) },
-                      { key: "cost", header: t("admin.cost.cost"), render: (u) => usd(u.cost) },
+                      { key: "in", header: t("admin.cost.inputTokens"), align: "end", render: (u) => n(u.inputTokens) },
+                      { key: "out", header: t("admin.cost.outputTokens"), align: "end", render: (u) => n(u.outputTokens) },
+                      { key: "cost", header: t("admin.cost.cost"), align: "end", render: (u) => usd(u.cost) },
                     ]}
                   />
                 ) : <p className="muted">{t("admin.cost.noUsage")}</p>}
@@ -96,7 +96,7 @@ export default function Costs() {
                     rowKey={(c) => c.character.id}
                     columns={[
                       { key: "c", header: t("admin.col.character"), render: (c) => <Link to={`/accounts?id=${c.character.id}`}>{c.character.username ? `@${c.character.username}` : c.character.id}</Link> },
-                      { key: "cost", header: t("admin.cost.cost"), render: (c) => usd(c.cost) },
+                      { key: "cost", header: t("admin.cost.cost"), align: "end", render: (c) => usd(c.cost) },
                     ]}
                   />
                 ) : <p className="muted">{t("admin.cost.noUsage")}</p>}
@@ -208,8 +208,8 @@ function PricesEditor() {
                 rowKey={(r) => String(r.i)}
                 columns={[
                   { key: "model", header: t("admin.cost.model"), render: (r) => <TextField label={t("admin.cost.model")} value={r.model} onChange={(model) => edit(r.i, { model })} /> },
-                  { key: "in", header: t("admin.cost.inputPerM"), render: (r) => <TextField label={t("admin.cost.inputPerM")} inputMode="numeric" value={r.inputPerM} onChange={(inputPerM) => edit(r.i, { inputPerM })} /> },
-                  { key: "out", header: t("admin.cost.outputPerM"), render: (r) => <TextField label={t("admin.cost.outputPerM")} inputMode="numeric" value={r.outputPerM} onChange={(outputPerM) => edit(r.i, { outputPerM })} /> },
+                  { key: "in", header: t("admin.cost.inputPerM"), align: "end", render: (r) => <TextField label={t("admin.cost.inputPerM")} inputMode="numeric" value={r.inputPerM} onChange={(inputPerM) => edit(r.i, { inputPerM })} /> },
+                  { key: "out", header: t("admin.cost.outputPerM"), align: "end", render: (r) => <TextField label={t("admin.cost.outputPerM")} inputMode="numeric" value={r.outputPerM} onChange={(outputPerM) => edit(r.i, { outputPerM })} /> },
                   { key: "call", header: t("admin.cost.perCall"), render: (r) => <TextField label={t("admin.cost.perCall")} inputMode="numeric" value={r.perCall} onChange={(perCall) => edit(r.i, { perCall })} /> },
                   { key: "x", header: t("admin.col.actions"), render: (r) => <Button size="sm" variant="secondary" onClick={() => setDraft(rows.filter((_, j) => j !== r.i))}>{t("admin.remove")}</Button> },
                 ]}

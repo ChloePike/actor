@@ -1,6 +1,6 @@
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, DataTable, Switch, TextField } from "@app/ui";
+import { Button, Chip, IconButton, Switch, TextField } from "@app/ui";
 import { useState, type ReactNode } from "react";
 import { useConfigDefaults, useConfigValues, useSaveConfig } from "../lib/config.ts";
 import { tierKey } from "./AccountPanel.tsx";
@@ -51,7 +51,7 @@ function shown(r: Rule, value: unknown): string | boolean {
 function parse(r: Rule, d: string | boolean): Parsed {
   if (r.kind === "bool") return { ok: true, value: d === true };
   if (r.kind === "choice") return { ok: true, value: d };
-  if (r.kind === "list") return { ok: true, value: String(d).split(",").map((x) => x.trim()).filter(Boolean) };
+  if (r.kind === "list") return { ok: true, value: String(d).split(/[,\n]/).map((x) => x.trim()).filter(Boolean) };
   const text = String(d).trim();
   const n = Number(text);
   if (text === "" || !Number.isFinite(n)) return { ok: false, error: "number" };
@@ -62,6 +62,7 @@ function parse(r: Rule, d: string | boolean): Parsed {
   return { ok: true, value: Math.round((n / (r.factor ?? 1)) * 1e9) / 1e9 };
 }
 
+const cx = (...c: Array<string | false | undefined>) => c.filter(Boolean).join(" ");
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The moderation settings in one place (Moderation > Settings): what is checked, by what, and what the checks do */
@@ -119,111 +120,127 @@ export function Rules() {
 }
 
 /**
- * Sections of typed rule editors; `title` names the i18n group (admin.rules.section.<title>). Edits are drafts: each
- * section reviews its changes as old -> new in a confirmation before anything is written (and audited).
+ * Sections of typed rule editors; `title` names the i18n group (admin.rules.section.<title>). Edits are drafts across
+ * all sections; one save bar reviews every change as old -> new in a confirmation before anything is written (and
+ * audited). `intro` returns the key of a longer explanation, shown behind the "?" next to the section title.
  */
-export function RuleSections({ sections, extraKeys = [], intro, after }: { sections: RuleSection[]; extraKeys?: string[]; intro?: (title: string) => ReactNode; after?: (title: string, values: Values) => ReactNode }) {
+export function RuleSections({ sections, extraKeys = [], intro, after }: { sections: RuleSection[]; extraKeys?: string[]; intro?: (title: string) => MessageKey | undefined; after?: (title: string, values: Values) => ReactNode }) {
   const t = useT();
   const keys = [...new Set([...sections.flatMap((s) => s.rules.map((r) => r.key)), ...extraKeys])];
   const q = useConfigValues<Values>(keys);
   const defaults = useConfigDefaults<Values>(keys).data ?? {};
   const save = useSaveConfig();
   const [draft, setDraft] = useState<Draft>({});
-  const [review, setReview] = useState<string | null>(null);
+  const [review, setReview] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
   const label = (r: Rule) => (r.label ? r.label(t) : t(`admin.rules.${r.id}` as MessageKey));
   const unitOf = (r: Rule) => (r.kind === "number" && r.unit && r.unit !== "count" ? t(`admin.rules.unit.${r.unit}` as MessageKey) : "");
   const display = (r: Rule, value: unknown): string => {
     const s = shown(r, value);
     if (r.kind === "bool") return t(s ? "admin.rules.on" : "admin.rules.off");
     if (r.kind === "choice") return t(`admin.rules.${r.id}.${s}` as MessageKey);
+    if (r.kind === "list") return Array.isArray(value) && value.length ? t("admin.rules.items", { n: value.length }) : "-";
     if (s === "") return "-";
     return r.kind === "number" && r.unit && r.unit !== "count" ? t(`admin.rules.amount.${r.unit}` as MessageKey, { n: Number(s) }) : String(s);
   };
   return (
     <QueryView query={q} skeleton={<TableSkeleton rows={8} cols={3} />}>
-      {(v) => (
-        <>
-          {sections.map((s) => {
-            const ids = new Set(s.rules.map((r) => r.id));
-            const clear = () => setDraft((d) => Object.fromEntries(Object.entries(d).filter(([id]) => !ids.has(id))));
-            const parsed = s.rules.flatMap((r) => (draft[r.id] === undefined ? [] : [{ r, p: parse(r, draft[r.id]!) }]));
-            const changed = parsed.flatMap(({ r, p }) => (p.ok && !same(p.value, read(v, r)) ? [{ r, value: p.value }] : []));
-            const invalid = parsed.some(({ p }) => !p.ok);
-            const changes: Change[] = changed.map(({ r, value }) => ({ label: label(r), from: display(r, read(v, r)), to: display(r, value) }));
-            const apply = async () => {
-              for (const key of new Set(changed.map(({ r }) => r.key))) {
-                let value = v[key];
-                for (const c of changed) if (c.r.key === key) value = c.r.path ? setPath(value, c.r.path, c.value) : c.value;
-                await save.mutateAsync({ key, value });
-              }
-              clear();
-              setReview(null);
-            };
-            return (
-              <section key={s.title} className="adm-section">
-                <h2>{t(`admin.rules.section.${s.title}` as MessageKey)}</h2>
-                {intro?.(s.title)}
-                {s.rules.length ? (
-                  <DataTable
-                    rows={s.rules}
-                    rowKey={(r) => r.id}
-                    columns={[
-                      { key: "rule", header: t("admin.sys.rule"), render: (r) => <span className="adm-wrap">{label(r)}</span> },
-                      { key: "value", header: t("admin.sys.value"), render: (r) => <RuleValue rule={r} text={label(r)} value={draft[r.id] ?? shown(r, read(v, r))} unit={unitOf(r)} onChange={(x) => setDraft((d) => ({ ...d, [r.id]: x }))} /> },
-                      {
-                        key: "default",
-                        header: t("admin.rules.default"),
-                        render: (r) => {
+      {(v) => {
+        const all = sections.flatMap((s) => s.rules);
+        const parsed = all.flatMap((r) => (draft[r.id] === undefined ? [] : [{ r, p: parse(r, draft[r.id]!) }]));
+        const changed = parsed.flatMap(({ r, p }) => (p.ok && !same(p.value, read(v, r)) ? [{ r, value: p.value }] : []));
+        const invalid = parsed.some(({ p }) => !p.ok);
+        const changes: Change[] = changed.map(({ r, value }) => ({ label: label(r), from: display(r, read(v, r)), to: display(r, value) }));
+        const clear = () => setDraft({});
+        const apply = async () => {
+          for (const key of new Set(changed.map(({ r }) => r.key))) {
+            let value = v[key];
+            for (const c of changed) if (c.r.key === key) value = c.r.path ? setPath(value, c.r.path, c.value) : c.value;
+            await save.mutateAsync({ key, value });
+          }
+          clear();
+          setReview(false);
+        };
+        const dirty = new Set(changed.map(({ r }) => r.id));
+        return (
+          <div className={sections.length > 3 ? "adm-rules adm-rules--index" : "adm-rules"}>
+            {sections.length > 3 ? (
+              <nav className="adm-rules__index" aria-label={t("admin.rules.index")}>
+                {sections.map((s) => <a key={s.title} href={`#rules-${s.title}`}>{t(`admin.rules.section.${s.title}` as MessageKey)}</a>)}
+              </nav>
+            ) : null}
+            <div className="adm-rules__body">
+              {sections.map((s) => {
+                const more = intro?.(s.title);
+                return (
+                  <section key={s.title} id={`rules-${s.title}`} className="adm-rsec">
+                    <h2>
+                      {t(`admin.rules.section.${s.title}` as MessageKey)}
+                      {more ? <IconButton icon="help" variant="plain" label={t("admin.rules.help")} aria-expanded={open === s.title} onClick={() => setOpen(open === s.title ? null : s.title)} /> : null}
+                    </h2>
+                    {more && open === s.title ? <p className="adm-rsec__help">{t(more)}</p> : null}
+                    {s.rules.length ? (
+                      <div className="adm-rules__grid">
+                        {s.rules.map((r) => {
+                          const cur = draft[r.id] ?? shown(r, read(v, r));
                           const raw = r.path ? getPath(defaults[r.key], r.path) : defaults[r.key];
-                          if (raw === undefined || raw === null) return <span className="muted">-</span>;
-                          const def = shown(r, raw);
+                          const def = raw === undefined || raw === null ? undefined : shown(r, raw);
+                          const note = t((r.hint ?? `admin.rules.${r.id}.hint`) as MessageKey);
+                          const bad = r.kind === "number" && draft[r.id] !== undefined ? parse(r, draft[r.id]!) : undefined;
+                          const err = bad && !bad.ok ? t(`admin.rules.err.${bad.error}` as MessageKey, { min: r.kind === "number" ? r.min ?? 0 : 0, max: r.kind === "number" ? r.max ?? 100 : 100 }) : undefined;
                           return (
-                            <span className="adm-default">
-                              <span className="muted ellipsis" style={{ maxWidth: 220, display: "inline-block" }} title={display(r, raw)}>{display(r, raw)}</span>
-                              {String(draft[r.id] ?? shown(r, read(v, r))) !== String(def) ? <Button size="sm" variant="secondary" className="adm-btn" onClick={() => setDraft((d) => ({ ...d, [r.id]: def }))}>{t("admin.rules.reset")}</Button> : null}
-                            </span>
+                            <div key={r.id} className={cx("adm-rule", r.kind === "list" && "adm-rule--wide", dirty.has(r.id) && "adm-rule--changed")}>
+                              <div className="adm-rule__label" title={`${label(r)}\n${note}`}>
+                                <span className="adm-ellipsis">{label(r)}</span>
+                                {err ? <small className="adm-ellipsis adm-rule__err" role="alert">{err}</small> : <small className="adm-ellipsis muted">{note}</small>}
+                              </div>
+                              <RuleValue rule={r} text={label(r)} value={cur} unit={unitOf(r)} onChange={(x) => setDraft((d) => ({ ...d, [r.id]: x }))} />
+                              <span className="adm-rule__default muted" title={def === undefined ? undefined : display(r, raw)}>
+                                {def === undefined ? null : <span className="adm-ellipsis">{t("admin.rules.defaultIs", { v: display(r, raw) })}</span>}
+                                {def !== undefined && String(cur) !== String(def) ? <IconButton icon="refresh" variant="plain" label={t("admin.rules.reset")} onClick={() => setDraft((d) => ({ ...d, [r.id]: def }))} /> : null}
+                              </span>
+                            </div>
                           );
-                        },
-                      },
-                      { key: "hint", header: t("admin.sys.note"), render: (r) => <span className="adm-wrap muted">{t((r.hint ?? `admin.rules.${r.id}.hint`) as MessageKey)}</span> },
-                    ]}
-                  />
-                ) : null}
-                {parsed.length ? (
-                  <div className="row" style={{ gap: 8, marginTop: 12 }}>
-                    <Button disabled={!changes.length || invalid || save.isPending} onClick={() => setReview(s.title)}>{t("admin.rules.review", { n: changes.length })}</Button>
-                    <Button variant="secondary" onClick={clear}>{t("admin.rules.discard")}</Button>
-                  </div>
-                ) : null}
-                {after?.(s.title, v)}
-                {review === s.title ? <ChangeConfirm changes={changes} pending={save.isPending} error={save.error} onConfirm={() => void apply().catch(() => undefined)} onClose={() => setReview(null)} /> : null}
-              </section>
-            );
-          })}
-          {review ? null : <ErrorLine error={save.error} />}
-        </>
-      )}
+                        })}
+                      </div>
+                    ) : null}
+                    {after?.(s.title, v)}
+                  </section>
+                );
+              })}
+              {review ? null : <ErrorLine error={save.error} />}
+            </div>
+            {parsed.length ? (
+              <div className="adm-savebar">
+                <span>{t("admin.rules.changed", { n: changes.length })}</span>
+                <Button variant="secondary" size="sm" onClick={clear}>{t("admin.rules.discard")}</Button>
+                <Button size="sm" disabled={!changes.length || invalid || save.isPending} onClick={() => setReview(true)}>{t("admin.rules.review", { n: changes.length })}</Button>
+              </div>
+            ) : null}
+            {review ? <ChangeConfirm changes={changes} pending={save.isPending} error={save.error} onConfirm={() => void apply().catch(() => undefined)} onClose={() => setReview(false)} /> : null}
+          </div>
+        );
+      }}
     </QueryView>
   );
 }
 
 function RuleValue({ rule, text, value, unit, onChange }: { rule: Rule; text: string; value: string | boolean; unit: string; onChange: (x: string | boolean) => void }) {
   const t = useT();
-  if (rule.kind === "bool") return <Switch label={text} checked={value === true} onChange={onChange} />;
+  if (rule.kind === "bool") return <span className="adm-rule__input"><Switch label={text} checked={value === true} onChange={onChange} /></span>;
   if (rule.kind === "choice")
     return (
-      <span className="row" style={{ gap: 6 }}>
+      <span className="adm-rule__input">
         {rule.options.map((o) => <Chip key={o} selected={value === o} onClick={() => onChange(o)}>{t(`admin.rules.${rule.id}.${o}` as MessageKey)}</Chip>)}
       </span>
     );
-  if (rule.kind === "list") return <TextField label={text} inputMode="text" value={String(value)} onChange={onChange} />;
-  const p = parse(rule, value);
-  const error = p.ok ? undefined : t(`admin.rules.err.${p.error}` as MessageKey, { min: rule.min ?? 0, max: rule.max ?? 100 });
+  if (rule.kind === "list") return <span className="adm-rule__input adm-rule__input--list"><TextField label={text} multiline value={String(value)} onChange={onChange} /></span>;
+  const bad = !parse(rule, value).ok;
   return (
-    <div className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start" }}>
-      <span className="adm-num"><TextField label={text} inputMode="numeric" value={String(value)} error={error} onChange={onChange} /></span>
-      {unit ? <span className="muted">{unit}</span> : null}
-    </div>
+    <span className="adm-rule__input">
+      <span className="adm-num"><TextField label={text} inputMode="numeric" value={String(value)} error={bad ? " " : undefined} onChange={onChange} /></span>
+      {unit ? <span className="muted adm-rule__unit">{unit}</span> : null}
+    </span>
   );
 }
 

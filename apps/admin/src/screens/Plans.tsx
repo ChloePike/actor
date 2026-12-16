@@ -34,7 +34,7 @@ export default function Plans() {
                 { key: "tier", header: t("admin.col.tier"), render: (p) => t(tierKey(p.tier)) },
                 { key: "period", header: t("admin.plan.periodLabel"), render: (p) => t(`admin.plan.period.${p.period}`) },
                 { key: "days", header: t("admin.plan.days"), render: (p) => p.periodDays },
-                { key: "price", header: t("admin.col.amount"), render: (p) => money(p.priceMinor, p.currency, locale) },
+                { key: "price", header: t("admin.col.amount"), align: "end", render: (p) => money(p.priceMinor, p.currency, locale) },
                 { key: "active", header: t("admin.col.status"), render: (p) => <Tag strong={!p.active}>{t(p.active ? "admin.plan.onSale" : "admin.plan.offSale")}</Tag> },
               ]}
             />

@@ -107,7 +107,7 @@ export default function Orders() {
                 { key: "id", header: t("admin.col.order"), render: (o) => <span className="adm-mono">{o.id}</span> },
                 { key: "account", header: t("admin.col.account"), render: (o) => <Link to={`/accounts?id=${o.accountId}`}>{who(o)}</Link> },
                 { key: "item", header: t("admin.col.item"), render: item },
-                { key: "amount", header: t("admin.col.amount"), render: (o) => money(o.amountMinor, o.currency, locale) },
+                { key: "amount", header: t("admin.col.amount"), align: "end", render: (o) => money(o.amountMinor, o.currency, locale) },
                 { key: "status", header: t("admin.col.status"), render: (o) => <Tag strong={o.status === "refunded" || o.status === "failed"}>{t(`admin.order.status.${o.status}`)}</Tag> },
                 { key: "created", header: t("admin.col.created"), render: (o) => short(o.createdAt) },
                 { key: "actions", header: t("admin.col.actions"), render: (o) => (o.status === "paid" ? <Button size="sm" variant="secondary" onClick={() => { refund.reset(); setRefunding(o); }}>{t("admin.order.refund")}</Button> : "—") },

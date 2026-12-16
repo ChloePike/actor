@@ -31,7 +31,7 @@ function Settings() {
   return (
     <>
       <PageHeader meta={<span className="muted">{t("admin.moderation.settings.hint")}</span>} />
-      <RuleSections sections={MODERATION_SECTIONS} intro={(s) => <p className="muted">{t(`admin.rules.intro.${s}` as MessageKey)}</p>} />
+      <RuleSections sections={MODERATION_SECTIONS} intro={(s) => `admin.rules.intro.${s}` as MessageKey} />
       <Thresholds onClose={() => undefined} />
     </>
   );

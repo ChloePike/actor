@@ -72,9 +72,9 @@ export default function Payouts() {
               rowKey={(p) => p.id}
               columns={[
                 { key: "account", header: t("admin.col.account"), render: (p) => <Link to={`/accounts?id=${p.accountId}`}>{p.username ? `@${p.username}` : p.accountId}</Link> },
-                { key: "points", header: t("common.points"), render: (p) => <Points value={p.points.toLocaleString(locale)} size={15} label={t("common.points")} /> },
-                { key: "amount", header: t("admin.col.amount"), render: (p) => money(p.amountMinor, p.currency, locale) },
-                { key: "fee", header: t("admin.payout.fee"), render: (p) => money(p.feeMinor, p.currency, locale) },
+                { key: "points", header: t("common.points"), align: "end", render: (p) => <Points value={p.points.toLocaleString(locale)} size={15} label={t("common.points")} /> },
+                { key: "amount", header: t("admin.col.amount"), align: "end", render: (p) => money(p.amountMinor, p.currency, locale) },
+                { key: "fee", header: t("admin.payout.fee"), align: "end", render: (p) => money(p.feeMinor, p.currency, locale) },
                 {
                   key: "destination",
                   header: t("admin.payout.destination"),

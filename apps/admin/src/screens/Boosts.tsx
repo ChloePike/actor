@@ -79,8 +79,8 @@ export default function Boosts() {
                 { key: "account", header: t("admin.col.account"), render: (b) => (b.account ? <Link to={`/accounts?id=${b.account.id}`}>@{b.account.username}</Link> : "—") },
                 { key: "goal", header: t("admin.boost.goal"), render: (b) => t(`boost.goal.${b.goal}`) },
                 { key: "budget", header: t("admin.boost.budget"), render: (b) => n(b.budget) },
-                { key: "spent", header: t("admin.boost.spent"), render: (b) => n(b.spent) },
-                { key: "served", header: t("admin.boost.served"), render: (b) => t("admin.boost.servedOf", { served: n(b.served), total: n(b.impressions) }) },
+                { key: "spent", header: t("admin.boost.spent"), align: "end", render: (b) => n(b.spent) },
+                { key: "served", header: t("admin.boost.served"), align: "end", render: (b) => t("admin.boost.servedOf", { served: n(b.served), total: n(b.impressions) }) },
                 { key: "status", header: t("admin.col.status"), render: (b) => <Tag strong={b.status === "active"}>{t(`admin.boost.status.${b.status}`)}</Tag> },
                 { key: "ends", header: t("admin.boost.ends"), render: (b) => short(b.endedAt ?? b.endsAt) },
                 {

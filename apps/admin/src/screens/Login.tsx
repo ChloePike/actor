@@ -7,6 +7,7 @@ import { Navigate, useNavigate } from "react-router";
 import { ErrorLine, PanelSkeleton } from "../components/States.tsx";
 import { TwoFactorStep } from "../components/TwoFactor.tsx";
 import { adminApi, setSession } from "../lib/api.ts";
+import { LanguageSwitch } from "../lib/locale.tsx";
 import { useSession } from "../lib/session.tsx";
 import { useTurnstile } from "../lib/turnstile.ts";
 
@@ -91,6 +92,7 @@ export default function Login() {
           </>
         )}
         <ErrorLine error={start.error ?? verify.error ?? cfg.error} overrides={{ forbidden: "admin.login.forbidden" }} />
+        <LanguageSwitch />
       </div>
     </div>
   );

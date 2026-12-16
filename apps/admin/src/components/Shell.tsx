@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import { adminApi } from "../lib/api.ts";
+import { LanguageSwitch } from "../lib/locale.tsx";
 import { signOut, useSession } from "../lib/session.tsx";
 
 interface PageDef { path: string; label: MessageKey; areas: StaffArea[] }
@@ -58,7 +59,8 @@ const GROUPS: GroupDef[] = [
     key: "pricing",
     label: "admin.group.pricing",
     pages: [
-      { path: "/pricing", label: "admin.nav.pricing", areas: ["config", "cuts"] },
+      { path: "/pricing", label: "admin.pricing.tab.prices", areas: ["config", "cuts"] },
+      { path: "/pricing/rules", label: "admin.pricing.tab.rules", areas: ["config"] },
       { path: "/plans", label: "admin.nav.plans", areas: ["plans"] },
       { path: "/config", label: "admin.nav.config", areas: ["config"] },
     ],
@@ -93,19 +95,6 @@ const GROUPS: GroupDef[] = [
   },
   { key: "security", label: "admin.nav.security", pages: [{ path: "/security", label: "admin.nav.security", areas: ["security"] }] },
 ];
-
-// The documents are pages of the web app, on the site host the API shares.
-const SITE = import.meta.env.VITE_API_ORIGIN ?? "";
-const LEGAL_DOCS = ["terms", "privacy", "guidelines"] as const;
-
-function LegalLinks() {
-  const t = useT();
-  return (
-    <div className="adm-nav__legal">
-      {LEGAL_DOCS.map((d) => <a key={d} href={`${SITE}/legal/${d}`} target="_blank" rel="noreferrer">{t(`legal.doc.${d}`)}</a>)}
-    </div>
-  );
-}
 
 const canSee = (role: StaffRole, p: PageDef) => p.areas.some((a) => staffCan(role, a));
 
@@ -155,7 +144,7 @@ export function Shell() {
             <IconButton icon="logout" variant="plain" label={t("admin.signOut")} onClick={() => void signOut()} />
           </div>
         ) : null}
-        {account ? <LegalLinks /> : null}
+        <LanguageSwitch />
       </nav>
       <main className="adm-main">
         <Outlet />

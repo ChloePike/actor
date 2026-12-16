@@ -42,10 +42,10 @@ function Runs() {
             columns={[
               { key: "month", header: t("admin.heat.month"), render: (r) => <Link to={`/heat-pool?month=${r.month}`}>{r.month}</Link> },
               { key: "status", header: t("admin.col.status"), render: (r) => <StatusTag status={r.status} /> },
-              { key: "revenue", header: t("admin.heat.revenue"), render: (r) => n(r.revenue) },
+              { key: "revenue", header: t("admin.heat.revenue"), align: "end", render: (r) => n(r.revenue) },
               { key: "pool", header: t("admin.heat.pool"), render: (r) => <Points value={n(r.pool)} size={15} label={t("common.points")} /> },
-              { key: "recipients", header: t("admin.heat.recipients"), render: (r) => n(r.recipients) },
-              { key: "paid", header: t("admin.heat.paid"), render: (r) => n(r.paid) },
+              { key: "recipients", header: t("admin.heat.recipients"), align: "end", render: (r) => n(r.recipients) },
+              { key: "paid", header: t("admin.heat.paid"), align: "end", render: (r) => n(r.paid) },
               { key: "finished", header: t("admin.heat.finished"), render: (r) => (r.finishedAt ? short(r.finishedAt) : "—") },
             ]}
           />
@@ -101,9 +101,9 @@ function Run({ month }: { month: string }) {
               columns={[
                 { key: "account", header: t("admin.col.account"), render: (a) => <Link to={`/accounts?id=${a.account.id}`}>{a.account.username ? `@${a.account.username}` : a.account.id}</Link> },
                 ...HEAT_KINDS.map((k) => ({ key: k, header: t(`admin.heat.kind.${k}`), render: (a: HeatPoolAllocationView) => n(a.counts[k] ?? 0) })),
-                { key: "score", header: t("admin.heat.score"), render: (a) => (a.weight === 1 ? n(a.score) : `${n(a.score)} × ${a.weight}`) },
-                { key: "points", header: t("common.points"), render: (a) => <Points value={n(a.points)} size={15} label={t("common.points")} /> },
-                { key: "paid", header: t("admin.heat.paidAt"), render: (a) => (a.paidAt ? short(a.paidAt) : "—") },
+                { key: "score", header: t("admin.heat.score"), align: "end", render: (a) => (a.weight === 1 ? n(a.score) : `${n(a.score)} × ${a.weight}`) },
+                { key: "points", header: t("common.points"), align: "end", render: (a) => <Points value={n(a.points)} size={15} label={t("common.points")} /> },
+                { key: "paid", header: t("admin.heat.paidAt"), align: "end", render: (a) => (a.paidAt ? short(a.paidAt) : "—") },
               ]}
             />
           </div>

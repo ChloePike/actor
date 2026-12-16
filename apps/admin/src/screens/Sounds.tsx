@@ -86,7 +86,7 @@ export default function Sounds() {
                 },
                 { key: "artist", header: t("admin.sounds.artist"), render: (s) => s.artist ?? "—" },
                 { key: "length", header: t("admin.sounds.length"), render: (s) => length(s.durationMs) },
-                { key: "uses", header: t("admin.sounds.uses"), render: (s) => s.uses },
+                { key: "uses", header: t("admin.sounds.uses"), align: "end", render: (s) => s.uses },
                 { key: "status", header: t("admin.col.status"), render: (s) => <Tag strong={s.removed}>{t(s.removed ? "admin.sounds.removed" : "admin.sounds.live")}</Tag> },
                 { key: "created", header: t("admin.col.created"), render: (s) => date(s.createdAt, locale) },
                 {

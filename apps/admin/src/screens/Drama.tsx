@@ -111,7 +111,7 @@ export default function Drama() {
                   ),
                 },
                 { key: "owner", header: t("admin.col.owner"), render: (r) => (r.owner.username ? `@${r.owner.username}` : r.owner.id) },
-                { key: "episodes", header: t("admin.col.episodes"), render: (r) => r.episodes.toLocaleString(locale) },
+                { key: "episodes", header: t("admin.col.episodes"), align: "end", render: (r) => r.episodes.toLocaleString(locale) },
                 {
                   key: "status",
                   header: t("admin.col.status"),
@@ -123,8 +123,8 @@ export default function Drama() {
                   ),
                 },
                 { key: "pricing", header: t("admin.col.pricing"), render: pricing },
-                { key: "revenue", header: t("admin.drama.revenue7d"), render: (r) => (r.revenue7d ? <Points value={r.revenue7d.toLocaleString(locale)} size={15} label={t("common.points")} /> : "—") },
-                ...(status === "reported" ? [{ key: "reports", header: t("admin.drama.openReports"), render: (r: AdminSeriesView) => (r.openReports ?? 0).toLocaleString(locale) }] : []),
+                { key: "revenue", header: t("admin.drama.revenue7d"), align: "end", render: (r) => (r.revenue7d ? <Points value={r.revenue7d.toLocaleString(locale)} size={15} label={t("common.points")} /> : "—") },
+                ...(status === "reported" ? [{ key: "reports", header: t("admin.drama.openReports"), align: "end" as const, render: (r: AdminSeriesView) => (r.openReports ?? 0).toLocaleString(locale) }] : []),
                 { key: "created", header: t("admin.col.created"), render: (r) => short(r.createdAt) },
                 {
                   key: "actions",

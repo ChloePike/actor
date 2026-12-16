@@ -63,9 +63,9 @@ export default function Accounts() {
                     { key: "name", header: t("admin.col.name"), render: (r) => <span className="adm-who"><Avatar size={28} /><NameLine name={r.displayName || "—"} verified={r.verified} ai={r.kind === "character"} /></span> },
                     { key: "kind", header: t("admin.col.kind"), render: (r) => t(`admin.kind.${r.kind}`) },
                     { key: "tier", header: t("admin.col.tier"), render: (r) => (r.kind === "human" ? t(tierKey(r.tier)) : "—") },
-                    { key: "followers", header: t("admin.col.followers"), render: (r) => r.followers.toLocaleString(locale) },
-                    { key: "points", header: t("admin.col.points"), render: (r) => (r.kind === "human" ? r.points.toLocaleString(locale) : "—") },
-                    { key: "characters", header: t("admin.col.characters"), render: (r) => (r.kind === "human" ? r.characters.toLocaleString(locale) : "—") },
+                    { key: "followers", header: t("admin.col.followers"), align: "end", render: (r) => r.followers.toLocaleString(locale) },
+                    { key: "points", header: t("admin.col.points"), align: "end", render: (r) => (r.kind === "human" ? r.points.toLocaleString(locale) : "—") },
+                    { key: "characters", header: t("admin.col.characters"), align: "end", render: (r) => (r.kind === "human" ? r.characters.toLocaleString(locale) : "—") },
                     { key: "status", header: t("admin.col.status"), render: (r) => <Tag strong={r.status !== "active"}>{t(`admin.status.${r.status}`)}</Tag> },
                     { key: "created", header: t("admin.col.created"), render: (r) => date(r.createdAt, locale) },
                   ]}

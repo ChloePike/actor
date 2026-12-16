@@ -411,6 +411,7 @@ add `seriesPrice`: unlock episode 0 buys the whole series at full price.
   reportable like any sound but never a strike on anyone. `GET /sounds?list=official|mine|search` (FTS trigram
   `sounds_fts` on titles; 1-2 character queries look through official sounds only) feeds `SoundPicker`, used by the
   Story composer (official first) and the chat Music tile (sent as a `SoundRef` message).
+- Console UI: language switch (zh-CN default, en) in the nav footer and on sign-in, stored in localStorage `locale`; no legal links in the shell. Config editors (`RuleSections`, `components/Rules.tsx`) are dense form rows (two columns from 1280px, in-page index, default + reset icon, "?" for long section text) with one sticky save bar that reviews all changed keys as old -> new. Tables are 40px rows; numeric columns use `align: "end"`.
 - Staff inbox (`system/inbox.ts`, `staff_notices`, `/inbox`): notices filed under an area, shown to the roles holding
   it, unread = newer than the staff member's last inbox visit (`staff_inbox_reads`), count badge in the nav. Cost
   overruns land there (area `costs`) besides the email.

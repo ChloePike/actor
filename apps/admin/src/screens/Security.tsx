@@ -68,7 +68,7 @@ export default function Security() {
                   columns={[
                     { key: "name", header: t("admin.2fa.passkeyName"), render: (p) => <span className="adm-strong">{p.name}</span> },
                     { key: "created", header: t("admin.col.created"), render: (p) => date(p.createdAt, locale) },
-                    { key: "used", header: t("admin.security.lastUsedCol"), render: (p) => used(p.lastUsedAt) },
+                    { key: "used", header: t("admin.security.lastUsedCol"), align: "end", render: (p) => used(p.lastUsedAt) },
                     { key: "actions", header: t("admin.col.actions"), render: (p) => <Button size="sm" variant="secondary" onClick={() => { remove.reset(); setRemoving(p); }}>{t("admin.security.remove")}</Button> },
                   ]}
                 />

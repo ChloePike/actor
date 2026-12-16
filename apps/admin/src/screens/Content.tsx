@@ -87,7 +87,7 @@ function Search() {
                     </span>
                   ),
                 },
-                { key: "views", header: t("admin.content.views"), render: (r) => r.views.toLocaleString(locale) },
+                { key: "views", header: t("admin.content.views"), align: "end", render: (r) => r.views.toLocaleString(locale) },
                 { key: "created", header: t("admin.col.created"), render: (r) => short(r.createdAt) },
                 {
                   key: "actions",
@@ -213,7 +213,7 @@ function Charts() {
                     </span>
                   ),
                 },
-                { key: "score", header: t(`admin.charts.score.${chart}`), render: (e) => score.format(e.score) },
+                { key: "score", header: t(`admin.charts.score.${chart}`), align: "end", render: (e) => score.format(e.score) },
                 ...(chart === "posts"
                   ? []
                   : [

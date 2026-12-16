@@ -61,13 +61,13 @@ export default function Characters() {
                   ),
                 },
                 { key: "owner", header: t("admin.account.owner"), render: (r) => (r.official ? t("admin.char.official") : r.owner ? <Link to={`/accounts?id=${r.owner.id}`}>{name(r.owner)}</Link> : "—") },
-                { key: "followers", header: t("admin.col.followers"), render: (r) => r.followers.toLocaleString(locale) },
+                { key: "followers", header: t("admin.col.followers"), align: "end", render: (r) => r.followers.toLocaleString(locale) },
                 {
                   key: "posts",
                   header: t("admin.char.production"),
                   render: (r) => (r.publishMode === "agency" ? t("admin.char.agency") : r.postsPerDay ? t("admin.char.selfDaily", { n: r.postsPerDay }) : t("admin.char.selfOff")),
                 },
-                { key: "cost", header: t("admin.char.costToday"), render: (r) => money(r.costToday, "USD", locale) },
+                { key: "cost", header: t("admin.char.costToday"), align: "end", render: (r) => money(r.costToday, "USD", locale) },
                 {
                   key: "state",
                   header: t("admin.col.status"),

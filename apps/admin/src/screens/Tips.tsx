@@ -53,9 +53,9 @@ export default function Tips() {
                 { key: "from", header: t("admin.tips.from"), render: (r) => who(r.from) },
                 { key: "to", header: t("admin.tips.to"), render: (r) => who(r.to) },
                 ...(messages ? [] : [{ key: "subject", header: t("admin.tips.subject"), render: (r: TipLedgerRow | MessageLedgerRow) => subject("subject" in r ? r.subject : null) }]),
-                { key: "points", header: t("admin.tips.points"), render: (r) => <Points value={n(r.points)} size={15} label={t("common.points")} /> },
-                { key: "fee", header: t("admin.tips.fee"), render: (r) => n(r.fee) },
-                { key: "net", header: t("admin.tips.net"), render: (r) => n(r.net) },
+                { key: "points", header: t("admin.tips.points"), align: "end", render: (r) => <Points value={n(r.points)} size={15} label={t("common.points")} /> },
+                { key: "fee", header: t("admin.tips.fee"), align: "end", render: (r) => n(r.fee) },
+                { key: "net", header: t("admin.tips.net"), align: "end", render: (r) => n(r.net) },
               ]}
             />
           </div>
