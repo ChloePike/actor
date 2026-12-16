@@ -24,7 +24,8 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
   Domain code knows nothing about Hono, Durable Objects or Queues; it receives a `Ctx` (`src/context.ts`).
 - **Never touch the user's Cloudflare account** (no `cf deploy`, no resource creation) unless asked. Never commit secrets.
 - Run `pnpm check` before committing (boundaries + typecheck + tests). `pnpm check:boundaries` enforces the CJK and module-boundary rules.
-  CI (`.github/workflows/ci.yml`) runs it plus the e2e suite on a fresh local stack (`scripts/e2e-stack.sh`, docs/dev.md).
+  CI (`.github/workflows/ci.yml`) runs it plus the e2e suite on a fresh local stack (`scripts/e2e-stack.sh`, docs/dev.md);
+  draft pull requests run only the check (Actions minutes are billed), e2e runs when a pull request is ready and on main.
 
 ## Cost and latency rules (Workers CPU is billed)
 
