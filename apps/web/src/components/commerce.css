@@ -49,3 +49,9 @@
 .order-result { display: flex; flex-direction: column; justify-content: center; min-height: 70dvh; }
 .order-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .status-pill { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 8px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; line-height: 20px; color: var(--text-muted); }
+/* Board SubscribeMine: the renewal line, a failed renewal, and the management rows */
+.plan-mine__line { margin-top: 4px; color: var(--text-muted); }
+.plan-mine__warn { margin-top: 8px; font-size: 14px; line-height: 20px; }
+.plan-divider { flex: none; height: 1px; margin: 8px 0; background: var(--line); }
+.plan-links .set-row { min-height: 52px; padding: 6px 12px 6px 16px; }
+.plan-links .set-row__icon { background: var(--surface); }

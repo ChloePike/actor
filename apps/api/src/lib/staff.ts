@@ -69,6 +69,7 @@ export const ADMIN_ROUTES: Record<string, StaffArea> = {
   "POST /orders/:id/refund": "orders",
   "GET /subscriptions": "subscriptions",
   "GET /subscriptions/summary": "subscriptions",
+  "POST /memberships/:id/cancel": "subscriptions",
   "GET /payouts": "payouts",
   "POST /payouts/:id": "payouts",
   "GET /tips": "tips",

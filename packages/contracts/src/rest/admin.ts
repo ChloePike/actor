@@ -471,7 +471,7 @@ export const AUDIT_CATEGORIES = {
   config: ["config", "plan", "copy", "featured", "announcement", "maintenance", "oidc"],
   accounts: ["account", "staff", "username", "creator", "character", "appeal"],
   content: ["post", "story", "series", "episode", "comment", "answer", "review", "report", "block", "group", "topic", "chart", "sound"],
-  payouts: ["payout", "order", "boost", "cost_alert"],
+  payouts: ["payout", "order", "membership", "boost", "cost_alert"],
 } as const;
 export type AuditCategory = keyof typeof AUDIT_CATEGORIES;
 export const AuditQuery = v.object({

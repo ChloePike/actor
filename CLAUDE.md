@@ -534,17 +534,38 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
   only); anything else disables payments. Secrets: `PAYMENT_API_KEY` (Stripe secret key), `PAYMENT_WEBHOOK_SECRET`
   (signing secret of the webhook endpoint `https://<host>/api/v1/payments/webhook/stripe`; subscribe it to
   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
-  `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`).
+  `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`, `charge.dispute.closed`, `invoice.paid`,
+  `invoice.payment_failed`, `customer.subscription.updated`, `customer.subscription.deleted`). The Billing Portal's
+  default configuration must be saved once in the Stripe dashboard. Our API calls pin `STRIPE_VERSION`; webhook
+  payloads are read in both the older and the 2025+ shapes.
 - Stripe: Checkout Sessions (order id = `client_reference_id`, copied into PaymentIntent metadata for refunds and
-  looked up from the PaymentIntent for dispute events). Stripe is pay-in only. Only full refunds and disputes revoke
+  looked up from the PaymentIntent for dispute events; a subscription charge is found by its invoice,
+  `orders.provider_ref`). Stripe is pay-in only. Only full refunds and disputes revoke
   an order (status `disputed`); a lost dispute also restricts the payer (penalty reason `chargeback`). A won dispute
   is reversed (see Clawbacks).
 - Orders: `POST /me/orders` (points pack or plan; price resolved on the server, frozen on the order as `quantity`)
   -> provider-hosted checkout -> `POST /payments/webhook/:provider` -> `commerce.applyPaymentEvent`.
   Every step is idempotent (ledger `idem_key`, subscription id = order id, `payment_events`), so redelivery is safe.
-- Subscriptions are prepaid periods, no auto-charge. Same-or-lower tier purchases stack after the current period;
-  upgrades start now. `accounts.tier` is a cache synced by `commerce.syncTier`; the web app refreshes the token after
-  a paid order. Monthly points grants and expiry run in the 10-minute cron (`commerce.subscriptionTick`).
+- Memberships auto-renew (`commerce/memberships.ts`, commerce/0017): a plan checkout is a Stripe Checkout in
+  `mode: subscription` with inline `price_data` + `recurring` from the `plans` table, one `memberships` row per provider
+  subscription (id = the checkout order; plan, next plan, status, cancel at end, renewal date, card last 4). Every paid
+  invoice is an order (the first one fulfils the checkout order, renewals and prorated upgrades insert one per invoice,
+  `provider_ref` = the invoice) and a `subscriptions` period (id = order id) lasting the billed period plus
+  `RENEWAL_GRACE_MS` (1 day, so the tier holds until the renewal charge lands), so grants, refunds, disputes and
+  clawbacks work per period as before. A failed charge sets `past_due` and notifies (`membership_payment_failed`);
+  unpaid, the tier lapses after the grace. `/me/subscription`: GET, PATCH `{ cancelAtEnd }` (cancel at period end /
+  resume) or `{ planId }` (higher tier or month to year: now, `proration_behavior: always_invoice`, a declined card is
+  `card_declined`; lower: at the next renewal through a Stripe subscription schedule, kept as `next_plan_id`),
+  POST `/portal` (Billing Portal for the card). One renewing membership per account (`membership_active`). A plan
+  checkout while a prepaid, complimentary or earlier period of the same or a higher tier runs more than 2 days
+  defers the first charge to its end (`trial_end`). A disputed membership charge, staff (`POST /admin/memberships/:id/
+  cancel`) and an admin tier 0 stop the renewals at once. Prepaid plan orders from before stay valid: an order
+  without `membership_id` is still fulfilled by its payment and stacks as before. Sandbox: the checkout link settles
+  the first invoice, `POST /payments/sandbox/renew { outcome }` bills the next renewal (or ends one set to cancel).
+  The dollar Character slot stays a 30-day prepaid order (points-paid slots renew from the balance).
+- `accounts.tier` is a cache synced by `commerce.syncTier`; the web app refreshes the token after a paid order or a
+  plan change. Monthly points grants and expiry run in the 10-minute cron (`commerce.subscriptionTick`), which also
+  reminds of a period ending in 3 days unless a membership renews it.
 - Granted points (`point_grants`) expire at the end of their month and are spent before bought points. The free tier
   gets its monthly grant lazily on sign-in and on `GET /me/points` (`commerce.grantFreeMonthly`).
 - Refunds: admin `POST /admin/orders/:id/refund` -> `order.refund` job -> provider `refund`; the order is revoked
@@ -599,7 +620,7 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
   `groupSpeak`, `boost`, `nsfwGeneration`; copy filters; referral stats; drama list search (title through
   `series_grams` for every status, `@user` for operator or lead), series reports in the reported filter, feature,
   categories, NSFW mark and "dismiss all reports" (`POST /admin/series/:id/reports/dismiss`).
-- Skipped as product decisions: auto-renew and saved cards, more locales and post translation, bank payees, ads/heat
+- Skipped as product decisions: more locales and post translation, bank payees, ads/heat
   pool share, gold review calendar, fan club pricing, blocking AI check at publish, drama generation costs, device
   fingerprinting for referrals.
 

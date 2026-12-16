@@ -45,13 +45,17 @@ or store your card details. Your purchase is delivered once Stripe confirms the 
 
 ## 3. Subscriptions
 
-3.1 A subscription is a prepaid period of a membership tier (monthly or yearly, as shown on the Membership page). It
-does not renew automatically and we never charge you again without a new purchase. To keep your tier, buy another
-period.
+3.1 A subscription is a membership tier billed monthly or yearly, as shown on the Membership page. It renews
+automatically: at the end of each billing period Stripe charges the payment method you saved at checkout for the next
+period, at the price shown when you subscribed or last changed plan. You can cancel at any time on the Membership page;
+your membership then stays until the end of the period you paid for and is not charged again. You can resume before
+then. If a renewal charge fails, we tell you and Stripe retries it; if it stays unpaid, the membership ends with the
+period that was paid. You can change the saved payment method on the Membership page.
 
-3.2 If you buy a period of the same or a lower tier while you already have a period of the same or a higher tier,
-the new period starts when that period ends. If you buy a higher tier, it starts at once; a lower-tier period you
-already have keeps running at the same time and is not paused or extended.
+3.2 Moving to a higher tier, or from monthly to yearly billing, takes effect at once: you are charged the new price for
+the rest of the current period minus the unused part of the old one. Moving to a lower tier or to monthly billing takes
+effect at the next renewal. If you subscribe while a period of the same or a higher tier you already have (bought
+earlier or granted by us) runs for more than two more days, the first charge is made when that period ends.
 
 3.3 Each tier's benefits are listed on the Membership page and may change. Monthly points of a paid tier are granted
 once per 30 days of the period, including on yearly plans.

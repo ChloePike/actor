@@ -1,17 +1,17 @@
-import { BLUE_TIER, isPayoutAddress, type Catalog, type CheckoutView, type CreatorStatus, type EarningsSummary, type LedgerEntry, type MembershipUsage, type OrderItem, type OrderView, type PayoutList, type PayoutMethodView, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type Plan, type PointsBalance, type PublicConfig, type StableToken, type SubscriptionView, type TierEntitlements } from "@app/contracts";
+import { BLUE_TIER, isPayoutAddress, type Catalog, type ChangeMembership, type MembershipView, type CheckoutView, type CreatorStatus, type EarningsSummary, type LedgerEntry, type MembershipUsage, type OrderItem, type OrderView, type PayoutList, type PayoutMethodView, type PayoutNetworkView, type PayoutQuote, type PayoutSource, type Plan, type PointsBalance, type PublicConfig, type StableToken, type SubscriptionView, type TierEntitlements } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, EmptyState, Icon, MenuRow, Points, Skeleton, Tabs, TextField, VerifiedBadge, type IconName } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, EmptyState, Icon, MenuRow, Points, Skeleton, Tabs, TextField, VerifiedBadge, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import type { MessageKey } from "@app/i18n";
-import { useOrderResult } from "../components/OrderStatus.tsx";
+import { useOrder, useOrderResult } from "../components/OrderStatus.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { SetCaption, SetGroup, SetLink, SetNote } from "../components/SettingsRows.tsx";
 import "../components/commerce.css";
 import { LegalLink } from "../components/LegalLink.tsx";
 import { Empty, ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
-import { api } from "../lib/api.ts";
+import { api, ApiError, refresh } from "../lib/api.ts";
 import { money, relativeTime, shortDate } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
@@ -49,17 +49,41 @@ function tierLines(info: TierEntitlements, t: ReturnType<typeof useT>): ReactNod
   return [...head, ...paired];
 }
 
-/** Board Subscribe / SubscribeYear / SubscribeMine: prepaid periods (no auto-renewal), so there is nothing to cancel. */
+/**
+ * Boards Subscribe, SubscribeYear, SubscribeMine, SubscribeCancel, SubscribeFailed. A plan is an auto-renewing
+ * membership: members manage it here (cancel at the end of the paid time, resume, payment method, plan change).
+ */
 export function Membership() {
   const t = useT();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
   const { me } = useSession();
-  const [period, setPeriod] = useState<Plan["period"]>("month");
+  const [period, setPeriod] = useState<Plan["period"] | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
+  const [dialog, setDialog] = useState<"cancel" | "yearly" | "declined" | null>(null);
   const cfg = useApi<PublicConfig>(["config"], "/config");
   const catalog = useApi<Catalog>(["catalog"], "/payments/catalog");
   const subs = useApi<{ items: SubscriptionView[] }>(["subscriptions"], "/me/subscriptions", !!me);
+  const mine = useApi<{ membership: MembershipView | null }>(["membership"], "/me/subscription", !!me);
+  const usage = useApi<MembershipUsage>(["membership-usage"], "/me/membership/usage", !!me && me.tier > 0);
   const checkout = useCheckout();
-  const result = useOrderResult([["subscriptions"], ["points"], ["me"]]);
+  const order = useOrder().data;
+  const change = useMutation({
+    mutationFn: (input: ChangeMembership) => api<{ membership: MembershipView | null }>("/me/subscription", { method: "PATCH", body: input }),
+    onSuccess: async (r, input) => {
+      qc.setQueryData(["membership"], r);
+      setDialog(null);
+      // A plan change that starts now changes the tier in the access token
+      if ("planId" in input) await refresh();
+      await Promise.all([["subscriptions"], ["points"], ["me"], ["membership-usage"]].map((queryKey) => qc.invalidateQueries({ queryKey })));
+    },
+    onError: (e) => setDialog(e instanceof ApiError && e.code === "card_declined" ? "declined" : null),
+  });
+  const portal = useMutation({
+    mutationFn: () => api<{ url: string }>("/me/subscription/portal", { method: "POST" }),
+    onSuccess: (r) => window.location.assign(r.url),
+  });
+  const result = useOrderResult([["subscriptions"], ["points"], ["me"], ["membership"]], { failedInline: true });
   if (result) {
     return (
       <>
@@ -68,32 +92,89 @@ export function Membership() {
       </>
     );
   }
+  const m = mine.data?.membership ?? null;
   const until = subs.data?.items.reduce((max, s) => (s.tier === me?.tier ? Math.max(max, s.end) : max), 0);
   const plans = catalog.data?.plans ?? [];
+  const tierInfo = cfg.data?.tiers ?? {};
   const monthly = (tier: number) => plans.find((p) => p.tier === tier && p.period === "month");
   // Yearly saving against twelve monthly periods of the same tier, the best across tiers
-  const saving = Math.max(0, ...plans.filter((p) => p.period === "year").map((y) => {
-    const m = monthly(y.tier);
-    return m ? Math.round((1 - y.priceMinor / (m.priceMinor * 12)) * 100) : 0;
-  }));
-  const tiers = Object.entries(cfg.data?.tiers ?? {}).map(([k, info]) => ({ tier: Number(k), info })).filter((x) => plans.some((p) => p.tier === x.tier && p.period === period));
-  const chosenTier = picked ?? tiers.at(-1)?.tier ?? null;
-  const plan = plans.find((p) => p.tier === chosenTier && p.period === period);
+  const savingOf = (y: Plan) => {
+    const mo = monthly(y.tier);
+    return mo ? Math.round((1 - y.priceMinor / (mo.priceMinor * 12)) * 100) : 0;
+  };
+  const saving = Math.max(0, ...plans.filter((p) => p.period === "year").map(savingOf));
+  const shownPeriod = period ?? m?.period ?? "month";
+  const tiers = Object.entries(tierInfo).map(([k, info]) => ({ tier: Number(k), info })).filter((x) => plans.some((p) => p.tier === x.tier && p.period === shownPeriod));
+  const chosenTier = picked ?? m?.tier ?? tiers.at(-1)?.tier ?? null;
+  const plan = plans.find((p) => p.tier === chosenTier && p.period === shownPeriod);
+  const yearly = m && m.period === "month" ? plans.find((p) => p.tier === m.tier && p.period === "year") : undefined;
+  const failed = order?.status === "failed" && order.kind === "subscription";
+  const closeFailed = () => navigate(location.pathname, { replace: true });
+  const per = (p: Plan["period"]) => t(p === "month" ? "membership.perMonth" : "membership.perYear");
+
+  let mineLine: string | null = null;
+  if (m) {
+    const next = m.nextPlanId ? plans.find((p) => p.id === m.nextPlanId) : undefined;
+    mineLine = m.cancelAtEnd
+      ? t("membership.endsOn", { date: shortDate(until || m.renewsAt) })
+      : `${money(m.priceMinor, m.currency)} ${per(m.period)} · ${t("membership.renews", { date: shortDate(m.renewsAt) })}${next ? ` · ${t("membership.downgradeOn", { date: shortDate(m.renewsAt), tier: t(tierName(next.tier)) })}` : ""}`;
+  } else if (until) {
+    mineLine = t("membership.until", { date: shortDate(until) });
+  }
+
+  let buy: ReactNode = null;
+  if (plan && me && !(m && plan.id === m.planId && !m.nextPlanId)) {
+    const label = { tier: t(tierName(plan.tier)), price: money(plan.priceMinor, plan.currency) };
+    if (m) {
+      const upgrade = plan.tier > m.tier || (plan.tier === m.tier && plan.period === "year" && m.period === "month");
+      buy = (
+        <div className="buy-bar">
+          <span className="buy-bar__note">{upgrade ? t("membership.changeNow") : t("membership.changeAtRenewal", { date: shortDate(m.renewsAt) })}</span>
+          <Button disabled={change.isPending || m.status === "past_due"} onClick={() => change.mutate({ planId: plan.id, locale: document.documentElement.lang })}>{t("membership.changeTo", label)}</Button>
+        </div>
+      );
+    } else {
+      buy = (
+        <div className="buy-bar">
+          <span className="buy-bar__note">{plan.period === "year" ? t("membership.perMonthEquiv", { price: money(Math.round(plan.priceMinor / 12), plan.currency) }) : t("membership.autoRenew")}</span>
+          <Button disabled={checkout.isPending} onClick={() => checkout.mutate({ kind: "subscription", planId: plan.id })}>{t("membership.subscribeTier", label)}</Button>
+        </div>
+      );
+    }
+  }
+
   return (
     <div className="set-page">
       <PageHeader back title={t("membership.title")} />
-      {me && me.tier > 0 && until ? (
-        <div className="plan-mine">
-          <div className="plan-card__head"><span className="plan-card__name">{t(tierName(me.tier))}</span>{me.tier >= BLUE_TIER ? <VerifiedBadge kind="blue" size={18} /> : null}</div>
-          <div className="muted" style={{ marginTop: 4 }}>{t("membership.until", { date: shortDate(until) })}</div>
+      {me && me.tier > 0 && mineLine ? (
+        <>
+          <div className="plan-mine">
+            <div className="plan-card__head"><span className="plan-card__name">{t(tierName(me.tier))}</span>{me.tier >= BLUE_TIER ? <VerifiedBadge kind="blue" size={18} /> : null}</div>
+            <div className="plan-mine__line">{mineLine}</div>
+            {m?.status === "past_due" ? <div className="plan-mine__warn" role="alert">{t("membership.pastDue", { date: shortDate(until || m.renewsAt) })}</div> : null}
+          </div>
+          <SetCaption>{t("membership.usage.title")}</SetCaption>
           <MembershipUsageRows />
-          {saving > 0 && period === "month" ? <Button variant="secondary" size="sm" onClick={() => setPeriod("year")}>{t("membership.switchYearly", { n: saving })}</Button> : null}
+          <div className="plan-divider" />
+        </>
+      ) : null}
+      {me ? (
+        <div className="plan-links">
+          {yearly && !m?.cancelAtEnd ? <SetLink icon="calendar" title={t("membership.toYearly")} value={savingOf(yearly) > 0 ? t("membership.save", { n: savingOf(yearly) }) : undefined} onClick={() => setDialog("yearly")} /> : null}
+          {m ? <SetLink icon="cash" title={t("membership.payment")} value={m.cardLast4 ? t("membership.card", { last4: m.cardLast4 }) : undefined} disabled={portal.isPending} onClick={() => portal.mutate()} /> : null}
+          <SetLink icon="wallet" title={t("membership.billing")} to="/membership/billing" />
+          {m ? (
+            m.cancelAtEnd
+              ? <SetLink icon="refresh" title={t("membership.resume")} disabled={change.isPending} onClick={() => change.mutate({ cancelAtEnd: false })} />
+              : <SetLink icon="close" title={t("membership.cancel")} onClick={() => setDialog("cancel")} />
+          ) : null}
         </div>
       ) : null}
-      {me ? <SetGroup><SetLink icon="cash" title={t("membership.billing")} to="/membership/billing" /></SetGroup> : null}
+      {change.error && dialog !== "declined" ? <ErrorView error={change.error} /> : null}
+      {portal.error ? <ErrorView error={portal.error} /> : null}
       <div className="chip-row">
-        <Chip selected={period === "month"} onClick={() => setPeriod("month")}>{t("membership.monthly")}</Chip>
-        <Chip selected={period === "year"} onClick={() => setPeriod("year")}>{saving > 0 ? t("membership.yearlySave", { n: saving }) : t("membership.yearly")}</Chip>
+        <Chip selected={shownPeriod === "month"} onClick={() => setPeriod("month")}>{t("membership.monthly")}</Chip>
+        <Chip selected={shownPeriod === "year"} onClick={() => setPeriod("year")}>{saving > 0 ? t("membership.yearlySave", { n: saving }) : t("membership.yearly")}</Chip>
       </div>
       {cfg.isPending || catalog.isPending ? (
         // Board SkSubscribe: two plan cards
@@ -113,7 +194,7 @@ export function Membership() {
       ) : (
         <div role="radiogroup" aria-label={t("membership.title")}>
           {tiers.map(({ tier, info }) => {
-            const p = plans.find((x) => x.tier === tier && x.period === period)!;
+            const p = plans.find((x) => x.tier === tier && x.period === shownPeriod)!;
             const on = tier === chosenTier;
             return (
               <button key={tier} type="button" role="radio" aria-checked={on} className="plan-card" onClick={() => setPicked(tier)}>
@@ -124,7 +205,7 @@ export function Membership() {
                   <span className="grow" />
                   <span className={on ? "set-radio set-radio--on" : "set-radio"} aria-hidden="true" />
                 </span>
-                <span className="plan-card__price"><b>{money(p.priceMinor, p.currency)}</b><span className="muted"> {t(period === "month" ? "membership.perMonth" : "membership.perYear")}</span></span>
+                <span className="plan-card__price"><b>{money(p.priceMinor, p.currency)}</b><span className="muted"> {per(shownPeriod)}</span></span>
                 <span className="plan-card__lines">{tierLines(info, t).map((l, i) => <span key={i}>{l}</span>)}</span>
               </button>
             );
@@ -134,16 +215,39 @@ export function Membership() {
       <Link to="/membership/compare" className="plan-compare">{t("membership.compare")}</Link>
       <div className="page-section"><LegalLink doc="paid-services" /></div>
       {checkout.error ? <ErrorView error={checkout.error} /> : null}
-      {plan && me ? (
-        <div className="buy-bar">
-          <span className="buy-bar__note">{period === "year" ? t("membership.perMonthEquiv", { price: money(Math.round(plan.priceMinor / 12), plan.currency) }) : t("membership.prepaid")}</span>
-          <Button disabled={checkout.isPending} onClick={() => checkout.mutate({ kind: "subscription", planId: plan.id })}>
-            {t("membership.subscribeTier", { tier: t(tierName(plan.tier)), price: money(plan.priceMinor, plan.currency) })}
+      {buy}
+      {dialog === "cancel" && m ? (
+        <Dialog title={t("membership.cancelTitle", { tier: t(tierName(m.tier)) })} text={cancelText(t, until || m.renewsAt, Math.max(0, (usage.data?.characters.used ?? 0) - (tierInfo["0"]?.characterSlots ?? 0)), !!tierInfo[String(m.tier)]?.blueCheck)} onClose={() => setDialog(null)}>
+          <Button onClick={() => setDialog(null)}>{t("membership.keep")}</Button>
+          <Button variant="secondary" disabled={change.isPending} onClick={() => change.mutate({ cancelAtEnd: true })}>{t("membership.confirmCancel")}</Button>
+        </Dialog>
+      ) : null}
+      {dialog === "yearly" && yearly ? (
+        <Dialog title={t("membership.yearlyTitle")} text={t("membership.yearlyText", { price: money(yearly.priceMinor, yearly.currency) })} onClose={() => setDialog(null)}>
+          <Button disabled={change.isPending} onClick={() => change.mutate({ planId: yearly.id, locale: document.documentElement.lang })}>{t("membership.toYearly")}</Button>
+          <Button variant="secondary" onClick={() => setDialog(null)}>{t("common.cancel")}</Button>
+        </Dialog>
+      ) : null}
+      {dialog === "declined" || failed ? (
+        <Dialog title={t("order.failedTitle")} text={t("membership.declinedText")} onClose={() => (failed ? closeFailed() : setDialog(null))}>
+          <Button
+            disabled={portal.isPending || checkout.isPending}
+            onClick={() => (failed ? checkout.mutate({ kind: "subscription", planId: order.sku }) : portal.mutate())}
+          >
+            {t("membership.changeCard")}
           </Button>
-        </div>
+          <Button variant="secondary" onClick={() => (failed ? closeFailed() : setDialog(null))}>{t("common.cancel")}</Button>
+        </Dialog>
       ) : null}
     </div>
   );
+}
+
+/** Board SubscribeCancel: what ends with the membership */
+function cancelText(t: ReturnType<typeof useT>, until: number, over: number, blue: boolean): string {
+  const date = shortDate(until);
+  if (over > 0) return t(blue ? "membership.cancelKeepPausedBlue" : "membership.cancelKeepPaused", { date, n: over });
+  return t(blue ? "membership.cancelKeepBlue" : "membership.cancelKeep", { date });
 }
 
 /** Board SubscribeMine: what the tier allows and what is used of it */
@@ -154,12 +258,11 @@ function MembershipUsageRows() {
   if (q.error) return <ErrorView error={q.error} onRetry={() => void q.refetch()} />;
   const u = q.data;
   return (
-    <div className="stack" style={{ marginTop: 12 }}>
-      <b>{t("membership.usage.title")}</b>
-      <div className="row"><span className="grow muted">{t("membership.usage.characters")}</span><span className="tnum">{`${u.characters.used} / ${u.characters.slots}`}</span></div>
-      <div className="row"><span className="grow muted">{t("membership.usage.stories")}</span><span className="tnum">{`${u.stories.used} / ${u.stories.limit}`}</span></div>
-      <div className="row"><span className="grow muted">{t("membership.usage.granted")}</span><Points value={u.grantedPoints} size={14} /></div>
-    </div>
+    <>
+      <div className="kv"><span>{t("membership.usage.characters")}</span><span>{`${u.characters.used} / ${u.characters.slots}`}</span></div>
+      <div className="kv"><span>{t("membership.usage.stories")}</span><span>{`${u.stories.used} / ${u.stories.limit}`}</span></div>
+      <div className="kv"><span>{t("membership.usage.granted")}</span><span>{t("membership.usage.grantedValue", { n: u.grantedPoints.toLocaleString() })}</span></div>
+    </>
   );
 }
 

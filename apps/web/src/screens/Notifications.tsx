@@ -56,7 +56,7 @@ function target(i: NotificationView, username: string | null | undefined): strin
   if (i.kind === "media_blocked" || i.kind === "nsfw_marked" || i.kind === "comment_flagged" || i.kind === "report_actioned" || i.kind === "report_dismissed") return "/notifications";
   if (i.kind === "post_flagged" || i.kind === "queue_pending") return i.actor ? `/studio/queue?c=${encodeURIComponent(i.actor.id)}` : "/studio";
   if (i.kind === "character_posted") return i.count && i.actor ? `/u/${i.actor.username}` : `/p/${i.subjectId}`;
-  if (i.kind === "membership_expiring") return "/membership";
+  if (i.kind === "membership_expiring" || i.kind === "membership_payment_failed") return "/membership";
   if (i.kind === "points_low") return "/points";
   if (i.kind === "story_mention" && i.actor) return `/stories/${i.actor.username}`;
   if ((i.kind === "story_answer" || i.kind === "story_reaction") && username) return `/stories/${username}`;
@@ -72,7 +72,7 @@ const OWN_CHARACTER_KINDS = new Set(["character_posted", "queue_pending", "point
 /** Notices without an actor show an icon in the avatar's place. */
 function noticeIcon(kind: string): "gift" | "character" | "bell" | "member" | "points" {
   if (kind === "tip") return "gift";
-  if (kind === "membership_expiring") return "member";
+  if (kind === "membership_expiring" || kind === "membership_payment_failed") return "member";
   if (kind === "points_low") return "points";
   if (kind === "post_flagged" || kind === "agency_invite" || kind === "queue_pending" || kind.startsWith("character_")) return "character";
   return "bell";

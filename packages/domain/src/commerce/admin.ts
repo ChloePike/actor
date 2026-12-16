@@ -4,6 +4,7 @@ import { AppError, csvLine, decodeCursor, encodeCursor, newId } from "@app/core"
 import { batch, many, one, run, stmt } from "@app/db";
 import type { Ctx } from "../context.ts";
 import { credit, spend } from "./index.ts";
+import { stopMembership } from "./memberships.ts";
 import { syncTier } from "./orders.ts";
 
 const DAY_MS = 86_400_000;
@@ -31,6 +32,8 @@ export async function adminGrant(ctx: Ctx, actorId: string, accountId: string, p
 export async function adminSetTier(ctx: Ctx, accountId: string, tier: number, days: number | undefined): Promise<number> {
   const db = ctx.db.primary("commerce");
   if (tier === 0) {
+    const renewing = await many<{ id: string }>(db, "SELECT id FROM memberships WHERE account_id = ? AND status IN ('active', 'past_due')", accountId);
+    for (const m of renewing) await stopMembership(ctx, m.id);
     await run(db, "UPDATE subscriptions SET status = 'canceled', current_end = MIN(current_end, ?1) WHERE account_id = ?2 AND status IN ('active', 'past_due') AND current_end > ?1", ctx.now, accountId);
   } else {
     if (!days) throw new AppError("bad_request");
@@ -45,7 +48,10 @@ export async function adminSetTier(ctx: Ctx, accountId: string, tier: number, da
   return syncTier(ctx, accountId);
 }
 
-type SubRow = { id: string; account_id: string; plan_id: string; tier: number; status: AdminSubscriptionView["status"]; current_start: number; current_end: number; provider: string; created_at: number };
+type SubRow = {
+  id: string; account_id: string; plan_id: string; tier: number; status: AdminSubscriptionView["status"]; current_start: number; current_end: number; provider: string; created_at: number;
+  membership_id: string | null; m_status: NonNullable<AdminSubscriptionView["membership"]>["status"] | null; m_cancel: number | null; m_ref: string | null;
+};
 
 /** Newest first, cursor = last id. With an account: that account's periods (subscriptions_account). */
 export async function adminSubscriptions(
@@ -62,15 +68,18 @@ export async function adminSubscriptions(
   if (c) (where.push("s.id < ?"), args.push(c[0]));
   const rows = await many<SubRow>(
     ctx.db.primary("commerce"),
-    `SELECT s.id, s.account_id, s.plan_id, p.tier, s.status, s.current_start, s.current_end, s.provider, s.created_at
-       FROM subscriptions s JOIN plans p ON p.id = s.plan_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY s.id DESC LIMIT ?`,
+    `SELECT s.id, s.account_id, s.plan_id, p.tier, s.status, s.current_start, s.current_end, s.provider, s.created_at,
+         s.membership_id, m.status AS m_status, m.cancel_at_end AS m_cancel, m.provider_ref AS m_ref
+       FROM subscriptions s JOIN plans p ON p.id = s.plan_id LEFT JOIN memberships m ON m.id = s.membership_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY s.id DESC LIMIT ?`,
     ...args,
     limit + 1,
   );
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return {
-    items: page.map((r) => ({ id: r.id, accountId: r.account_id, planId: r.plan_id, tier: r.tier, status: r.status, start: r.current_start, end: r.current_end, provider: r.provider, createdAt: r.created_at })),
+    items: page.map((r) => ({ id: r.id, accountId: r.account_id, planId: r.plan_id, tier: r.tier, status: r.status, start: r.current_start, end: r.current_end, provider: r.provider, createdAt: r.created_at,
+      membership: r.membership_id && r.m_status ? { id: r.membership_id, status: r.m_status, cancelAtEnd: !!r.m_cancel, providerRef: r.m_ref } : null,
+    })),
     next: rows.length > limit && last ? encodeCursor([last.id]) : null,
   };
 }

@@ -6,16 +6,74 @@
 /**
  * Order status change reported by the provider, already verified. refunded is a full refund; disputed a card dispute
  * (chargeback) opened against the payment, dispute_lost one the provider closed in the payer's favour, dispute_won one
- * closed in ours (or an inquiry that never became a chargeback).
+ * closed in ours (or an inquiry that never became a chargeback). A payment of a subscription invoice may carry no
+ * order id: invoiceRef names the invoice instead (orders.provider_ref of renewal orders).
  */
-export type PaymentEvent = {
+export type OrderPaymentEvent = {
   kind: "order";
   eventId: string;
   orderId: string;
+  invoiceRef?: string;
   status: "paid" | "failed" | "refunded" | "disputed" | "dispute_lost" | "dispute_won";
   amountMinor: number;
   currency: string;
 };
+
+/** Metadata set on a provider subscription at checkout and on plan changes */
+export interface SubscriptionMeta { orderId?: string; planId?: string }
+
+/**
+ * An invoice of an auto-renewing subscription was paid or its charge failed. reason: the first invoice (create), a
+ * renewal (cycle), a plan change charged at once (update). Times are ms; period is the billed service period.
+ * at orders events of one subscription (the provider's event time).
+ */
+export type InvoiceEvent = {
+  kind: "invoice";
+  eventId: string;
+  status: "paid" | "failed";
+  subscriptionRef: string;
+  customerRef: string | null;
+  invoiceRef: string;
+  reason: "create" | "cycle" | "update" | "other";
+  amountMinor: number;
+  currency: string;
+  periodStart: number;
+  periodEnd: number;
+  meta: SubscriptionMeta;
+  /** Last digits of the card the subscription charges, when the provider could tell */
+  cardLast4?: string;
+  at: number;
+};
+
+/** The provider's subscription changed: status, cancellation at period end, renewal date, plan metadata */
+export type SubscriptionEvent = {
+  kind: "subscription";
+  eventId: string;
+  subscriptionRef: string;
+  customerRef: string | null;
+  status: "incomplete" | "active" | "past_due" | "canceled";
+  cancelAtEnd: boolean;
+  /** End of the current billing period (ms), 0 when unknown */
+  currentEnd: number;
+  meta: SubscriptionMeta;
+  cardLast4?: string;
+  at: number;
+};
+
+export type PaymentEvent = OrderPaymentEvent | InvoiceEvent | SubscriptionEvent;
+
+export type BillingInterval = "month" | "year";
+
+/**
+ * Change of an auto-renewing subscription. cancel_at_end / resume toggle cancellation at the end of the paid period;
+ * cancel_now stops it at once (no refund). change swaps the price: when "now" with proration charged at once, when
+ * "renewal" from the next renewal on.
+ */
+export type SubscriptionChange =
+  | { op: "cancel_at_end" }
+  | { op: "resume" }
+  | { op: "cancel_now" }
+  | { op: "change"; when: "now" | "renewal"; amountMinor: number; currency: string; interval: BillingInterval; description: string; meta: SubscriptionMeta };
 
 /**
  * Pay-in provider. Checkout is hosted by the provider (it picks the payment method); results arrive only through the
@@ -23,14 +81,35 @@ export type PaymentEvent = {
  */
 export interface PaymentProvider {
   readonly id: string;
-  createCheckout(input: { orderId: string; amountMinor: number; currency: string; description: string; returnUrl: string }): Promise<{ redirectUrl: string; providerRef: string }>;
+  /**
+   * With `subscription`, the checkout starts an auto-renewing subscription billed every interval; its invoices arrive as
+   * InvoiceEvents. trialEnd (ms) defers the first charge.
+   */
+  createCheckout(input: {
+    orderId: string;
+    amountMinor: number;
+    currency: string;
+    description: string;
+    returnUrl: string;
+    subscription?: { interval: BillingInterval; meta: SubscriptionMeta; trialEnd?: number };
+  }): Promise<{ redirectUrl: string; providerRef: string }>;
   /** Verify the signature and parse; throws AppError("bad_request") on a bad signature. null = event we ignore */
   parseWebhook(req: Request): Promise<PaymentEvent | null>;
   /**
-   * Full refund of a paid order (providerRef as returned by createCheckout). Returns the "refunded" event when
-   * the provider settles synchronously and sends no webhook (sandbox); otherwise null, and the webhook revokes the order.
+   * Full refund of a paid order (providerRef as returned by createCheckout, or the invoice of a subscription order).
+   * Returns the "refunded" event when the provider settles synchronously and sends no webhook (sandbox); otherwise
+   * null, and the webhook revokes the order.
    */
   refund(input: { orderId: string; providerRef: string; amountMinor: number; currency: string }): Promise<PaymentEvent | null>;
+  /**
+   * Changes a subscription (ref = the provider's subscription id). Returns the events to apply at once when the provider
+   * sends no webhook (sandbox, which emulates them from `state`: the current period end, and where a change charged now
+   * ends its period); otherwise []. A declined card on a change charged now throws AppError("card_declined") and
+   * changes nothing.
+   */
+  updateSubscription(ref: string, change: SubscriptionChange, state: { now: number; currentEnd: number; changeEnd: number }): Promise<PaymentEvent[]>;
+  /** A provider-hosted page where the customer manages the saved card and sees invoices */
+  billingPortal(input: { customerRef: string; returnUrl: string }): Promise<string>;
 }
 
 /**

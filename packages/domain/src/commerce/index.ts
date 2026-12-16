@@ -178,6 +178,7 @@ export async function tippedAmong(ctx: Ctx, fromId: string, toIds: string[]): Pr
 export * from "./cuts.ts";
 export * from "./earnings.ts";
 export * from "./orders.ts";
+export { applyInvoice, applySubscription, billingPortal, changePlan, membershipOf, sandboxFirstInvoice, setCancelAtEnd, simulateRenewal, stopMembership, RENEWAL_GRACE_MS } from "./memberships.ts";
 export * from "./unlocks.ts";
 export * from "./payouts.ts";
 export * from "./admin.ts";

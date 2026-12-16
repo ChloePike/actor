@@ -20,14 +20,30 @@ export interface Me {
 
 export const me = (s: Session) => s.api<Me>("GET", "/accounts/me");
 
-/** Buy a monthly plan from the sandbox payment provider when the account is below `tier`; the token is renewed for the new claim. */
+/**
+ * Reach `tier` with a monthly plan from the sandbox payment provider: a plan change when a membership already renews,
+ * else a checkout. The token is renewed for the new claim.
+ */
 export async function ensureTier(s: Session, tier: 1 | 2) {
   if ((await me(s)).tier >= tier) return;
-  const { orderId, redirectUrl } = await s.api<{ orderId: string; redirectUrl: string }>("POST", "/me/orders", { item: { kind: "subscription", planId: tier === 1 ? "basic_month" : "blue_month" } });
-  // Opening the sandbox checkout link settles the order
+  const planId = tier === 1 ? "basic_month" : "blue_month";
+  const { membership } = await s.api<{ membership: { id: string } | null }>("GET", "/me/subscription");
+  if (membership) await s.api("PATCH", "/me/subscription", { planId });
+  else await subscribe(s, planId);
+  await s.fresh(true);
+}
+
+/** Membership checkout through the sandbox: opening the checkout link settles the first invoice */
+export async function subscribe(s: Session, planId: string) {
+  const { orderId, redirectUrl } = await s.api<{ orderId: string; redirectUrl: string }>("POST", "/me/orders", { item: { kind: "subscription", planId } });
   await fetch(redirectUrl, { redirect: "manual" });
   await until("paid order", async () => (await s.api<{ status: string }>("GET", `/me/orders/${orderId}`)).status === "paid");
-  await s.fresh(true);
+}
+
+/** Staff stop the account's renewing membership, if any (accounts outlive runs) */
+export async function stopMembership(s: Session, staff: Session) {
+  const { membership } = await s.api<{ membership: { id: string } | null }>("GET", "/me/subscription");
+  if (membership) await staff.api("POST", `/admin/memberships/${membership.id}/cancel`);
 }
 
 /**

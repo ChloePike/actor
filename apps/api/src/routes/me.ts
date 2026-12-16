@@ -1,4 +1,4 @@
-import { ContentPrefsPatch, CreateOrder, DataExportRequest, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type DataExportView, type EarningsSummary, type ExportDownloadView, type LedgerEntry, type MembershipUsage, type MessagingPrivacy, type OrderView, type NotificationView, type Page, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
+import { ChangeMembership, ContentPrefsPatch, CreateOrder, DataExportRequest, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type DataExportView, type EarningsSummary, type ExportDownloadView, type LedgerEntry, type MembershipUsage, type MembershipView, type MessagingPrivacy, type OrderView, type NotificationView, type Page, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
 import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
@@ -138,15 +138,30 @@ export const meRoutes = router()
   .post("/orders", async (c) => {
     const me = viewerOf(c);
     const input = await body(c, CreateOrder);
-    const t = createT(resolveLocale(input.locale));
     const back = input.item.kind === "points" ? "/points" : input.item.kind === "character_slot" ? "/studio/slots" : "/membership";
     return c.json(
       await commerce.createOrder(c.get("ctx"), me.id, input.item, {
         returnUrl: (id) => `${c.env.PUBLIC_ORIGIN}${back}?order=${id}`,
-        describe: (o) => (o.kind === "points" ? t("checkout.points", { n: o.points }) : o.kind === "character_slot" ? t("checkout.characterSlot") : t("checkout.plan", { tier: t(`membership.tier${o.tier}` as MessageKey), period: t(o.period === "month" ? "membership.monthly" : "membership.yearly") })),
+        describe: describeOrder(input.locale),
       }),
       201,
     );
+  })
+  // The auto-renewing membership: cancel at the end of the paid time, resume, change the plan, billing portal
+  .get("/subscription", async (c) => c.json({ membership: (await commerce.membershipOf(c.get("ctx"), viewerOf(c).id)) satisfies MembershipView | null }))
+  .patch("/subscription", async (c) => {
+    const me = viewerOf(c);
+    const input = await body(c, ChangeMembership);
+    const ctx = c.get("ctx");
+    await limit(c, c.env.RL_WRITE);
+    if ("cancelAtEnd" in input) await commerce.setCancelAtEnd(ctx, me.id, input.cancelAtEnd);
+    else await commerce.changePlan(ctx, me.id, input.planId, describeOrder(input.locale));
+    return c.json({ membership: (await commerce.membershipOf(ctx, me.id)) satisfies MembershipView | null });
+  })
+  .post("/subscription/portal", async (c) => {
+    const me = viewerOf(c);
+    await limit(c, c.env.RL_WRITE);
+    return c.json({ url: await commerce.billingPortal(c.get("ctx"), me.id, `${c.env.PUBLIC_ORIGIN}/membership`) });
   })
   // Extra Character slots: bought with points (renewed monthly from the balance) or as a paid order (POST /orders)
   .get("/character-slots", async (c) => c.json(await characters.slotsOf(c.get("ctx"), viewerOf(c).id)))
@@ -356,3 +371,12 @@ export const meRoutes = router()
     if (!(await accounts.cancelDeletion(c.get("ctx"), viewerOf(c).id))) throw new AppError("not_found");
     return c.body(null, 204);
   });
+
+/** What the provider's checkout page and invoices name a purchase, in the buyer's language */
+function describeOrder(locale: string | undefined): commerce.Describe {
+  const t = createT(resolveLocale(locale));
+  return (o) =>
+    o.kind === "points" ? t("checkout.points", { n: o.points })
+      : o.kind === "character_slot" ? t("checkout.characterSlot")
+      : t("checkout.plan", { tier: t(`membership.tier${o.tier}` as MessageKey), period: t(o.period === "month" ? "membership.monthly" : "membership.yearly") });
+}

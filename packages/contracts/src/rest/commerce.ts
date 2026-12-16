@@ -55,6 +55,32 @@ export interface OrderView {
 }
 
 export interface SubscriptionView { id: string; planId: string; tier: number; start: number; end: number }
+
+/**
+ * GET /me/subscription: the auto-renewing membership (a provider subscription), null without one. renewsAt is the next
+ * charge, or the end of the paid time when cancelAtEnd. nextPlanId is a downgrade that starts at that renewal.
+ * past_due: the last renewal charge failed; the provider retries, and the membership lapses when the paid time ends.
+ */
+export interface MembershipView {
+  id: string;
+  planId: string;
+  tier: number;
+  period: Plan["period"];
+  priceMinor: number;
+  currency: string;
+  status: "active" | "past_due";
+  cancelAtEnd: boolean;
+  renewsAt: number;
+  nextPlanId: string | null;
+  cardLast4: string | null;
+}
+/** PATCH /me/subscription: cancel at the end of the paid time or resume before then, or change the plan */
+export const ChangeMembership = v.union([
+  v.object({ cancelAtEnd: v.boolean() }),
+  /** locale names the new plan on the provider's invoices */
+  v.object({ planId: v.pipe(v.string(), v.maxLength(64)), locale: v.optional(v.string()) }),
+]);
+export type ChangeMembership = v.InferOutput<typeof ChangeMembership>;
 /** GET /me/membership/usage: what the tier allows and what is used of it (Stories: the last 24 hours; points: this UTC month) */
 export interface MembershipUsage {
   characters: { used: number; slots: number };

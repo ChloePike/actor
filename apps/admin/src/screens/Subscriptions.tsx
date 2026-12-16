@@ -1,10 +1,12 @@
 import type { AdminSubscriptionView, Page, SubscriptionSummary } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Chip, DataTable, SearchField, Tag } from "@app/ui";
-import { useQuery } from "@tanstack/react-query";
+import { Button, Chip, DataTable, SearchField, Tag } from "@app/ui";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { tierKey } from "../components/AccountPanel.tsx";
 import { Stat } from "../components/Charts.tsx";
+import { Confirm } from "../components/Confirm.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
@@ -12,10 +14,16 @@ import { useDebounced } from "../lib/debounce.ts";
 import { date } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 
+type Renewal = NonNullable<AdminSubscriptionView["membership"]>;
+const renewalKey = (m: Renewal) => (m.status === "active" && m.cancelAtEnd ? "ending" : m.status);
+
 const STATUSES = ["all", "active", "past_due", "canceled", "expired"] as const;
 const PROVIDERS = ["", "stripe", "admin", "sandbox"] as const;
 
-/** Subscription periods (prepaid, no auto-charge), newest first, with the active count per tier. */
+/**
+ * Membership periods, newest first, with the active count per tier. A period billed by an auto-renewing membership
+ * shows its renewal state and provider subscription; staff can stop the renewals.
+ */
 export default function Subscriptions() {
   const t = useT();
   const locale = useLocale();
@@ -27,6 +35,16 @@ export default function Subscriptions() {
   const set = (next: Record<string, string>) => setParams(Object.fromEntries(Object.entries({ status, provider, account, ...next }).filter(([, v]) => v && v !== "all")), { replace: true });
   const summary = useQuery({ queryKey: ["subscriptions-summary"], queryFn: () => adminApi<SubscriptionSummary>("/subscriptions/summary") });
   const list = usePaged(["subscriptions", status, provider, who], (cursor) => adminApi<Page<AdminSubscriptionView>>("/subscriptions", { query: { status, provider, account: who, cursor } }));
+  const qc = useQueryClient();
+  const [stopping, setStopping] = useState<AdminSubscriptionView | null>(null);
+  const stop = useMutation({
+    mutationFn: (id: string) => adminApi(`/memberships/${id}/cancel`, { method: "POST" }),
+    onSuccess: async () => {
+      setStopping(null);
+      await qc.invalidateQueries({ queryKey: ["subscriptions"] });
+    },
+  });
+  const accountLabel = (s: AdminSubscriptionView) => (s.account.username ? `@${s.account.username}` : s.account.id);
 
   return (
     <>
@@ -50,18 +68,38 @@ export default function Subscriptions() {
               rows={rows}
               rowKey={(s) => s.id}
               columns={[
-                { key: "account", header: t("admin.col.account"), render: (s) => <Link to={`/accounts?id=${s.account.id}`}>{s.account.username ? `@${s.account.username}` : s.account.id}</Link> },
+                { key: "account", header: t("admin.col.account"), render: (s) => <Link to={`/accounts?id=${s.account.id}`}>{accountLabel(s)}</Link> },
                 { key: "plan", header: t("admin.subs.plan"), render: (s) => <span className="adm-mono">{s.planId}</span> },
                 { key: "tier", header: t("admin.col.tier"), render: (s) => t(tierKey(s.tier)) },
                 { key: "status", header: t("admin.col.status"), render: (s) => <Tag strong={s.status !== "active"}>{t(`admin.subs.status.${s.status}`)}</Tag> },
                 { key: "period", header: t("admin.subs.period"), render: (s) => `${date(s.start, locale)} - ${date(s.end, locale)}` },
                 { key: "provider", header: t("admin.subs.providerCol"), render: (s) => s.provider },
+                { key: "renew", header: t("admin.subs.renew"), render: (s) => (s.membership ? <Tag strong={s.membership.status === "past_due"}>{t(`admin.subs.renew.${renewalKey(s.membership)}`)}</Tag> : "—") },
+                { key: "ref", header: t("admin.subs.ref"), render: (s) => (s.membership?.providerRef ? <span className="adm-mono">{s.membership.providerRef}</span> : "—") },
                 { key: "created", header: t("admin.col.created"), render: (s) => date(s.createdAt, locale) },
+                {
+                  key: "actions",
+                  header: t("admin.col.actions"),
+                  render: (s) => (s.membership && (s.membership.status === "active" || s.membership.status === "past_due")
+                    ? <Button size="sm" variant="secondary" onClick={() => { stop.reset(); setStopping(s); }}>{t("admin.subs.stop")}</Button>
+                    : "—"),
+                },
               ]}
             />
           </div>
         )}
       </PagedView>
+      {stopping?.membership ? (
+        <Confirm
+          title={t("admin.subs.stopTitle", { account: accountLabel(stopping) })}
+          text={t("admin.subs.stopText")}
+          confirmLabel={t("admin.subs.stop")}
+          pending={stop.isPending}
+          error={stop.error}
+          onConfirm={() => stop.mutate(stopping.membership!.id)}
+          onClose={() => setStopping(null)}
+        />
+      ) : null}
     </>
   );
 }

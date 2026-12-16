@@ -1,6 +1,6 @@
 import { expect, test } from "../support/fixtures.ts";
 import { exact, t } from "../support/i18n.ts";
-import { ensureCharacter, ensureCreator } from "../support/seed.ts";
+import { ensureCharacter, ensureCreator, stopMembership, subscribe } from "../support/seed.ts";
 import { backFromCheckout } from "../support/ui.ts";
 
 test.describe("commerce and creator tools", () => {
@@ -23,9 +23,9 @@ test.describe("commerce and creator tools", () => {
     await expect(page.getByRole("status")).toContainText(t("order.pointsBalance", { n: (balance + 500).toLocaleString("en-US") }));
   });
 
-  test("membership checkout for the Basic plan", async ({ as, user }) => {
+  test("membership checkout for the Basic plan starts an auto-renewing membership", async ({ as, user, staff }) => {
     const me = await user("shopper");
-    const before = (await me.api<{ items: unknown[] }>("GET", "/me/subscriptions")).items.length;
+    await stopMembership(me, await staff());
     const page = await as(me);
     await page.goto("/membership");
     const basic = page.getByRole("radiogroup").getByRole("radio", { name: new RegExp(`^${t("membership.tier1")}`) });
@@ -34,12 +34,55 @@ test.describe("commerce and creator tools", () => {
     await page.getByRole("button", { name: t("membership.monthly"), exact: true }).click();
     await expect(basic).toContainText("$2.99");
     await basic.click();
+    await expect(page.getByText(t("membership.autoRenew"))).toBeVisible();
     await page.getByRole("button", { name: t("membership.subscribeTier", { tier: t("membership.tier1"), price: "$2.99" }) }).click();
 
     await backFromCheckout(page, /\/membership\?order=/);
     await expect(page.getByRole("status")).toContainText(t("order.tierDone", { tier: t("membership.tier1") }));
-    expect((await me.api<{ items: unknown[] }>("GET", "/me/subscriptions")).items.length).toBe(before + 1);
+    const { membership } = await me.api<{ membership: { planId: string; status: string; cancelAtEnd: boolean } | null }>("GET", "/me/subscription");
+    expect(membership).toMatchObject({ planId: "basic_month", status: "active", cancelAtEnd: false });
     expect((await me.api<{ tier: number }>("GET", "/accounts/me")).tier).toBeGreaterThanOrEqual(1);
+  });
+
+  test("membership: cancel and resume, switch to yearly, renewals and a declined renewal", async ({ as, user, staff }) => {
+    const me = await user("member");
+    await stopMembership(me, await staff());
+    await subscribe(me, "basic_month");
+    await me.fresh(true);
+    const page = await as(me);
+    await page.goto("/membership");
+    await expect(page.getByText(t("membership.renews", { date: "" }).trim()).first()).toBeVisible();
+
+    // Board SubscribeCancel: the dialog keeps or cancels; cancelled, the row resumes
+    await page.getByRole("button", { name: t("membership.cancel") }).click();
+    const dialog = page.getByRole("alertdialog", { name: t("membership.cancelTitle", { tier: t("membership.tier1") }) });
+    await dialog.getByRole("button", { name: t("membership.keep") }).click();
+    await expect(dialog).toBeHidden();
+    await page.getByRole("button", { name: t("membership.cancel") }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: t("membership.confirmCancel") }).click();
+    await expect(page.getByRole("button", { name: t("membership.resume") })).toBeVisible();
+    expect((await me.api<{ membership: { cancelAtEnd: boolean } }>("GET", "/me/subscription")).membership.cancelAtEnd).toBe(true);
+    await page.getByRole("button", { name: t("membership.resume") }).click();
+    await expect(page.getByRole("button", { name: t("membership.cancel") })).toBeVisible();
+
+    // A renewal adds a billing record; a declined one shows the notice until a later charge succeeds
+    const records = async () => (await me.api<{ items: unknown[] }>("GET", "/me/orders?limit=50")).items.length;
+    const before = await records();
+    expect((await me.api<{ result: string }>("POST", "/payments/sandbox/renew", {})).result).toBe("renewed");
+    expect(await records()).toBe(before + 1);
+    await me.api("POST", "/payments/sandbox/renew", { outcome: "failed" });
+    await page.reload();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await me.api("POST", "/payments/sandbox/renew", {});
+    await page.reload();
+    await expect(page.getByRole("alert")).toBeHidden();
+
+    // Switching to yearly starts now
+    await page.getByRole("button", { name: new RegExp(`^${t("membership.toYearly")}`) }).click();
+    await page.getByRole("alertdialog", { name: t("membership.yearlyTitle") }).getByRole("button", { name: t("membership.toYearly") }).click();
+    await expect(page.getByRole("alertdialog")).toBeHidden();
+    expect((await me.api<{ membership: { planId: string } }>("GET", "/me/subscription")).membership.planId).toBe("basic_year");
+    await expect(page.getByRole("button", { name: new RegExp(`^${t("membership.toYearly")}`) })).toBeHidden();
   });
 
   test("creator program page and creator dashboard", async ({ as, user, staff }) => {

@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { manualStablecoinPayouts, sandboxPaymentProvider, type Job } from "@app/core";
+import { manualStablecoinPayouts, newId, sandboxPaymentProvider, type Job } from "@app/core";
 import { beforeEach, describe, expect, it } from "vitest";
 import { CONFIG_DEFAULTS, entitlementsOf } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
@@ -80,6 +80,16 @@ const tier = () => (core.raw.prepare("SELECT tier FROM accounts WHERE id = 'u1'"
 const verified = () => (core.raw.prepare("SELECT verified FROM accounts WHERE id = 'u1'").get() as { verified: string | null }).verified;
 const orderStatus = (id: string) => (commerce.raw.prepare("SELECT status FROM orders WHERE id = ?").get(id) as { status: string }).status;
 const ledger = (reason: string) => commerce.raw.prepare("SELECT delta FROM points_ledger WHERE account_id = 'u1' AND reason = ? ORDER BY id").all(reason).map((r) => (r as { delta: number }).delta);
+/** A plan order from before memberships renewed on their own (a prepaid period), settled by the order's payment */
+async function prepaidOrder(c: Ctx, planId: string): Promise<{ orderId: string }> {
+  const plan = commerce.raw.prepare("SELECT period_days, price_minor, currency FROM plans WHERE id = ?").get(planId) as { period_days: number; price_minor: number; currency: string };
+  const orderId = newId(c.now);
+  commerce.raw
+    .prepare("INSERT INTO orders (id, account_id, kind, sku, quantity, amount_minor, currency, status, provider, provider_ref, created_at) VALUES (?, 'u1', 'subscription', ?, ?, ?, ?, 'pending', 'sandbox', ?, ?)")
+    .run(orderId, planId, plan.period_days, plan.price_minor, plan.currency, `sbx_${orderId}`, c.now);
+  return { orderId };
+}
+
 const paid = (orderId: string, amountMinor: number, eventId = `e_${orderId}`) => ({ kind: "order" as const, eventId, orderId, status: "paid" as const, amountMinor, currency: "USD" });
 
 describe("orders", () => {
@@ -96,7 +106,7 @@ describe("orders", () => {
   it("lists charged orders as billing records and sums the month's grants", async () => {
     const a = await createOrder(ctx, "u1", { kind: "points", sku: "p1200" }, opts);
     await createOrder(ctx, "u1", { kind: "points", sku: "p500" }, opts);
-    const b = await createOrder(at(ctx.now + 1000), "u1", { kind: "subscription", planId: "blue_year" }, opts);
+    const b = await prepaidOrder(at(ctx.now + 1000), "blue_year");
     await applyPaymentEvent(ctx, "sandbox", paid(a.orderId, 999));
     await applyPaymentEvent(ctx, "sandbox", paid(b.orderId, 7999));
     const page = await ordersOf(ctx, "u1", undefined, 1);
@@ -127,7 +137,7 @@ describe("orders", () => {
 describe("subscriptions", () => {
   it("stacks renewals, starts upgrades now, grants monthly points and expires", async () => {
     const buy = async (planId: string, price: number, c = ctx) => {
-      const { orderId } = await createOrder(c, "u1", { kind: "subscription", planId }, opts);
+      const { orderId } = await prepaidOrder(c, planId);
       await applyPaymentEvent(c, "sandbox", paid(orderId, price));
     };
     await buy("basic_month", 299);
@@ -157,7 +167,7 @@ describe("subscriptions", () => {
   });
 
   it("a yearly plan grants twelve times", async () => {
-    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "blue_year" }, opts);
+    const { orderId } = await prepaidOrder(ctx, "blue_year");
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 7999));
     for (let day = 1; day < 365; day++) await subscriptionTick(at(ctx.now + day * DAY));
     expect(ledger("subscription_grant")).toEqual(Array(12).fill(1000));
@@ -168,9 +178,9 @@ describe("subscriptions", () => {
   });
 
   it("a refunded period pulls the queued one forward", async () => {
-    const first = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    const first = await prepaidOrder(ctx, "basic_month");
     await applyPaymentEvent(ctx, "sandbox", paid(first.orderId, 299));
-    const second = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    const second = await prepaidOrder(ctx, "basic_month");
     await applyPaymentEvent(ctx, "sandbox", paid(second.orderId, 299));
     const later = at(ctx.now + 10 * DAY);
     await applyPaymentEvent(later, "sandbox", { ...paid(first.orderId, 299, "r1"), status: "refunded" });
@@ -181,14 +191,14 @@ describe("subscriptions", () => {
 
   it("matches the currency regardless of case", async () => {
     commerce.raw.exec("UPDATE plans SET currency = 'usd' WHERE id = 'basic_month'");
-    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    const { orderId } = await prepaidOrder(ctx, "basic_month");
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 299));
     expect(orderStatus(orderId)).toBe("paid");
   });
 
   it("never touches a gold check", async () => {
     core.raw.exec("UPDATE accounts SET verified = 'gold' WHERE id = 'u1'");
-    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "blue_month" }, opts);
+    const { orderId } = await prepaidOrder(ctx, "blue_month");
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 799));
     expect([tier(), verified()]).toEqual([2, "gold"]);
     await subscriptionTick(at(ctx.now + 31 * DAY));
@@ -430,7 +440,7 @@ describe("clawbacks", () => {
   });
 
   it("takes back the grant points a refunded period spent", async () => {
-    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    const { orderId } = await prepaidOrder(ctx, "basic_month");
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 299));
     await tip(ctx, "u1", "u2", 200, null, null, "t1");
     await applyPaymentEvent(ctx, "sandbox", { ...paid(orderId, 299, "r1"), status: "refunded" });
@@ -452,7 +462,7 @@ describe("transfer", () => {
 
 describe("granted points", () => {
   const buy = async (c: Ctx, item: { kind: "points"; sku: string } | { kind: "subscription"; planId: string }, price: number) => {
-    const { orderId } = await createOrder(c, "u1", item, opts);
+    const { orderId } = item.kind === "subscription" ? await prepaidOrder(c, item.planId) : await createOrder(c, "u1", item, opts);
     await applyPaymentEvent(c, "sandbox", paid(orderId, price));
     return orderId;
   };
@@ -541,7 +551,7 @@ describe("admin refunds", () => {
 describe("chat limit", () => {
   it("follows the sender's current tier; Blue and gold check are unlimited", async () => {
     expect((await entitlementsOf(ctx, "u1"))?.chatPerDay).toBe(50);
-    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    const { orderId } = await prepaidOrder(ctx, "basic_month");
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 299));
     expect((await entitlementsOf(ctx, "u1"))?.chatPerDay).toBe(300);
     core.raw.exec("UPDATE accounts SET verified = 'gold' WHERE id = 'u1'");
@@ -571,7 +581,7 @@ describe("free tier monthly points", () => {
   });
 
   it("skips accounts with a running paid period", async () => {
-    const { orderId } = await createOrder(ctx, "u1", { kind: "subscription", planId: "basic_month" }, opts);
+    const { orderId } = await prepaidOrder(ctx, "basic_month");
     await applyPaymentEvent(ctx, "sandbox", paid(orderId, 299));
     await grantFreeMonthly(ctx, "u1");
     expect((await balance(ctx, "u1")).balance).toBe(300);

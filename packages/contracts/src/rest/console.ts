@@ -274,6 +274,8 @@ export interface AdminSubscriptionView {
   end: number;
   provider: string;
   createdAt: number;
+  /** The auto-renewing membership the period was billed by; null for prepaid and complimentary periods */
+  membership: { id: string; status: "incomplete" | "active" | "past_due" | "canceled"; cancelAtEnd: boolean; providerRef: string | null } | null;
 }
 
 export interface SubscriptionSummary { active: Record<string, number>; newThisMonth: number; endedThisMonth: number }

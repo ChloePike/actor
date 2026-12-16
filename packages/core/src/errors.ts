@@ -51,6 +51,8 @@ export type ErrorCode =
   | "topic_follow_limit"
   | "story_post_no_image"
   | "reply_restricted"
+  | "membership_active"
+  | "card_declined"
   | "internal";
 
 const STATUS: Record<ErrorCode, number> = {
@@ -106,6 +108,8 @@ const STATUS: Record<ErrorCode, number> = {
   two_factor_required: 409,
   story_post_no_image: 422,
   reply_restricted: 403,
+  membership_active: 409,
+  card_declined: 402,
   internal: 500,
 };
 

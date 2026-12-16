@@ -299,6 +299,14 @@ export const adminConsoleRoutes = router()
     staffOf(c);
     return c.json(await commerce.subscriptionSummary(c.get("ctx")));
   })
+  // Stops a member's auto-renewal at once at the provider; paid periods run to their end (refunds go through Orders)
+  .post("/memberships/:id/cancel", async (c) => {
+    const me = staffOf(c);
+    const ctx = c.get("ctx");
+    await commerce.stopMembership(ctx, c.req.param("id"));
+    await audit(ctx.db.primary("core"), me.id, "membership.cancel", c.req.param("id"), null);
+    return c.body(null, 204);
+  })
   .get("/tips/export", (c) => ledgerExport(c, "tips"))
   .get("/messages/export", (c) => ledgerExport(c, "messages"))
   .get("/messages", async (c) => {
