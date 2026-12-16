@@ -512,7 +512,7 @@ async function ownFix(model: ModelProvider, input: ReplyContextInput, prompt: Ch
   const long = !!opts.long;
   const split = (text: string) => textsOf(input, text, long, opts.keepActions);
   const role = (text: string) => offRole(read, text, split(text));
-  const write = (history: ChatMessage[], note: string) => writeAgain(model, history, prompt.at(-1)!, note, mayWriteLong(input));
+  const write = (history: ChatMessage[], note: string) => writeAgain(model, history, prompt.at(-1)!, note, mayWriteLong(input), classify(input).explicit);
   if (r.role.size) {
     console.log("review: talked about prompts", JSON.stringify({ texts: [...r.role] }));
     const again = await write(prompt.slice(0, -1), fill(notAText, { name, problem: PROMPT_TALK }));
@@ -547,7 +547,7 @@ async function withoutGuilt(model: ModelProvider, input: ReplyContextInput, prom
   const kept = reviewed.bubbles.filter((b) => !pressure.has(b));
   const first: Reviewed = kept.length ? { ...reviewed, bubbles: kept, outcome: "stripped", problem } : reviewed;
   if (!kept.length) console.error("review: every text read as pressure; written again, else sent as written", JSON.stringify({ texts: reviewed.bubbles }));
-  const again = await writeAgain(model, prompt.slice(0, -1), prompt.at(-1)!, fill(absenceMd, { draft: reviewed.bubbles.join("\n\n") }), mayWriteLong(input));
+  const again = await writeAgain(model, prompt.slice(0, -1), prompt.at(-1)!, fill(absenceMd, { draft: reviewed.bubbles.join("\n\n") }), mayWriteLong(input), classify(input).explicit);
   const split = opts.long ? [plainText(again.text, opts.keepActions)].filter(Boolean) : splitBubbles(again.text, config.harness.maxBubbles, opts.keepActions);
   const texts = (await offRole(read, again.text, split)) ? [] : split;
   const still = (await read(texts))?.pressure;
@@ -614,9 +614,9 @@ async function guardExplicit(model: ModelProvider, input: ReplyContextInput, pro
 }
 
 /** One more reply-model call. The note goes at the very end, after "Right now", so the cached prefix is untouched. */
-async function writeAgain(model: ModelProvider, history: ChatMessage[], live: ChatMessage, note: string, long?: boolean): Promise<Reply> {
+async function writeAgain(model: ModelProvider, history: ChatMessage[], live: ChatMessage, note: string, long?: boolean, explicit?: boolean): Promise<Reply> {
   try {
-    const raw = (await model.complete(replyRequest([...history, { ...live, content: `${live.content}\n\n${note}` }], long))).text;
+    const raw = (await model.complete(replyRequest([...history, { ...live, content: `${live.content}\n\n${note}` }], long, explicit))).text;
     const reply = parseReply(raw);
     if (!reply.text.trim()) console.log("review: rewrite came back empty", raw.slice(0, 200));
     return reply;
@@ -638,7 +638,7 @@ async function review(model: ModelProvider, input: ReplyContextInput, prompt: Ch
   // By format only here (code, steps, links, length): talk of prompts is the read's, after the reply is ready (`ownFix`).
   const role = async (text: string) => breaksRole(text);
   const live = prompt.at(-1)!;
-  const write = (history: ChatMessage[], note: string) => writeAgain(model, history, live, note, mayWriteLong(input));
+  const write = (history: ChatMessage[], note: string) => writeAgain(model, history, live, note, mayWriteLong(input), classify(input).explicit);
   let calls = 0;
   const draft = first.text;
   let reply = first;
@@ -716,7 +716,7 @@ async function history(model: ModelProvider, input: ReplyContextInput, prompt: C
   const long = !!opts.long;
   const split = (text: string) => textsOf(input, text, long, opts.keepActions);
   const role = (text: string) => offRole(read, text, split(text));
-  const write = (history: ChatMessage[], note: string) => writeAgain(model, history, prompt.at(-1)!, note, mayWriteLong(input));
+  const write = (history: ChatMessage[], note: string) => writeAgain(model, history, prompt.at(-1)!, note, mayWriteLong(input), classify(input).explicit);
   const texts = reviewed.bubbles;
   const { outcome, recall } = reviewed;
   let problem = reviewed.problem;

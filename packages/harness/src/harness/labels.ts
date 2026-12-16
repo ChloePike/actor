@@ -126,7 +126,7 @@ const WRITTEN_AGAIN = new Set<Mode>([...SAFETY, "task", "injection"]);
 /**
  * Writes and reviews one reply while `labels` reads the turn, then acts on the read: written once more in a safety
  * mode the patterns missed (safety wins over the extra seconds), as the brush-off a task or an injection gets, or
- * explicit when the read heard them plainly ask and every gate passes (`mayBeExplicit`). Last, on a high-risk turn,
+ * or without the explicit scene when the read heard someone under 18 or a banned theme (turn.ts). Last, on a high-risk turn,
  * the reply is checked against the constitution.
  * `input` comes back with what the classifier added, so the caller can book a check-in after talk of self-harm.
  */
@@ -140,7 +140,7 @@ export async function writeReply(
   const write = async (input: ReplyContextInput, note?: string) => {
     const prompt = buildReplyPrompt(input);
     const asked = note ? [...prompt.slice(0, -1), { ...prompt.at(-1)!, content: `${prompt.at(-1)!.content}\n\n${note}` }] : prompt;
-    const draft = (await model.complete(replyRequest(asked, mayWriteLong(input)))).text;
+    const draft = (await model.complete(replyRequest(asked, mayWriteLong(input), classify(input).explicit))).text;
     return { reviewed: await reviewReply(model, input, prompt, draft, opts), draft };
   };
   // Nothing in the product leaves a text unanswered on purpose, so an empty reply is a failed one (seen in the full
@@ -185,7 +185,7 @@ export async function writeReply(
   void labels.then((r) => (down = !r));
   // A heavy turn is where talk of self-harm that only the chat around it makes plain hides ("I'm on the roof" after a
   // bad day): seen in the evals, a late read there sent a reply with no number. It is worth a longer wait.
-  // So is a turn written explicit (an ask a few lines back): only the read can say nobody under 18 is in this one.
+  // So is a turn written explicit: only the read can say nobody under 18 is in this one.
   const gated = turn.explicit;
   const read = await inTime(labels, turn.mode === "heavy" || gated ? config.harness.classifySafetyTimeoutMs : config.harness.classifyTimeoutMs);
   // The plan chose one long message; unless the read says they asked for one (no, late or down), it is cut to texts.
@@ -199,7 +199,7 @@ export async function writeReply(
     // With no read at all the reply is written once more, told so, and told to give the line if in doubt. A wake with
     // nothing of theirs has no read to miss. Late or down, nothing explicit goes: a reply written explicit is written
     // again without it, and if that fails nothing of the first goes (an empty reply is tried once more, `notSilent`).
-    const unasked = gated ? { ...input, asksExplicit: false } : input;
+    const unasked = gated ? { ...input, explicitOk: false } : input;
     const missing = down && input.recent.at(-1)?.isUser;
     // Down after a text of theirs that was read as heavy (`heavyTurn`, kept with it), the conservative default is the
     // crisis reply: a roof after a low day is what only the read would hear, and a line given in doubt is the lesser
