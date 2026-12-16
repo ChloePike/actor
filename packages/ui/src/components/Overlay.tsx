@@ -43,6 +43,43 @@ export function Sheet({ title, label, onClose, children }: { title?: string; lab
   );
 }
 
+/**
+ * A menu for a button: on wide screens a popover next to `anchor` (like x.com's context menu), under 700px the
+ * bottom Sheet. Closes on Escape, a click outside, scroll and resize.
+ */
+export function Menu({ anchor, label, onClose, children }: { anchor: HTMLElement | null; label: string; onClose: () => void; children: ReactNode }) {
+  const wide = typeof matchMedia === "function" && matchMedia("(min-width: 700px)").matches;
+  if (!wide || !anchor) return <Sheet label={label} onClose={onClose}>{children}</Sheet>;
+  return <Popover anchor={anchor} label={label} onClose={onClose}>{children}</Popover>;
+}
+
+function Popover({ anchor, label, onClose, children }: { anchor: HTMLElement; label: string; onClose: () => void; children: ReactNode }) {
+  const { panel } = useModal(onClose, 0);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  useEffect(() => {
+    const el = panel.current;
+    const r = anchor.getBoundingClientRect();
+    const h = el?.offsetHeight ?? 0;
+    // Below the button when it fits, else above it
+    const top = r.bottom + 4 + h <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h);
+    setPos({ top, right: Math.max(8, innerWidth - r.right) });
+    const close = () => onClose();
+    addEventListener("scroll", close, { capture: true, passive: true });
+    addEventListener("resize", close);
+    return () => {
+      removeEventListener("scroll", close, { capture: true });
+      removeEventListener("resize", close);
+    };
+  }, [anchor]);
+  return (
+    <div className="sui-popover-scrim" onClick={(e) => (e.stopPropagation(), onClose())}>
+      <div ref={panel} tabIndex={-1} className="sui-popover" role="menu" aria-label={label} style={pos ? { top: pos.top, right: pos.right } : { visibility: "hidden" }} onClick={(e) => e.stopPropagation()}>
+        {children}
+      </div>
+    </div>
+  );
+}
+
 export function MenuRow({ children, description, trailing, onClick }: { children: ReactNode; description?: ReactNode; trailing?: ReactNode; onClick?: () => void }) {
   // Without onClick the row only frames its trailing control (a switch is itself a button, and buttons cannot nest).
   if (!onClick) {

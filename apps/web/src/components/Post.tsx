@@ -1,6 +1,6 @@
 import { effectiveTier, type LinkMap, type PostView, type PostVisibility, type ProfileView, type PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Icon, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, TextField, sizedImage, type IconName } from "@app/ui";
+import { Avatar, Button, Icon, Menu, MenuRow, NameLine, NsfwMask, Skeleton, TextField, sizedImage, type IconName } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -23,12 +23,12 @@ import { TipSheet } from "./TipSheet.tsx";
 import type { MessageKey } from "@app/i18n";
 
 /** Board Motion: repost turns half a turn and thickens, bookmark fills and pops, the count rolls; only after the viewer's own tap */
-function Action({ icon, label, count, pressed, onClick, motion, float }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: () => void; motion?: "repost" | "bookmark"; float?: React.ReactNode }) {
+function Action({ icon, label, count, pressed, onClick, motion, float }: { icon: IconName; label: MessageKey; count?: number; pressed?: boolean; onClick?: (e: React.MouseEvent<HTMLElement>) => void; motion?: "repost" | "bookmark"; float?: React.ReactNode }) {
   const t = useT();
   const [played, setPlayed] = useState(false);
   const cls = `post__action${motion ? ` post__action--${motion}` : ""}${played ? " is-played" : ""}`;
   return (
-    <button type="button" className={cls} aria-label={t(label)} aria-pressed={pressed} onClick={onClick ? () => (setPlayed(true), onClick()) : undefined}>
+    <button type="button" className={cls} aria-label={t(label)} aria-pressed={pressed} onClick={onClick ? (e) => (setPlayed(true), onClick(e)) : undefined}>
       <Icon name={icon} size={20} filled={motion === "bookmark" && pressed} strong={motion === "repost" && pressed} />
       {count !== undefined ? <span key={played ? count : undefined} className="post__count">{compactNumber(count)}</span> : null}
       {float}
@@ -131,7 +131,7 @@ function Tokens({ text }: { text: string }) {
 function RepostButton({ post }: { post: PostView }) {
   const t = useT();
   const navigate = useNavigate();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<HTMLElement | null>(null);
   const [state, setState] = useState({ on: post.viewer.reposted, n: post.counts.reposts });
   const toggle = useMutation({
     mutationFn: (on: boolean) => api(`/posts/${post.id}/repost`, { method: on ? "PUT" : "DELETE" }),
@@ -139,13 +139,13 @@ function RepostButton({ post }: { post: PostView }) {
     onError: (_e, on) => setState((s) => ({ on: !on, n: Math.max(0, s.n + (on ? -1 : 1)) })),
   });
   const shareable = post.visibility === "public";
-  const pick = (f: () => void) => () => (setOpen(false), f());
+  const pick = (f: () => void) => () => (setOpen(null), f());
   return (
     <>
-      <Action icon="repost" motion="repost" label={state.on ? "post.undoRepost" : "post.repost"} count={state.n} pressed={state.on} onClick={shareable || state.on ? () => setOpen(true) : undefined} />
+      <Action icon="repost" motion="repost" label={state.on ? "post.undoRepost" : "post.repost"} count={state.n} pressed={state.on} onClick={shareable || state.on ? (e) => setOpen(e.currentTarget) : undefined} />
       {open
         ? createPortal(
-            <Sheet label={t("post.repostMenu")} onClose={() => setOpen(false)}>
+            <Menu anchor={open} label={t("post.repostMenu")} onClose={() => setOpen(null)}>
               <MenuRow onClick={pick(() => toggle.mutate(!state.on))}>
                 <span className="row"><Icon name="repost" size={18} />{t(state.on ? "post.undoRepost" : "post.repost")}</span>
               </MenuRow>
@@ -154,7 +154,7 @@ function RepostButton({ post }: { post: PostView }) {
                   <span className="row"><Icon name="edit" size={18} />{t("post.quote")}</span>
                 </MenuRow>
               ) : null}
-            </Sheet>,
+            </Menu>,
             document.body,
           )
         : null}
@@ -319,10 +319,17 @@ export function PostCard({
       }}
     />
   ) : text ? (
-    <p className="post__text" style={variant === "detail" ? undefined : { cursor: "pointer" }} dir="auto" onClick={variant === "detail" ? undefined : () => navigate(`/p/${post.id}`)}>
+    <p className="post__text" dir="auto">
       <RichText text={text} links={post.links} />
     </p>
   ) : null;
+  // The whole post opens it (x.com); links, buttons, media, text being selected and portaled sheets keep their own click
+  const open = variant === "detail" || editing ? undefined : (e: React.MouseEvent<HTMLElement>) => {
+    const el = e.target as Element;
+    if (!e.currentTarget.contains(el) || el.closest("a, button, input, textarea, label, img, video, [role=button], [role=dialog]") || getSelection()?.toString()) return;
+    if (e.metaKey || e.ctrlKey) window.open(`/p/${post.id}`, "_blank");
+    else navigate(`/p/${post.id}`);
+  };
   const like = <LikeButton path={`/posts/${post.id}/like`} liked={post.viewer.liked} count={post.counts.likes} showZero state={likeState} />;
   const likeByTap = me && !pending ? () => likeState.set(true) : undefined;
   const comment = onReply ? (
@@ -349,7 +356,7 @@ export function PostCard({
 
   if (variant === "reply") {
     return (
-      <article ref={viewRef} className={replyingTo !== undefined ? "post post--reply post--nested" : "post post--reply"}>
+      <article ref={viewRef} className={replyingTo !== undefined ? "post post--reply post--nested" : "post post--reply"} onClick={open}>
         <Link to={profile}>
           <Avatar src={post.author.avatar} size={36} alt={post.author.displayName} />
         </Link>
@@ -381,7 +388,7 @@ export function PostCard({
 
   const detail = variant === "detail";
   return (
-    <article ref={viewRef} className={detail ? "post post--detail" : "post"}>
+    <article ref={viewRef} className={detail ? "post post--detail" : "post post--link"} onClick={open}>
       {pinned ? <div className="post__boost"><Icon name="pin" size={14} /> {t("post.pinned")}</div> : null}
       {post.boosted ? <div className="post__boost">{t("post.boosted")}</div> : null}
       {pending ? <div className="post__boost" role="status">{t("post.pending")}</div> : null}

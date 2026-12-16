@@ -1,6 +1,6 @@
 import type { PostView, PostVisibility, PublicConfig } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Dialog, Icon, IconButton, MenuRow, Sheet } from "@app/ui";
+import { Button, Dialog, Icon, IconButton, Menu, MenuRow } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -50,7 +50,13 @@ export function PostMenu({
   const navigate = useNavigate();
   const [open, setOpen] = useState<"menu" | "report" | "block" | "delete" | "visibility" | null>(null);
   const username = post.author.username ?? "";
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = () => setOpen(null);
+  const openMenu = (e: React.MouseEvent<HTMLElement>) => {
+    e.stopPropagation();
+    setAnchor(e.currentTarget);
+    setOpen("menu");
+  };
   const graph = useBlockToggle(post.author.id, () => {});
   const notInterested = useMutation({
     mutationFn: () => api(`/posts/${post.id}/not-interested`, { method: "POST" }),
@@ -82,15 +88,15 @@ export function PostMenu({
   return (
     <>
       {inline ? (
-        <button type="button" className="post__action" aria-label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")}>
+        <button type="button" className="post__action" aria-label={t("common.more")} aria-haspopup="menu" onClick={openMenu}>
           <Icon name="more" size={20} />
         </button>
       ) : (
-        <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")} />
+        <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="menu" onClick={openMenu} />
       )}
       {open === "menu"
         ? createPortal(
-            <Sheet label={t("post.menu")} onClose={close}>
+            <Menu anchor={anchor} label={t("post.menu")} onClose={close}>
               <MenuRow onClick={act(() => onBookmark(!saved))}>{t(saved ? "post.unbookmark" : "post.bookmark")}</MenuRow>
               <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/p/${post.id}`))}>{t("post.copyLink")}</MenuRow>
               {own ? (
@@ -109,7 +115,7 @@ export function PostMenu({
                   <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow>
                 </>
               )}
-            </Sheet>,
+            </Menu>,
             document.body,
           )
         : null}

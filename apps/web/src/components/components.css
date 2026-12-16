@@ -1,5 +1,7 @@
 /* Post layouts from the Home (feed) and Post (detail, replies) boards */
 .post { display: block; border-bottom: 1px solid var(--line); }
+.post--link, .post--reply { cursor: pointer; transition: background-color var(--motion-fast) linear; }
+.post--link:hover, .post--reply:hover { background: color-mix(in srgb, var(--text) 3%, transparent); }
 .post__head { display: flex; align-items: center; gap: 10px; padding: 8px 4px 4px 16px; }
 .post__byline { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
 .post__byline .sui-nameline { flex: none; max-width: 70%; }

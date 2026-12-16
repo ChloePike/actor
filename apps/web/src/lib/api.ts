@@ -132,8 +132,17 @@ export function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   return request<T>(`/api/v1${path}`, opts);
 }
 
+/** Writes a visitor may send; every other write needs an account */
+const VISITOR_WRITES = /^\/(api\/v1\/(auth\/|announcements\/[^/]+\/seen$)|oauth\/)/;
+
 /** Call any same-origin endpoint (e.g. /oauth/*) with auth, bookmarks and error handling. */
 export async function request<T>(url: string, opts: RequestOptions = {}, retried = false): Promise<T> {
+  // A visitor's write that needs an account never leaves the browser: the sign-in dialog opens instead
+  // (background sends such as view batches fail quietly)
+  if ((opts.method ?? "GET") !== "GET" && !accessToken && !VISITOR_WRITES.test(url) && !(await refresh())) {
+    if (!opts.keepalive && !location.pathname.startsWith("/login")) openSignIn();
+    throw new ApiError(401, "unauthorized", "unauthorized");
+  }
   const headers: Record<string, string> = {};
   if (accessToken) headers.authorization = `Bearer ${accessToken}`;
   if (bookmark) headers[BOOKMARK] = bookmark;
@@ -158,10 +167,6 @@ export async function request<T>(url: string, opts: RequestOptions = {}, retried
     }
   }
   if (res.status === 401 && !retried && (await refresh())) return request<T>(url, opts, true);
-  // A visitor acting on something that needs an account gets the sign-in dialog over the page
-  if (res.status === 401 && !accessToken && (opts.method ?? "GET") !== "GET" && !location.pathname.startsWith("/login")) {
-    openSignIn();
-  }
   if (!res.ok) {
     let err: { code: string; message: string; details?: unknown } = { code: "internal", message: res.statusText };
     try {
