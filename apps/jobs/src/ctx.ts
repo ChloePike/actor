@@ -29,6 +29,11 @@ export function realtimePort(env: Env): RealtimePort {
     async bumpCounter(postId, field, delta) {
       await env.COUNTERS.getByName(counterShardOf(postId)).bump(postId, field, delta);
     },
+    pendingPosts: {
+      put: () => Promise.reject(new Error("pending posts are put by the API")),
+      list: () => Promise.reject(new Error("pending posts are listed by the API")),
+      settle: (accountId, postId, error) => env.USER_HUB.getByName(accountId).pendingSettle(postId, error),
+    },
   };
 }
 

@@ -1,4 +1,4 @@
-import { CreateHighlight, CreatePost, CreateShort, ShortsQuery, type ShortView, CreateReport, CreateSound, SoundListQuery, type Page, type SoundView, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, PostViews, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
+import { CreateHighlight, type CreatedPost, CreatePost, CreateShort, ShortsQuery, type ShortView, CreateReport, CreateSound, SoundListQuery, type Page, type SoundView, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, PostViews, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
 import { ErrorCode } from "@app/contracts/realtime";
 import { AppError, decodeCursor, encodeCursor, photonGeocoder } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -13,7 +13,7 @@ import { many } from "@app/db";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
 import { openDm, sendRefused } from "../lib/dm.ts";
-import { limit, viewerOf } from "../lib/guards.ts";
+import { limit, viewerOf, wantsPending } from "../lib/guards.ts";
 import { body, limitOf, query } from "../lib/validate.ts";
 
 const DraftsQuery = v.object({ tab: v.optional(v.picklist(["drafts", "scheduled"]), "drafts"), cursor: v.optional(v.string()) });
@@ -24,7 +24,7 @@ export const contentRoutes = router()
     await limit(c, c.env.RL_WRITE);
     const input = await body(c, CreatePost);
     await moderation.checkRate(c.get("ctx"), me.id, input.replyTo ? "reply" : "post");
-    const id = await posts.create(c.get("ctx"), me.id, {
+    const created = await posts.publishAsync(c.get("ctx"), me.id, {
       authorId: input.asAccountId ?? me.id,
       text: input.text,
       media: input.media,
@@ -39,7 +39,7 @@ export const contentRoutes = router()
       scheduledAt: input.scheduledAt ? Date.parse(input.scheduledAt) : undefined,
       draft: input.draft,
     });
-    return c.json({ id }, 201);
+    return c.json(created satisfies CreatedPost, 201);
   })
   // Place suggestions for the composer's location; an empty list while geo.provider is off
   .get("/places", async (c) => {
@@ -74,7 +74,17 @@ export const contentRoutes = router()
   })
   // Published now, or scheduled when the draft has a future publish time
   .post("/drafts/:id/publish", async (c) => c.json({ status: await posts.release(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false) }))
-  .get("/posts/:id", async (c) => c.json(await publiccache.postPage(c.get("ctx"), c.req.param("id"))))
+  .get("/posts/:id", async (c) => {
+    const ctx = c.get("ctx");
+    try {
+      return c.json(await publiccache.postPage(ctx, c.req.param("id")));
+    } catch (e) {
+      // Just published through the queue: the author's hub has it before D1 does
+      const pending = e instanceof AppError && e.code === "not_found" && wantsPending(c) ? await posts.pendingDetail(ctx, c.req.param("id")) : null;
+      if (!pending) throw e;
+      return c.json(pending);
+    }
+  })
   .patch("/posts/:id", async (c) => {
     const me = viewerOf(c);
     await limit(c, c.env.RL_WRITE);
@@ -93,7 +103,16 @@ export const contentRoutes = router()
     await posts.queueViews(c.get("ctx"), me.id, ids);
     return c.body(null, 204);
   })
-  .get("/posts/:id/replies", async (c) => c.json(await posts.replies(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c), { thread: c.req.query("thread") === "1" })))
+  .get("/posts/:id/replies", async (c) => {
+    const ctx = c.get("ctx");
+    const id = c.req.param("id");
+    const page = await posts.replies(ctx, id, c.req.query("cursor"), limitOf(c), { thread: c.req.query("thread") === "1" }).catch(async (e: unknown) => {
+      // The viewer's own post the queue has not written yet has no replies
+      if (e instanceof AppError && e.code === "not_found" && wantsPending(c) && (await posts.pendingDetail(ctx, id))) return { items: [], next: null };
+      throw e;
+    });
+    return c.json(wantsPending(c) ? await posts.mergePending(ctx, page, c.req.query("cursor"), (e) => e.replyTo === c.req.param("id")) : page);
+  })
   .put("/posts/:id/like", async (c) => {
     await posts.like(c.get("ctx"), viewerOf(c).id, c.req.param("id"), true);
     return c.body(null, 204);
@@ -164,7 +183,8 @@ export const contentRoutes = router()
     const me = viewerOf(c);
     const hub = c.env.USER_HUB.getByName(me.id);
     // The timeline holds IDs only; posts that are gone or now hidden (block, mute) are topped up by collect().
-    return c.json(await posts.following(c.get("ctx"), me.id, (before, n) => hub.timeline(before, n), c.req.query("cursor"), limitOf(c)));
+    const page = await posts.following(c.get("ctx"), me.id, (before, n) => hub.timeline(before, n), c.req.query("cursor"), limitOf(c));
+    return c.json(wantsPending(c) ? await posts.mergePending(c.get("ctx"), page, c.req.query("cursor"), (e) => !e.replyTo) : page);
   })
   // Shorts: vertical videos (posts with short = 1); likes, replies, tips and reports use the post routes.
   .post("/shorts", async (c) => {

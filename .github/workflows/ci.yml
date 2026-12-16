@@ -2,6 +2,7 @@ name: CI
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -32,7 +33,9 @@ jobs:
         env:
           NO_CONTAINERS: "1"
 
+  # Actions minutes are billed: draft pull requests run only `check`; e2e runs once a pull request is ready and on main
   e2e:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:

@@ -1,3 +1,4 @@
+import { publish, until } from "../support/seed.ts";
 import { expect, test } from "../support/fixtures.ts";
 import { exact, t } from "../support/i18n.ts";
 import { png, sheet } from "../support/ui.ts";
@@ -36,6 +37,27 @@ test.describe("composer", () => {
     await expect(page.getByRole("button", { name: t("editor.open") })).toHaveCount(0);
   });
 
+  test("a published post is on the author's profile right away, before and after the queue writes it", async ({ as, user, uniq }) => {
+    const me = await user("writer");
+    const page = await as(me);
+    await page.goto("/compose");
+    const text = `queued ${uniq("async")}`;
+    await page.getByPlaceholder(t("compose.placeholder")).fill(text);
+    await page.getByRole("main").getByRole("button", { name: exact("compose.submit") }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await page.goto(`/u/${me.username}`);
+    // The grid shows it before the queue has written it; open it by its link (the grid re-renders as the list refetches)
+    await page.goto((await page.getByRole("main").getByRole("link", { name: text }).getAttribute("href"))!);
+    // Once the job has written it, a reload shows it without the label
+    const card = page.locator("article.post").filter({ hasText: text });
+    await expect(async () => {
+      await page.reload();
+      await expect(card).toHaveCount(1);
+      await expect(card.getByText(t("post.pending"))).toBeHidden();
+    }).toPass({ timeout: 30_000 });
+  });
+
   test("mention picker, audience and publishing", async ({ as, user, uniq }) => {
     const me = await user("writer");
     const peer = await user("peer");
@@ -65,7 +87,8 @@ test.describe("composer", () => {
 
     // The profile lists it; its page shows the mention and the audience
     await page.goto(`/u/${me.username}`);
-    await page.getByRole("main").getByRole("link", { name: text }).click();
+    // The grid shows it before the queue has written it; open it by its link (the grid re-renders as the list refetches)
+    await page.goto((await page.getByRole("main").getByRole("link", { name: text }).getAttribute("href"))!);
     const post = page.locator("article.post").filter({ hasText: text }).first();
     await expect(post).toBeVisible();
     await expect(post.getByRole("link", { name: `@${peer.username}` }).or(post.getByText(`@${peer.username}`))).toBeVisible();
@@ -117,7 +140,7 @@ test.describe("composer", () => {
     const me = await user("writer");
     const peer = await user("peer");
     const original = `quote me ${uniq("q")}`;
-    const { id } = await peer.api<{ id: string }>("POST", "/posts", { text: original });
+    const { id } = await publish(peer, { text: original });
     const page = await as(me);
     await page.goto(`/p/${id}`);
     const article = page.locator("article.post").filter({ hasText: original }).first();
@@ -151,13 +174,13 @@ test.describe("composer", () => {
     await page.getByRole("main").getByRole("button", { name: exact("compose.submit") }).click();
     await expect(page).toHaveURL(/\/$/);
 
-    const posts = await me.api<{ items: { id: string; text: string }[] }>("GET", `/accounts/u/${me.username}/posts`);
-    const id = posts.items.find((p) => p.text === text)!.id;
+    // Read without x-pending-posts: the outsider needs the post in D1, which the queue writes a moment later
+    const id = await until("post written", async () => (await me.api<{ items: { id: string; text: string }[] }>("GET", `/accounts/u/${me.username}/posts`)).items.find((p) => p.text === text)?.id);
     const outsider = await as(other);
     await outsider.goto(`/p/${id}`);
     await expect(outsider.getByRole("note")).toContainText(t("post.replyPolicy.mentioned", { username: me.username }));
     await expect(outsider.getByPlaceholder(t("compose.replyPlaceholder"))).toHaveCount(0);
     await expect(other.api("POST", "/posts", { text: "hi", replyTo: id })).rejects.toMatchObject({ code: "reply_restricted" });
-    await peer.api("POST", "/posts", { text: `answer ${uniq("a")}`, replyTo: id });
+    await publish(peer, { text: `answer ${uniq("a")}`, replyTo: id });
   });
 });

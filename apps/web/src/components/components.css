@@ -10,6 +10,7 @@
 .post__media { position: relative; margin: 0 16px; border-radius: 16px; overflow: hidden; background: var(--placeholder); }
 .post__media img, .post__media video { display: block; width: 100%; height: 100%; object-fit: cover; }
 .post__actions { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+.post__actions--pending { opacity: .4; }
 .post__action { height: 44px; padding: 0; background: none; border: 0; color: var(--text-muted); display: flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; cursor: pointer; }
 .post__action[aria-pressed="true"].post__action--like { color: var(--like); }
 /* Board Motion: press 97% 120ms; like 125% 320ms ease-pop; bookmark 115% 200ms; repost half a turn 200ms */

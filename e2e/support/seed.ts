@@ -134,3 +134,13 @@ export async function ensureCharacter(owner: Session, key: string, displayName =
 
 /** The one-to-one chat between `s` and `other`, opened if needed. */
 export const openDm = async (s: Session, otherId: string) => (await s.api<{ id: string }>("POST", "/chat/conversations", { with: otherId })).id;
+
+/**
+ * Publish through the API and wait until the queue has written the post to D1 (posts.publishAsync answers before
+ * that), so other accounts can open it. The session sends no `x-pending-posts`, so the read only sees D1.
+ */
+export async function publish(s: Session, body: Record<string, unknown>): Promise<{ id: string }> {
+  const { id } = await s.api<{ id: string }>("POST", "/posts", body);
+  await until(`post ${id} written`, () => s.api("GET", `/posts/${id}`).then(() => true, () => null), 30_000);
+  return { id };
+}

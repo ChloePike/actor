@@ -1,4 +1,4 @@
-import { heatPoolNotice, type EpisodeCommentTarget, type ExportDownloadView, type NotificationView, type TipTarget } from "@app/contracts";
+import { heatPoolNotice, postFailedNotice, type EpisodeCommentTarget, type ExportDownloadView, type NotificationView, type TipTarget } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Icon, IconButton, Tabs, Tag } from "@app/ui";
@@ -53,7 +53,7 @@ function target(i: NotificationView, username: string | null | undefined): strin
   if (i.kind === "unlock_refunded") return `/s/${i.subjectId}`;
   if ((i.kind === "follow" || i.kind === "follow_accepted") && i.actor) return `/u/${i.actor.username}`;
   if (i.kind === "story_too_long") return "/compose/story";
-  if (i.kind === "media_blocked" || i.kind === "nsfw_marked" || i.kind === "comment_flagged" || i.kind === "report_actioned" || i.kind === "report_dismissed") return "/notifications";
+  if (i.kind === "media_blocked" || i.kind === "nsfw_marked" || i.kind === "comment_flagged" || i.kind === "report_actioned" || i.kind === "report_dismissed" || i.kind === "post_failed") return "/notifications";
   if (i.kind === "post_flagged" || i.kind === "queue_pending") return i.actor ? `/studio/queue?c=${encodeURIComponent(i.actor.id)}` : "/studio";
   if (i.kind === "character_posted") return i.count && i.actor ? `/u/${i.actor.username}` : `/p/${i.subjectId}`;
   if (i.kind === "membership_expiring" || i.kind === "membership_payment_failed") return "/membership";
@@ -131,7 +131,7 @@ export default function Notifications() {
                   {i.actor && !OWN_CHARACTER_KINDS.has(i.kind) ? <Avatar src={i.actor.avatar} size={40} alt={i.actor.displayName} /> : <span className="notice__icon"><Icon name={noticeIcon(i.kind)} size={20} /></span>}
                   <span className="grow">
                     <Sentence
-                      text={`${OWN_CHARACTER_KINDS.has(i.kind) ? `${t("notifications.yourCharacter")} ` : ""}${t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor ? (i.others ? t("notifications.andOthers", { name: NAME, n: i.others }) : NAME) : "", n: i.count ?? 1, ...(i.kind === "heat_pool_paid" ? heatPoolNotice(i.subjectId) : {}) })}`}
+                      text={`${OWN_CHARACTER_KINDS.has(i.kind) ? `${t("notifications.yourCharacter")} ` : ""}${t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor ? (i.others ? t("notifications.andOthers", { name: NAME, n: i.others }) : NAME) : "", n: i.count ?? 1, ...(i.kind === "heat_pool_paid" ? heatPoolNotice(i.subjectId) : {}), ...(i.kind === "post_failed" ? { reason: t(`error.${postFailedNotice(i.subjectId).code}` as MessageKey) } : {}) })}`}
                       name={i.actor?.displayName ?? ""}
                     />
                     {i.decision ? (

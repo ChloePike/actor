@@ -1,6 +1,6 @@
 import { expect, test } from "../support/fixtures.ts";
 import { t } from "../support/i18n.ts";
-import { until } from "../support/seed.ts";
+import { until, publish } from "../support/seed.ts";
 
 interface Notice {
   kind: string;
@@ -11,11 +11,11 @@ interface Notice {
 test("notifications: like, follow and mention arrive, tabs filter them, a row opens its post", async ({ as, user, uniq }) => {
   const me = await user("noticer");
   const fan = await user("liker");
-  const { id: postId } = await me.api<{ id: string }>("POST", "/posts", { text: `like me ${uniq("n")}` });
+  const { id: postId } = await publish(me, { text: `like me ${uniq("n")}` });
   await fan.api("PUT", `/posts/${postId}/like`);
   await fan.api("DELETE", `/accounts/${me.id}/follow`);
   await fan.api("PUT", `/accounts/${me.id}/follow`);
-  const { id: mentionId } = await fan.api<{ id: string }>("POST", "/posts", { text: `hey @${me.username} ${uniq("m")}` });
+  const { id: mentionId } = await publish(fan, { text: `hey @${me.username} ${uniq("m")}` });
 
   // Notices go through the jobs Worker
   await until("notifications", async () => {

@@ -246,6 +246,33 @@ export interface PostView {
   short?: ShortInfo;
   /** Short URLs of the links in `text`; absent when there are none */
   links?: LinkMap;
+  /** Accepted and shown to its author, not yet written to the database: like, repost, reply and the menu would 404 */
+  pending?: true;
+}
+
+/** POST /posts: `post` is set when the write is queued (the author sees the post before D1 has it) */
+export interface CreatedPost {
+  id: string;
+  post?: PostView;
+}
+
+/** An asynchronously published post as the author's UserHub keeps it (GET /me/pending-posts) */
+export interface PendingPostEntry {
+  id: string;
+  authorId: string;
+  replyTo: string | null;
+  rootId: string | null;
+  view: PostView;
+  createdAt: number;
+  /** When the write job finished (written or failed); null while it is queued */
+  doneAt: number | null;
+  /** Error code of a post that could not be written */
+  error: string | null;
+}
+
+/** A post_failed notification's subject is "<postId>:<error code>"; its text takes the code */
+export function postFailedNotice(subjectId: string): { code: string } {
+  return { code: subjectId.split(":")[1] || "internal" };
 }
 
 export type QuotedPostView =

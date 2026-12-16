@@ -1,3 +1,4 @@
+import { publish } from "../support/seed.ts";
 import { expect, test } from "../support/fixtures.ts";
 import { exact, t } from "../support/i18n.ts";
 
@@ -34,7 +35,7 @@ test.describe("profiles", () => {
     await owner.api("PATCH", `/accounts/${owner.id}/profile`, { isPrivate: false });
     await asker.api("DELETE", `/accounts/${owner.id}/follow`);
     const secret = `followers see this ${uniq("s")}`;
-    await owner.api("POST", "/posts", { text: secret });
+    await publish(owner, { text: secret });
 
     // The owner turns on "Private account" in Settings
     const ownerPage = await as(owner);

@@ -24,7 +24,8 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
   Domain code knows nothing about Hono, Durable Objects or Queues; it receives a `Ctx` (`src/context.ts`).
 - **Never touch the user's Cloudflare account** (no `cf deploy`, no resource creation) unless asked. Never commit secrets.
 - Run `pnpm check` before committing (boundaries + typecheck + tests). `pnpm check:boundaries` enforces the CJK and module-boundary rules.
-  CI (`.github/workflows/ci.yml`) runs it plus the e2e suite on a fresh local stack (`scripts/e2e-stack.sh`, docs/dev.md).
+  CI (`.github/workflows/ci.yml`) runs it plus the e2e suite on a fresh local stack (`scripts/e2e-stack.sh`, docs/dev.md);
+  draft pull requests run only the check (Actions minutes are billed), e2e runs when a pull request is ready and on main.
 
 ## Cost and latency rules (Workers CPU is billed)
 
@@ -49,6 +50,13 @@ Users are worldwide; D1 has one primary per database, Workers run near the user.
 - **Writes**: always the primary, so keep them few and small: `batch()`, counters merged in `CounterShard` (flush every
   5 s), side effects on queues (`ctx.jobs`), notifications batched per recipient (below). Smart Placement is not enabled:
   the API Worker is read-mostly and its writes are one or two D1 calls; revisit with measured latency from a far region.
+  Publishing a post does not wait on the primary at all: `POST /posts` (not drafts, scheduled posts or Shorts) runs the
+  checks (`posts.prepare`, read-only), puts the post in the author's `UserHub` (`pending_posts`, `RealtimePort.pendingPosts`,
+  answer `201 { id, post }` with `post.pending`) and queues `posts.write`, which claims the media, inserts the row and
+  runs `afterPublish`. Requests with `x-pending-posts: 1` (the web sends it for 2 minutes after publishing) merge the
+  viewer's unwritten posts into the post page, replies, an account's posts and the Following feed (`posts.mergePending`).
+  A refusal in the job (`AppError`, or the last retry) marks the entry failed and sends a `post_failed` notice. One
+  window stays: a crash between the insert and the side-effect dispatch loses the side effects (the redelivery sees the row).
 - **KV `PUBLIC_CACHE`** (`packages/domain/src/publiccache`, port `PublicCache` in core, adapter `kvPublicCache`; namespace
   id in `PUBLIC_CACHE_KV_ID`, created by `scripts/provision.sh`; without the binding every read goes to D1). Only jobs
   write, one writer per key, and a read miss never writes (KV writes cost money and are limited to 1 per second per key);
@@ -141,7 +149,7 @@ transcoding and no direct uploads (they need real R2). The jobs build needs Dock
 
 ## Status / next work
 
-Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts (likes, bookmarks, boost, edits
+Done: scaffold of every app, D1 schema, auth (OTP, Google, refresh rotation), posts (asynchronous publish through the author's hub and a queue, see Global performance; likes, bookmarks, boost, edits
 with an "edited" mark; up to 4 images claimed in the media registry as `post:<id>` so an image block takes the post
 down; image replies; location as a typed label or, with admin config `geo.provider` = `photon` (off by default), a place
 picked from suggestions (`GET /places`: `Geocoder` port in core, Photon adapter `core/geo.ts` with a generic

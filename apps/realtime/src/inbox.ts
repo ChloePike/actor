@@ -1,5 +1,6 @@
 // The inbox a UserHub keeps (table `conversations`), one row per chat, written by each Conversation's fan-out. Kept
 // apart from the Durable Object so it runs on any SQLite in tests.
+import { PENDING_POSTS_SCHEMA } from "./pending-posts.ts";
 import type { Sql } from "./reply-queue.ts";
 
 /** What a Conversation tells each member's hub about a new message */
@@ -61,10 +62,11 @@ export const INBOX_MIGRATIONS: Record<number, string[]> = {
     "DELETE FROM conversations WHERE conversation_id = ''",
   ],
   4: [],
+  5: [PENDING_POSTS_SCHEMA],
 };
 
-/** Version 4 regroups the notifications table (`migrateNotificationGroups`, run by the hub) */
-export const INBOX_VERSION = 4;
+/** Version 4 regroups the notifications table (`migrateNotificationGroups`, run by the hub); version 5 adds pending_posts */
+export const INBOX_VERSION = 5;
 
 /** Upserts the row for a new message; a row without a conversation id is refused, since nothing could open it. */
 export function inboxUpdate(sql: Sql, e: ConversationUpdate): void {

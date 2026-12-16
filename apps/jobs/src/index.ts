@@ -8,6 +8,7 @@ import * as social from "./handlers/character-social.ts";
 import { sendOtp, staffAlert } from "./handlers/email.ts";
 import { fanoutPost, notifySubscribers } from "./handlers/fanout.ts";
 import { deleteObjects, hold, image, refreshSeries, transcode } from "./handlers/media.ts";
+import { postWrite, writeLost } from "./handlers/posts.ts";
 import { reportCheck, scan } from "./handlers/moderation.ts";
 import { notifyBatch, type NotifyJob } from "./handlers/notify.ts";
 import { announcementPush, pushDigest, pushSend } from "./handlers/push.ts";
@@ -87,6 +88,7 @@ const handlers: Handlers = {
   "order.refund": (env, job) => processRefund(jobCtx(env), job.orderId),
   "recommend.index": recommend.index,
   "recommend.signal": recommend.signal,
+  "posts.write": postWrite,
   "posts.viewed": (env, job) => recordViews(jobCtx(env), job.accountId, job.ids),
   "creator.heat_pool": (env, job) => runHeatPool(jobCtx(env), job.month),
   "drama.refund": (env, job) => refundTakedown(jobCtx(env), job.seriesId, job.episodeIdx),
@@ -117,6 +119,10 @@ export default {
           // The last delivery failed: a generated video that will never transcode is refunded.
           if (msg.attempts > JOB_MAX_RETRIES && job.type === "media.transcode" && job.key.includes("/gen-")) {
             await videoLost(jobCtx(env), job.ownerId, job.key).catch((err) => log.error("ai.video_lost_failed", { key: job.key, err: String(err) }));
+          }
+          // The last delivery failed: the author's pending post is marked failed and they are told.
+          if (msg.attempts > JOB_MAX_RETRIES && job.type === "posts.write") {
+            await writeLost(env, job).catch((err) => log.error("posts.write_lost_failed", { id: job.post.id, err: String(err) }));
           }
           msg.retry({ delaySeconds: Math.min(300, 5 * 2 ** msg.attempts) });
         }

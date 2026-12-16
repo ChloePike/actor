@@ -1,4 +1,4 @@
-import type { StaffRole } from "@app/contracts";
+import type { PendingPostEntry, StaffRole } from "@app/contracts";
 import { AppError, type ConfigCache, type DbSessions, type EventLog, type JobBus, type Logger, type MediaStore, type PaymentProvider, type PublicCache, type StablecoinPayouts, type VectorIndex } from "@app/core";
 import type { ModelProvider } from "@app/model";
 import type { RateLimiter } from "./moderation/limits.ts";
@@ -19,6 +19,18 @@ export interface RealtimePort {
     recent(accountId: string, limit: number): Promise<Array<{ seriesId: string; episode: number; at: number }>>;
     /** Last episode of the series the account played to the end, null if none is kept */
     last(accountId: string, seriesId: string): Promise<number | null>;
+  };
+  /**
+   * Posts accepted but not yet written to D1 (posts.publishAsync), kept in the author's UserHub so the author sees them
+   * at once. Unset outside the API and jobs; publishing is then synchronous.
+   */
+  pendingPosts?: {
+    /** Throws rate_limited while the account has too many unwritten posts */
+    put(accountId: string, entry: Omit<PendingPostEntry, "doneAt" | "error">): Promise<void>;
+    /** Newest first, at most 20; settled entries stay for a minute so replicas catch up */
+    list(accountId: string): Promise<PendingPostEntry[]>;
+    /** The write finished (`error` null) or failed for good (an error code) */
+    settle(accountId: string, postId: string, error: string | null): Promise<void>;
   };
 }
 
