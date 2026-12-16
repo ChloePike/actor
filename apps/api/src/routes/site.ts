@@ -1,5 +1,5 @@
 import { AnnouncementSeen, FEATURED_PLACEMENTS, type FeaturedItem, type LiveAnnouncement } from "@app/contracts";
-import * as featured from "@app/domain/featured";
+import * as publiccache from "@app/domain/publiccache";
 import * as system from "@app/domain/system";
 import { LOCALES, resolveLocale } from "@app/i18n";
 import * as v from "valibot";
@@ -12,7 +12,7 @@ export const siteRoutes = router()
     const ctx = c.get("ctx");
     const locale = resolveLocale(c.req.query("locale"));
     c.header("cache-control", `${ctx.viewer ? "private" : "public"}, max-age=60`);
-    return c.json({ items: await system.live(ctx, ctx.viewer ? ctx.viewer.tier : null, locale) } satisfies { items: LiveAnnouncement[] });
+    return c.json({ items: ctx.viewer ? await system.live(ctx, ctx.viewer.tier, locale) : await publiccache.liveAnnouncements(ctx, locale) } satisfies { items: LiveAnnouncement[] });
   })
   // Read stats: the web app reports a banner shown or dismissed once per device
   .post("/announcements/:id/seen", async (c) => {
@@ -24,9 +24,8 @@ export const siteRoutes = router()
   .get("/copy/:locale", async (c) => {
     const locale = c.req.param("locale");
     if (!(locale in LOCALES)) return c.json({ values: {} });
-    const rows = await system.copyOverrides(c.get("ctx"), locale);
     c.header("cache-control", "public, max-age=60");
-    return c.json({ values: Object.fromEntries(rows.map((r) => [r.key, r.value])) } satisfies { values: Record<string, string> });
+    return c.json({ values: await publiccache.copyValues(c.get("ctx"), locale) } satisfies { values: Record<string, string> });
   })
   .get("/featured/:placement", async (c) => {
     const r = v.safeParse(v.picklist(FEATURED_PLACEMENTS), c.req.param("placement"));
@@ -34,5 +33,5 @@ export const siteRoutes = router()
     const placement = r.output;
     const ctx = c.get("ctx");
     c.header("cache-control", `${ctx.viewer ? "private" : "public"}, max-age=60`);
-    return c.json({ items: await featured.live(ctx, placement) } satisfies { items: FeaturedItem[] });
+    return c.json({ items: await publiccache.featuredSlots(ctx, placement) } satisfies { items: FeaturedItem[] });
   });

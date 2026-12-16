@@ -6,6 +6,7 @@ import * as commerce from "@app/domain/commerce";
 import * as geo from "@app/domain/geo";
 import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
+import * as publiccache from "@app/domain/publiccache";
 import * as recommend from "@app/domain/recommend";
 import * as stories from "@app/domain/stories";
 import { many } from "@app/db";
@@ -73,7 +74,7 @@ export const contentRoutes = router()
   })
   // Published now, or scheduled when the draft has a future publish time
   .post("/drafts/:id/publish", async (c) => c.json({ status: await posts.release(c.get("ctx"), viewerOf(c).id, c.req.param("id"), false) }))
-  .get("/posts/:id", async (c) => c.json(await posts.detail(c.get("ctx"), c.req.param("id"))))
+  .get("/posts/:id", async (c) => c.json(await publiccache.postPage(c.get("ctx"), c.req.param("id"))))
   .patch("/posts/:id", async (c) => {
     const me = viewerOf(c);
     await limit(c, c.env.RL_WRITE);
@@ -155,7 +156,10 @@ export const contentRoutes = router()
   })
   // Home: "For you" is the viewer's ranked list cached in their UserHub (one DO call per page, D1 and Vectorize only on
   // a refill); "Following" is the UserHub timeline (one DO call) plus fan-in of large accounts, hydrated from replicas.
-  .get("/feed/for-you", async (c) => c.json(await recommend.forYou(c.get("ctx"), c.req.query("cursor"), limitOf(c))))
+  .get("/feed/for-you", async (c) => {
+    const ctx = c.get("ctx");
+    return c.json(ctx.viewer ? await recommend.forYou(ctx, c.req.query("cursor"), limitOf(c)) : await publiccache.explorePosts(ctx, c.req.query("cursor"), limitOf(c)));
+  })
   .get("/feed/following", async (c) => {
     const me = viewerOf(c);
     const hub = c.env.USER_HUB.getByName(me.id);

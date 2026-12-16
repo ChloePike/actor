@@ -140,7 +140,7 @@ export async function changeUsername(ctx: Ctx, actorId: string, targetId: string
   if (at !== null && ctx.now < at) throw new AppError("username_change_too_soon");
   if (await one(db, "SELECT 1 FROM accounts WHERE username = ? AND id <> ?", username, targetId)) throw new AppError("conflict", "username taken");
   await run(db, "UPDATE accounts SET username = ?, username_changed_at = ?, updated_at = ? WHERE id = ?", username, ctx.now, ctx.now, targetId);
-  await ctx.jobs.dispatch({ type: "search.index", postId: `account:${targetId}` });
+  await ctx.jobs.dispatchMany([{ type: "search.index", postId: `account:${targetId}` }, { type: "public.refresh", subject: "profile", id: targetId, dropName: a.username ?? undefined }]);
 }
 
 // ---------- Deletion ----------
@@ -153,7 +153,7 @@ export async function scheduleDeletion(ctx: Ctx, accountId: string): Promise<num
   const days = await ctx.config.get<number>("account.delete_undo_days", CONFIG_DEFAULTS["account.delete_undo_days"]);
   const at = ctx.now + days * DAY;
   await run(ctx.db.primary("core"), "UPDATE accounts SET status = 'deleting', delete_after = ?, updated_at = ? WHERE id = ? AND status = 'active'", at, ctx.now, accountId);
-  await ctx.jobs.dispatch({ type: "search.index", postId: `account:${accountId}` });
+  await ctx.jobs.dispatchMany([{ type: "search.index", postId: `account:${accountId}` }, { type: "public.refresh", subject: "profile", id: accountId }]);
   return at;
 }
 

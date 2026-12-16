@@ -8,6 +8,7 @@ import * as drama from "@app/domain/drama";
 import * as graph from "@app/domain/graph";
 import * as moderation from "@app/domain/moderation";
 import * as posts from "@app/domain/posts";
+import * as publiccache from "@app/domain/publiccache";
 import * as recommend from "@app/domain/recommend";
 import * as stories from "@app/domain/stories";
 import * as v from "valibot";
@@ -72,45 +73,15 @@ export const accountRoutes = router()
   })
   .get("/u/:username", async (c) => {
     const ctx = c.get("ctx");
-    const a = await resolve(ctx, c.req.param("username"));
-    const viewerId = ctx.viewer?.id ?? null;
-    const [summaries, rel, ring, card, tippable, known, subscribed] = await Promise.all([
-      accounts.summaries(ctx, [a.id]),
-      graph.relationship(ctx, a.id),
-      stories.ringOf(ctx, a),
-      a.kind === "character" ? characters.card(ctx, a.id) : Promise.resolve(null),
-      creator.approvedAmong(ctx, [a.id]),
-      viewerId && viewerId !== a.id ? graph.knownFollowers(ctx, viewerId, a.id, KNOWN_SAMPLE) : Promise.resolve(null),
-      viewerId && viewerId !== a.id ? graph.subscribed(ctx, viewerId, a.id) : Promise.resolve(false),
-    ]);
-    const summary = summaries.get(a.id);
-    // An account that blocked the viewer looks like a missing one.
-    if (!summary || rel.blockedBy) throw new AppError("not_found");
-    const [pinned, knownNames] = await Promise.all([
-      a.pinned_post_id && rel.canView ? posts.hydrate(ctx, [a.pinned_post_id], { direct: true }) : Promise.resolve([]),
-      known?.ids.length ? accounts.summaries(ctx, known.ids) : Promise.resolve(new Map()),
-    ]);
+    const username = c.req.param("username").toLowerCase();
+    const kept = await publiccache.profileSnapshot(ctx, username);
+    if (kept) return c.json(kept);
+    const a = await resolve(ctx, username);
+    const profile = await publiccache.profileView(ctx, a);
     // Each visit adds to the viewer's affinity with the account, so revisits count; sent after the response.
     const viewer = ctx.viewer;
     if (viewer && viewer.id !== a.id) c.executionCtx.waitUntil(ctx.jobs.dispatch({ type: "recommend.signal", accountId: viewer.id, signal: "visit", subject: "account", id: a.id }));
-    return c.json({
-      ...summary,
-      bio: a.bio,
-      banner: a.banner_key ? ctx.media.publicUrl(a.banner_key) : null,
-      link: a.link_url,
-      location: a.location,
-      counts: { followers: a.followers, following: a.following, posts: a.posts },
-      isPrivate: !!a.is_private,
-      nsfw: !!a.nsfw_account,
-      likesPrivate: !!a.likes_private,
-      pinned: pinned[0] ?? null,
-      character: card,
-      tippable: tippable.has(a.id),
-      knownFollowers: known ? { sample: known.ids.flatMap((id) => knownNames.get(id) ?? []), total: known.total } : null,
-      viewer: { following: rel.following, followsYou: rel.followsYou, requested: rel.requested, isSelf: ctx.viewer?.id === a.id, manages: rel.manages, canView: rel.canView, blocking: rel.blocking, muting: rel.muting, subscribed },
-      createdAt: new Date(a.created_at).toISOString(),
-      stories: ring,
-    } satisfies ProfileView);
+    return c.json(profile);
   })
   .get("/u/:username/posts", async (c) => {
     const ctx = c.get("ctx");

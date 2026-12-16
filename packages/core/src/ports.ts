@@ -209,3 +209,13 @@ export interface GeoPlace {
 export interface Geocoder {
   search(query: string, opts: { lang: string; limit: number }): Promise<GeoPlace[]>;
 }
+
+/**
+ * Snapshots of public reads for signed-out viewers (lists, post pages, profiles), written by jobs and read by the API.
+ * A miss is not an error: the caller computes the answer from D1.
+ */
+export interface PublicCache {
+  get<T>(key: string): Promise<T | null>;
+  put(key: string, value: unknown, ttlSec: number): Promise<void>;
+  delete(key: string): Promise<void>;
+}

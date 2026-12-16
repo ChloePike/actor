@@ -1,4 +1,4 @@
-import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, createLogger, manualStablecoinPayouts, paymentProvider, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
+import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, kvPublicCache, createLogger, manualStablecoinPayouts, paymentProvider, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 import type { RateLimiter } from "@app/domain/moderation";
@@ -71,6 +71,7 @@ export function jobCtx(env: Env): Ctx {
     log,
     recommend: { vectors: vectorizeIndex(env.VECTORS), store: hubRecommendStore(env), events: analyticsEventLog(env.RECOMMEND_EVENTS), model: embedder(env, config) },
     rate: hubRateLimiter(env),
+    publicCache: env.PUBLIC_CACHE ? kvPublicCache(env.PUBLIC_CACHE) : undefined,
     now: Date.now(),
     viewer: null,
   };

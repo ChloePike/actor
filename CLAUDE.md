@@ -36,6 +36,54 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 - Realtime frames are binary protobuf (`packages/contracts/proto`); run `pnpm gen` after editing the proto. Heartbeats are text `ping`.
 - No ORM, no zod (valibot). Keep `limits.cpuMs` as is unless there is a measured reason.
 
+## Global performance
+
+Users are worldwide; D1 has one primary per database, Workers run near the user.
+
+- **Reads**: the API Worker runs at the edge and reads D1 through the nearest replica (`ctx.db.get`, bookmark header for
+  read-your-writes). Signed-out reads that are the same for everyone are served from KV (`PUBLIC_CACHE`, below), whose
+  tiered read cache gives a worldwide audience one shared copy. The Cache API is not used for API answers: it is per
+  data center and does not tier, so a spread-out audience would get a poor hit rate. Media keeps its edge cache
+  (`MEDIA_CACHE_CONTROL`, purged by URL). Signed-in and personalised responses always read D1 replicas or the viewer's hub.
+- **Writes**: always the primary, so keep them few and small: `batch()`, counters merged in `CounterShard` (flush every
+  5 s), side effects on queues (`ctx.jobs`), notifications batched per recipient (below). Smart Placement is not enabled:
+  the API Worker is read-mostly and its writes are one or two D1 calls; revisit with measured latency from a far region.
+- **KV `PUBLIC_CACHE`** (`packages/domain/src/publiccache`, port `PublicCache` in core, adapter `kvPublicCache`; namespace
+  id in `PUBLIC_CACHE_KV_ID`, created by `scripts/provision.sh`; without the binding every read goes to D1). Only jobs
+  write, one writer per key, and a read miss never writes (KV writes cost money and are limited to 1 per second per key);
+  the API reads with `cacheTtl` 60 and falls back to D1 on a miss. Keys carry a version prefix (`KEY_VERSION`); a changed
+  shape ships under a new one. Readers use it only for signed-out requests, first page and default page size.
+  - `v1:list:<name>` (characters, topics, posts, drama, suggested, shelf, chart, rising-characters:<period>,
+    rising-people:<period>, featured:<placement>, sections:<locale>, copy:<locale>, announcements:<locale>) and
+    `v1:topic:<tag>`, `v1:topic-top:<tag>` for the 20 trending topics: rebuilt by `refreshLists` in the 10-minute cron
+    (`everyTenMinutes`, after the score updates). Expire after `LIST_TTL` (1 h) so a stopped cron falls back to D1.
+    Console edits to featured slots, copy and announcements reach signed-out viewers at the next cron run.
+  - `v1:post:<id>` (signed-out post page) and `v1:profile:<username>` (signed-out profile): written by `public.refresh`
+    jobs, dispatched after an edit, delete, takedown (`setRemoved`, AI block, media takedown), restore, audience change,
+    profile edit, username change (`dropName`) and account deletion; the job recomputes from D1 and writes or deletes.
+    The cron also refreshes the posts and accounts the lists show, so a viral post is warm. Posts are not written at
+    publish. Expire after `ENTITY_TTL` (10 min).
+  - Consistency: a change shows up after the job runs plus KV propagation (read `cacheTtl` 60 s, up to about a minute
+    more). Paths that do not dispatch a refresh (NSFW mark, author turning private for old posts, counts) are bounded by
+    `ENTITY_TTL` + 60 s. Counts in snapshots are as of the last refresh.
+  - Not cached: replies of a post, search, Nearby, anything with a viewer. Add new keys to `publiccache`, not to routes.
+- **Durable Object hot spots**:
+  - One DO instance handles roughly 1,000 requests per second; anything every viewer or every event calls on one
+    account's `UserHub` or one object is a hot spot. Per-user state only for that user's own reads and writes.
+  - Notifications: the queue consumer delivers `notify` jobs per batch (up to 100), grouped by recipient (`notifyBatch`):
+    one filter lookup and one `UserHub.notifyMany` per recipient, one frame per group (likes of one post count as one),
+    one push per group, one trim. Rows are still stored one per event (the list groups them when read).
+  - A message calls each member's hub once (`conversationUpdated` carries the frame). A hub with no open socket skips the
+    unread-count scan, which matters for a popular Character's hub (one inbox row per fan chat).
+  - `CounterShard`: shard by post id (64 shards), so one post is one shard: a local SQLite write per bump, one D1 batch per
+    shard every 5 s. Not spread per post on purpose: likes and unlikes must merge in one place (the D1 update clamps at 0)
+    and spreading multiplies flushes for the many posts that are not viral. If one post ever saturates a shard, spread only
+    its `views` (always positive).
+  - Groups hold at most `chat.group_max_members` (50): a message is 50 hub calls from its Conversation DO. Do not raise it
+    without batching those calls.
+  - Reads of other people's state never go to their hub: profiles, posts and lists come from D1 or KV. Presence is the one
+    per-peer hub read (a DM polling its peer).
+
 ## Layout
 
 ```
@@ -667,7 +715,9 @@ Open items (roughly in priority order):
    an API token with Zone > Cache Purge on that zone; without them nothing is purged and media stays cached up to
    its hour), R2 CORS on `sp-media` allowing the `content-type` and `cache-control` request headers (presigned uploads
    sign `cache-control`; official sound uploads from the console also need the admin origin there), the
-   `STAFF_2FA_KEY` secret on api (random, `scripts/secrets.sh` generates one; changing it voids every enrolled
+   a KV namespace for the public snapshots (`scripts/provision.sh` creates `sp-public-cache`; pass its id as
+   `PUBLIC_CACHE_KV_ID` to the api and jobs deploy),
+   the `STAFF_2FA_KEY` secret on api (random, `scripts/secrets.sh` generates one; changing it voids every enrolled
    authenticator app and recovery code);
    the Cloudflare CSAM Scanning Tool on the zone that serves `MEDIA_ORIGIN` (dashboard: Caching > Configuration;
    needs a notification email; it matches cached images against known CSAM hashes and blocks them, no code involved;

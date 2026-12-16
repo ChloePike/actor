@@ -77,6 +77,8 @@ const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
 
 /** Kinds shown once per item with the number of other accounts that did the same (board Notifications) */
 const GROUP_BY_SUBJECT = new Set(["like", "comment_like", "episode_comment_like", "repost"]);
+export const notificationGroupedBySubject = (kind: string): boolean => GROUP_BY_SUBJECT.has(kind);
+
 /** Character notices shown once per Character with the number of posts */
 const GROUP_BY_ACTOR = new Set(["character_posted", "queue_pending"]);
 

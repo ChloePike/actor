@@ -502,8 +502,7 @@ export class Conversation extends DurableObject<RealtimeEnv> {
     });
     const deliveries = members.map(async (m) => {
       const hub = own(this.ctx).UserHub.getByName(m.account_id);
-      await hub.conversationUpdated(this.hubUpdate(m, members, { seq: e.seq, senderId: e.senderId, preview: e.preview, updatedAt: e.now }));
-      await hub.deliver(bytes);
+      await hub.conversationUpdated(this.hubUpdate(m, members, { seq: e.seq, senderId: e.senderId, preview: e.preview, updatedAt: e.now }), bytes);
     });
     this.ctx.waitUntil(Promise.allSettled([...deliveries, ...this.toWatchers(bytes, null)]));
   }
