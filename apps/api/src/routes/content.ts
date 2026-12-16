@@ -105,7 +105,12 @@ export const contentRoutes = router()
   })
   .get("/posts/:id/replies", async (c) => {
     const ctx = c.get("ctx");
-    const page = await posts.replies(ctx, c.req.param("id"), c.req.query("cursor"), limitOf(c), { thread: c.req.query("thread") === "1" });
+    const id = c.req.param("id");
+    const page = await posts.replies(ctx, id, c.req.query("cursor"), limitOf(c), { thread: c.req.query("thread") === "1" }).catch(async (e: unknown) => {
+      // The viewer's own post the queue has not written yet has no replies
+      if (e instanceof AppError && e.code === "not_found" && wantsPending(c) && (await posts.pendingDetail(ctx, id))) return { items: [], next: null };
+      throw e;
+    });
     return c.json(wantsPending(c) ? await posts.mergePending(ctx, page, c.req.query("cursor"), (e) => e.replyTo === c.req.param("id")) : page);
   })
   .put("/posts/:id/like", async (c) => {

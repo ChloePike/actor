@@ -1,6 +1,6 @@
 import { expect, test } from "../support/fixtures.ts";
 import { exact, t } from "../support/i18n.ts";
-import { ensurePoints, libraryImage } from "../support/seed.ts";
+import { ensurePoints, libraryImage, publish } from "../support/seed.ts";
 import { sheet } from "../support/ui.ts";
 
 test.describe("post actions", () => {
@@ -8,7 +8,7 @@ test.describe("post actions", () => {
     const me = await user("reader");
     const author = await user("author");
     const text = `act on me ${uniq("p")}`;
-    const { id } = await author.api<{ id: string }>("POST", "/posts", { text });
+    const { id } = await publish(author, { text });
     const page = await as(me);
     await page.goto(`/p/${id}`);
     const post = page.locator("article.post").filter({ hasText: text }).first();
@@ -51,7 +51,7 @@ test.describe("post actions", () => {
     const me = await user("reader");
     // A new author each run: the four posts would otherwise use up a shared account's hourly post limit
     const author = await user(uniq("noisy"));
-    const posts = await Promise.all([1, 2, 3, 4].map((i) => author.api<{ id: string }>("POST", "/posts", { text: `menu ${i} ${uniq("m")}` })));
+    const posts = await Promise.all([1, 2, 3, 4].map((i) => publish(author, { text: `menu ${i} ${uniq("m")}` })));
     const page = await as(me);
     try {
       const open = async (id: string) => {
@@ -105,7 +105,7 @@ test.describe("post actions", () => {
   test("own post: pin, change audience and delete", async ({ as, user, uniq }) => {
     const me = await user("reader");
     const text = `mine ${uniq("o")}`;
-    const { id } = await me.api<{ id: string }>("POST", "/posts", { text });
+    const { id } = await publish(me, { text });
     const page = await as(me);
     await page.goto(`/p/${id}`);
     const post = page.locator("article.post").filter({ hasText: text }).first();
@@ -143,7 +143,7 @@ test.describe("post actions", () => {
     const author = await user("pictured");
     await ensurePoints(author, 10);
     const text = `picture ${uniq("p")}`;
-    const { id } = await author.api<{ id: string }>("POST", "/posts", { text, media: [{ key: await libraryImage(author), kind: "image", width: 1, height: 1 }] });
+    const { id } = await publish(author, { text, media: [{ key: await libraryImage(author), kind: "image", width: 1, height: 1 }] });
     const page = await as(me);
     await page.goto(`/p/${id}`);
     const post = page.locator("article.post").filter({ hasText: text }).first();

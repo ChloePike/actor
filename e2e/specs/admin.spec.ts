@@ -3,7 +3,7 @@ import { ADMIN, ADMIN_EMAIL } from "../support/env.ts";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures.ts";
 import { t } from "../support/i18n.ts";
-import { ensureCharacter, ensureCreator, stopMembership, subscribe } from "../support/seed.ts";
+import { ensureCharacter, ensureCreator, stopMembership, subscribe, publish } from "../support/seed.ts";
 import { uiSignIn } from "../support/ui.ts";
 
 /** Opens the report on the post with `text` by `username` in the queue and returns its side panel. */
@@ -32,7 +32,7 @@ test.describe("admin console", () => {
     const author = await user("reportee");
     const reporter = await user("reporter");
     const text = `please review ${uniq("m")}`;
-    const { id } = await author.api<{ id: string }>("POST", "/posts", { text });
+    const { id } = await publish(author, { text });
     await reporter.api("POST", "/reports", { subject: "post", id, reason: "spam" });
 
     const page = await as(await staff());
@@ -51,7 +51,7 @@ test.describe("admin console", () => {
     const author = await user("reportee");
     const reporter = await user("reporter");
     const text = `harmless ${uniq("m")}`;
-    const { id } = await author.api<{ id: string }>("POST", "/posts", { text });
+    const { id } = await publish(author, { text });
     await reporter.api("POST", "/reports", { subject: "post", id, reason: "spam" });
 
     const page = await as(await staff());

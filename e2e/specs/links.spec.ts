@@ -1,3 +1,4 @@
+import { publish } from "../support/seed.ts";
 import { ADMIN } from "../support/env.ts";
 import { expect, test } from "../support/fixtures.ts";
 import { exact, t } from "../support/i18n.ts";
@@ -42,7 +43,7 @@ test.describe("outbound links", () => {
     const author = await user("writer");
     const host = `${uniq("blk")}.example.org`;
     const target = `https://${host}/page`;
-    const { id } = await author.api<{ id: string }>("POST", "/posts", { text: `see ${target}` });
+    const { id } = await publish(author, { text: `see ${target}` });
     let short = "";
     await expect(async () => {
       const post = await author.api<{ links?: Record<string, string> }>("GET", `/posts/${id}`);
