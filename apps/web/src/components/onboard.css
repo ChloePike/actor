@@ -33,42 +33,39 @@
 
 /* Login (boards Login, LoginMobile, LoginError): art + brand on the left, the form panel on the right */
 .lg { container-type: inline-size; min-height: 100dvh; background: var(--bg); color: var(--text); font-size: 15px; line-height: 22px; }
+.lg__form { flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 24px 20px; }
+.lg__logo { display: block; flex: none; align-self: center; width: 40px; height: 40px; border-radius: 12px; background: var(--text); }
+.lg__title { margin: 8px 0 12px; text-align: center; font-size: 31px; line-height: 36px; font-weight: 800; }
+.lg__lead { margin-bottom: 8px; text-align: center; color: var(--text-muted); }
+.lg__google { display: flex; justify-content: center; align-items: center; width: 100%; height: 40px; overflow: hidden; border-radius: 999px; }
+.lg__google--wait { background: var(--placeholder); }
+.lg__btn { display: flex; align-items: center; justify-content: center; height: 40px; box-sizing: border-box; border-radius: 999px; border: 1px solid var(--primary); background: var(--primary); color: var(--on-primary); font: inherit; font-weight: 700; cursor: pointer; }
+.lg__btn:disabled { opacity: 0.4; cursor: default; }
+.lg__btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.lg__or { display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 20px; color: var(--text); }
+.lg__or::before, .lg__or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.lg__links { display: flex; justify-content: space-between; padding: 4px 0; color: var(--text-muted); }
+.lg__links button { padding: 0; border: 0; background: none; color: var(--link, var(--text)); font: inherit; cursor: pointer; }
+.lg__links button:disabled { opacity: 0.5; cursor: default; }
+.lg__fine { margin-top: 12px; text-align: center; font-size: 13px; line-height: 16px; color: var(--text-muted); }
+.lg__legal { display: flex; justify-content: center; padding-top: 8px; }
+.lg-field { position: relative; display: block; height: 56px; }
+.lg-field input { width: 100%; height: 100%; box-sizing: border-box; padding: 22px 12px 6px; border-radius: 4px; border: 1px solid var(--border); background: none; outline: 0; color: var(--text); font: inherit; font-size: 17px; }
+.lg-field input:focus { border: 2px solid var(--text); padding: 21px 11px 5px; }
+.lg-field span { position: absolute; left: 13px; top: 18px; color: var(--text-muted); font-size: 17px; line-height: 20px; pointer-events: none; transition: transform var(--motion-fast) var(--ease-out); transform-origin: left top; }
+.lg-field input:focus + span, .lg-field input:not(:placeholder-shown) + span { transform: translateY(-11px) scale(0.76); }
 .lg__row { display: flex; flex-direction: column; max-width: 1240px; min-height: 100dvh; margin: 0 auto; }
-.lg__art { position: relative; overflow: hidden; flex: 1; min-height: 420px; }
+.lg__art { display: none; position: relative; overflow: hidden; }
 .lg__tiles { position: absolute; inset: 0; display: flex; gap: 8px; padding: 0 8px; }
 .lg__tilecol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .lg__tile { display: block; flex: none; border-radius: 16px; background: var(--placeholder); }
 .lg__brand { position: absolute; left: 0; right: 0; bottom: 0; padding: 140px 24px 24px; background: linear-gradient(to top, var(--bg) 48%, transparent); }
-.lg__logo { display: block; width: 44px; height: 44px; border-radius: 12px; background: var(--text); }
 .lg__name { margin: 16px 0 0; font-size: 34px; line-height: 40px; font-weight: 700; }
 .lg__tagline { margin-top: 8px; font-size: 17px; line-height: 26px; color: var(--text-muted); white-space: pre-line; }
-.lg__form { flex: none; }
-.lg__mobile { display: flex; flex-direction: column; gap: 10px; padding: 8px 20px 24px; }
-.lg__desktop { display: none; }
-.lg__panel { display: flex; flex-direction: column; gap: 12px; padding: 0 40px; }
-.lg__title { margin: 0; font-size: 22px; line-height: 28px; font-weight: 700; }
-.lg__lead { margin-bottom: 8px; color: var(--text-muted); }
-.lg__btn { display: flex; align-items: center; justify-content: center; gap: 10px; height: 48px; box-sizing: border-box; border-radius: 999px; border: 1px solid var(--border); background: none; color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
-.lg__btn--primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
-.lg__btn:disabled { opacity: 0.4; cursor: default; }
-.lg__btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
-.lg__glogo { width: 20px; height: 20px; flex: none; }
-.lg__or { display: flex; align-items: center; gap: 12px; font-size: 12px; line-height: 16px; color: var(--text-muted); }
-.lg__or::before, .lg__or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.lg__fine { padding: 4px 8px 0; text-align: center; font-size: 12px; line-height: 16px; color: var(--text-muted); }
-.lg__legal { display: flex; justify-content: center; padding-top: 8px; }
-.lg-email { display: flex; align-items: center; gap: 10px; height: 48px; box-sizing: border-box; padding: 0 14px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
-.lg-email:focus-within { border: 1.5px solid var(--text); }
-.lg-email > span { display: flex; color: var(--text-muted); }
-.lg-email input { flex: 1; min-width: 0; height: 100%; padding: 0; background: none; border: 0; outline: 0; color: var(--text); font: inherit; font-size: 16px; font-weight: 500; }
-.lg-email input::placeholder { color: var(--text-muted); font-weight: 400; }
-.lg-email--pad { margin: 12px 16px 0; }
 @container (min-width: 700px) {
   .lg__row { flex-direction: row; height: 100dvh; min-height: 0; }
-  .lg__art { flex: 1.25; min-height: 0; }
-  .lg__form { flex: 0 0 440px; display: flex; flex-direction: column; justify-content: center; border-inline-start: 1px solid var(--line); }
-  .lg__mobile { display: none; }
-  .lg__desktop { display: block; }
+  .lg__art { display: block; flex: 1.25; }
+  .lg__form { flex: 0 0 440px; border-inline-start: 1px solid var(--line); }
 }
 
 /* Profile preview on the username step (board PickUsername) */
@@ -91,8 +88,9 @@
 .onb-install { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 16px; }
 .onb-install p { margin: 0 0 8px; color: var(--text-muted); }
 .signin { position: relative; padding: 4px 24px 24px; }
+.signin__body, .lg__form > .signin__body, .lg__form > form { width: 100%; max-width: 364px; margin: 0 auto; }
 .signin > .sui-iconbtn { margin-inline-start: -12px; }
-.signin__body { display: flex; flex-direction: column; gap: 12px; }
+.signin__body { display: flex; flex-direction: column; gap: 16px; }
 @media (max-width: 699px) {
   .sui-overlay:has(.signin) { align-items: stretch; }
   .sui-sheet:has(.signin) { height: 100dvh; max-width: none; border-radius: 0; overflow-y: auto; }

@@ -13,7 +13,6 @@ const named = <K extends string>(load: () => Promise<Record<K, React.ComponentTy
 
 const routes: RouteObject[] = [
   { path: "/login", lazy: screen(() => import("../screens/Login.tsx")) },
-  { path: "/auth/google", lazy: screen(() => import("../screens/GoogleCallback.tsx")) },
   { path: "/signup", lazy: screen(() => import("../screens/Signup.tsx")) },
   { path: "/authorize", lazy: named(() => import("../screens/Misc.tsx"), "OAuthConsent") },
   {

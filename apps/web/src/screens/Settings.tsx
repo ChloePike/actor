@@ -12,7 +12,7 @@ import { ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
 import { isValidUsername, UsernameField } from "../components/UsernameField.tsx";
 import { api, ApiError, setAccessToken } from "../lib/api.ts";
 import { queueDay, shortDate } from "../lib/format.ts";
-import { startGoogle } from "../lib/google.ts";
+import { GoogleButton } from "../components/GoogleButton.tsx";
 import { useApi, useEscape } from "../lib/hooks.ts";
 import { saveLocale } from "../lib/locale.ts";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
@@ -166,14 +166,11 @@ export function CharacterChatSettings() {
   );
 }
 
-const LINK_ERRORS = new Set(["identity_in_use", "unauthorized"]);
-
 /** Board SetAccount: sign-in methods (link / unlink Google, keep at least one), devices, export, deletion. */
 export function AccountSettings() {
   const t = useT();
   const qc = useQueryClient();
   const { me } = useSession();
-  const { state } = useLocation() as { state: { linkError?: string } | null };
   const cfg = useApi<PublicConfig>(["config"], "/config");
   const ids = useApi<{ items: IdentityView[] }>(["identities"], "/me/identities");
   const [confirm, setConfirm] = useState(false);
@@ -189,7 +186,6 @@ export function AccountSettings() {
   const items = ids.data?.items ?? [];
   const google = items.find((i) => i.provider === "google");
   const email = items.find((i) => i.provider === "email");
-  const linkError = state?.linkError ? (LINK_ERRORS.has(state.linkError) ? `error.${state.linkError}` : "error.internal") : null;
   return (
     <>
       <PageHeader back title={t("settings.account")} />
@@ -208,11 +204,13 @@ export function AccountSettings() {
             {google ? (
               <SetLink icon="shield" title={t("settings.signIn.google")} sub={google.email ?? undefined} value={t("settings.signIn.linked")} onClick={items.length < 2 ? undefined : () => setConfirm(true)} />
             ) : (
-              <SetLink icon="shield" title={t("settings.signIn.google")} sub={t("settings.signIn.googleHint")} value={t("settings.signIn.link")} disabled={!cfg.data} onClick={() => cfg.data && startGoogle(cfg.data.googleClientId, "link")} />
+              <>
+                <SetLink icon="shield" title={t("settings.signIn.google")} sub={t("settings.signIn.googleHint")} />
+                <div className="page-section"><GoogleButton clientId={cfg.data?.googleClientId} onCredential={(idToken, nonce) => api("/me/identities/google", { method: "POST", body: { idToken, nonce } }).then(() => qc.invalidateQueries({ queryKey: ["identities"] }))} /></div>
+              </>
             )}
           </SetGroup>
           <SetNote>{t("settings.signIn.hint")}</SetNote>
-          {linkError ? <div className="page-section" role="alert" style={{ color: "var(--unread)" }}>{t(linkError as MessageKey)}</div> : null}
           <SaveError error={unlink.error} />
         </>
       )}

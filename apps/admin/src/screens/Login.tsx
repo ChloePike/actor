@@ -3,6 +3,7 @@ import { useT } from "@app/i18n/react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Navigate, useNavigate } from "react-router";
+import { GoogleButton } from "../components/GoogleButton.tsx";
 import { ErrorLine, PanelSkeleton } from "../components/States.tsx";
 import { TwoFactorStep } from "../components/TwoFactor.tsx";
 import { adminApi, setSession } from "../lib/api.ts";
@@ -23,15 +24,10 @@ export function finishSignIn(res: AdminTokenResponse, navigate: (to: string) => 
   navigate(safeNext());
 }
 
-/** A second factor due after Google sign-in, handed from the callback page to this one (memory only) */
-let pendingTwoFactor: AdminTwoFactorChallenge["twoFactor"] | null = null;
-
 /** Finishes the first step: a session, or the second-factor step on the sign-in page */
-export function afterFirstStep(res: AdminSignInResponse, navigate: (to: string) => void, show?: (c: AdminTwoFactorChallenge["twoFactor"]) => void) {
-  if (!("twoFactor" in res)) return finishSignIn(res, navigate);
-  if (show) return show(res.twoFactor);
-  pendingTwoFactor = res.twoFactor;
-  navigate("/login");
+export function afterFirstStep(res: AdminSignInResponse, navigate: (to: string) => void, show: (c: AdminTwoFactorChallenge["twoFactor"]) => void) {
+  if ("twoFactor" in res) show(res.twoFactor);
+  else finishSignIn(res, navigate);
 }
 
 export default function Login() {
@@ -43,11 +39,7 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
-  const [second, setSecond] = useState(() => {
-    const p = pendingTwoFactor;
-    pendingTwoFactor = null;
-    return p;
-  });
+  const [second, setSecond] = useState<AdminTwoFactorChallenge["twoFactor"] | null>(null);
   const start = useMutation({ mutationFn: () => adminApi("/auth/email/start", { method: "POST", body: { email, turnstileToken: turnstile.token } }), onSuccess: () => setSent(true) });
   const verify = useMutation({ mutationFn: () => adminApi<AdminSignInResponse>("/auth/email/verify", { method: "POST", body: { email, code } }), onSuccess: (r) => afterFirstStep(r, navigate, setSecond) });
   if (!ready) return <PanelSkeleton />;
@@ -62,25 +54,13 @@ export default function Login() {
       </div>
     );
   }
-  const google = () => {
-    if (!cfg.data) return;
-    const state = crypto.randomUUID();
-    const nonce = crypto.randomUUID();
-    sessionStorage.setItem("oauth_state", state);
-    sessionStorage.setItem("oauth_nonce", nonce);
-    const next = new URLSearchParams(location.search).get("next");
-    if (next) sessionStorage.setItem("login_next", next);
-    // A signed ID token comes back in the fragment; the API checks its signature and nonce (no client secret)
-    const u = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-    u.search = new URLSearchParams({ client_id: cfg.data.googleClientId, redirect_uri: `${location.origin}/auth/google`, response_type: "id_token", scope: "openid email", state, nonce, prompt: "select_account" }).toString();
-    location.assign(u.toString());
-  };
+  const google = (idToken: string, nonce: string) => adminApi<AdminSignInResponse>("/auth/google", { method: "POST", body: { idToken, nonce } }).then((r) => afterFirstStep(r, navigate, setSecond));
   return (
     <div className="center-page">
       <div className="adm-login">
         <h1 className="adm-login__title">{t("admin.login.title")}</h1>
         <p className="muted">{t("admin.login.hint")}</p>
-        <Button variant="secondary" block disabled={!cfg.data} onClick={google}>{t("login.google")}</Button>
+        <GoogleButton clientId={cfg.data?.googleClientId} onCredential={google} />
         <div className="adm-login__or">{t("login.or")}</div>
         {!sent ? (
           <>

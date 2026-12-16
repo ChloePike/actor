@@ -140,7 +140,7 @@ transcoding and no direct uploads (they need real R2). The jobs build needs Dock
 
 - Never call them "bots": accounts are humans or Characters. AI disclosure mark is mandatory and cannot be hidden.
 - Age verification = birthday only. NSFW allowed; the publisher flags it. Don't add compliance features unless asked.
-- Login: Google + email OTP, no passwords. Web + PWA only.
+- Login: Google + email OTP, no passwords. Web + PWA only. Google is Google Identity Services (popup, `renderButton`, ID token + nonce posted to the API): the OAuth client needs Authorized JavaScript origins (`https://<app host>`, `https://<admin host>`) and no redirect URI.
 - Gold check is admin-only. Creator program gates wallet, payouts, tips, paid messages and paid drama.
 - Drama is NOT generated here: an external studio signs in via our OIDC provider (`drama:write`) and delivers episodes
   through `/api/v1/partner/*`. Pricing modes: free / first N free then per episode / whole series only.
@@ -784,7 +784,7 @@ AI-checked); a takedown, block or delete drops the vector again (`setRemoved` di
 Open items (roughly in priority order):
 1. Deploy setup (needs the Cloudflare account; do not do without being asked): `scripts/provision.sh` for the
    Vectorize indexes `sp-memory` and `sp-content-vectors` with metadata indexes, R2 token and CORS for `sp-episodes`,
-   admin hosting on the same site, Google redirect `<admin>/auth/google`, Turnstile hostnames, the `LLM_API_KEY` secret
+   admin hosting on the same site, Google Authorized JavaScript origins for the app and admin hosts (no redirect URI), Turnstile hostnames, the `LLM_API_KEY` secret
    on jobs and api (Hyperouter key; every text, review, moderation and composer writing-help call needs it),
    a VAPID key pair (`VAPID_PUBLIC_KEY` vars in api and jobs, `VAPID_PRIVATE_KEY` secret, `VAPID_SUBJECT`),
    edge cache purge on jobs (`CF_ZONE_ID` var, the zone of the site and `MEDIA_ORIGIN` hosts; `CF_PURGE_TOKEN` secret,

@@ -11,7 +11,6 @@ function RouteError() {
 
 export const router = createBrowserRouter([
   { path: "/login", lazy: screen(() => import("../screens/Login.tsx")) },
-  { path: "/auth/google", lazy: screen(() => import("../screens/GoogleCallback.tsx")) },
   {
     element: <RequireStaff />,
     errorElement: <RouteError />,

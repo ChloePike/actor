@@ -79,7 +79,7 @@ scripts/secrets.sh           # enter secrets interactively; they are never writt
 scripts/deploy.sh            # order: realtime → jobs → api → web → admin
 ```
 
-Still to do in the dashboard: bind the media domain to the R2 bucket; verify the sending domain in Email Sending; create a Turnstile site; set the Google OAuth callback URL to `https://domain/auth/google`; putting the admin domain behind Cloudflare Access is recommended. Building the jobs transcoding image requires Docker on the local machine.
+Still to do in the dashboard: bind the media domain to the R2 bucket; verify the sending domain in Email Sending; create a Turnstile site; add the app and admin origins to the Google OAuth client's Authorized JavaScript origins (no redirect URI); putting the admin domain behind Cloudflare Access is recommended. Building the jobs transcoding image requires Docker on the local machine.
 
 ## Not wired up yet
 
