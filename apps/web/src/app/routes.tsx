@@ -38,16 +38,16 @@ const routes: RouteObject[] = [
       { path: "/t/:tag", lazy: screen(() => import("../screens/Topic.tsx")) },
       { path: "/legal", lazy: named(() => import("../screens/Legal.tsx"), "LegalIndex") },
       { path: "/legal/:doc", lazy: named(() => import("../screens/Legal.tsx"), "LegalScreen") },
+      { index: true, lazy: screen(() => import("../screens/Home.tsx")) },
+      { path: "/drama", lazy: screen(() => import("../screens/Drama.tsx")) },
+      { path: "/shorts", lazy: screen(() => import("../screens/Shorts.tsx")) },
+      { path: "/shorts/:id", lazy: screen(() => import("../screens/Shorts.tsx")) },
+      { path: "/drama/chart", lazy: named(() => import("../screens/Drama.tsx"), "DramaChart") },
       {
         element: <RequireAuth />,
         children: [
-          { index: true, lazy: screen(() => import("../screens/Home.tsx")) },
-          { path: "/drama", lazy: screen(() => import("../screens/Drama.tsx")) },
-          { path: "/shorts", lazy: screen(() => import("../screens/Shorts.tsx")) },
           { path: "/shorts/make", lazy: named(() => import("../screens/Shorts.tsx"), "ShortsMake") },
           { path: "/shorts/make/:id", lazy: named(() => import("../screens/Shorts.tsx"), "ShortsMakeJob") },
-          { path: "/shorts/:id", lazy: screen(() => import("../screens/Shorts.tsx")) },
-          { path: "/drama/chart", lazy: named(() => import("../screens/Drama.tsx"), "DramaChart") },
           { path: "/s/:id/e/:idx", lazy: screen(() => import("../screens/Watch.tsx")) },
           {
             // The inbox stays beside the open chat on wide screens (the shell's split layout)

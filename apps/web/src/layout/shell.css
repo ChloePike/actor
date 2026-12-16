@@ -12,7 +12,7 @@
   .shell__main { border-inline: 1px solid var(--line); padding-bottom: 0; }
 }
 @container (min-width: 1160px) {
-  .shell__side { width: 196px; align-items: stretch; }
+  .shell__side { width: 244px; align-items: stretch; padding-inline: 16px; }
   .shell__label { display: block; }
   .shell__wide { display: flex; }
   .shell__narrow { display: none; }

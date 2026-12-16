@@ -14,8 +14,9 @@ export function ringOrder(items: StoryRingView[], meId: string | undefined): Sto
 /** Story rings: one segment per story, unseen segments in the accent color. The first item is always "Your story". */
 export function StoryBar() {
   const t = useT();
-  const { me } = useSession();
-  const q = useApi<{ items: StoryRingView[] }>(["stories", "rings"], "/stories/rings");
+  const { me, signedIn } = useSession();
+  const q = useApi<{ items: StoryRingView[] }>(["stories", "rings"], "/stories/rings", signedIn);
+  if (!signedIn) return null;
   if (q.isPending)
     return (
       <div className="stories" aria-hidden>

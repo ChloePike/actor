@@ -47,8 +47,17 @@ export class ApiError extends Error {
   }
 }
 
+/** Non-secret hint that a refresh cookie may exist (httpOnly, so JS cannot see it); visitors never call /auth/refresh */
+const SIGNED_IN_HINT = "signedInHint";
+
 export function setAccessToken(token: string | null): void {
   accessToken = token;
+  try {
+    if (token) localStorage.setItem(SIGNED_IN_HINT, "1");
+    else localStorage.removeItem(SIGNED_IN_HINT);
+  } catch {
+    /* storage unavailable */
+  }
   for (const l of listeners) l(!!token);
 }
 
@@ -62,6 +71,11 @@ export function isSignedIn(): boolean {
 }
 
 export async function refresh(): Promise<boolean> {
+  try {
+    if (!localStorage.getItem(SIGNED_IN_HINT)) return false;
+  } catch {
+    return false;
+  }
   refreshing ??= (async () => {
     try {
       const r = await fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" });
@@ -119,6 +133,10 @@ export async function request<T>(url: string, opts: RequestOptions = {}, retried
     }
   }
   if (res.status === 401 && !retried && (await refresh())) return request<T>(url, opts, true);
+  // A visitor acting on something that needs an account goes to sign-in and comes back
+  if (res.status === 401 && !accessToken && (opts.method ?? "GET") !== "GET" && !location.pathname.startsWith("/login")) {
+    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+  }
   if (!res.ok) {
     let err: { code: string; message: string; details?: unknown } = { code: "internal", message: res.statusText };
     try {

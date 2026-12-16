@@ -2,6 +2,7 @@ import { useT } from "@app/i18n/react";
 import { Avatar, BottomNav, Button, Icon, IconButton, UnreadBadge, type BottomNavKey } from "@app/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router";
+import { InstallPrompt } from "../components/Onboard.tsx";
 import { Toaster } from "../components/Toast.tsx";
 import { AccountSwitcher } from "../components/AccountSwitcher.tsx";
 import { AnnouncementBar } from "../components/AnnouncementBar.tsx";
@@ -29,7 +30,7 @@ function SideLink({ item, count }: { item: NavItem; count?: number }) {
 
 function Sidebar() {
   const t = useT();
-  const { me } = useSession();
+  const { me, ready } = useSession();
   const { acting } = useActing();
   const unread = useUnread();
   const navigate = useNavigate();
@@ -53,6 +54,11 @@ function Sidebar() {
       <div className="shell__narrow" style={{ marginTop: 12 }}>
         <IconButton icon="add" label={t("nav.compose")} onClick={() => navigate("/compose")} />
       </div>
+      {!me && ready ? (
+        <div className="shell__wide" style={{ flexDirection: "column", marginTop: "auto" }}>
+          <Button variant="secondary" onClick={() => navigate("/login")}>{t("login.title")}</Button>
+        </div>
+      ) : null}
       {who ? (
         <button type="button" className="side-account" aria-haspopup="dialog" aria-label={t("switch.title")} onClick={() => setSwitching(true)}>
           <Avatar src={who.avatar} size={40} alt={who.displayName} />
@@ -130,6 +136,7 @@ export function AppShell() {
         </aside>
       </div>
       <Toaster />
+      <InstallPrompt />
       <div className="shell__bottom">
         <BottomNav
           active={activeBottom(pathname)}

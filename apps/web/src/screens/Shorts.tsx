@@ -28,7 +28,7 @@ import { Empty, ErrorView } from "../components/States.tsx";
 import { soundInput, soundTitle, SoundSheet, type PickedSound } from "../components/StorySound.tsx";
 import { goBack } from "../layout/AppShell.tsx";
 import { useActing } from "../lib/acting.ts";
-import { useSession } from "../lib/session.tsx";
+import { useRequireAccount, useSession } from "../lib/session.tsx";
 import { api, ApiError } from "../lib/api.ts";
 import { plannedTime } from "../lib/format.ts";
 import { useApi, usePaged } from "../lib/hooks.ts";
@@ -41,12 +41,14 @@ export default function Shorts() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [feed, setFeed] = useState<ShortsFeedKey>("for-you");
+  const needAccount = useRequireAccount();
   const first = useApi<PostDetailView>(["post", id], `/posts/${id}`, !!id);
   const list = usePaged<ShortView>(["shorts", feed], `/shorts?feed=${feed}&limit=${PAGE}`);
   const header = (
     <ShortsTabs
       feed={feed}
       onChange={(f) => {
+        if (f === "following" && !needAccount()) return;
         setFeed(f);
         if (id) navigate("/shorts", { replace: true });
       }}

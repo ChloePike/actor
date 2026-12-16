@@ -351,6 +351,7 @@
   "login.resendIn": "{n} 秒后可以重新发送",
   "login.resend": "重新发送",
   "login.heading": "登录或注册",
+  "login.allOptions": "所有登录方式",
   "membership.autoPosts": "每个 Character 每天自动发 {n} 条",
   "membership.autoStory": "自动发 Story",
   "membership.blueCheck": "蓝标认证",

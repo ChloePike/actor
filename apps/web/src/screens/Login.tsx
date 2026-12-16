@@ -4,7 +4,7 @@ import { Button, Icon } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
-import { CodeBoxes, InstallPrompt, StepScreen } from "../components/Onboard.tsx";
+import { CodeBoxes, StepScreen } from "../components/Onboard.tsx";
 import { deviceTimeZone } from "../lib/timezone.ts";
 import { api, ApiError, setAccessToken } from "../lib/api.ts";
 import { startGoogle } from "../lib/google.ts";
@@ -66,12 +66,12 @@ function GoogleMark() {
   );
 }
 
-function EmailInput({ value, onChange, autoFocus }: { value: string; onChange: (v: string) => void; autoFocus?: boolean }) {
+function EmailInput({ value, onChange, autoFocus, onFocus }: { value: string; onChange: (v: string) => void; autoFocus?: boolean; onFocus?: () => void }) {
   const t = useT();
   return (
     <label className="lg-email">
       <span><Icon name="message" size={18} /></span>
-      <input type="email" inputMode="email" autoComplete="email" aria-label={t("login.email")} placeholder={t("login.emailPlaceholder")} autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value.trim())} />
+      <input type="email" inputMode="email" autoComplete="email" aria-label={t("login.email")} placeholder={t("login.emailPlaceholder")} autoFocus={autoFocus} onFocus={onFocus} value={value} onChange={(e) => onChange(e.target.value.trim())} />
     </label>
   );
 }
@@ -83,6 +83,7 @@ export default function Login() {
   const turnstile = useTurnstile(cfg.data?.turnstileSiteKey);
   const [stage, setStage] = useState<"start" | "email" | "code">("start");
   const [email, setEmail] = useState("");
+  const [emailOnly, setEmailOnly] = useState(false);
   const [code, setCode] = useState("");
   const [wait, setWait] = useState(0);
   const start = useMutation({
@@ -170,21 +171,25 @@ export default function Login() {
             <div className="lg__panel">
               <h2 className="lg__title">{t("login.heading")}</h2>
               <div className="lg__lead">{t("login.lead")}</div>
-              <button type="button" className="lg__btn lg__btn--primary" onClick={google}><GoogleMark />{t("login.google")}</button>
-              <div className="lg__or">{t("login.or")}</div>
+              {emailOnly ? null : (
+                <>
+                  <button type="button" className="lg__btn lg__btn--primary" onClick={google}><GoogleMark />{t("login.google")}</button>
+                  <div className="lg__or">{t("login.or")}</div>
+                </>
+              )}
               <div>
-                <EmailInput value={email} onChange={setEmail} />
+                <EmailInput value={email} onChange={setEmail} onFocus={() => setEmailOnly(true)} />
                 {captcha}
               </div>
               <button type="submit" className="lg__btn" disabled={!canSend}>{t("login.sendCode")}</button>
               {err ? <div role="alert" style={{ color: "var(--unread)", fontSize: 14, lineHeight: "20px" }}>{t(err.messageKey)}</div> : null}
+              {emailOnly ? <button type="button" className="lg__btn" onClick={() => setEmailOnly(false)}>{t("login.allOptions")}</button> : null}
               <div className="lg__fine">{t("login.fine")}</div>
               <footer className="lg__legal"><LegalLinks /></footer>
             </div>
           </form>
         </div>
       </div>
-      <InstallPrompt />
     </div>
   );
 }
