@@ -9,7 +9,7 @@ import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../compon
 import { adminApi } from "../lib/api.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
-import { Button, Chip, Table, IconButton, RowActions } from "../ui/index.ts";
+import { Button, Table, IconButton, RowActions, SegmentedControl } from "../ui/index.ts";
 
 const TABS = ["applications", "approved", "suspended"] as const;
 type Tab = (typeof TABS)[number];
@@ -23,7 +23,7 @@ export default function Creators() {
     <>
       <PageHeader />
       <div className="adm-toolbar">
-        {TABS.map((x) => <Chip key={x} selected={tab === x} onClick={() => setParams({ tab: x }, { replace: true })}>{t(`admin.creators.tab.${x}`)}</Chip>)}
+        <SegmentedControl value={tab} onChange={(x) => setParams({ tab: x }, { replace: true })} items={TABS.map((x) => ({ key: x, label: t(`admin.creators.tab.${x}`) }))} />
       </div>
       {tab === "applications" ? <Applications /> : <Members status={tab} />}
     </>

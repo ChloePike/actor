@@ -10,7 +10,7 @@ import { Empty, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
 import { money, useShortDate } from "../lib/format.ts";
 import { idPage, usePaged } from "../lib/paged.ts";
-import { Badge, Button, Chip, Points, Table, RowActions } from "../ui/index.ts";
+import { Badge, Button, Points, Table, RowActions, SegmentedControl } from "../ui/index.ts";
 
 const STATUSES: PayoutStatus[] = ["requested", "approved", "processing", "sent", "rejected", "failed"];
 type Action = "approve" | "reject" | "sent" | "failed";
@@ -62,7 +62,7 @@ export default function Payouts() {
       <PageHeader />
       <PayoutStatCards />
       <div className="adm-toolbar">
-        {STATUSES.map((s) => <Chip key={s} selected={status === s} onClick={() => setParams({ status: s }, { replace: true })}>{t(`admin.payout.status.${s}`)}</Chip>)}
+        <SegmentedControl value={status} onChange={(s) => setParams({ status: s }, { replace: true })} items={STATUSES.map((s) => ({ key: s, label: t(`admin.payout.status.${s}`) }))} />
       </div>
       <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="payouts" title="admin.payouts.empty" />}>
         {(rows) => (

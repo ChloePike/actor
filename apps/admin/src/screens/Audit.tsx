@@ -8,7 +8,7 @@ import { adminApi, adminDownload } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
-import { Button, Chip, SearchInput, Table } from "../ui/index.ts";
+import { Button, Chip, SearchInput, Table, SegmentedControl } from "../ui/index.ts";
 
 const LIMIT = 50;
 
@@ -55,11 +55,12 @@ export default function Audit() {
       <div className="adm-toolbar">
         <SearchInput placeholder={t("admin.audit.actor")} value={actorInput} onChange={(v) => setFilter("actor", v)} />
         <SearchInput placeholder={t("admin.audit.action")} value={actionInput} onChange={(v) => setFilter("action", v)} />
+        <SegmentedControl
+          value={category || "all"}
+          onChange={(k) => setFilter("category", k === "all" ? "" : k)}
+          items={[{ key: "all", label: t("admin.filter.all") }, ...(Object.keys(AUDIT_CATEGORIES) as AuditCategory[]).map((k) => ({ key: k as string, label: t(`admin.audit.category.${k}`) }))]}
+        />
         <Button size="sm" variant="secondary" disabled={exporting.isPending} onClick={() => exporting.mutate()}>{t("admin.export.open")}</Button>
-      </div>
-      <div className="adm-toolbar">
-        <Chip selected={!category} onClick={() => setFilter("category", "")}>{t("admin.filter.all")}</Chip>
-        {(Object.keys(AUDIT_CATEGORIES) as AuditCategory[]).map((k) => <Chip key={k} selected={category === k} onClick={() => setFilter("category", k)}>{t(`admin.audit.category.${k}`)}</Chip>)}
         {target ? <Chip selected onClick={() => setFilter("target", "")}>{`${t("admin.col.target")}: ${target} \u00d7`}</Chip> : null}
       </div>
       <ErrorLine error={exporting.error} />

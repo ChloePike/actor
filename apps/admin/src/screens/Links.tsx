@@ -10,7 +10,7 @@ import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { dateTime } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
-import { Badge, Button, Chip, SearchInput, Table, TextField, IconButton, RowActions } from "../ui/index.ts";
+import { Badge, Button, Chip, SearchInput, Table, TextField, IconButton, RowActions, SegmentedControl } from "../ui/index.ts";
 
 const SORTS = [
   { key: "clicks", label: "admin.links.clicks" },
@@ -58,9 +58,11 @@ export default function Links() {
       <PageHeader />
       <div className="adm-toolbar">
         <SearchInput placeholder={t("admin.links.search")} value={q} onChange={(v) => update({ q: v || null })} />
-        {SORTS.map((s) => (
-          <Chip key={s.key} selected={!term && s.key === sort.key} onClick={() => update({ sort: s.key === "clicks" ? null : s.key, q: null })}>{t(s.label)}</Chip>
-        ))}
+        <SegmentedControl
+          value={term ? null : sort.key}
+          onChange={(k) => update({ sort: k === "clicks" ? null : k, q: null })}
+          items={SORTS.map((s) => ({ key: s.key, label: t(s.label) }))}
+        />
       </div>
       <div className="adm-toolbar adm-bar">
         <span className="adm-wide"><TextField label={t("admin.links.domainField")} placeholder={t("admin.links.domainField")} value={domain} onChange={setDomain} /></span>

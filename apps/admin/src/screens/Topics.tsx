@@ -10,7 +10,7 @@ import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { dateTime } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
-import { Badge, Button, Chip, SearchInput, Table, IconButton, RowActions } from "../ui/index.ts";
+import { Badge, Button, SearchInput, Table, IconButton, RowActions, SegmentedControl } from "../ui/index.ts";
 
 const FILTERS = [
   { key: "trending", label: "admin.topics.trending" },
@@ -57,9 +57,11 @@ export default function Topics() {
       <PageHeader />
       <div className="adm-toolbar">
         <SearchInput placeholder={t("admin.topics.search")} value={q} onChange={(v) => update({ q: v || null })} />
-        {FILTERS.map((f) => (
-          <Chip key={f.key} selected={f.key === filter.key} onClick={() => update({ filter: f.key === "trending" ? null : f.key })}>{t(f.label)}</Chip>
-        ))}
+        <SegmentedControl
+          value={filter.key}
+          onChange={(k) => update({ filter: k === "trending" ? null : k })}
+          items={FILTERS.map((f) => ({ key: f.key, label: t(f.label) }))}
+        />
         {typed ? <Button size="sm" variant="secondary" onClick={() => { setBlocked.reset(); setBlocking(typed); }}>{t("admin.topics.blockTag", { tag: typed })}</Button> : null}
         {typed ? <IconButton icon="more" label={t("admin.topics.newOfficial", { tag: typed })} size="sm" disabled={curate.isPending} onClick={() => curate.mutate({ tag: typed, official: true })} /> : null}
       </div>

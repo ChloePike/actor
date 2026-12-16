@@ -8,7 +8,7 @@ import { adminApi, adminDownload } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
-import { Button, Chip, Points, SearchInput, Table } from "../ui/index.ts";
+import { Button, Points, SearchInput, Table, SegmentedControl } from "../ui/index.ts";
 
 const RANGES = ["1", "7", "30"] as const;
 const SUBJECTS = new Set(["post", "story", "episode"]);
@@ -38,7 +38,7 @@ export default function Tips() {
       <PageHeader />
       <div className="adm-toolbar">
         <SearchInput placeholder={t("admin.tips.account")} value={account} onChange={(v) => set({ account: v })} />
-        {RANGES.map((d) => <Chip key={d} selected={days === d} onClick={() => set({ days: d })}>{t(d === "1" ? "admin.range.today" : d === "7" ? "admin.range.7d" : "admin.range.30d")}</Chip>)}
+        <SegmentedControl value={days} onChange={(d) => set({ days: d })} items={RANGES.map((d) => ({ key: d, label: t(d === "1" ? "admin.range.today" : d === "7" ? "admin.range.7d" : "admin.range.30d") }))} />
         <Button size="sm" variant="secondary" disabled={exporting.isPending} onClick={() => exporting.mutate()}>{t("admin.export.open")}</Button>
       </div>
       <ErrorLine error={exporting.error} />

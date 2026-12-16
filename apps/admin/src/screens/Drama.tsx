@@ -15,7 +15,7 @@ import { useDebounced } from "../lib/debounce.ts";
 import { useShortDate } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
 import { useCan } from "../lib/session.tsx";
-import { Avatar, Badge, Button, Chip, NameLine, Points, SearchInput, Table, IconButton, RowActions } from "../ui/index.ts";
+import { Avatar, Badge, Button, Chip, NameLine, Points, SearchInput, Table, IconButton, RowActions, SegmentedControl } from "../ui/index.ts";
 
 const FILTERS = ["all", "ongoing", "completed", "draft", "reported", "removed"] as const;
 
@@ -78,11 +78,11 @@ export default function Drama() {
       <PageHeader meta={canConfig ? <SavedMeta keys={["drama.pricing_bounds"]} /> : undefined} />
       <div className="adm-toolbar">
         <SearchInput placeholder={t("admin.drama.search")} value={q} onChange={(v) => update({ q: v })} />
-        {FILTERS.map((f) => (
-          <Chip key={f} selected={f === status} onClick={() => update({ status: f })}>
-            {t(f === "all" ? "admin.drama.all" : f === "reported" ? "admin.drama.reported" : `drama.status.${f}`)}
-          </Chip>
-        ))}
+        <SegmentedControl
+          value={status}
+          onChange={(f) => update({ status: f })}
+          items={FILTERS.map((f) => ({ key: f, label: t(f === "all" ? "admin.drama.all" : f === "reported" ? "admin.drama.reported" : `drama.status.${f}`) }))}
+        />
       </div>
       <PagedView query={list} skeleton={<TableSkeleton cols={7} />} empty={<Empty icon="drama" title="admin.drama.empty" />}>
         {(rows) => (

@@ -12,7 +12,7 @@ import { adminApi } from "../lib/api.ts";
 import { useDebounced } from "../lib/debounce.ts";
 import { date } from "../lib/format.ts";
 import { usePaged } from "../lib/paged.ts";
-import { Badge, Button, Chip, SearchInput, Table, IconButton } from "../ui/index.ts";
+import { Badge, Button, SearchInput, Table, IconButton, SegmentedControl } from "../ui/index.ts";
 
 type Renewal = NonNullable<AdminSubscriptionView["membership"]>;
 const renewalKey = (m: Renewal) => (m.status === "active" && m.cancelAtEnd ? "ending" : m.status);
@@ -58,8 +58,8 @@ export default function Subscriptions() {
       ) : null}
       <div className="adm-toolbar">
         <SearchInput placeholder={t("admin.subs.account")} value={account} onChange={(v) => set({ account: v })} />
-        {STATUSES.map((s) => <Chip key={s} selected={status === s} onClick={() => set({ status: s })}>{t(`admin.subs.status.${s}`)}</Chip>)}
-        {PROVIDERS.map((p) => <Chip key={p || "any"} selected={provider === p} onClick={() => set({ provider: p })}>{p ? t(`admin.subs.provider.${p}`) : t("admin.subs.provider.any")}</Chip>)}
+        <SegmentedControl value={status} onChange={(s) => set({ status: s })} items={STATUSES.map((s) => ({ key: s, label: t(`admin.subs.status.${s}`) }))} />
+        <SegmentedControl value={provider} onChange={(p) => set({ provider: p })} items={PROVIDERS.map((p) => ({ key: p, label: p ? t(`admin.subs.provider.${p}`) : t("admin.subs.provider.any") }))} />
       </div>
       <PagedView query={list} skeleton={<TableSkeleton />} empty={<Empty icon="accounts" title="admin.subs.empty" />}>
         {(rows) => (

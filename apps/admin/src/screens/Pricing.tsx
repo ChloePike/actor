@@ -204,6 +204,7 @@ function TierTable({ stored, draft, setDraft }: { stored: Tiers; draft: TierDraf
         ...tiers.map((k) => ({
           key: k,
           header: t(tierKey(Number(k))),
+          align: "end" as const,
           render: (f: string) => {
             const x = d[k]![f];
             return typeof x === "boolean" ? <Toggle label={`${f} ${k}`} checked={x} onChange={(on) => edit(k, f, on)} /> : <TextField label={`${f} ${k}`} inputMode="numeric" value={x ?? ""} onChange={(s) => edit(k, f, s)} />;
@@ -265,6 +266,7 @@ function CutTable({ stored }: { stored: Record<(typeof CUT_KEYS)[number], Record
         ...CUT_KEYS.map((k) => ({
           key: k,
           header: t(k === "commerce.cuts" ? "admin.pricing.cutAll" : "admin.pricing.cutGold"),
+          align: "end" as const,
           render: (c: string) => <TextField label={`${k} ${c}`} inputMode="numeric" value={d[k]![c]!} onChange={(x) => setDraft({ ...d, [k]: { ...d[k], [c]: x } })} />,
         })),
       ]}
@@ -379,7 +381,7 @@ function NetworkTable({ stored }: { stored: PayoutNetworks }) {
             </span>
           ),
         },
-        { key: "min", header: t("admin.pricing.networkMin"), render: (id) => <span className="adm-num"><TextField label={t("admin.pricing.networkMin")} inputMode="numeric" value={rows[id]!.minPoints} onChange={(x) => edit(id, { minPoints: x })} /></span> },
+        { key: "min", header: t("admin.pricing.networkMin"), align: "end", render: (id) => <span className="adm-num"><TextField label={t("admin.pricing.networkMin")} inputMode="numeric" value={rows[id]!.minPoints} onChange={(x) => edit(id, { minPoints: x })} /></span> },
         {
           key: "fee",
           header: t("admin.pricing.networkFee"),
