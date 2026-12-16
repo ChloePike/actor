@@ -214,7 +214,8 @@ export async function completeSignup(
     throw new AppError("invite_required");
   const done = await run(
     db,
-    "UPDATE accounts SET username = ?, display_name = ?, birthday = ?, locale = ?, terms_version = ?, terms_accepted_at = ?, status = 'active', updated_at = ? WHERE id = ? AND status = 'pending'",
+    // NSFW shows uncovered by default (product decision 2026-12-16); minors always hide (nsfwDisplayOf)
+    "UPDATE accounts SET username = ?, display_name = ?, birthday = ?, locale = ?, terms_version = ?, terms_accepted_at = ?, nsfw_display = 'show', status = 'active', updated_at = ? WHERE id = ? AND status = 'pending'",
     input.username,
     input.displayName,
     input.birthday,

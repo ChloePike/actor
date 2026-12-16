@@ -50,11 +50,41 @@ export class ApiError extends Error {
 /** Non-secret hint that a refresh cookie may exist (httpOnly, so JS cannot see it); visitors never call /auth/refresh */
 const SIGNED_IN_HINT = "signedInHint";
 
+/**
+ * The access token (15 minutes) is kept across reloads, so a page load within its life skips the refresh round trip
+ * to the primary. Script on the page could get one from /auth/refresh anyway, so storing it exposes nothing new.
+ */
+const STORED_TOKEN = "accessToken";
+
+/** Seconds until the token's `exp` (0 when unreadable) */
+function secondsLeft(token: string): number {
+  try {
+    const exp = (JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number }).exp;
+    return exp ? exp - Date.now() / 1000 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function storedToken(): string | null {
+  try {
+    const t = localStorage.getItem(STORED_TOKEN);
+    return t && localStorage.getItem(SIGNED_IN_HINT) && secondsLeft(t) > 60 ? t : null;
+  } catch {
+    return null;
+  }
+}
+
 export function setAccessToken(token: string | null): void {
   accessToken = token;
   try {
-    if (token) localStorage.setItem(SIGNED_IN_HINT, "1");
-    else localStorage.removeItem(SIGNED_IN_HINT);
+    if (token) {
+      localStorage.setItem(SIGNED_IN_HINT, "1");
+      localStorage.setItem(STORED_TOKEN, token);
+    } else {
+      localStorage.removeItem(SIGNED_IN_HINT);
+      localStorage.removeItem(STORED_TOKEN);
+    }
   } catch {
     /* storage unavailable */
   }
@@ -85,7 +115,12 @@ export function isSignedIn(): boolean {
 /** The refresh that starts the app: the session and the route loaders share this one call */
 let initial: Promise<boolean> | null = null;
 export function initialRefresh(): Promise<boolean> {
-  return (initial ??= refresh());
+  if (!initial) {
+    const kept = storedToken();
+    if (kept) setAccessToken(kept);
+    initial = kept ? Promise.resolve(true) : refresh();
+  }
+  return initial;
 }
 
 let seedMe: (me: unknown) => void = () => {};

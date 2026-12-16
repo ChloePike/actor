@@ -63,3 +63,6 @@
 .shell[data-stage] .shell__main { flex: 1 1 auto; max-width: none; border-inline: 0; padding-bottom: 0; }
 .shell[data-stage] .shell__rail, .shell[data-stage] .shell__bottom { display: none; }
 .shell[data-full] .shell__bottom { display: none; }
+.visitor-nav { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: center; gap: 4px; padding-inline-end: 12px; }
+/* .sui-nav styles every button in the bar as a tab icon; the sign-in pill keeps the button look */
+.visitor-nav .sui-btn { height: 32px; padding: 0 16px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 14px; }

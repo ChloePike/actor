@@ -47,7 +47,9 @@ function SideLink({ item, count }: { item: NavItem; count?: number }) {
 
 function Sidebar() {
   const t = useT();
-  const { me, ready } = useSession();
+  const { me, ready, signedIn } = useSession();
+  // A visitor's rail holds only what a visitor can open (x.com); until the session is known it shows the full one
+  const visitor = ready && !signedIn;
   const { acting } = useActing();
   const unread = useUnread();
   const navigate = useNavigate();
@@ -55,7 +57,7 @@ function Sidebar() {
   const compose = () => gate("/compose")() || navigate("/compose");
   const [switching, setSwitching] = useState(false);
   // Acting as a Character, Messages opens its chats and Profile its profile.
-  const nav = PRIMARY_NAV.map((item) => (acting && item.to === "/messages" ? { ...item, to: `/studio/${acting.account.id}/chats` } : item));
+  const nav = PRIMARY_NAV.filter((item) => !visitor || PUBLIC.test(item.to)).map((item) => (acting && item.to === "/messages" ? { ...item, to: `/studio/${acting.account.id}/chats` } : item));
   const who = acting ? acting.account : me ? { displayName: me.displayName, username: me.username ?? "", avatar: me.avatar } : null;
   return (
     <nav className="shell__side" aria-label={t("nav.home")}>
@@ -63,16 +65,20 @@ function Sidebar() {
         <SideLink key={item.to} item={item} count={item.badge ? unread[item.badge] : undefined} />
       ))}
       {who?.username ? <SideLink item={{ to: `/u/${who.username}`, icon: "profile", label: "nav.profile" }} /> : null}
-      <div className="side-sep" aria-hidden />
-      {SECONDARY_NAV.map((item) => (
-        <SideLink key={item.to} item={item} />
-      ))}
-      <div className="shell__wide" style={{ flexDirection: "column", marginTop: 12 }}>
-        <Button onClick={compose}>{t("nav.compose")}</Button>
-      </div>
-      <div className="shell__narrow" style={{ marginTop: 12 }}>
-        <IconButton icon="add" label={t("nav.compose")} onClick={compose} />
-      </div>
+      {visitor ? null : (
+        <>
+          <div className="side-sep" aria-hidden />
+          {SECONDARY_NAV.map((item) => (
+            <SideLink key={item.to} item={item} />
+          ))}
+          <div className="shell__wide" style={{ flexDirection: "column", marginTop: 12 }}>
+            <Button onClick={compose}>{t("nav.compose")}</Button>
+          </div>
+          <div className="shell__narrow" style={{ marginTop: 12 }}>
+            <IconButton icon="add" label={t("nav.compose")} onClick={compose} />
+          </div>
+        </>
+      )}
       {!me && ready ? (
         <div className="shell__wide" style={{ flexDirection: "column", marginTop: "auto" }}>
           <Button variant="secondary" onClick={openSignIn}>{t("login.title")}</Button>
@@ -88,6 +94,26 @@ function Sidebar() {
         </button>
       ) : null}
       {switching ? <AccountSwitcher onClose={() => setSwitching(false)} /> : null}
+    </nav>
+  );
+}
+
+/** A visitor's bottom bar on phones: the public sections and sign-in */
+function VisitorNav() {
+  const t = useT();
+  const { pathname } = useLocation();
+  const items = PRIMARY_NAV.filter((item) => PUBLIC.test(item.to));
+  return (
+    <nav className="sui-nav visitor-nav">
+      {items.map((item) => {
+        const on = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
+        return (
+          <Link key={item.to} to={item.to} aria-label={t(item.label)} aria-current={on ? "page" : undefined}>
+            <Icon name={item.icon} size={24} strong={on} />
+          </Link>
+        );
+      })}
+      <Button size="sm" onClick={openSignIn}>{t("login.title")}</Button>
     </nav>
   );
 }
@@ -143,6 +169,8 @@ export function AppShell() {
   const unread = useUnread();
   const main = usePageMotion(pathname);
   const gate = useGate();
+  const { ready, signedIn } = useSession();
+  const visitor = ready && !signedIn;
   return (
     <div className="shell" data-split={SPLIT.test(pathname) || undefined} data-full={FULL.test(pathname) || undefined} data-stage={STAGE.test(pathname) || undefined}>
       <div className="shell__row">
@@ -159,7 +187,7 @@ export function AppShell() {
       <InstallPrompt />
       <SignInDialog />
       <div className="shell__bottom">
-        <BottomNav
+        {visitor ? <VisitorNav /> : <BottomNav
           active={activeBottom(pathname)}
           unread={unread.messages > 0}
           renderLink={(key, props) => (
@@ -167,7 +195,7 @@ export function AppShell() {
               {props.children}
             </Link>
           )}
-        />
+        />}
       </div>
     </div>
   );
