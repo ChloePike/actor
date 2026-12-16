@@ -818,7 +818,7 @@ export async function comments(ctx: Ctx, episodeId: string, cursor: string | und
 }
 
 /**
- * Visible at once, like a post; the AI check runs after the fact (applyCommentScan) and takes it down if it blocks.
+ * Visible at once, like a post; the rule-based spam check (and the AI check, when sampled) runs after the fact (applyCommentScan) and takes it down if it blocks.
  * The series owner is notified, as a post's author is of a reply.
  */
 export async function comment(ctx: Ctx, accountId: string, episodeId: string, text: string): Promise<EpisodeCommentView> {
@@ -826,7 +826,7 @@ export async function comment(ctx: Ctx, accountId: string, episodeId: string, te
   const row = { id: newId(ctx.now), author_id: accountId, text, likes: 0, created_at: ctx.now };
   await run(ctx.db.get("content"), "INSERT INTO episode_comments (id, episode_id, author_id, text, created_at) VALUES (?, ?, ?, ?, ?)", row.id, episodeId, accountId, text, ctx.now);
   await ctx.realtime.bumpCounter(episodeCounterKey(episodeId), "replies", 1);
-  const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "moderation.scan", subject: "comment", id: row.id }];
+  const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "moderation.scan", subject: "comment", id: row.id, ai: await moderation.sampled(ctx, accountId) }];
   if (e.owner_id !== accountId) jobs.push({ type: "notify", accountId: e.owner_id, kind: "episode_comment", actorId: accountId, subjectId: row.id });
   await ctx.jobs.dispatchMany(jobs);
   const [view] = await toComments(ctx, [row]);

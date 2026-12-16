@@ -7,13 +7,17 @@ import type { Ctx } from "../context.ts";
 import * as stories from "../stories/index.ts";
 import { recordTakedown } from "./penalties.ts";
 import { keptForReview, reviewBlock, type Held } from "./review.ts";
+import { isCheckedSubject } from "./reportcheck.ts";
 import { spamLabels } from "./spam.ts";
 
 /** reporter_id of reports filed by the AI scan, so its blocks land in the same queue as user reports */
 export const SYSTEM_REPORTER = "system";
 
 export async function report(ctx: Ctx, reporterId: string, subject: ReportSubject, subjectId: string, reason: string): Promise<void> {
+  // The first open report on an item asks for an AI check of it (a verdict for staff; nothing is taken down by it)
+  const check = isCheckedSubject(subject) && (await ctx.config.get<boolean>("moderation.check_on_report", true)) && (await openReportCount(ctx, subject, subjectId)) === 0;
   await run(ctx.db.get("content"), "INSERT INTO reports (id, reporter_id, subject, subject_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)", newId(ctx.now), reporterId, subject, subjectId, reason.slice(0, 500), ctx.now);
+  if (check) await ctx.jobs.dispatch({ type: "moderation.report_check", subject: subject as Extract<ReportSubject, "post" | "story" | "comment" | "account" | "series" | "episode">, id: subjectId });
 }
 
 interface ReportRow { id: string; reporter_id: string; subject: ReportSubject; subject_id: string; reason: string; created_at: number }
@@ -60,7 +64,7 @@ export async function queue(ctx: Ctx, cursor: string | undefined, limit: number,
   const subjects = [...new Set(page.map((r) => `${r.subject}:${r.subject_id}`))];
   const authors = [...new Set(page.flatMap((r) => targets.get(`${r.subject}:${r.subject_id}`)?.author?.id ?? []))];
   const blockable = page.filter((r) => r.subject === "post" || r.subject === "comment");
-  const [counts, blocks, strikes] = await Promise.all([
+  const [counts, blocks, checks, strikes] = await Promise.all([
     subjects.length
       ? many<{ k: string; n: number }>(
           db,
@@ -77,6 +81,13 @@ export async function queue(ctx: Ctx, cursor: string | undefined, limit: number,
           JSON.stringify(blockable.map((r) => r.subject_id)),
         )
       : [],
+    subjects.length
+      ? many<{ k: string; labels: string; scores: string | null; likely: number }>(
+          db,
+          "SELECT c.subject || ':' || c.subject_id AS k, c.labels, c.scores, c.likely FROM json_each(?) j JOIN report_checks c ON c.subject = json_extract(j.value, '$[0]') AND c.subject_id = json_extract(j.value, '$[1]')",
+          JSON.stringify(subjects.map((k) => [k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1)])),
+        )
+      : [],
     authors.length
       ? many<{ account_id: string; n: number }>(
           ctx.db.get("core"),
@@ -87,7 +98,10 @@ export async function queue(ctx: Ctx, cursor: string | undefined, limit: number,
   ]);
   const countOf = new Map(counts.map((r) => [r.k, r.n]));
   // Ordered by id, so the latest block of a subject wins
-  const aiOf = new Map(blocks.map((b) => [b.k, { labels: JSON.parse(b.labels) as string[], scores: b.scores ? (JSON.parse(b.scores) as Record<string, number>) : null }]));
+  const aiOf = new Map<string, NonNullable<ReportView["ai"]>>([
+    ...checks.map((b) => [b.k, { labels: JSON.parse(b.labels) as string[], scores: b.scores ? (JSON.parse(b.scores) as Record<string, number>) : null, likely: !!b.likely, source: "report" as const }] as const),
+    ...blocks.map((b) => [b.k, { labels: JSON.parse(b.labels) as string[], scores: b.scores ? (JSON.parse(b.scores) as Record<string, number>) : null, likely: true, source: "block" as const }] as const),
+  ]);
   const strikesOf = new Map(strikes.map((r) => [r.account_id, r.n]));
   const last = page[page.length - 1];
   return {
@@ -370,8 +384,10 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
     if (p.reply_to && results[0]?.meta.changes) await ctx.realtime.bumpCounter(p.reply_to, "replies", removed ? -1 : 1);
     await strike(results, p.author_id);
     await closed(results);
-    // The search index drops or re-adds the post based on its status
+    await ctx.jobs.dispatch({ type: "public.refresh", subject: "post", id: id });
+    // The search index and the recommendation vector drop or re-add the post based on its status
     await ctx.jobs.dispatch({ type: "search.index", postId: id });
+    await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id });
     return;
   }
   if (kind === "story") {
@@ -472,9 +488,12 @@ export async function blockingLabels(ctx: Ctx, verdict: { labels: string[]; scor
   return labels;
 }
 
-/** Labels that block a text: the AI verdict over the thresholds plus the rule-based spam check, once each */
-export async function textLabels(ctx: Ctx, mod: Moderator, text: string): Promise<ScoredLabels> {
-  const [ai, spam] = await Promise.all([mod.check({ kind: "text", content: text }).then((v) => blockingLabels(ctx, v)), spamLabels(ctx, text)]);
+/**
+ * Labels that block a text: the AI verdict over the thresholds plus the rule-based spam check, once each. `mod` null:
+ * the rule-based check alone (a person's text that was not sampled).
+ */
+export async function textLabels(ctx: Ctx, mod: Moderator | null, text: string): Promise<ScoredLabels> {
+  const [ai, spam] = await Promise.all([mod ? mod.check({ kind: "text", content: text }).then((v) => blockingLabels(ctx, v)) : Object.assign([] as string[], {} as { scores?: Record<string, number> }), spamLabels(ctx, text)]);
   const labels: ScoredLabels = [...new Set([...ai, ...spam])];
   if (ai.scores) labels.scores = ai.scores;
   return labels;
@@ -590,6 +609,7 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
     if (take) held.posts = [{ id: postId, status: p.status, replyTo: p.reply_to }];
     await ctx.jobs.dispatchMany([
       { type: "recommend.index", subject: "post", id: postId },
+      { type: "public.refresh", subject: "post", id: postId },
       { type: "search.index", postId },
     ]);
   } else {
@@ -631,7 +651,7 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
     held.stories = picks.map((x) => x.id);
     held.avatars = owned.filter((a) => a.avatar_key === key).map((a) => a.id);
     held.banners = owned.filter((a) => a.banner_key === key).map((a) => a.id);
-    if (removed.length) await ctx.jobs.dispatchMany(removed.map((p) => ({ type: "recommend.index" as const, subject: "post" as const, id: p.id })));
+    if (removed.length) await ctx.jobs.dispatchMany(removed.flatMap((p) => [{ type: "recommend.index" as const, subject: "post" as const, id: p.id }, { type: "public.refresh" as const, subject: "post" as const, id: p.id }]));
   }
   if (!keep) await ctx.jobs.dispatch({ type: "media.delete", ...objects });
   await logBlock(ctx, "media", key, m.owner_id, labels, keep ? { held } : { review: false });
@@ -697,7 +717,10 @@ export async function takeDownEpisode(ctx: Ctx, episodeId: string, labels: strin
 }
 export * from "./appeals.ts";
 export * from "./content.ts";
+export * from "./imagescan.ts";
+export * from "./reportcheck.ts";
 export * from "./review.ts";
+export * from "./sample.ts";
 
 export * from "./limits.ts";
 export * from "./penalties.ts";

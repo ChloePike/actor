@@ -1,5 +1,5 @@
 import { originHosts } from "@app/contracts";
-import { BOOKMARK_HEADER, ConfigCache, DbSessions, analyticsEventLog, createLogger, manualStablecoinPayouts, parseBookmarks, queueJobBus, vectorizeIndex, verifyToken } from "@app/core";
+import { BOOKMARK_HEADER, ConfigCache, DbSessions, analyticsEventLog, createLogger, manualStablecoinPayouts, parseBookmarks, queueJobBus, kvPublicCache, vectorizeIndex, verifyToken } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx } from "@app/domain/context";
 import type { MiddlewareHandler } from "hono";
@@ -58,6 +58,7 @@ export const contextMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
     recommend: { vectors: vectorizeIndex(env.VECTORS), store: hubRecommendStore(env), events: analyticsEventLog(env.RECOMMEND_EVENTS) },
     rate: hubRateLimiter(env),
     ownHosts: originHosts([env.PUBLIC_ORIGIN, env.MEDIA_ORIGIN, env.ADMIN_ORIGIN]),
+    publicCache: env.PUBLIC_CACHE ? kvPublicCache(env.PUBLIC_CACHE) : undefined,
     now: Date.now(),
     viewer,
   };

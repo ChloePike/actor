@@ -116,9 +116,9 @@ const storedVideo = (key: string) => {
 const transcoded = (key: string) => env.content.prepare("UPDATE media SET hls_key = ? WHERE key = ?").run(key.replace(".mp4", "/hls/index.m3u8"), key);
 
 describe("image-to-image", () => {
-  it("starts from one of the requester's own scanned pictures only", async () => {
+  it("starts from one of the requester's own pictures that is not blocked", async () => {
     scanned("u/alice/cat.jpg");
-    scanned("u/alice/new.jpg", "alice", null);
+    scanned("u/alice/new.jpg", "alice", "blocked");
     scanned("u/bob/dog.jpg", "bob");
     const g = await startImages(ctx(), "alice", { ...request, count: 1, sourceKey: "u/alice/cat.jpg" });
     expect(g.source).toEqual({ key: "u/alice/cat.jpg", url: "https://m.test/u/alice/cat.jpg" });

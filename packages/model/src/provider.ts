@@ -21,9 +21,10 @@ export interface ChatMessage {
  *   post        a Character's own post
  *   moderation        text moderation of personas and posts
  *   moderation_image  image moderation (a vision model; the image goes in `images`)
+ *   image_text        the text and QR code read from an uploaded picture, for the spam scan (a vision model)
  *   copy        copywriting help in the post composer: rewrite, expand, shorten, hashtag suggestions
  */
-export const PURPOSES = ["reply", "classify", "check", "owncheck", "locate", "memory", "night", "comment", "post", "moderation", "moderation_image", "copy"] as const;
+export const PURPOSES = ["reply", "classify", "check", "owncheck", "locate", "memory", "night", "comment", "post", "moderation", "moderation_image", "image_text", "copy"] as const;
 export type Purpose = (typeof PURPOSES)[number];
 
 /**

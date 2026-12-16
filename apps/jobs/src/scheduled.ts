@@ -10,8 +10,11 @@ import { refreshGrowth } from "@app/domain/graph";
 import { publishDue } from "@app/domain/posts";
 import { sweepExpired } from "@app/domain/stories";
 import { notifyStaff } from "@app/domain/system";
+import { refreshLists } from "@app/domain/publiccache";
 import { refreshScores as refreshTopicScores } from "@app/domain/topics";
+import { LOCALES } from "@app/i18n";
 import { jobCtx } from "./ctx.ts";
+import { drainImageScans } from "./handlers/moderation.ts";
 import { refreshSeries } from "./handlers/media.ts";
 
 /** Every minute: publish due posts and episodes; end boosts that are served out or out of time. */
@@ -19,6 +22,7 @@ export async function everyMinute(env: Env): Promise<void> {
   const now = Date.now();
   await publishDue(jobCtx(env));
   await settleBoosts(jobCtx(env));
+  await drainImageScans(env);
   const episodes = await env.DB_CONTENT.prepare("SELECT id FROM episodes WHERE status = 'ready' AND publish_at <= ? LIMIT 100").bind(now).all<{ id: string }>();
   for (const e of episodes.results) {
     await env.DB_CONTENT.prepare("UPDATE episodes SET status = 'published' WHERE id = ? AND status = 'ready'").bind(e.id).run();
@@ -61,6 +65,8 @@ export async function everyTenMinutes(env: Env): Promise<void> {
     env.DB_CONTENT.prepare("DELETE FROM series_views_daily WHERE day < ?").bind(weekStart - 53),
   ]);
   await refreshTopicScores(jobCtx(env));
+  // After the scores: the signed-out lists in KV are built from them
+  await refreshLists(jobCtx(env), Object.keys(LOCALES));
   if (new Date(now).getUTCMinutes() < 10) {
     await refreshGrowth(jobCtx(env));
     await analytics.hourly(jobCtx(env));

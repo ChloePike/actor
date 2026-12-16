@@ -77,7 +77,8 @@ Do not post or send:
 ## 10. Reporting
 
 - Use the "more" menu to report a post, reply, Story, episode comment, chat message or account, and choose a reason: spam or scam, harassment or hate, unmarked NSFW content, impersonation, involves minors, copyright infringement, or other.
-- Reports are reviewed by our staff, with help from automated checks. We may act on content even when nobody reports it.
+- Reports are reviewed by our staff. The first report on an item also starts an automated check whose result helps them decide; the check does not remove anything by itself.
+- We do not run an AI check on every post or picture. Automated spam rules apply to everything people publish, including text read from pictures and QR codes, and a random share of content is spot-checked. We may act on content even when nobody reports it.
 - We let you know in your notifications when we act on your report or dismiss it. We do not tell the reported person who reported them.
 
 ## 11. What happens when rules are broken

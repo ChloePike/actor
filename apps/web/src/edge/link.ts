@@ -1,6 +1,7 @@
 /**
  * Outbound links in user content (/l/<code>, /l?u=<url>): one hop at the edge. A code resolves to its target through
- * the replica, the answer cached 60 s in the Cache API (a block or unblock takes that long to show). Clicks are
+ * the public cache (KV `PUBLIC_CACHE`, written by the shorten job and by staff blocking) or, on a miss, the D1 replica,
+ * that answer cached 60 s in the Cache API (a block or unblock takes about a minute to show). Clicks are
  * counted in CounterShard (key l:<code>), flushed into D1 every few seconds, never one write per click.
  *
  * 302 to the target, except: a link staff blocked or whose domain is on the antispam.text list shows a "blocked"
@@ -8,7 +9,7 @@
  * one) always shows that page and never redirects by itself, so it cannot be used as an open redirect. Unknown code:
  * 404 page.
  */
-import { LINK_CODE, hostMatches, isOwnHost, normalizeUrl, originHosts } from "@app/contracts";
+import { LINK_CODE, hostMatches, isOwnHost, linkCacheKey, normalizeUrl, originHosts, type LinkCacheEntry } from "@app/contracts";
 import { counterShardOf, linkClickKey } from "@app/core";
 import { createT, resolveLocale, type Translate } from "@app/i18n";
 
@@ -16,7 +17,10 @@ const CODE_TTL_SECONDS = 60;
 const MISS_TTL_SECONDS = 15;
 const CONFIG_TTL_MS = 30_000;
 
-export type LinkEnv = Pick<Env, "DB_CORE" | "DB_CONTENT" | "COUNTERS" | "MEDIA_ORIGIN" | "SITE_NAME">;
+export type LinkEnv = Pick<Env, "DB_CORE" | "DB_CONTENT" | "COUNTERS" | "MEDIA_ORIGIN" | "SITE_NAME"> & { PUBLIC_CACHE?: KVNamespace };
+
+/** KV serves a key from the colo cache this long (the minimum KV allows), as for the other public snapshots */
+const KV_READ_TTL = 60;
 
 interface LinkConfig {
   domains: string[];
@@ -51,6 +55,9 @@ async function readConfig(env: LinkEnv): Promise<LinkConfig> {
 }
 
 async function readCode(env: LinkEnv, code: string, cache: Cache, origin: string, ctx: ExecutionContext): Promise<Stored> {
+  // The public cache (KV) holds every code the shorten job made; the Cache API and the replica cover the rest
+  const kv = await env.PUBLIC_CACHE?.get<LinkCacheEntry>(linkCacheKey(code), { type: "json", cacheTtl: KV_READ_TTL }).catch(() => null);
+  if (kv) return { url: kv.u, blocked: kv.b === 1 };
   const key = new Request(`${origin}/__l/${code}`);
   const hit = await cache.match(key);
   if (hit) return hit.json();

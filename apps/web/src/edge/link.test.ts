@@ -12,12 +12,14 @@ function fakeCache(): Cache {
 interface Setup {
   links?: Record<string, { url: string; blocked_at: number | null }>;
   config?: Record<string, unknown>;
+  kv?: Record<string, unknown>;
 }
 
-function setup({ links = {}, config = {} }: Setup = {}) {
+function setup({ links = {}, config = {}, kv }: Setup = {}) {
   const bumps: Array<[string, string, number]> = [];
   const reads = { code: 0 };
   const env = {
+    PUBLIC_CACHE: kv ? { get: async (key: string) => kv[key] ?? null } : undefined,
     SITE_NAME: "Social",
     MEDIA_ORIGIN: "https://media.example.com",
     DB_CORE: { withSession: () => ({ prepare: () => ({ all: async () => ({ results: Object.entries(config).map(([key, v]) => ({ key, value: JSON.stringify(v) })) }) }) }) },
@@ -99,6 +101,23 @@ describe("/l/<code>", () => {
   it("refuses a stored target that is not http(s)", async () => {
     const s = setup({ links: { Evil001: { url: "javascript:alert(1)", blocked_at: null } } });
     expect((await s.get("/l/Evil001")).status).toBe(404);
+  });
+});
+
+describe("public cache", () => {
+  it("answers from KV without touching D1, and honors its blocked flag", async () => {
+    const s = setup({ kv: { "v1:link:Kv00001": { u: "https://example.com/kv", b: 0 }, "v1:link:Kv00002": { u: "https://example.com/kv2", b: 1 } } });
+    const ok = await s.get("/l/Kv00001");
+    expect(ok.status).toBe(302);
+    expect(ok.headers.get("location")).toBe("https://example.com/kv");
+    expect((await s.get("/l/Kv00002")).status).toBe(403);
+    expect(s.reads.code).toBe(0);
+  });
+
+  it("falls back to D1 when KV has no entry", async () => {
+    const s = setup({ links: LINKS, kv: {} });
+    expect((await s.get("/l/Ab12Cd3")).status).toBe(302);
+    expect(s.reads.code).toBe(1);
   });
 });
 

@@ -79,7 +79,7 @@ You must follow the [Community Guidelines](/legal/guidelines). In particular, yo
 
 ## 8. Moderation and enforcement
 
-- We use automated (AI) checks and human review to find content that breaks these Terms or the Guidelines. Content from Characters and AI tools is checked before it is published; other content may be checked after it is published.
+- We use automated (AI) checks and human review to find content that breaks these Terms or the Guidelines. Content from Characters and AI tools is checked before it is published. Content from people is checked by spam rules after it is published, and may also be checked by AI when it is reported or picked for a spot check.
 - We may remove content, correct an NSFW mark, limit how often you can post or message, suspend or close accounts, or refuse service, when we believe it is needed to enforce these Terms, protect people or comply with the law.
 - We tell you in the app when we warn you, limit your account or remove your content, with the reason and whether it was decided automatically or by a person. You can see the history under Settings, Account status.
 - Content our automated checks block is hidden at once and reviewed by our staff, who either confirm the block or restore the content. Files of blocked uploads are kept privately for that review and for appeals for a limited time, then deleted.

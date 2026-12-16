@@ -136,7 +136,7 @@ async function assertSource(ctx: Ctx, accountId: string, key: string | undefined
   const ref = characterId ? await one(ctx.db.get("core"), "SELECT 1 AS x FROM characters WHERE account_id = ? AND instr(ref_images, ?) > 0", characterId, JSON.stringify(key)) : null;
   const m = await one(
     ctx.db.get("content"),
-    `SELECT 1 AS x FROM media WHERE key = ? ${ref ? "" : "AND owner_id = ?"} AND kind = 'image' AND status = 'ready' AND moderation = 'ok'`,
+    `SELECT 1 AS x FROM media WHERE key = ? ${ref ? "" : "AND owner_id = ?"} AND kind = 'image' AND status = 'ready' AND (moderation IS NULL OR moderation = 'ok')`,
     ...(ref ? [key] : [key, accountId]),
   );
   if (!m) throw new AppError("ai_source_invalid");
@@ -410,7 +410,7 @@ export async function sources(ctx: Ctx, accountId: string, cursor: string | unde
   const rows = await many<{ key: string; width: number | null; height: number | null; created_at: number }>(
     ctx.db.get("content"),
     `SELECT key, width, height, created_at FROM media INDEXED BY media_owner_recent
-      WHERE owner_id = ? AND kind = 'image' AND status = 'ready' AND moderation = 'ok' AND key LIKE 'u/%' ${opts.unused ? "AND ref IS NULL" : ""}
+      WHERE owner_id = ? AND kind = 'image' AND status = 'ready' AND (moderation IS NULL OR moderation = 'ok') AND key LIKE 'u/%' ${opts.unused ? "AND ref IS NULL" : ""}
         ${c ? "AND (created_at, key) < (?, ?)" : ""}
       ORDER BY created_at DESC, key DESC LIMIT ?`,
     accountId,

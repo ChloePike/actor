@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { Confirm } from "../components/Confirm.tsx";
+import { MODERATION_SECTIONS, RuleSections } from "../components/Rules.tsx";
 import { confidence, ReportPanel } from "../components/ReportPanel.tsx";
 import { PageHeader, useModerationCounts } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
@@ -21,7 +22,19 @@ const BLOCK_SUBJECTS = new Set(["post", "comment", "character", "media", "answer
 
 export default function Moderation() {
   const { tab } = useParams();
-  return tab === "blocks" ? <Blocks /> : tab === "appeals" ? <Appeals /> : tab === "done" ? <Done /> : <Queue />;
+  return tab === "settings" ? <Settings /> : tab === "blocks" ? <Blocks /> : tab === "appeals" ? <Appeals /> : tab === "done" ? <Done /> : <Queue />;
+}
+
+/** Everything that decides what gets checked, in one place (config role) */
+function Settings() {
+  const t = useT();
+  return (
+    <>
+      <PageHeader meta={<span className="muted">{t("admin.moderation.settings.hint")}</span>} />
+      <RuleSections sections={MODERATION_SECTIONS} intro={(s) => <p className="muted">{t(`admin.rules.intro.${s}` as MessageKey)}</p>} />
+      <Thresholds onClose={() => undefined} />
+    </>
+  );
 }
 
 /** Header meta: how many items of this tab wait for staff */

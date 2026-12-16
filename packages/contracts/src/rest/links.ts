@@ -6,6 +6,14 @@ export const LINK_MAX_LENGTH = 2048;
 export const LINKS_PER_TEXT = 10;
 export const LINK_CODE = /^[0-9A-Za-z]{6,12}$/;
 
+/** Public cache (KV) key of a code's answer `{ u: url, b: 1 when blocked }`, written by the shorten job and by staff blocking */
+export const linkCacheKey = (code: string) => `v1:link:${code}`;
+export const LINK_CACHE_TTL = 30 * 86_400;
+export interface LinkCacheEntry {
+  u: string;
+  b: 0 | 1;
+}
+
 /** Where the redirect lives; `/l/<code>` for a short link, `/l?u=<url>` when none exists yet */
 export const LINK_PATH = "/l";
 

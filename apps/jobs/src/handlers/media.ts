@@ -1,6 +1,6 @@
 import { MEDIA_CACHE_CONTROL, episodePrefix, isEpisodeSource, quarantineKey, type Job } from "@app/core";
 import { recordImage } from "@app/domain/media";
-import { heldObjects } from "@app/domain/moderation";
+import { enqueueImageScans, heldObjects, sampled } from "@app/domain/moderation";
 import { enforceVideoCap, hlsPrefix } from "@app/domain/stories";
 import { purgeLater } from "../adapters/edge-cache.ts";
 import { jobCtx } from "../ctx.ts";
@@ -143,7 +143,9 @@ export async function transcode(env: Env, job: Extract<Job, { type: "media.trans
   }
   // The real duration is known only now; an over-long Story is removed (with its objects) and its poster notified.
   if (job.target === "story" && r.durationMs && (await enforceVideoCap(ctx, job.refId, r.durationMs))) return;
-  await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: job.key });
+  // The poster frame goes to the image spam scan; the AI check only for generated videos and sampled uploads.
+  await enqueueImageScans(ctx, job.ownerId, [job.key]);
+  if (job.key.includes("/gen-") || (await sampled(ctx, job.ownerId))) await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: job.key });
 }
 
 /** Keep series.episodes / last_episode_at in step with published episodes and notify followers. */

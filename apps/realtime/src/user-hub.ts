@@ -15,10 +15,11 @@ import { DurableObject } from "cloudflare:workers";
 import { REALTIME_SUBPROTOCOL, decodeClient, ErrorCode, NotificationKind } from "@app/contracts/realtime";
 import { AppError, counterShardOf, createLogger } from "@app/core";
 import { RecommendState, type Feed, type ListItem, type ReadRequest, type ReadResult, type SignalInput } from "@app/domain/recommend/state";
-import { MESSAGES_OFF_BIT, notificationAllowed } from "@app/domain/accounts";
+import { MESSAGES_OFF_BIT } from "@app/domain/accounts";
 import { assertCanChatAs } from "@app/domain/characters";
 import type { LimitedAction } from "@app/domain/moderation";
 import { domainCtx } from "./ctx.ts";
+import { storeNotifications, type Notice } from "./notify-batch.ts";
 import { frame } from "./frames.ts";
 import { INBOX_MIGRATIONS, INBOX_SCHEMA, INBOX_VERSION, inboxEntry, inboxPeerRead, inboxUpdate, type ConversationEntry, type ConversationUpdate } from "./inbox.ts";
 
@@ -293,6 +294,14 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     }
   }
 
+  /**
+   * The unread counts cost a scan of the inbox, so an account with no open socket (most Characters, whose chats are
+   * read by their owner now and then) skips it; the next connection's hello carries the counts.
+   */
+  private broadcastUnread(): void {
+    if (this.ctx.getWebSockets().length) this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+  }
+
   /** Close sockets of a revoked session */
   disconnectSession(sessionId: string): void {
     for (const ws of this.ctx.getWebSockets(sessionId)) ws.close(4001, "session revoked");
@@ -315,18 +324,26 @@ export class UserHub extends DurableObject<RealtimeEnv> {
   }
 
   /** The notify job already filters by accounts.notify_off; this catches jobs queued before a change. */
-  notify(n: { id: string; kind: string; actorId: string; subjectId: string; createdAt: number }): void {
-    if (!notificationAllowed(this.notifyOff, n.kind)) return;
-    if (DAILY_KINDS.has(n.kind) && this.sql.exec("SELECT 1 FROM notifications WHERE kind = ? AND created_at > ? LIMIT 1", n.kind, n.createdAt - DAY_MS).toArray().length) return;
-    this.sql.exec("INSERT OR IGNORE INTO notifications (id, kind, actor_id, subject_id, created_at) VALUES (?, ?, ?, ?, ?)", n.id, n.kind, n.actorId, n.subjectId, n.createdAt);
-    this.sql.exec(`DELETE FROM notifications WHERE id IN (SELECT id FROM notifications ORDER BY id DESC LIMIT -1 OFFSET ${NOTIF_CAP})`);
-    this.broadcast(
-      frame({
-        case: "notification",
-        value: { id: n.id, kind: NOTIF_KIND[n.kind] ?? NotificationKind.SYSTEM, actorId: n.actorId, subjectId: n.subjectId, createdAtMs: BigInt(n.createdAt), count: 1 },
-      }),
-    );
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+  notify(n: Notice): void {
+    this.notifyMany([n]);
+  }
+
+  /**
+   * A batch for this account from the queue consumer: one write pass, one frame per group (likes of one post count as
+   * one) and one unread frame, however many events the batch holds.
+   */
+  notifyMany(items: Notice[]): void {
+    const delivered = storeNotifications(this.sql, this.notifyOff, items, { cap: NOTIF_CAP, dailyKinds: DAILY_KINDS, dayMs: DAY_MS });
+    if (!delivered.length) return;
+    for (const { latest: n, count } of delivered) {
+      this.broadcast(
+        frame({
+          case: "notification",
+          value: { id: n.id, kind: NOTIF_KIND[n.kind] ?? NotificationKind.SYSTEM, actorId: n.actorId, subjectId: n.subjectId, createdAtMs: BigInt(n.createdAt), count },
+        }),
+      );
+    }
+    this.broadcastUnread();
   }
 
   notifications(before: string | null, limit: number) {
@@ -339,12 +356,12 @@ export class UserHub extends DurableObject<RealtimeEnv> {
   setNotificationPrefs(notifyOff: number): void {
     this.notifyOff = notifyOff;
     this.sql.exec("INSERT INTO settings (key, value) VALUES ('notify_off', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", notifyOff);
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
   markNotificationsRead(): void {
     this.sql.exec("UPDATE notifications SET read = 1 WHERE read = 0");
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
   /**
@@ -368,9 +385,11 @@ export class UserHub extends DurableObject<RealtimeEnv> {
     return rows.map((r) => ({ postId: r.post_id as string, authorId: r.author_id as string, createdAt: r.created_at as number }));
   }
 
-  conversationUpdated(e: ConversationUpdate): void {
+  /** `bytes`: the message frame for this account's open sockets, so a message costs one call per member */
+  conversationUpdated(e: ConversationUpdate, bytes?: Uint8Array): void {
     inboxUpdate(this.sql, e);
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
+    if (bytes) this.broadcast(bytes);
   }
 
   /** Unsent newest message: the preview changes, the chat keeps its place and its unread state. */
@@ -380,18 +399,18 @@ export class UserHub extends DurableObject<RealtimeEnv> {
 
   conversationAccepted(conversationId: string): void {
     this.sql.exec("UPDATE conversations SET request = 0 WHERE conversation_id = ?", conversationId);
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
   /** Left, removed, or deleted for this account: the row goes until a new message brings the chat back. */
   conversationRemoved(conversationId: string): void {
     this.sql.exec("DELETE FROM conversations WHERE conversation_id = ?", conversationId);
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
   conversationRead(conversationId: string, upToSeq: number): void {
     this.sql.exec("UPDATE conversations SET last_read_seq = MAX(last_read_seq, ?) WHERE conversation_id = ?", upToSeq, conversationId);
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
   /**
@@ -434,7 +453,7 @@ export class UserHub extends DurableObject<RealtimeEnv> {
   /** A muted chat still shows its own unread state but leaves the badge alone. */
   setMuted(conversationId: string, on: boolean): void {
     this.sql.exec("UPDATE conversations SET muted = ? WHERE conversation_id = ?", on ? 1 : 0, conversationId);
-    this.broadcast(frame({ case: "unread", value: this.unreadSummary() }));
+    this.broadcastUnread();
   }
 
   /**

@@ -298,10 +298,7 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
     return "published";
   }
   if (p.status !== "published") return null;
-  if (!labels.length) {
-    if (!p.reply_to) await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
-    return null;
-  }
+  if (!labels.length) return null;
   // The jobs Worker cannot reach CounterShard, so a reply's parent count is corrected in D1 directly (only if the
   // takedown changed a row); the shard only adds deltas on top.
   await batch(db, [
@@ -311,6 +308,7 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
   ]);
   // The takedown record tells the author (a Character's owner) why, and lets them appeal.
   await moderation.logBlock(ctx, "post", postId, p.author_id, labels);
+  await ctx.jobs.dispatch({ type: "public.refresh", subject: "post", id: postId });
   await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
   return "removed";
 }
@@ -323,7 +321,8 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
 export async function afterPublish(ctx: Ctx, postId: string, authorId: string, replyTo: string | null, opts: { scanned?: boolean } = {}): Promise<void> {
   await run(ctx.db.get("core"), "UPDATE accounts SET posts = posts + 1 WHERE id = ?", authorId);
   const jobs: Parameters<Ctx["jobs"]["dispatchMany"]>[0] = [{ type: "search.index", postId }];
-  if (!opts.scanned) jobs.push({ type: "moderation.scan", subject: "post", id: postId });
+  // A person's post gets the rule-based spam check, and the AI check only when sampled; generated ones were gated already.
+  if (!opts.scanned) jobs.push({ type: "moderation.scan", subject: "post", id: postId, ai: await moderation.sampled(ctx, authorId) });
   await notifyMentions(ctx, postId, authorId);
   if (replyTo) {
     await ctx.realtime.bumpCounter(replyTo, "replies", 1);
@@ -339,8 +338,8 @@ export async function afterPublish(ctx: Ctx, postId: string, authorId: string, r
     const p = await one<{ text: string; quote_of: string | null }>(ctx.db.get("content"), "SELECT text, quote_of FROM posts WHERE id = ?", postId);
     if (p?.text.includes("@")) jobs.push({ type: "character.engage", postId });
     if (p?.quote_of) jobs.push({ type: "recommend.signal", accountId: authorId, signal: "repost", subject: "post", id: p.quote_of });
-    // Recommended only once the text has passed the AI check (applyScan indexes the ones scanned after publishing).
-    if (opts.scanned) jobs.push({ type: "recommend.index", subject: "post", id: postId });
+    // Embedded at once: most posts are never checked. A takedown or block drops the vector again.
+    jobs.push({ type: "recommend.index", subject: "post", id: postId });
   }
   await ctx.jobs.dispatchMany(jobs);
 }
@@ -358,7 +357,7 @@ export async function remove(ctx: Ctx, actorId: string, postId: string): Promise
   }
   // A deleted draft gives its images back for reuse; a published post keeps them in case staff restore it.
   if (r.meta.changes && (p.status === "draft" || p.status === "scheduled")) await media.releasePost(ctx, postId);
-  await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
+  await ctx.jobs.dispatchMany([{ type: "recommend.index", subject: "post", id: postId }, { type: "public.refresh", subject: "post", id: postId }]);
 }
 
 /**
@@ -382,7 +381,8 @@ export async function edit(ctx: Ctx, actorId: string, postId: string, text: stri
   if (p.status === "published") {
     await ctx.jobs.dispatchMany([
       { type: "search.index", postId },
-      { type: "moderation.scan", subject: "post", id: postId },
+      { type: "public.refresh", subject: "post", id: postId },
+      { type: "moderation.scan", subject: "post", id: postId, ai: await moderation.sampled(ctx, p.author_id) },
     ]);
     await notifyMentions(ctx, postId, p.author_id, p.text);
   }
@@ -1083,7 +1083,7 @@ export async function updateQueued(ctx: Ctx, actorId: string, postId: string, in
 async function authorPicture(ctx: Ctx, authorId: string, key: string): Promise<StoredMedia> {
   const m = await one<{ width: number | null; height: number | null }>(
     ctx.db.get("content"),
-    "SELECT width, height FROM media WHERE key = ? AND owner_id = ? AND kind = 'image' AND status = 'ready' AND moderation = 'ok'",
+    "SELECT width, height FROM media WHERE key = ? AND owner_id = ? AND kind = 'image' AND status = 'ready' AND (moderation IS NULL OR moderation = 'ok')",
     key,
     authorId,
   );
@@ -1315,7 +1315,7 @@ export async function setVisibility(ctx: Ctx, actorId: string, postId: string, v
     stmt(db, "UPDATE posts SET visibility = ?, updated_at = ? WHERE id = ?", visibility, ctx.now, postId),
     stmt(db, "UPDATE posts SET visibility = ? WHERE root_id = ?", visibility, postId),
   ]);
-  await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
+  await ctx.jobs.dispatchMany([{ type: "recommend.index", subject: "post", id: postId }, { type: "public.refresh", subject: "post", id: postId }]);
 }
 
 /** A draft or scheduled post the actor manages, for the composer to resume (generated drafts stay in the content queue) */

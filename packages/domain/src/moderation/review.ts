@@ -274,7 +274,7 @@ async function restoreHeld(ctx: Ctx, b: BlockRow): Promise<Restored> {
   if (h.asset) await chat.restoreAsset(ctx, h.asset);
   if (h.generation) await creation.restorePicture(ctx, h.generation.id, h.generation.item);
   if (posts.length) {
-    await ctx.jobs.dispatchMany(posts.flatMap((p) => [{ type: "search.index" as const, postId: p.id }, { type: "recommend.index" as const, subject: "post" as const, id: p.id }]));
+    await ctx.jobs.dispatchMany(posts.flatMap((p) => [{ type: "search.index" as const, postId: p.id }, { type: "recommend.index" as const, subject: "post" as const, id: p.id }, { type: "public.refresh" as const, subject: "post" as const, id: p.id }]));
   }
   return { message: h.message ? { ...h.message, key } : null };
 }

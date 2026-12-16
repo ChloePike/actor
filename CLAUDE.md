@@ -36,6 +36,54 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 - Realtime frames are binary protobuf (`packages/contracts/proto`); run `pnpm gen` after editing the proto. Heartbeats are text `ping`.
 - No ORM, no zod (valibot). Keep `limits.cpuMs` as is unless there is a measured reason.
 
+## Global performance
+
+Users are worldwide; D1 has one primary per database, Workers run near the user.
+
+- **Reads**: the API Worker runs at the edge and reads D1 through the nearest replica (`ctx.db.get`, bookmark header for
+  read-your-writes). Signed-out reads that are the same for everyone are served from KV (`PUBLIC_CACHE`, below), whose
+  tiered read cache gives a worldwide audience one shared copy. The Cache API is not used for API answers: it is per
+  data center and does not tier, so a spread-out audience would get a poor hit rate. Media keeps its edge cache
+  (`MEDIA_CACHE_CONTROL`, purged by URL). Signed-in and personalised responses always read D1 replicas or the viewer's hub.
+- **Writes**: always the primary, so keep them few and small: `batch()`, counters merged in `CounterShard` (flush every
+  5 s), side effects on queues (`ctx.jobs`), notifications batched per recipient (below). Smart Placement is not enabled:
+  the API Worker is read-mostly and its writes are one or two D1 calls; revisit with measured latency from a far region.
+- **KV `PUBLIC_CACHE`** (`packages/domain/src/publiccache`, port `PublicCache` in core, adapter `kvPublicCache`; namespace
+  id in `PUBLIC_CACHE_KV_ID`, created by `scripts/provision.sh`; without the binding every read goes to D1). Only jobs
+  write, one writer per key, and a read miss never writes (KV writes cost money and are limited to 1 per second per key);
+  the API reads with `cacheTtl` 60 and falls back to D1 on a miss. Keys carry a version prefix (`KEY_VERSION`); a changed
+  shape ships under a new one. Readers use it only for signed-out requests, first page and default page size.
+  - `v1:list:<name>` (characters, topics, posts, drama, suggested, shelf, chart, rising-characters:<period>,
+    rising-people:<period>, featured:<placement>, sections:<locale>, copy:<locale>, announcements:<locale>) and
+    `v1:topic:<tag>`, `v1:topic-top:<tag>` for the 20 trending topics: rebuilt by `refreshLists` in the 10-minute cron
+    (`everyTenMinutes`, after the score updates). Expire after `LIST_TTL` (1 h) so a stopped cron falls back to D1.
+    Console edits to featured slots, copy and announcements reach signed-out viewers at the next cron run.
+  - `v1:post:<id>` (signed-out post page) and `v1:profile:<username>` (signed-out profile): written by `public.refresh`
+    jobs, dispatched after an edit, delete, takedown (`setRemoved`, AI block, media takedown), restore, audience change,
+    profile edit, username change (`dropName`) and account deletion; the job recomputes from D1 and writes or deletes.
+    The cron also refreshes the posts and accounts the lists show, so a viral post is warm. Posts are not written at
+    publish. Expire after `ENTITY_TTL` (10 min).
+  - Consistency: a change shows up after the job runs plus KV propagation (read `cacheTtl` 60 s, up to about a minute
+    more). Paths that do not dispatch a refresh (NSFW mark, author turning private for old posts, counts) are bounded by
+    `ENTITY_TTL` + 60 s. Counts in snapshots are as of the last refresh.
+  - Not cached: replies of a post, search, Nearby, anything with a viewer. Add new keys to `publiccache`, not to routes.
+- **Durable Object hot spots**:
+  - One DO instance handles roughly 1,000 requests per second; anything every viewer or every event calls on one
+    account's `UserHub` or one object is a hot spot. Per-user state only for that user's own reads and writes.
+  - Notifications: the queue consumer delivers `notify` jobs per batch (up to 100), grouped by recipient (`notifyBatch`):
+    one filter lookup and one `UserHub.notifyMany` per recipient, one frame per group (likes of one post count as one),
+    one push per group, one trim. Rows are still stored one per event (the list groups them when read).
+  - A message calls each member's hub once (`conversationUpdated` carries the frame). A hub with no open socket skips the
+    unread-count scan, which matters for a popular Character's hub (one inbox row per fan chat).
+  - `CounterShard`: shard by post id (64 shards), so one post is one shard: a local SQLite write per bump, one D1 batch per
+    shard every 5 s. Not spread per post on purpose: likes and unlikes must merge in one place (the D1 update clamps at 0)
+    and spreading multiplies flushes for the many posts that are not viral. If one post ever saturates a shard, spread only
+    its `views` (always positive).
+  - Groups hold at most `chat.group_max_members` (50): a message is 50 hub calls from its Conversation DO. Do not raise it
+    without batching those calls.
+  - Reads of other people's state never go to their hub: profiles, posts and lists come from D1 or KV. Presence is the one
+    per-peer hub read (a DM polling its peer).
+
 ## Layout
 
 ```
@@ -112,7 +160,7 @@ else `ai.default_timezone`), notifications and preferences (`new_post` notices f
 category `newPosts`, on by default),
 Stories (report from the viewer, viewer, composer with album/library/camera (the album grid is the account's own
 recent media from `/stories/library` after a device-picker tile: a web app cannot list the phone's album; it opens on
-the daily-limit dialog when the quota is used up), overlays, polls, Q&A sticker (answers pass the AI text check
+the daily-limit dialog when the quota is used up), overlays, polls, Q&A sticker (answers pass the rule-based spam check
 after the fact and a blocked one leaves the author's list; the author can share an answer to a new Story as an
 `answer` overlay holding the question and the text, never the answerer), likes, quick reactions (kept on the
 view row, not DMs), tips, DM replies, viewers, Highlights, profile ring, expiry sweep, 60 s cap, sounds: user-uploaded
@@ -123,7 +171,7 @@ playback via signed `/play/*` URLs (tokens live `PLAYBACK_TTL_SEC` = 5 min; the 
 refund or takedown ends playback within minutes with no check at the edge; native HLS renews on the media error and
 resumes; posters are signed too, with their own scope, per 6 h window, and only for visible episodes), episode likes/comments/tips, caught-up and no-points boards, series search,
 takedown refunds), comments (post replies are posts; episode comments have likes via CounterShard key `c:<id>`,
-owner and like notifications, the AI check after the fact, reports and staff takedown as subject `comment`; deleting
+owner and like notifications, the rule-based spam check after the fact (AI only when sampled), reports and staff takedown as subject `comment`; deleting
 one deletes its likes; flat by design: the boards show no replies), explore
 (rankings incl. rising Characters, topics with Top/Latest, admin topic blocking),
 Character studio (settings, content queue, publish modes, agency members, AI gate for generated posts and comments,
@@ -298,7 +346,7 @@ SkShorts. `packages/domain/src/posts/shorts.ts`, web `components/Shorts.tsx`, `s
 - Forwarding: `POST /chat/conversations/:id/messages/:messageId/forward` `{ to, maxPricePoints }` into up to 10 chats
   of the forwarder; each is a normal message there (paid DM price up to `maxPricePoints`, rate limit, Character cap,
   refused for a block either way; who-can-message-me does not apply since only existing chats are targets), marked
-  `forwarded`. Media is shared, not copied: only scanned images and transcoded videos with `moderation = 'ok'`; voice
+  `forwarded`. Media is shared, not copied: only images and transcoded videos that are not blocked; voice
   (never scanned) and Character library assets (paid per fan) are `not_forwardable`; a Story reply goes as its text.
   A takedown or unsend of the original removes the object from forwards too.
 - Read receipts toggle `accounts.read_receipts` (core/0023, `/me/messaging-privacy`), reciprocal: the UserHub keeps a
@@ -490,6 +538,33 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   limit or ends a suspension; the outcome is `appeal_upheld` / `appeal_reversed`. A suspended account can sign in: its token carries
   `sus` and reaches only `/accounts/me`, standing, decisions, appeals and logout (`SUSPENDED_ROUTES`, api context),
   other signed-in routes answer `account_suspended`; the web keeps it on `/settings/standing`.
+- What gets checked (`moderation/sample.ts`, `imagescan.ts`, `reportcheck.ts`, content/0042): what people publish is NOT
+  AI-checked per item. Posts (replies, quotes, Shorts), Stories, episode comments, Q&A answers, chat and library pictures,
+  avatars and banners, Character profiles written by owners get (1) the rule-based spam score `antispam.text`, (2) the
+  image spam scan, (3) a random AI spot check: `moderation.sample_rate` (default 0), `moderation.sample_rate_new` (default
+  0) for accounts younger than `moderation.new_account_days` (7), decided by `moderation.sampled(ctx, accountId)` at
+  publish/upload; a sampled item runs the old check, block and review flow unchanged (`moderation.scan` with `ai`
+  true; `ai: false` = rules only, a Character written by its owner is `approved` at once unless sampled), and (4) a
+  report-triggered check. Everything our own models make (Character auto-posts and comments, AI creation tools,
+  Character-generated media and chat assets) keeps its AI gate. Uploads are usable at once: `media.moderation`
+  stays NULL for unscanned ones, and claims, AI-tool sources and forwards accept NULL or `ok` (only `blocked` refuses).
+  Admin: Moderation > Settings (`MODERATION_SECTIONS` in `components/Rules.tsx`) edits all of these keys.
+- Report check (`moderation.check_on_report`, default true): the first open report on a post, Story, comment, account,
+  series or episode queues `moderation.report_check`; the verdict (all labels with scores, `likely` = a label crossed
+  `moderation.thresholds` or the spam rules hit) is stored in `report_checks` and shown in the queue as `ReportView.ai`
+  (`source: "report"`). It never hides or removes anything: staff decide. Only sampled checks auto-hide.
+- Image spam scan (`antispam.image_scan`: `enabled` true, `exempt` account ids, `batch` 8): uploads wait in
+  `image_scan_queue`; the minute cron (`drainImageScans`) reads up to `batch` pictures per model call, purpose
+  `image_text` (route in `ai.models`, default the same vision-capable Hyperouter model as the image check; the fixed
+  prompt first, pictures after it, so the prefix caches), at most 10 calls per run. The answer is one JSON result per picture
+  index; a missing or malformed one retries that picture alone (3 attempts) and the rest are done. The text goes through
+  `antispam.text` and a QR code counts as a link; a hit is `takeDownMedia` with label `spam` (hides the post, Story or
+  message picture, appealable, counts toward `antispam.auto_restrict_after`). Videos are read through their poster
+  frame once transcoded. Worst case from upload to verdict: about one minute for the next cron run, plus
+  the backlog at 10 calls x `batch` pictures per minute, so a few minutes in a spike; nothing waits for it. Generated
+  pictures (`/gen-` keys) and exempt accounts are skipped. `antispam.text` also scores phone numbers, e-mail addresses and
+  contact handles (`contactWeight`, `handles`; the apps list and the "add me" phrases, with their Chinese, are
+  `packages/harness/src/data/spam-contacts.json`).
 - AI block review (content/0027, `moderation/review.ts`): an AI block of live content (uploads, post texts, episode
   comments, Q&A answers, Character profiles, episode posters) hides the item at once and is `pending` in Moderation >
   AI blocks (`GET/POST /admin/moderation/blocks[/:id]`). `moderation_blocks.held` records what it changed (posts and
@@ -566,8 +641,9 @@ and web), edge `apps/web/src/edge/link.ts`, web `components/Linkify.tsx`, admin 
   without a code on a read. Views carry `links` (normalized URL -> `/l/<code>`) on `PostView`, `ProfileView`,
   `EpisodeCommentView` and `ChatHistory` (one query per page by URL hash, omitted when empty); the web renders a link
   without an entry through `/l?u=<url>`.
-- Edge `/l/<code>` and `/l?u=` (web Worker, `runWorkerFirst`): the code's answer is cached 60 s in the Cache API
-  (unknown codes 15 s; no KV namespace exists yet, so a miss reads the D1 replica), config (`antispam.text.domains`,
+- Edge `/l/<code>` and `/l?u=` (web Worker, `runWorkerFirst`): a code resolves from the public cache KV (`v1:link:<code>`
+  = `{ u, b }`, written by the shorten job and by staff blocking, 30-day expiry) and, on a miss, from the D1 replica with the
+  answer cached 60 s in the Cache API (unknown codes 15 s); config (`antispam.text.domains`,
   `links.interstitial`) 30 s per isolate. 302 to the target; a staff-blocked link or a domain on `antispam.text.domains`
   (subdomains included) gets the "blocked" page (403); `links.interstitial` (default false) a "you are leaving" page.
   `/l?u=` always shows that page (it is typeable, so it never redirects by itself) except for our own hosts. Clicks:
@@ -583,8 +659,8 @@ and web), edge `apps/web/src/edge/link.ts`, web `components/Linkify.tsx`, admin 
 follow timeline, trending and exploration, ranked by hand-tuned weights (`recommend.*` config); the ranked list is
 cached per user in the UserHub; Blue members get promoted slots. Followed topics (`account_interests`, follow button on
 `/t/:tag`, counts in core `topic_followers`) are a `topic` source; "stop recommending" on a profile hides an author
-(`rec_hidden_authors`). Posts are embedded (`recommend.index`) only after
-passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
+(`rec_hidden_authors`). Posts are embedded (`recommend.index`) right after publish (most are never
+AI-checked); a takedown, block or delete drops the vector again (`setRemoved` dispatches `recommend.index`). Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
 
 ### Payments (how it works)
 
@@ -694,7 +770,9 @@ Open items (roughly in priority order):
    an API token with Zone > Cache Purge on that zone; without them nothing is purged and media stays cached up to
    its hour), R2 CORS on `sp-media` allowing the `content-type` and `cache-control` request headers (presigned uploads
    sign `cache-control`; official sound uploads from the console also need the admin origin there), the
-   `STAFF_2FA_KEY` secret on api (random, `scripts/secrets.sh` generates one; changing it voids every enrolled
+   a KV namespace for the public snapshots (`scripts/provision.sh` creates `sp-public-cache`; pass its id as
+   `PUBLIC_CACHE_KV_ID` to the api and jobs deploy),
+   the `STAFF_2FA_KEY` secret on api (random, `scripts/secrets.sh` generates one; changing it voids every enrolled
    authenticator app and recovery code);
    the Cloudflare CSAM Scanning Tool on the zone that serves `MEDIA_ORIGIN` (dashboard: Caching > Configuration;
    needs a notification email; it matches cached images against known CSAM hashes and blocks them, no code involved;

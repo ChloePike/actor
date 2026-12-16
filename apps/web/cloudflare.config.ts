@@ -33,6 +33,7 @@ export const worker = defineWorker({
     DB_CONTENT: bindings.d1({ name: D1.content }),
     EPISODES: bindings.r2({ name: R2.episodes }),
     // Link clicks (/l/<code>) are counted here and flushed into D1 by the shard
+    PUBLIC_CACHE: bindings.kv({ id: process.env.PUBLIC_CACHE_KV_ID }),
     COUNTERS: bindings.durableObject({ worker: realtime, exportName: "CounterShard" }),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
     SITE_NAME: bindings.text(process.env.SITE_NAME ?? "Social"),

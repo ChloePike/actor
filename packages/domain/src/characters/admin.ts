@@ -110,11 +110,8 @@ export async function createOfficial(ctx: Ctx, actorId: string, input: { usernam
       "INSERT INTO accounts (id, kind, username, display_name, bio, owner_id, publish_mode, status, created_at, updated_at) VALUES (?, 'character', ?, ?, ?, ?, 'self', 'active', ?, ?)",
       id, input.username, input.displayName, input.bio, actorId, ctx.now, ctx.now,
     ),
-    stmt(core, "INSERT INTO characters (account_id, persona, greeting, nsfw, official, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)", id, input.persona, input.greeting, input.nsfw ? 1 : 0, ctx.now, ctx.now),
+    stmt(core, "INSERT INTO characters (account_id, persona, greeting, nsfw, official, review_status, created_at, updated_at) VALUES (?, ?, ?, ?, 1, 'approved', ?, ?)", id, input.persona, input.greeting, input.nsfw ? 1 : 0, ctx.now, ctx.now),
   ]);
-  await ctx.jobs.dispatchMany([
-    { type: "moderation.scan", subject: "character", id },
-    { type: "search.index", postId: `account:${id}` },
-  ]);
+  await ctx.jobs.dispatch({ type: "search.index", postId: `account:${id}` });
   return id;
 }

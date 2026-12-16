@@ -5,6 +5,7 @@
 import { AppError, episodeSourcePrefix, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
+import * as moderation from "../moderation/index.ts";
 import { hlsPrefix } from "../stories/index.ts";
 import type { Ctx } from "../context.ts";
 
@@ -61,8 +62,20 @@ export async function complete(ctx: Ctx, ownerId: string, key: string, kind: "im
   if (kind === "video" && target) await ctx.jobs.dispatch({ type: "media.transcode", key, ownerId, target: target.type, refId: target.id });
   else if (kind === "image") {
     await ctx.jobs.dispatch({ type: "media.image", key, ownerId });
-    await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: key });
+    await queueScans(ctx, ownerId, [key]);
   }
+}
+
+/**
+ * Scans queued for uploads a person claimed or completed: the image spam scan (text and QR codes in the picture, batched
+ * and read by the minute cron) for every one, the AI check only when the item is a sampled one. Nothing waits for
+ * either; they run in the jobs Worker.
+ */
+export async function queueScans(ctx: Ctx, ownerId: string, keys: string[], opts: { ai?: boolean } = {}): Promise<void> {
+  if (!keys.length) return;
+  const ai = opts.ai ?? (await moderation.sampled(ctx, ownerId));
+  await moderation.enqueueImageScans(ctx, ownerId, keys);
+  if (ai) await ctx.jobs.dispatchMany(keys.map((key) => ({ type: "moderation.scan" as const, subject: "media" as const, id: key })));
 }
 
 /** Result of the media.image job: pixel size read by the Images binding, or null when the file is not a readable image */
@@ -108,7 +121,7 @@ export async function claimForMessage(ctx: Ctx, senderId: string, ref: string, i
     throw new AppError("media_in_use");
   }
   const unscanned = await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ? AND kind = 'image' AND moderation IS NULL", ref);
-  if (unscanned.length) await ctx.jobs.dispatchMany(unscanned.map((m) => ({ type: "moderation.scan" as const, subject: "media" as const, id: m.key })));
+  await queueScans(ctx, senderId, unscanned.map((m) => m.key));
 }
 
 /** Undo claimForMessage when the message is not stored after all */
@@ -129,7 +142,7 @@ export const postRef = (postId: string) => `post:${postId}`;
 /**
  * Post media, the same rules as chat media: each key must be the actor's own upload of the stated kind (a video
  * transcoded), not claimed by anything else and not blocked. Keys the post already holds are kept; keys it no longer
- * lists are released. A refusal undoes this call's claims. Unscanned images are queued for the image scan; a block
+ * lists are released. A refusal undoes this call's claims. Images are queued for the image spam scan, and for the AI check when sampled; a block
  * then takes the post down. `untranscoded`: a video from the AI tool (`/gen-` key, an mp4 the provider made) may be
  * claimed before its transcode is done (Shorts play the original file until then).
  */
@@ -163,8 +176,8 @@ export async function claimForPost(ctx: Ctx, actorId: string, postId: string, it
   const dropped = [...held].filter((k) => !wanted.includes(k));
   if (dropped.length) await run(db, "UPDATE media SET ref = NULL WHERE ref = ? AND key IN (SELECT value FROM json_each(?))", ref, JSON.stringify(dropped));
   if (!added.length) return;
-  const unscanned = await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ? AND moderation IS NULL AND key IN (SELECT value FROM json_each(?))", ref, JSON.stringify(added));
-  if (unscanned.length) await ctx.jobs.dispatchMany(unscanned.map((m) => ({ type: "moderation.scan" as const, subject: "media" as const, id: m.key })));
+  const unscanned = await many<{ key: string }>(db, "SELECT key FROM media WHERE ref = ? AND kind = 'image' AND moderation IS NULL AND key IN (SELECT value FROM json_each(?))", ref, JSON.stringify(added));
+  await queueScans(ctx, actorId, unscanned.map((m) => m.key));
 }
 
 /** A video's size and length, and its playlist and poster once transcoded */

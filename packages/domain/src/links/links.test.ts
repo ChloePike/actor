@@ -72,6 +72,16 @@ describe("short links", () => {
     expect(env.jobs).toHaveLength(1);
   });
 
+  it("writes a new code to the public cache, and a block updates it", async () => {
+    const store = new Map<string, unknown>();
+    const c: Ctx = { ...ctx(), publicCache: { get: async (k) => (store.get(k) as never) ?? null, put: async (k, v) => void store.set(k, v), delete: async (k) => void store.delete(k) } };
+    await shorten(c, ["https://example.com/a"], "u1", OWN);
+    const code = (env.content.prepare("SELECT code FROM short_links").get() as { code: string }).code;
+    expect(store.get(`v1:link:${code}`)).toEqual({ u: "https://example.com/a", b: 0 });
+    await setBlocked(c, code, true);
+    expect(store.get(`v1:link:${code}`)).toEqual({ u: "https://example.com/a", b: 1 });
+  });
+
   it("reuses the code of a URL, however often it is shortened", async () => {
     await shorten(ctx(), ["https://example.com/a"], "u1", OWN);
     expect(await shorten(ctx(), ["https://example.com/a"], "u2", OWN)).toBe(0);

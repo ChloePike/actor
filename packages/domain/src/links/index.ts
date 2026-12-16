@@ -4,7 +4,7 @@
  * short URL next to the item; links without a code yet are queued for the `links.shorten` job and render through
  * `/l?u=` until it has run. Our own origins are never wrapped.
  */
-import { extractUrls, hostMatches, isOwnHost, type AdminLinkQuery, type AdminLinkView, type BlockedDomainsView, type LinkMap, type Page } from "@app/contracts";
+import { LINK_CACHE_TTL, extractUrls, hostMatches, isOwnHost, linkCacheKey, type AdminLinkQuery, type LinkCacheEntry, type AdminLinkView, type BlockedDomainsView, type LinkMap, type Page } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor } from "@app/core";
 import { batch, many, one, placeholders, stmt } from "@app/db";
 import * as v from "valibot";
@@ -96,7 +96,10 @@ export async function shorten(ctx: Ctx, urls: string[], creatorId: string | null
       ),
     );
     created += res.reduce((n, r) => n + (r.meta?.changes ?? 0), 0);
-    const have = await many<{ url_hash: string }>(db, `SELECT url_hash FROM short_links WHERE url_hash IN (${placeholders(todo.size)})`, ...todo.keys());
+    const have = await many<{ code: string; url: string; url_hash: string }>(db, `SELECT code, url, url_hash FROM short_links WHERE url_hash IN (${placeholders(todo.size)})`, ...todo.keys());
+    // The edge reads new codes from the public cache first (a miss there falls back to D1)
+    const fresh = new Set([...todo.keys()].filter((_, i) => (res[i]?.meta?.changes ?? 0) > 0));
+    if (ctx.publicCache) await Promise.all(have.filter((r) => fresh.has(r.url_hash)).map((r) => ctx.publicCache!.put(linkCacheKey(r.code), { u: r.url, b: 0 } satisfies LinkCacheEntry, LINK_CACHE_TTL).catch(() => {})));
     const done = new Set(have.map((r) => r.url_hash));
     todo = new Map([...todo].filter(([h]) => !done.has(h)));
   }
@@ -169,6 +172,7 @@ export async function setBlocked(ctx: Ctx, code: string, blocked: boolean): Prom
   const db = ctx.db.primary("content");
   const r = await one<LinkRow>(db, `UPDATE short_links SET blocked_at = ? WHERE code = ? RETURNING ${COLS}`, blocked ? ctx.now : null, code);
   if (!r) throw new AppError("not_found");
+  await ctx.publicCache?.put(linkCacheKey(r.code), { u: r.url, b: blocked ? 1 : 0 } satisfies LinkCacheEntry, LINK_CACHE_TTL);
   const domains = await blockedDomains(ctx);
   return { code: r.code, url: r.url, host: r.host, clicks: r.clicks, createdAt: r.created_at, blockedAt: r.blocked_at, domainBlocked: isDomainBlocked(r.host, domains) };
 }
