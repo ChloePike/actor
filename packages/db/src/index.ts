@@ -6,13 +6,29 @@
  */
 export type Db = D1Database | D1DatabaseSession;
 
+/**
+ * Reads are retried once after a transient lock error. Local workerd shares one SQLite file between the Workers of the
+ * stack and answers a contended read with "Failed to get session commit token" / SQLITE_BUSY; D1 itself documents
+ * retrying transient errors. Writes are not retried: they may have applied.
+ */
+const TRANSIENT = /session commit token|SQLITE_BUSY|database is locked/;
+
+async function read<R>(f: () => Promise<R>): Promise<R> {
+  try {
+    return await f();
+  } catch (e) {
+    if (!(e instanceof Error) || !TRANSIENT.test(e.message)) throw e;
+    await new Promise((r) => setTimeout(r, 50));
+    return f();
+  }
+}
+
 export async function one<T>(db: Db, sql: string, ...params: unknown[]): Promise<T | null> {
-  return db.prepare(sql).bind(...params).first<T>();
+  return read(() => db.prepare(sql).bind(...params).first<T>());
 }
 
 export async function many<T>(db: Db, sql: string, ...params: unknown[]): Promise<T[]> {
-  const r = await db.prepare(sql).bind(...params).all<T>();
-  return r.results;
+  return read(async () => (await db.prepare(sql).bind(...params).all<T>()).results);
 }
 
 export async function run(db: Db, sql: string, ...params: unknown[]): Promise<D1Result> {
