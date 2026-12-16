@@ -163,3 +163,8 @@
 /* Two-factor: QR code of the authenticator-app key, recovery codes in two columns */
 .adm-qr { display: block; width: 200px; height: 200px; border-radius: 8px; }
 .adm-codes { display: grid; grid-template-columns: repeat(2, max-content); gap: 6px 32px; margin: 0; padding: 12px 16px 12px 36px; border: 1px solid var(--line); border-radius: 12px; font-size: 15px; line-height: 22px; }
+
+.adm-changes { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; max-height: 40vh; overflow: auto; }
+.adm-changes li { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; }
+.adm-changes strong { flex-basis: 100%; font-weight: 600; }
+.adm-default { white-space: nowrap; }

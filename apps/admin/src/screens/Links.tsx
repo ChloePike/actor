@@ -4,7 +4,7 @@ import { Button, Chip, DataTable, SearchField, Tag, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useSearchParams } from "react-router";
-import { Confirm } from "../components/Confirm.tsx";
+import { Confirm, ConfirmButton } from "../components/Confirm.tsx";
 import { PageHeader } from "../components/Shell.tsx";
 import { Empty, ErrorLine, PagedView, TableSkeleton } from "../components/States.tsx";
 import { adminApi } from "../lib/api.ts";
@@ -100,7 +100,7 @@ export default function Links() {
                   header: t("admin.col.actions"),
                   render: (r) => (
                     <span className="row" style={{ gap: 8 }}>
-                      <Button size="sm" variant="secondary" disabled={setLink.isPending} onClick={() => setLink.mutate({ code: r.code, blocked: !r.blockedAt })}>{t(r.blockedAt ? "admin.links.unblock" : "admin.links.block")}</Button>
+                      {r.blockedAt ? <Button size="sm" variant="secondary" disabled={setLink.isPending} onClick={() => setLink.mutate({ code: r.code, blocked: false })}>{t("admin.links.unblock")}</Button> : <ConfirmButton size="sm" variant="secondary" disabled={setLink.isPending} label={t("admin.links.block")} title={t("admin.confirm.blockLink.title")} text={t("admin.confirm.blockLink.text")} onConfirm={() => setLink.mutate({ code: r.code, blocked: true })} />}
                       <Button size="sm" variant="secondary" onClick={() => { setDomainBlocked.reset(); setConfirm({ domain: r.host, blocked: !r.domainBlocked }); }}>{t(r.domainBlocked ? "admin.links.unblockDomain" : "admin.links.blockDomain")}</Button>
                     </span>
                   ),

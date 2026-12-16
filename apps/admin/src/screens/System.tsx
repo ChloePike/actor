@@ -6,9 +6,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { Stat } from "../components/Charts.tsx";
-import { Confirm } from "../components/Confirm.tsx";
+import { Confirm, ConfirmButton } from "../components/Confirm.tsx";
 import { SavedMeta } from "../components/SavedMeta.tsx";
 import { PageHeader } from "../components/Shell.tsx";
+import { RuleSections } from "../components/Rules.tsx";
+import { INVITE_SECTION } from "../components/rule-defs.ts";
 import { Empty, ErrorLine, PagedView, QueryView, TableSkeleton } from "../components/States.tsx";
 import { adminApi, ApiError } from "../lib/api.ts";
 import { useConfigValues, useSaveConfig } from "../lib/config.ts";
@@ -25,7 +27,7 @@ export default function System() {
   return (
     <>
       {tab === "staff" || tab === "announcements" ? null : (
-        <PageHeader meta={tab === "invite" ? <SavedMeta keys={REFERRAL_KEYS} /> : tab === "legal" ? <SavedMeta keys={LEGAL_KEYS} /> : tab === undefined ? <SavedMeta keys={["features"]} /> : undefined} />
+        <PageHeader meta={tab === "invite" ? <SavedMeta keys={INVITE_SECTION.rules.map((r) => r.key)} /> : tab === "legal" ? <SavedMeta keys={LEGAL_KEYS} /> : tab === undefined ? <SavedMeta keys={["features"]} /> : undefined} />
       )}
       {tab === "staff" ? <Staff /> : tab === "invite" ? <Invite /> : tab === "announcements" ? <Announcements /> : tab === "copy" ? <Copy /> : tab === "reserved" ? <Reserved /> : tab === "legal" ? <Legal /> : <Flags />}
     </>
@@ -81,54 +83,24 @@ function Flags() {
   );
 }
 
-const REFERRAL_KEYS = ["invite.signup_points", "invite.subscribe_points", "invite.monthly_cap", "invite.per_ip_daily"] as const;
-type ReferralKey = (typeof REFERRAL_KEYS)[number];
-
-/** Referral rewards and guards (domain/referrals) */
+/** Referral stats (domain/referrals); the rewards and guards are the Referrals rules under Prices and quotas, edited here too */
 function Invite() {
   const locale = useLocale();
   const t = useT();
-  const q = useConfigValues<Record<ReferralKey, number>>([...REFERRAL_KEYS]);
-  const save = useSaveConfig();
-  const [draft, setDraft] = useState<Partial<Record<ReferralKey, string>>>({});
   const stats = useQuery({ queryKey: ["referral-stats"], queryFn: () => adminApi<ReferralStats>("/referrals/stats") }).data;
   const n = (x: number) => x.toLocaleString(locale);
   return (
-    <QueryView query={q} skeleton={<TableSkeleton rows={4} cols={3} />}>
-      {(v) => (
-        <section className="adm-section">
-          {stats ? (
-            <div className="adm-stats">
-              <Stat label={t("admin.invite.stat.joined")} value={n(stats.joined)} />
-              <Stat label={t("admin.invite.stat.subscribed")} value={n(stats.subscribed)} note={stats.joined ? `${((stats.subscribed / stats.joined) * 100).toFixed(1)}%` : undefined} />
-              <Stat label={t("admin.invite.stat.rewards")} value={n(stats.rewardPoints)} note={t("common.points")} />
-              <Stat label={t("admin.invite.stat.capped")} value={n(stats.capped)} note={t("admin.invite.stat.cappedNote")} />
-            </div>
-          ) : null}
-          <h2>{t("admin.sys.referrals")}</h2>
-          <DataTable
-            rows={[...REFERRAL_KEYS]}
-            rowKey={(k) => k}
-            columns={[
-              { key: "rule", header: t("admin.sys.rule"), render: (k) => t(`admin.sys.${k}`) },
-              {
-                key: "value",
-                header: t("admin.sys.value"),
-                render: (k) => (
-                  <div className="row" style={{ flexWrap: "nowrap" }}>
-                    <span className="adm-num"><TextField label={t(`admin.sys.${k}`)} inputMode="numeric" value={draft[k] ?? String(v[k])} onChange={(x) => setDraft({ ...draft, [k]: x })} /></span>
-                    {draft[k] !== undefined ? (
-                      <Button size="sm" className="adm-btn" disabled={!/^\d+$/.test(draft[k]!) || save.isPending} onClick={() => save.mutate({ key: k, value: Number(draft[k]) }, { onSuccess: () => setDraft((d) => ({ ...d, [k]: undefined })) })}>{t("common.save")}</Button>
-                    ) : null}
-                  </div>
-                ),
-              },
-            ]}
-          />
-          <ErrorLine error={save.error} />
-        </section>
-      )}
-    </QueryView>
+    <section className="adm-section">
+      {stats ? (
+        <div className="adm-stats">
+          <Stat label={t("admin.invite.stat.joined")} value={n(stats.joined)} />
+          <Stat label={t("admin.invite.stat.subscribed")} value={n(stats.subscribed)} note={stats.joined ? `${((stats.subscribed / stats.joined) * 100).toFixed(1)}%` : undefined} />
+          <Stat label={t("admin.invite.stat.rewards")} value={n(stats.rewardPoints)} note={t("common.points")} />
+          <Stat label={t("admin.invite.stat.capped")} value={n(stats.capped)} note={t("admin.invite.stat.cappedNote")} />
+        </div>
+      ) : null}
+      <RuleSections sections={[INVITE_SECTION]} />
+    </section>
   );
 }
 
@@ -212,7 +184,7 @@ function Staff() {
                     s.id === me?.id ? "—" : (
                       <div className="row">
                         <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => { set.reset(); setEditing(s); }}>{t("admin.staff.changeRole")}</Button>
-                        <Button size="sm" variant="secondary" disabled={set.isPending} onClick={() => set.mutate({ account: s.id, role: null })}>{t("admin.staff.remove")}</Button>
+                        <ConfirmButton size="sm" variant="secondary" disabled={set.isPending} label={t("admin.staff.remove")} title={t("admin.confirm.staffRemove.title")} text={t("admin.confirm.staffRemove.text")} onConfirm={() => set.mutate({ account: s.id, role: null })} />
                         {s.twoFactor ? <Button size="sm" variant="secondary" onClick={() => { reset.reset(); setResetting(s); }}>{t("admin.staff.reset2fa")}</Button> : null}
                       </div>
                     ),
@@ -294,7 +266,7 @@ function Announcements() {
                 { key: "views", header: t("admin.ann.views"), render: (a) => (a.views ? a.views.toLocaleString(locale) : "—") },
                 { key: "dismissals", header: t("admin.ann.dismissals"), render: (a) => (a.dismissals ? a.dismissals.toLocaleString(locale) : "—") },
                 { key: "state", header: t("admin.col.status"), render: (a) => <Tag strong={state(a) === "live"}>{t(`admin.ann.state.${state(a)}`)}</Tag> },
-                { key: "actions", header: t("admin.col.actions"), render: (a) => (a.cancelledAt ? null : <Button size="sm" variant="secondary" disabled={cancel.isPending} onClick={(e) => { e.stopPropagation(); cancel.mutate(a.id); }}>{t("admin.ann.cancel")}</Button>) },
+                { key: "actions", header: t("admin.col.actions"), render: (a) => (a.cancelledAt ? null : <ConfirmButton size="sm" variant="secondary" disabled={cancel.isPending} label={t("admin.ann.cancel")} title={t("admin.confirm.announcement.title")} text={t("admin.confirm.announcement.text")} onConfirm={() => cancel.mutate(a.id)} />) },
               ]}
             />
           </div>

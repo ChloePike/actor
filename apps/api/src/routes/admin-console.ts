@@ -120,15 +120,18 @@ export const adminConsoleRoutes = router()
     );
   })
 
-  // Effective values of config keys (stored, else the default), read from the primary for the dedicated editors
+  // Effective values of config keys (stored, else the default) and the shipped defaults, read from the primary for the dedicated editors
   .get("/config-values", async (c) => {
     staffOf(c);
     const keys = (c.req.query("keys") ?? "").split(",").filter(Boolean).slice(0, 50);
-    if (!keys.length) return c.json({ values: {} });
+    if (!keys.length) return c.json({ values: {}, defaults: {} });
     const rows = await many<{ key: string; value: string }>(c.get("ctx").db.primary("core"), `SELECT key, value FROM config WHERE key IN (${placeholders(keys.length)})`, ...keys);
     const stored = new Map(rows.map((r) => [r.key, JSON.parse(r.value) as unknown]));
     const defaults = CONFIG_DEFAULTS as Record<string, unknown>;
-    return c.json({ values: Object.fromEntries(keys.map((k) => [k, stored.has(k) ? stored.get(k) : (defaults[k] ?? null)])) } satisfies { values: Record<string, unknown> });
+    return c.json({
+      values: Object.fromEntries(keys.map((k) => [k, stored.has(k) ? stored.get(k) : (defaults[k] ?? null)])),
+      defaults: Object.fromEntries(keys.map((k) => [k, defaults[k] ?? null])),
+    } satisfies { values: Record<string, unknown>; defaults: Record<string, unknown> });
   })
 
   // ---------- Accounts ----------

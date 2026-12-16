@@ -10,6 +10,15 @@ export function useConfigValues<T extends Record<string, unknown>>(keys: Array<k
   });
 }
 
+/** The shipped defaults of config keys (what "reset to default" restores) */
+export function useConfigDefaults<T extends Record<string, unknown>>(keys: Array<keyof T & string>) {
+  return useQuery({
+    queryKey: ["config-defaults", ...keys],
+    queryFn: async () => (await adminApi<{ defaults: T }>("/config-values", { query: { keys: keys.join(",") } })).defaults,
+    staleTime: Infinity,
+  });
+}
+
 /** Saves one key; applies without a deploy (ConfigCache) and is written to the audit log with before and after. */
 export function useSaveConfig(onSaved?: () => void) {
   const qc = useQueryClient();

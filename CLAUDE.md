@@ -443,6 +443,13 @@ add `seriesPrice`: unlock episode 0 buys the whole series at full price.
   list shows this UTC month's unlock earnings per series (ledger by ref); creator analytics
   `GET /drama/series/:id/analytics` is its own screen, `/studio/drama/:id/stats`.
 - Subscriptions list and summary, tip ledger (fee and net per tip).
+- Config editors (`components/Rules.tsx`, definitions in `components/rule-defs.ts`): every price, rate, quota, limit and
+  threshold has a typed field (unit, one-line note, shipped default from `GET /config-values` `defaults`, reset to
+  default, inline range and integer checks). Edits are drafts; "Review N changes" shows old -> new in a confirmation
+  (`ChangeConfirm`, `useReviewedSave` for the packs, tiers, cuts and networks editors) before anything is written.
+  Prices and quotas is grouped by business area; the Rules tab holds policies and limits. A new config number belongs
+  in `rule-defs.ts` with `admin.rules.<id>` and `.hint` copy, not in a raw JSON edit. Destructive buttons use
+  `ConfirmButton` (what will happen, in plain words).
 - System: staff roles (any of the four; no self-change), announcements (banner in the web app, audience and
   locale filters), copy overrides (`copy_overrides`, merged over the bundled catalog by the web app through
   `GET /copy/:locale`), feature switches in config `features` (`signupOpen`, `paidMessages`, `characterComments`,
