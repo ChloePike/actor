@@ -56,10 +56,10 @@ const SIGNED_IN_HINT = "signedInHint";
  */
 const STORED_TOKEN = "accessToken";
 
-/** Seconds until the token's `exp` (0 when unreadable) */
+/** Seconds until the token's `exp` (0 when unreadable); tokens are `<base64url claims>.<signature>` (core signToken) */
 function secondsLeft(token: string): number {
   try {
-    const exp = (JSON.parse(atob(token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number }).exp;
+    const exp = (JSON.parse(atob(token.split(".")[0]!.replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number }).exp;
     return exp ? exp - Date.now() / 1000 : 0;
   } catch {
     return 0;
