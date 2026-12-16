@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { testCtx, testEnv } from "../testing/index.ts";
-import { groupNotifications, notificationAllowed, notificationPrefs, prefsFromMask, updateNotificationPrefs } from "./index.ts";
+import { notificationGroupKey, notificationAllowed, notificationPrefs, prefsFromMask, updateNotificationPrefs } from "./index.ts";
 
 describe("notification preferences", () => {
   it("stores partial changes and filters kinds by category", async () => {
@@ -24,22 +24,10 @@ describe("notification preferences", () => {
     await expect(updateNotificationPrefs(ctx, "nobody", { likes: false })).rejects.toMatchObject({ code: "not_found" });
   });
 
-  it("groups likes of one item and the queued posts of one Character", () => {
-    const row = (id: string, kind: string, actor: string, subject: string, read = 1) => ({ id, kind, actor_id: actor, subject_id: subject, created_at: Number(id), read });
-    const out = groupNotifications([
-      row("9", "like", "lena", "p1", 0),
-      row("8", "follow", "kai", "kai"),
-      row("7", "like", "kai", "p1"),
-      row("6", "like", "lena", "p1"),
-      row("5", "like", "ava", "p2"),
-      row("4", "queue_pending", "noa", "q1"),
-      row("3", "queue_pending", "noa", "q2"),
-    ]);
-    expect(out.map((g) => [g.id, g.others, g.count, g.read])).toEqual([
-      ["9", 1, 3, 0],
-      ["8", 0, 1, 1],
-      ["5", 0, 1, 1],
-      ["4", 0, 2, 1],
-    ]);
+  it("keys likes by item and Character notices by Character", () => {
+    expect(notificationGroupKey("like", "lena", "p1")).toBe(notificationGroupKey("like", "kai", "p1"));
+    expect(notificationGroupKey("like", "lena", "p1")).not.toBe(notificationGroupKey("repost", "lena", "p1"));
+    expect(notificationGroupKey("queue_pending", "noa", "q1")).toBe(notificationGroupKey("queue_pending", "noa", "q2"));
+    expect(notificationGroupKey("follow", "kai", "kai")).toBeNull();
   });
 });

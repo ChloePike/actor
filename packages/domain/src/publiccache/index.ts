@@ -136,6 +136,60 @@ export async function refreshProfile(ctx: Ctx, accountId: string, dropName?: str
   }
 }
 
+export type ListScope = "featured" | "copy" | "announcements" | "topics" | "charts";
+
+type ListSpec = { scope: ListScope | null; key: string; compute: () => Promise<unknown> };
+
+/** Every list snapshot with the console edit that changes it (`scope`, null for lists no edit touches directly) */
+function listSpecs(anon: Ctx, locales: string[]): ListSpec[] {
+  const at = (scope: ListScope | null, k: string, compute: () => Promise<unknown>): ListSpec => ({ scope, key: k, compute });
+  return [
+    at("charts", key("list", "characters"), () => exploreCharacters(anon, undefined, PAGE)),
+    at("topics", key("list", "topics"), () => exploreTopics(anon, undefined, PAGE)),
+    at(null, key("list", "posts"), () => explorePosts(anon, undefined, PAGE)),
+    at("charts", key("list", "drama"), () => exploreDrama(anon, undefined, PAGE)),
+    at("featured", key("list", "suggested"), () => suggestedSignedOut(anon, SUGGESTED)),
+    at(null, key("list", "shelf", "all"), () => dramaShelf(anon, undefined, undefined, PAGE)),
+    at("charts", key("list", "chart"), () => dramaChart(anon, undefined, PAGE)),
+    ...GROWTH_PERIODS.flatMap((p): ListSpec[] => [
+      at("charts", key("list", "rising-characters", p), () => exploreRisingCharacters(anon, p, undefined, PAGE)),
+      at(null, key("list", "rising-people", p), () => exploreRisingPeople(anon, p, undefined, PAGE)),
+    ]),
+    ...FEATURED_PLACEMENTS.map((p) => at("featured", key("list", "featured", p), () => featuredSlots(anon, p))),
+    ...locales.flatMap((l): ListSpec[] => [
+      at("featured", key("list", "sections", l), () => dramaSections(anon, l)),
+      at("copy", key("list", "copy", l), () => copyValues(anon, l)),
+      at("announcements", key("list", "announcements", l), () => liveAnnouncements(anon, l)),
+    ]),
+  ];
+}
+
+/**
+ * The `public.lists` job: after a console edit, rebuilds only the lists that edit changes, with the cron's builders.
+ * `tag` is the topic that was blocked or curated: its page snapshots are rewritten, or dropped when it is hidden now.
+ */
+export async function refreshScope(ctx: Ctx, scope: ListScope, locales: string[], tag?: string): Promise<void> {
+  const cache = ctx.publicCache;
+  if (!cache) return;
+  const anon: Ctx = { ...ctx, viewer: null, publicCache: undefined };
+  for (const s of listSpecs(anon, locales).filter((x) => x.scope === scope)) {
+    try {
+      await cache.put(s.key, await s.compute(), LIST_TTL);
+    } catch (e) {
+      ctx.log.error("public_cache.list_failed", { key: s.key, err: String(e) });
+    }
+  }
+  if (scope !== "topics" || !tag) return;
+  try {
+    await cache.put(key("topic", tag), await topics.topic(anon, tag), LIST_TTL);
+    await cache.put(key("topic-top", tag), await topics.topPosts(anon, tag, undefined, PAGE), LIST_TTL);
+  } catch (e) {
+    if (!(e instanceof AppError)) throw e;
+    await cache.delete(key("topic", tag));
+    await cache.delete(key("topic-top", tag));
+  }
+}
+
 /**
  * The cron's job: rebuild every list as a signed-out viewer sees it, then the post pages, profiles and topics those
  * lists show (the hot ones). A failing list keeps its previous snapshot until it expires. `locales` come from the Worker.
@@ -144,25 +198,7 @@ export async function refreshLists(ctx: Ctx, locales: string[]): Promise<void> {
   const cache = ctx.publicCache;
   if (!cache) return;
   const anon: Ctx = { ...ctx, viewer: null, publicCache: undefined };
-  const lists: Array<[string, () => Promise<unknown>]> = [
-    [key("list", "characters"), () => exploreCharacters(anon, undefined, PAGE)],
-    [key("list", "topics"), () => exploreTopics(anon, undefined, PAGE)],
-    [key("list", "posts"), () => explorePosts(anon, undefined, PAGE)],
-    [key("list", "drama"), () => exploreDrama(anon, undefined, PAGE)],
-    [key("list", "suggested"), () => suggestedSignedOut(anon, SUGGESTED)],
-    [key("list", "shelf", "all"), () => dramaShelf(anon, undefined, undefined, PAGE)],
-    [key("list", "chart"), () => dramaChart(anon, undefined, PAGE)],
-    ...GROWTH_PERIODS.flatMap((p): Array<[string, () => Promise<unknown>]> => [
-      [key("list", "rising-characters", p), () => exploreRisingCharacters(anon, p, undefined, PAGE)],
-      [key("list", "rising-people", p), () => exploreRisingPeople(anon, p, undefined, PAGE)],
-    ]),
-    ...FEATURED_PLACEMENTS.map((p): [string, () => Promise<unknown>] => [key("list", "featured", p), () => featuredSlots(anon, p)]),
-    ...locales.flatMap((l): Array<[string, () => Promise<unknown>]> => [
-      [key("list", "sections", l), () => dramaSections(anon, l)],
-      [key("list", "copy", l), () => copyValues(anon, l)],
-      [key("list", "announcements", l), () => liveAnnouncements(anon, l)],
-    ]),
-  ];
+  const lists = listSpecs(anon, locales).map((s) => [s.key, s.compute] as const);
   const hot = { posts: new Set<string>(), accounts: new Set<string>(), tags: new Set<string>() };
   for (const [k, compute] of lists) {
     try {

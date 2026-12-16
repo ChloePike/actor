@@ -1,5 +1,5 @@
 import { newId, type Job } from "@app/core";
-import { notificationAllowed, notificationGroupedBySubject } from "@app/domain/accounts";
+import { notificationAllowed, notificationGroupKey, notificationGroupsPeople } from "@app/domain/accounts";
 import { notificationFiltered } from "@app/domain/posts";
 import { jobCtx } from "../ctx.ts";
 import { pushFor } from "./push.ts";
@@ -52,7 +52,7 @@ async function deliver(env: Env, accountId: string, list: NotifyJob[]): Promise<
   await env.USER_HUB.getByName(accountId).notifyMany(kept.map((j, i) => ({ id: newId(now + i), kind: j.kind, actorId: j.actorId, subjectId: j.subjectId, createdAt: now })));
   const pushed = new Set<string>();
   for (const j of kept) {
-    const group = notificationGroupedBySubject(j.kind) ? `${j.kind}:${j.subjectId}` : null;
+    const group = notificationGroupsPeople(j.kind) ? notificationGroupKey(j.kind, j.actorId, j.subjectId) : null;
     if (group && pushed.has(group)) continue;
     if (group) pushed.add(group);
     await pushFor(env, j);

@@ -30,7 +30,7 @@ const DECISION_KINDS = new Set(["penalty_warn", "penalty_restrict", "penalty_sus
 export const meRoutes = router()
   .get("/notifications", async (c) => {
     const me = viewerOf(c);
-    const items = accounts.groupNotifications(await c.env.USER_HUB.getByName(me.id).notifications(c.req.query("before") ?? null, limitOf(c, 30, 100)));
+    const items = await c.env.USER_HUB.getByName(me.id).notifications(c.req.query("before") ?? null, limitOf(c, 30, 100));
     const ctx = c.get("ctx");
     const followers = [...new Set(items.filter((i) => FOLLOW_KINDS.has(i.kind)).map((i) => i.actor_id))];
     const [actors, decisions, thumbs, following] = await Promise.all([
@@ -54,8 +54,8 @@ export const meRoutes = router()
           ...(decision ? { decision } : {}),
           ...(thumb ? { thumb } : {}),
           ...(followState ? { followState } : {}),
-          ...(i.others ? { others: i.others } : {}),
-          ...(i.count > 1 ? { count: i.count } : {}),
+          ...(i.n > 1 && accounts.notificationGroupsPeople(i.kind) ? { others: i.n - 1 } : {}),
+          ...(i.n > 1 ? { count: i.n } : {}),
         };
       }),
     });

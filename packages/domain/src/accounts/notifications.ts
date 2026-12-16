@@ -75,45 +75,16 @@ const CATEGORY_OF_KIND: Record<string, NotificationPrefKey> = {
   points_low: "account",
 };
 
-/** Kinds shown once per item with the number of other accounts that did the same (board Notifications) */
-const GROUP_BY_SUBJECT = new Set(["like", "comment_like", "episode_comment_like", "repost"]);
-export const notificationGroupedBySubject = (kind: string): boolean => GROUP_BY_SUBJECT.has(kind);
-
-/** Character notices shown once per Character with the number of posts */
-const GROUP_BY_ACTOR = new Set(["character_posted", "queue_pending"]);
-
-export interface NotificationRow {
-  id: string;
-  kind: string;
-  actor_id: string;
-  subject_id: string;
-  created_at: number;
-  read: number;
-}
-
 /**
- * Folds a page of notifications (newest first) into groups: likes and reposts of one item, and the auto-published or
- * queued posts of one Character. A group keeps its newest row; it is unread when any of its rows is. Groups do not
- * reach across pages.
+ * Notices the hub keeps as one row per group, with a count: likes and reposts of one item (board Notifications), and
+ * the auto-published or queued posts of one Character. Null for kinds that stay one row per event.
  */
-export function groupNotifications<R extends NotificationRow>(rows: R[]): Array<R & { others: number; count: number }> {
-  const out: Array<R & { others: number; count: number; actors: Set<string> }> = [];
-  const byKey = new Map<string, (typeof out)[number]>();
-  for (const r of rows) {
-    const key = GROUP_BY_SUBJECT.has(r.kind) ? `${r.kind}:s:${r.subject_id}` : GROUP_BY_ACTOR.has(r.kind) ? `${r.kind}:a:${r.actor_id}` : null;
-    const g = key ? byKey.get(key) : undefined;
-    if (g) {
-      g.count++;
-      g.actors.add(r.actor_id);
-      if (!r.read) g.read = 0;
-      continue;
-    }
-    const item = { ...r, others: 0, count: 1, actors: new Set([r.actor_id]) };
-    out.push(item);
-    if (key) byKey.set(key, item);
-  }
-  return out.map(({ actors, ...g }) => ({ ...g, others: actors.size - 1 }) as R & { others: number; count: number });
-}
+const GROUP_BY_SUBJECT = new Set(["like", "comment_like", "episode_comment_like", "repost"]);
+const GROUP_BY_ACTOR = new Set(["character_posted", "queue_pending"]);
+export const notificationGroupKey = (kind: string, actorId: string, subjectId: string): string | null =>
+  GROUP_BY_SUBJECT.has(kind) ? `${kind}:s:${subjectId}` : GROUP_BY_ACTOR.has(kind) ? `${kind}:a:${actorId}` : null;
+/** Whether a group counts distinct people (shown as "and N others") rather than posts of one Character */
+export const notificationGroupsPeople = (kind: string): boolean => GROUP_BY_SUBJECT.has(kind);
 
 /** Off = no unread badge for new chat messages; the conversations themselves are unaffected. */
 export const MESSAGES_OFF_BIT = BIT.messages;

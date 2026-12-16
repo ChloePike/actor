@@ -60,9 +60,11 @@ export const INBOX_MIGRATIONS: Record<number, string[]> = {
     // them. The chat's real row is written by its next message.
     "DELETE FROM conversations WHERE conversation_id = ''",
   ],
+  4: [],
 };
 
-export const INBOX_VERSION = 3;
+/** Version 4 regroups the notifications table (`migrateNotificationGroups`, run by the hub) */
+export const INBOX_VERSION = 4;
 
 /** Upserts the row for a new message; a row without a conversation id is refused, since nothing could open it. */
 export function inboxUpdate(sql: Sql, e: ConversationUpdate): void {

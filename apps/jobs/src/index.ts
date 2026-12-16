@@ -21,7 +21,8 @@ import { shorten } from "@app/domain/links";
 import { recordViews } from "@app/domain/posts";
 import { flushModelUsage } from "./adapters/ai.ts";
 import { purge } from "./adapters/edge-cache.ts";
-import { refreshPost, refreshProfile } from "@app/domain/publiccache";
+import { LOCALES } from "@app/i18n";
+import { refreshPost, refreshProfile, refreshScope } from "@app/domain/publiccache";
 import { subscribed as referralSubscribed } from "@app/domain/referrals";
 import { jobCtx } from "./ctx.ts";
 import { videoLost } from "@app/domain/creation";
@@ -55,6 +56,7 @@ const handlers: Handlers = {
   "media.delete": deleteObjects,
   "media.hold": hold,
   "cache.purge": purge,
+  "public.lists": (env, job) => refreshScope(jobCtx(env), job.scope, Object.keys(LOCALES), job.tag),
   "public.refresh": (env, job) => (job.subject === "post" ? refreshPost(jobCtx(env), job.id) : refreshProfile(jobCtx(env), job.id, job.dropName)),
   "character.reply": character.reply,
   "character.comment": social.comment,
