@@ -19,7 +19,7 @@ function SideLink({ item, count }: { item: NavItem; count?: number }) {
     <NavLink to={item.to} end={item.to === "/"} className="side-link">
       {({ isActive }) => (
         <>
-          <Icon name={item.icon} size={24} strong={isActive} />
+          <Icon name={item.icon} size={26} strong={isActive} />
           {count ? <UnreadBadge count={count} /> : null}
           <span className="shell__label">{t(item.label)}</span>
         </>
