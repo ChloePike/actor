@@ -75,12 +75,13 @@ export default function Orders() {
       setRefunding(null);
       void qc.invalidateQueries({ queryKey: ["orders"] });
       void qc.invalidateQueries({ queryKey: ["orders-stats"] });
+      void qc.invalidateQueries({ queryKey: ["subscriptions"] });
     },
   });
   const plans = useQuery({ queryKey: ["plans"], queryFn: () => adminApi<{ items: AdminPlanView[] }>("/plans"), enabled: useCan("plans") }).data?.items;
   const item = (o: AdminOrderView) => {
     if (o.kind === "points") return t("admin.order.points", { n: o.quantity.toLocaleString(locale) });
-    if (o.kind === "character_slot") return t("admin.order.characterSlot");
+    if (o.kind === "character_slot") return t(o.sku === "permanent" ? "admin.order.permanentSlot" : "admin.order.characterSlot");
     const plan = plans?.find((p) => p.id === o.sku);
     return plan ? `${t(tierKey(plan.tier))} · ${t(`admin.plan.period.${plan.period}`)}` : t("admin.order.subscription", { plan: o.sku, days: o.quantity });
   };
@@ -118,7 +119,7 @@ export default function Orders() {
       {refunding ? (
         <Confirm
           title={t("admin.order.refundTitle", { amount: money(refunding.amountMinor, refunding.currency, locale), name: who(refunding) })}
-          text={t("admin.order.refundText")}
+          text={t(refunding.renews ? "admin.order.refundRenewText" : "admin.order.refundText")}
           confirmLabel={t("admin.order.refund")}
           pending={refund.isPending}
           error={refund.error}

@@ -83,6 +83,10 @@ export const UpdateDraft = v.partial(
 
 /** Tips on posts go to the author, who must be in the creator program */
 export const PostTip = EpisodeTip;
+/** Most post ids in one POST /posts/views batch */
+export const POST_VIEWS_MAX = 50;
+/** POST /posts/views: posts the viewer had on screen for a second or more (Shorts: played two seconds), not their own */
+export const PostViews = v.object({ ids: v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(40))), v.minLength(1), v.maxLength(POST_VIEWS_MAX)) });
 
 /** Overlay colors offered by the composer */
 export const OVERLAY_COLORS = ["#ffffff", "#000000", "#f91880", "#ffd400", "#00ba7c", "#1d9bf0"] as const;

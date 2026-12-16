@@ -145,12 +145,14 @@ export const adminRoutes = router()
     staffOf(c);
     return c.json((await commerce.payoutStats(c.get("ctx"))) satisfies PayoutStats);
   })
-  // Full refund through the provider; the order is revoked when the provider confirms (webhook, or at once in the sandbox)
+  // Full refund through the provider; the order is revoked when the provider confirms (webhook, or at once in the sandbox).
+  // A membership charge also stops the membership's renewals, audited like the staff stop.
   .post("/orders/:id/refund", async (c) => {
     const me = staffOf(c);
     const ctx = c.get("ctx");
     const id = c.req.param("id");
-    await commerce.requestRefund(ctx, id);
+    const { stoppedMembership } = await commerce.requestRefund(ctx, id);
+    if (stoppedMembership) await audit(ctx.db.primary("core"), me.id, "membership.cancel", stoppedMembership, { refund: id });
     await audit(ctx.db.primary("core"), me.id, "order.refund", id, null);
     return c.body(null, 204);
   })

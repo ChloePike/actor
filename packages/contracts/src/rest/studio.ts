@@ -149,7 +149,9 @@ export interface CharacterSlots {
   extra: CharacterSlotView[];
   /** Characters owned (not deleted) */
   used: number;
+  /** Points per 30 days */
   pricePoints: number;
+  /** Price of a permanent slot, paid once */
   priceMinor: number;
   currency: string;
 }
@@ -157,8 +159,9 @@ export interface CharacterSlots {
 export interface CharacterSlotView {
   id: string;
   method: "points" | "order";
-  paidUntil: number;
-  /** Points slots renew from the balance until stopped; paid slots run out unless another period is bought */
+  /** null: a permanent slot paid once in money; otherwise the end of the paid period */
+  paidUntil: number | null;
+  /** Points slots renew from the balance until stopped; 30-day money slots bought before permanent ones run out */
   renew: boolean;
 }
 

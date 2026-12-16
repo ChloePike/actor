@@ -9,7 +9,7 @@ import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
 import { LegalLink } from "../components/LegalLink.tsx";
 
-/** /studio/slots: Character slots in use, extra slots and their renewal, buying one with points or paying directly. */
+/** /studio/slots: Character slots in use, extra slots and their renewal, buying one with points or a permanent one in money. */
 export default function CharacterSlotsScreen() {
   const t = useT();
   const qc = useQueryClient();
@@ -50,18 +50,14 @@ export default function CharacterSlotsScreen() {
                 x.method === "points" ? (
                   <MenuRow
                     key={x.id}
-                    description={t(x.renew ? "slots.renewsOn" : "slots.endsOn", { date: shortDate(x.paidUntil) })}
+                    description={t(x.renew ? "slots.renewsOn" : "slots.endsOn", { date: shortDate(x.paidUntil ?? 0) })}
                     trailing={<Switch label={t("slots.renew")} checked={x.renew} disabled={renewal.isPending} onChange={(renew) => renewal.mutate({ id: x.id, renew })} />}
                   >
                     {t("slots.pointsSlot", { n: s.pricePoints })}
                   </MenuRow>
                 ) : (
-                  <MenuRow
-                    key={x.id}
-                    description={t("slots.endsOn", { date: shortDate(x.paidUntil) })}
-                    trailing={<Button size="sm" variant="secondary" disabled={checkout.isPending} onClick={() => checkout.mutate({ kind: "character_slot", slotId: x.id })}>{t("slots.extend")}</Button>}
-                  >
-                    {t("slots.paidSlot")}
+                  <MenuRow key={x.id} description={x.paidUntil === null ? t("slots.permanentText") : t("slots.endsOn", { date: shortDate(x.paidUntil) })}>
+                    {t(x.paidUntil === null ? "slots.permanentSlot" : "slots.paidSlot")}
                   </MenuRow>
                 ),
               )}

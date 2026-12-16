@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import * as analytics from "../analytics/index.ts";
 import { tip, transfer } from "../commerce/index.ts";
 import type { Ctx } from "../context.ts";
+import { queueViews, recordViews } from "../posts/index.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import { heatAllocations, heatAllocationsCsv, heatRuns, poolSize, pruneHeat, recordHeat, requestHeatRun, runHeatPool } from "./heat.ts";
 
@@ -92,7 +93,7 @@ describe("creator heat pool", () => {
 
     let csv = "";
     for await (const chunk of heatAllocationsCsv(at(FEB), "2027-01")) csv += chunk;
-    expect(csv.split("\n")[1]).toBe("2027-01,mira,0,0,0,0,20,1,101,1,52," + new Date(FEB).toISOString());
+    expect(csv.split("\n")[1]).toBe("2027-01,mira,0,0,0,0,20,1,0,101,1,52," + new Date(FEB).toISOString());
   });
 
   it("pays a failed month's stored allocations once on a rerun, and only staff reruns a failed month", async () => {
@@ -105,6 +106,35 @@ describe("creator heat pool", () => {
     await runHeatPool(at(FEB), "2027-01");
     expect(heatCredits("op")).toEqual([{ delta: 100, idem_key: "heat:2027-01:op" }]);
     expect((await heatRuns(at(FEB), undefined, 10)).items[0]).toMatchObject({ status: "done", paid: 100, error: null });
+  });
+
+  it("counts each viewer once per creator and month, and only views of program members' posts by others", async () => {
+    await januaryFees();
+    env.content.prepare("INSERT INTO posts (id, author_id, kind, text, created_at, updated_at) VALUES ('p-op2', 'op', 'post', 'y', 0, 0), ('p-fan', 'fan1', 'post', 'z', 0, 0)").run();
+    env.content.prepare("INSERT INTO posts (id, author_id, kind, text, status, created_at, updated_at) VALUES ('p-draft', 'low', 'post', 'd', 'draft', 0, 0)").run();
+    // 60 viewers see two of op's posts and mira's; 5 views make one like
+    for (const f of fans(60)) await recordViews(at(JAN), f, ["p-op", "p-op2", "p-mira"]);
+    await recordViews(at(JAN), "fan0", ["p-op"]);
+    // A post of someone outside the program, a draft, one's own post and one's own family count for nothing
+    await recordViews(at(JAN), "fan2", ["p-fan", "p-draft"]);
+    await recordViews(at(JAN), "op", ["p-op", "p-mira"]);
+    const views = env.content.prepare("SELECT account_id, COUNT(*) AS n FROM heat_engagers WHERE kind = 'view' GROUP BY account_id ORDER BY account_id").all();
+    expect(views).toEqual([{ account_id: "mira", n: 61 }, { account_id: "op", n: 60 }]);
+    // Every published post of someone else gets a view count
+    expect(env.bumps.filter(([k]) => k === "p-op")).toHaveLength(61);
+    expect(env.bumps.filter(([k]) => k === "p-fan")).toHaveLength(1);
+    expect(env.bumps.some(([k]) => k === "p-draft")).toBe(false);
+
+    await runHeatPool(at(FEB), "2027-01");
+    const alloc = await heatAllocations(at(FEB), "2027-01", undefined, 10, async () => new Map());
+    // op: 60 viewers x 0.2 = 12; mira: the operator's views are family, 60 x 0.2 = 12
+    expect(alloc.items.map((a) => [a.account.id, a.score, a.counts])).toEqual([["mira", 12, { view: 60 }], ["op", 12, { view: 60 }]]);
+  });
+
+  it("queues one posts.viewed job per batch", async () => {
+    await queueViews(at(JAN), "fan1", ["p-op", "p-op", "p-mira"]);
+    expect(env.jobs).toEqual([{ type: "posts.viewed", accountId: "fan1", ids: ["p-op", "p-mira"] }]);
+    expect(env.content.prepare("SELECT COUNT(*) AS n FROM heat_engagers").get()).toEqual({ n: 0 });
   });
 
   it("keeps a month's heat rows until its run is computed", async () => {

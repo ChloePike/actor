@@ -1,4 +1,4 @@
-import { CreateHighlight, CreatePost, CreateShort, ShortsQuery, type ShortView, CreateReport, CreateSound, SoundListQuery, type Page, type SoundView, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
+import { CreateHighlight, CreatePost, CreateShort, ShortsQuery, type ShortView, CreateReport, CreateSound, SoundListQuery, type Page, type SoundView, CreateStory, EditPost, parseMessageReportId, PlaceSearch, PollVote, PostTip, PostViews, type PlaceView, ReorderHighlights, SetPostVisibility, StoryAnswer, StoryReaction, StoryReply, StoryTip, UpdateDraft, UpdateHighlight } from "@app/contracts";
 import { ErrorCode } from "@app/contracts/realtime";
 import { AppError, decodeCursor, encodeCursor, photonGeocoder } from "@app/core";
 import * as accounts from "@app/domain/accounts";
@@ -83,6 +83,13 @@ export const contentRoutes = router()
   })
   .delete("/posts/:id", async (c) => {
     await posts.remove(c.get("ctx"), viewerOf(c).id, c.req.param("id"));
+    return c.body(null, 204);
+  })
+  // Batches of posts seen on screen (heat pool views, post view counts); queued, no D1 write here
+  .post("/posts/views", async (c) => {
+    const me = viewerOf(c);
+    const { ids } = await body(c, PostViews);
+    await posts.queueViews(c.get("ctx"), me.id, ids);
     return c.body(null, 204);
   })
   .get("/posts/:id/replies", async (c) => c.json(await posts.replies(c.get("ctx"), c.req.param("id"), c.req.query("cursor"), limitOf(c), { thread: c.req.query("thread") === "1" })))

@@ -465,6 +465,27 @@ export async function like(ctx: Ctx, accountId: string, postId: string, on: bool
   }
 }
 
+/**
+ * POST /posts/views: posts the viewer had on screen (a second or more; Shorts played two seconds), batched by the
+ * client. Nothing is written here: one posts.viewed job per batch counts them (recordViews).
+ */
+export async function queueViews(ctx: Ctx, viewerId: string, ids: string[]): Promise<void> {
+  await moderation.checkRate(ctx, viewerId, "post_views");
+  await ctx.jobs.dispatch({ type: "posts.viewed", accountId: viewerId, ids: [...new Set(ids)] });
+}
+
+/** posts.viewed job: each published post of someone else gets a view (CounterShard), and its author the viewer's heat */
+export async function recordViews(ctx: Ctx, viewerId: string, ids: string[]): Promise<void> {
+  const rows = await many<{ id: string; author_id: string }>(
+    ctx.db.get("content"),
+    "SELECT id, author_id FROM posts WHERE id IN (SELECT value FROM json_each(?)) AND status = 'published' AND author_id <> ?",
+    JSON.stringify(ids),
+    viewerId,
+  );
+  await Promise.all(rows.map((r) => ctx.realtime.bumpCounter(r.id, "views", 1)));
+  await creator.recordViewHeat(ctx, viewerId, rows.map((r) => r.author_id));
+}
+
 export async function bookmark(ctx: Ctx, accountId: string, postId: string, on: boolean): Promise<void> {
   const db = ctx.db.get("content");
   if (on) {

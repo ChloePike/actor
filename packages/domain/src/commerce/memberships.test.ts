@@ -1,10 +1,11 @@
 import { AppError, sandboxPaymentProvider, type PaymentEvent } from "@app/core";
 import { beforeEach, describe, expect, it } from "vitest";
+import * as characters from "../characters/index.ts";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 import { testCtx, testEnv, type TestEnv } from "../testing/index.ts";
 import {
-  RENEWAL_GRACE_MS, applyPaymentEvent, balance, changePlan, createOrder, membershipOf, processRefund, requestRefund, sandboxFirstInvoice, setCancelAtEnd,
+  RENEWAL_GRACE_MS, adminOrders, applyPaymentEvent, balance, changePlan, createOrder, membershipOf, processRefund, requestRefund, sandboxFirstInvoice, setCancelAtEnd,
   simulateRenewal, stopMembership, subscriptionTick, subscriptionsOf,
 } from "./index.ts";
 
@@ -166,13 +167,24 @@ describe("memberships", () => {
     expect(row().status).toBe("canceled");
   });
 
-  it("admin refunds of a membership order go through the provider and revoke the period", async () => {
+  it("admin refunds of a membership order stop its renewals, go through the provider and revoke the period", async () => {
     const orderId = await subscribe(ctx, "basic_month");
-    await requestRefund(ctx, orderId);
+    expect((await adminOrders(ctx, {}, 10))[0]).toMatchObject({ id: orderId, renews: true });
+    expect(await requestRefund(ctx, orderId)).toEqual({ stoppedMembership: orderId });
+    expect(row().status).toBe("canceled");
+    expect((await adminOrders(ctx, {}, 10))[0]?.renews).toBe(false);
     await processRefund(ctx, orderId);
     expect(orders()[0]?.status).toBe("refunded");
     expect(tier()).toBe(0);
     expect((await balance(ctx, "u1")).balance).toBe(0);
+    // The retried action stops nothing again
+    expect(await requestRefund(ctx, orderId)).toEqual({ stoppedMembership: null });
+  });
+
+  it("refunding an earlier charge of a stopped membership stops nothing", async () => {
+    const orderId = await subscribe(ctx, "basic_month");
+    await stopMembership(ctx, orderId);
+    expect(await requestRefund(ctx, orderId)).toEqual({ stoppedMembership: null });
   });
 
   it("ignores subscription events older than the last one applied", async () => {
@@ -195,5 +207,44 @@ describe("memberships", () => {
     await expect(stopMembership(ctx, "nope")).rejects.toBeInstanceOf(AppError);
     // A new checkout is possible again
     await expect(createOrder(ctx, "u1", { kind: "subscription", planId: "blue_month" }, opts)).resolves.toMatchObject({ orderId: expect.any(String) });
+  });
+});
+
+describe("permanent Character slots", () => {
+  const slotEvent = (orderId: string, status: "paid" | "refunded" | "disputed" | "dispute_lost" | "dispute_won", eventId = `${status}_${orderId}`): PaymentEvent =>
+    ({ kind: "order", eventId, orderId, status, amountMinor: 999, currency: "USD" });
+  const extra = async (c: Ctx) => (await characters.slotsOf(c, "u1")).extra;
+
+  it("a dollar slot is paid once at the permanent price and never ends", async () => {
+    const { orderId } = await createOrder(ctx, "u1", { kind: "character_slot" }, opts);
+    expect(env.commerce.prepare("SELECT sku, quantity, amount_minor FROM orders WHERE id = ?").get(orderId)).toEqual({ sku: "permanent", quantity: 0, amount_minor: 999 });
+    await applyPaymentEvent(ctx, "sandbox", slotEvent(orderId, "paid"));
+    await applyPaymentEvent(ctx, "sandbox", slotEvent(orderId, "paid", "again"));
+    expect(await extra(ctx)).toEqual([{ id: orderId, method: "order", paidUntil: null, renew: false }]);
+    const later = at(T0 + 3650 * DAY);
+    await characters.slotTick(later);
+    expect(await extra(later)).toHaveLength(1);
+    expect(await characters.allowance(later, "u1")).toBe(2);
+  });
+
+  it("a refund or a lost dispute removes it; a won dispute gives it back", async () => {
+    const refunded = (await createOrder(ctx, "u1", { kind: "character_slot" }, opts)).orderId;
+    await applyPaymentEvent(ctx, "sandbox", slotEvent(refunded, "paid"));
+    await applyPaymentEvent(at(T0 + DAY), "sandbox", slotEvent(refunded, "refunded"));
+    expect(await extra(at(T0 + DAY))).toEqual([]);
+
+    const disputed = (await createOrder(ctx, "u1", { kind: "character_slot" }, opts)).orderId;
+    await applyPaymentEvent(ctx, "sandbox", slotEvent(disputed, "paid"));
+    await applyPaymentEvent(at(T0 + DAY), "sandbox", slotEvent(disputed, "dispute_lost"));
+    expect(await extra(at(T0 + 2 * DAY))).toEqual([]);
+    await applyPaymentEvent(at(T0 + 3 * DAY), "sandbox", slotEvent(disputed, "dispute_won"));
+    expect(await extra(at(T0 + 3 * DAY))).toEqual([{ id: disputed, method: "order", paidUntil: null, renew: false }]);
+    expect(env.commerce.prepare("SELECT status FROM orders WHERE id = ?").get(disputed)).toEqual({ status: "paid" });
+  });
+
+  it("a 30-day dollar slot bought before runs to its end", async () => {
+    env.core.exec(`INSERT INTO character_slots (id, owner_id, method, paid_until, renew, periods, last_order, created_at) VALUES ('old', 'u1', 'order', ${T0 + 10 * DAY}, 0, 1, 'old', ${T0})`);
+    expect(await extra(ctx)).toEqual([{ id: "old", method: "order", paidUntil: T0 + 10 * DAY, renew: false }]);
+    expect(await extra(at(T0 + 11 * DAY))).toEqual([]);
   });
 });

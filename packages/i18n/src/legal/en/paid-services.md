@@ -1,5 +1,5 @@
 ---
-version: "2026-12-15"
+version: "2026-12-16"
 ---
 <!-- draft for legal review -->
 
@@ -72,13 +72,14 @@ payment method.
   spent stay spent;
 - a subscription period: the period ends at once, later periods you already bought move up to start earlier, and the
   unspent points granted for that period expire;
-- a Character slot: the slot's period ends (see section 7).
+- a Character slot: a permanent slot ends at once; a slot's 30-day period ends (see section 7).
 
 A partial refund does not reverse the purchase.
 
 4.3 If you dispute a payment with your bank or card issuer (a chargeback), the purchase is reversed as in section 4.2
 while the dispute is open. If the dispute is decided in your favour, the reversal stands, and we may restrict your
-account. Contact us before disputing a payment; we may be able to refund it.
+account. If it is decided in our favour, the reversed points come back and so does a permanent Character slot; an
+ended subscription period or 30-day slot does not. Contact us before disputing a payment; we may be able to refund it.
 
 4.4 When a purchase is reversed by a full refund or a chargeback, the points from it that you already used for tips,
 paid messages, photo requests or drama unlocks stay spent, but the earnings they paid to their recipients are taken
@@ -113,12 +114,13 @@ impressions served, rounded up.
 
 ## 7. Character slots
 
-7.1 Your tier includes a number of Characters. Extra slots can be bought one at a time, each for 30 days, with points
-or with money, at the prices on the Character slots page.
+7.1 Your tier includes a number of Characters. Extra slots can be bought one at a time, with points for 30 days at a
+time, or with money once, at the prices on the Character slots page.
 
 7.2 A slot bought with points renews every 30 days from your points balance until you turn renewal off. If your
-balance does not cover a renewal, the slot is not renewed. A slot bought with money does not renew; you can extend it
-by paying again.
+balance does not cover a renewal, the slot is not renewed. A slot bought with money is paid once and does not end,
+unless the payment is refunded or reversed (section 4). Slots bought with money before permanent slots were offered
+last the 30 days they were bought for.
 
 7.3 When you have more Characters than slots, the newest Characters beyond your slots are paused. They are not
 deleted and resume when you have enough slots again.

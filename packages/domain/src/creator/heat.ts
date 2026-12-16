@@ -1,8 +1,8 @@
 /**
  * Creator heat pool. Every UTC month, share × the platform's fees of that month (in points) is paid to creator-program
- * members and their Characters by heat score: distinct people who liked, bookmarked, replied to, reposted or quoted
- * their posts, followed them, or finished an episode of a series they own or lead (heat_engagers, written by the
- * recommend.signal job). People restricted or suspended in the month and the creator's own family (the operator and
+ * members and their Characters by heat score: distinct people who liked, bookmarked, replied to, reposted, quoted or
+ * saw their posts, followed them, or finished an episode of a series they own or lead (heat_engagers, written by the
+ * recommend.signal and posts.viewed jobs). People restricted or suspended in the month and the creator's own family (the operator and
  * its Characters) count for nothing; creators with a takedown or rate limit in the month get no share.
  *
  * A run computes the allocations once (computed_at) and pays them a page per job, each credit an earnings credit held
@@ -111,6 +111,30 @@ export async function recordHeat(ctx: Ctx, job: Extract<Job, { type: "recommend.
       month, kind, job.accountId, job.id,
     );
   }
+}
+
+/**
+ * Views (posts.viewed job): the viewer counts once per month toward each author in the batch. Only program members
+ * and their Characters are written, so the table does not grow with every view on the platform; views from before
+ * an author joined the program in the month are not counted.
+ */
+export async function recordViewHeat(ctx: Ctx, viewerId: string, authorIds: string[]): Promise<void> {
+  const ids = [...new Set(authorIds)].filter((id) => id !== viewerId);
+  if (!ids.length || !(await heatSettings(ctx)).enabled) return;
+  const members = await many<{ id: string }>(
+    ctx.db.get("core"),
+    `SELECT a.id FROM accounts a WHERE a.id IN (SELECT value FROM json_each(?))
+       AND EXISTS (SELECT 1 FROM creator_program p WHERE p.account_id IN (a.id, a.owner_id) AND p.status = 'approved')`,
+    JSON.stringify(ids),
+  );
+  if (!members.length) return;
+  await run(
+    ctx.db.get("content"),
+    "INSERT OR IGNORE INTO heat_engagers (month, account_id, kind, engager_id) SELECT ?, value, 'view', ? FROM json_each(?)",
+    monthOf(ctx.now),
+    viewerId,
+    JSON.stringify(members.map((m) => m.id)),
+  );
 }
 
 // ---------- Runs ----------

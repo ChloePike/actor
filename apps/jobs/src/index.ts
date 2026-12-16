@@ -17,6 +17,7 @@ import { accountsBackfill, indexForSearch } from "./handlers/search.ts";
 import { processPayout, processRefund } from "@app/domain/commerce";
 import { runHeatPool } from "@app/domain/creator";
 import { refundTakedown, searchBackfill } from "@app/domain/drama";
+import { recordViews } from "@app/domain/posts";
 import { flushModelUsage } from "./adapters/ai.ts";
 import { purge } from "./adapters/edge-cache.ts";
 import { subscribed as referralSubscribed } from "@app/domain/referrals";
@@ -73,6 +74,7 @@ const handlers: Handlers = {
   "order.refund": (env, job) => processRefund(jobCtx(env), job.orderId),
   "recommend.index": recommend.index,
   "recommend.signal": recommend.signal,
+  "posts.viewed": (env, job) => recordViews(jobCtx(env), job.accountId, job.ids),
   "creator.heat_pool": (env, job) => runHeatPool(jobCtx(env), job.month),
   "drama.refund": (env, job) => refundTakedown(jobCtx(env), job.seriesId, job.episodeIdx),
   "drama.published": (env, job) => refreshSeries(env, job.episodeId),

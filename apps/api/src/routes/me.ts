@@ -163,7 +163,7 @@ export const meRoutes = router()
     await limit(c, c.env.RL_WRITE);
     return c.json({ url: await commerce.billingPortal(c.get("ctx"), me.id, `${c.env.PUBLIC_ORIGIN}/membership`) });
   })
-  // Extra Character slots: bought with points (renewed monthly from the balance) or as a paid order (POST /orders)
+  // Extra Character slots: bought with points (renewed monthly from the balance) or for good with a paid order (POST /orders)
   .get("/character-slots", async (c) => c.json(await characters.slotsOf(c.get("ctx"), viewerOf(c).id)))
   .post("/character-slots", async (c) => {
     const me = viewerOf(c);

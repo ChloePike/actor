@@ -246,8 +246,11 @@ SkShorts. `packages/domain/src/posts/shorts.ts`, web `components/Shorts.tsx`, `s
   the picture: swap for one of the owner's unused scanned uploads (`GET /characters/:id/pictures`, `pictureKey`) or
   regenerate (`POST /characters/queue/:postId/picture`, needs a look, job `character.repicture`, the owner pays
   `character.generation_points.image`; `posts.picture_gen` running/failed, content/0029).
-- Extra slots: `GET/POST /me/character-slots` (points, 200 a month by default, renewed by the 10-minute cron until
-  stopped or the balance is short) or an order `{ kind: "character_slot" }` ($1.99 by default, `character.extra_slot_*`).
+- Extra slots: `GET/POST /me/character-slots` (points, 200 a month by default, `character.extra_slot_points`, renewed
+  by the 10-minute cron until stopped or the balance is short) or an order `{ kind: "character_slot" }`: a permanent
+  slot paid once (order sku `permanent`, `character_slots.paid_until` = `PERMANENT_UNTIL`, shown with `paidUntil`
+  null; $9.99 by default, `character.permanent_slot_price`, admin Pricing). A full refund or a lost dispute ends it, a
+  won dispute gives it back. Dollar slots bought before were 30 days (sku `new` or the slot id) and run to their end.
   Characters beyond the slots are paused newest first (`characters.slot_paused`) and resume when slots come back.
 
 ### Chat
@@ -520,17 +523,23 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
 
 ### Creator heat pool
 
-`packages/domain/src/creator/heat.ts` (content/0040, commerce/0016, core/0038). Boards AdminPayRates (row "creator
+`packages/domain/src/creator/heat.ts` (content/0040, content/0041, commerce/0016, core/0038). Boards AdminPayRates (row "creator
 share (ad and heat pool)"), CreatorProgram (perk "heat share"). There are no ads: the pool's input is the platform's
 fees only (`analytics.platformFees`, from `stats_daily` `points:*`); ad revenue would be one more addend of `revenue`.
 - Heat: the `recommend.signal` job also writes `heat_engagers` (month, account, kind, person; one row each), for likes,
   bookmarks, replies, reposts and quotes (new signal `repost`, recommend weight 0), follows and finished episodes
-  (`watched`, for the series' owner and lead). Post views are not counted anywhere, so they are not in the score.
+  (`watched`, for the series' owner and lead).
+- Views: the web app (`lib/views.ts`) marks other people's posts that stayed on screen for 1 s (half the post, or half
+  the screen) and Shorts played 2 s, once per page load, and sends them at most every 30 s and on page hide (keepalive
+  fetch: sendBeacon cannot carry the bearer token) to `POST /posts/views { ids }` (up to 50, rate limit
+  `antispam.limits.post_views` 240/h). The route only queues a `posts.viewed` job; the job bumps `posts.views` through
+  CounterShard (the post page's views line) and writes `heat_engagers` kind `view` for authors who are program members
+  or their Characters (others are skipped to keep the table small, so views before joining in a month do not count).
 - Monthly job `creator.heat_pool` (queued by the hourly cron from 01:00 UTC on the 1st when the previous month has no
   run): pool = previous month's fees x `creator.heat_pool.share` (0.45), within `min_points` (0) / `max_points`
   (200000) and never above the fees unless `min_points` is higher. Recipients: approved members and their Characters,
   active, no takedown or rate limit in the month (family-wide, like the clean check). Score = sum of distinct people
-  per kind x `creator.heat_pool.weights` (like 1, bookmark 2, reply 3, repost 4, follow 5, watch 1); people restricted
+  per kind x `creator.heat_pool.weights` (like 1, bookmark 2, reply 3, repost 4, follow 5, watch 1, view 0.2); people restricted
   or suspended in the month and the account's own family are left out; below `min_score` (100) nothing. Gold
   accounts' scores are weighted by `gold_share / share`. Shares are floored; the remainder stays with the platform.
 - Allocations are written once (`heat_pool_runs.computed_at`, `heat_pool_allocations`), then paid 100 per job run as
@@ -585,14 +594,15 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
   cancel`) and an admin tier 0 stop the renewals at once. Prepaid plan orders from before stay valid: an order
   without `membership_id` is still fulfilled by its payment and stacks as before. Sandbox: the checkout link settles
   the first invoice, `POST /payments/sandbox/renew { outcome }` bills the next renewal (or ends one set to cancel).
-  The dollar Character slot stays a 30-day prepaid order (points-paid slots renew from the balance).
+  The dollar Character slot is a one-time order for a permanent slot (points-paid slots renew from the balance).
 - `accounts.tier` is a cache synced by `commerce.syncTier`; the web app refreshes the token after a paid order or a
   plan change. Monthly points grants and expiry run in the 10-minute cron (`commerce.subscriptionTick`), which also
   reminds of a period ending in 3 days unless a membership renews it.
 - Granted points (`point_grants`) expire at the end of their month and are spent before bought points. The free tier
   gets its monthly grant lazily on sign-in and on `GET /me/points` (`commerce.grantFreeMonthly`).
 - Refunds: admin `POST /admin/orders/:id/refund` -> `order.refund` job -> provider `refund`; the order is revoked
-  when the provider confirms. Drama takedowns refund unlocks (`drama.refund`: a series all of them, an episode its
+  when the provider confirms. A charge of a membership that still renews first stops it (`stopMembership`, audited as
+  `membership.cancel` with the refunded order; `AdminOrderView.renews` makes the console's confirmation say so). Drama takedowns refund unlocks (`drama.refund`: a series all of them, an episode its
   per-episode ones); each refund sets `unlocks.refunded_at` in the same batch, which revokes it, so after a restore
   (staff or appeal) refunded viewers unlock again; free episodes and tipper access need no unlock. Refunded viewers get
   `unlock_refunded`.
@@ -616,8 +626,8 @@ passing the AI check. Reindex: `POST /api/v1/admin/recommend/reindex/:subject`.
   `earnings_clawback`. A dispute closed in our favour (`dispute_won`: Stripe `won` or `warning_closed`) reverses that:
   the payer's `refund:<order>` debit and each dispute clawback come back (earnings as withdrawable, `earnings_restored`),
   the reversed entries' idem keys are renamed and the clawback rows deleted so a later refund can revoke afresh, the
-  order is `paid` again and a `chargeback` restriction of the order is reversed. A membership period or Character slot
-  the dispute ended is not reinstated.
+  order is `paid` again and a `chargeback` restriction of the order is reversed. A permanent Character slot comes back;
+  a membership period or 30-day slot the dispute ended is not reinstated.
 - Stripe-era payouts (no network): `POST /admin/maintenance/legacy-payouts` (area payouts) rejects the requested ones
   and returns their points (audited per payout); approved or processing ones are only listed for staff.
 - Tests: `packages/domain/src/commerce/payments.test.ts` runs the real migrations on `node:sqlite` via a D1 shim.

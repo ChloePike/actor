@@ -23,6 +23,18 @@ test.describe("commerce and creator tools", () => {
     await expect(page.getByRole("status")).toContainText(t("order.pointsBalance", { n: (balance + 500).toLocaleString("en-US") }));
   });
 
+  test("an extra Character slot bought with money is permanent", async ({ as, user }) => {
+    const me = await user("slotbuyer");
+    const page = await as(me);
+    await page.goto("/studio/slots");
+    await page.getByRole("button", { name: t("slots.buyMoney", { price: "$9.99" }) }).click();
+    await backFromCheckout(page, /\/studio\/slots\?order=/);
+    const { extra } = await me.api<{ extra: Array<{ method: string; paidUntil: number | null }> }>("GET", "/me/character-slots");
+    expect(extra.some((x) => x.method === "order" && x.paidUntil === null)).toBe(true);
+    await expect(page.getByText(t("slots.permanentSlot"), { exact: true }).first()).toBeVisible();
+    await expect(page.getByText(t("slots.permanentText")).first()).toBeVisible();
+  });
+
   test("membership checkout for the Basic plan starts an auto-renewing membership", async ({ as, user, staff }) => {
     const me = await user("shopper");
     await stopMembership(me, await staff());

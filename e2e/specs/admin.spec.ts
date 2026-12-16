@@ -3,7 +3,7 @@ import { ADMIN, ADMIN_EMAIL } from "../support/env.ts";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "../support/fixtures.ts";
 import { t } from "../support/i18n.ts";
-import { ensureCharacter, ensureCreator } from "../support/seed.ts";
+import { ensureCharacter, ensureCreator, stopMembership, subscribe } from "../support/seed.ts";
 import { uiSignIn } from "../support/ui.ts";
 
 /** Opens the report on the post with `text` by `username` in the queue and returns its side panel. */
@@ -59,6 +59,25 @@ test.describe("admin console", () => {
     await expect(panel).toHaveCount(0);
     await expect(page).toHaveURL(/\/moderation$/);
     await reporter.api("GET", `/posts/${id}`);
+  });
+
+  test("refunding a membership charge stops its renewal", async ({ as, user, staff }) => {
+    const member = await user("refundee");
+    const admin = await staff();
+    await stopMembership(member, admin);
+    await subscribe(member, "basic_month");
+    const { items } = await member.api<{ items: Array<{ id: string; kind: string; status: string }> }>("GET", "/me/orders?limit=50");
+    const order = items.find((o) => o.kind === "subscription" && o.status === "paid")!;
+
+    const page = await as(admin);
+    await page.goto(`${ADMIN}/orders?account=${member.id}`);
+    await page.getByRole("row").filter({ hasText: order.id }).getByRole("button", { name: t("admin.order.refund") }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText(t("admin.order.refundRenewText"));
+    await dialog.getByRole("button", { name: t("admin.order.refund") }).click();
+    await expect(dialog).toBeHidden();
+    await expect.poll(async () => (await member.api<{ membership: unknown }>("GET", "/me/subscription")).membership).toBeNull();
+    await expect.poll(async () => (await member.api<{ status: string }>("GET", `/me/orders/${order.id}`)).status).toBe("refunded");
   });
 
   test("a finance staff member sees only the finance sections", async ({ as, user, staff }) => {

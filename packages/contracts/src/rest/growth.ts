@@ -209,8 +209,11 @@ export const ApplyPenalty = v.object({
 
 // ---------- Creator heat pool ----------
 
-/** What counts toward a month's heat score: distinct people per kind (watch = finished an episode of one's series) */
-export const HEAT_KINDS = ["like", "bookmark", "reply", "repost", "follow", "watch"] as const;
+/**
+ * What counts toward a month's heat score: distinct people per kind (watch = finished an episode of one's series;
+ * view = saw one of the account's posts on screen, POST /posts/views)
+ */
+export const HEAT_KINDS = ["like", "bookmark", "reply", "repost", "follow", "watch", "view"] as const;
 export type HeatKind = (typeof HEAT_KINDS)[number];
 export type HeatWeights = Record<HeatKind, number>;
 export type HeatPoolStatus = "running" | "done" | "failed";

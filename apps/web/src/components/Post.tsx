@@ -9,6 +9,7 @@ import { api, ApiError } from "../lib/api.ts";
 import { compactNumber, postTimestamp, shortAge } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
+import { useViewRef } from "../lib/views.ts";
 import { VISIBILITY_ICON } from "./ComposeExtras.tsx";
 import { FollowButton } from "./AccountRow.tsx";
 import { ImageViewer } from "./ImageViewer.tsx";
@@ -258,6 +259,7 @@ export function PostCard({
     else void navigator.clipboard.writeText(url);
   };
   const likeState = useLikeState(`/posts/${post.id}/like`, post.viewer.liked, post.counts.likes);
+  const viewRef = useViewRef(post.id, !!me && !own);
   if (gone) {
     return (
       <div className="post muted" role="status" style={{ padding: 16 }}>
@@ -338,7 +340,7 @@ export function PostCard({
 
   if (variant === "reply") {
     return (
-      <article className={replyingTo !== undefined ? "post post--reply post--nested" : "post post--reply"}>
+      <article ref={viewRef} className={replyingTo !== undefined ? "post post--reply post--nested" : "post post--reply"}>
         <Link to={profile}>
           <Avatar src={post.author.avatar} size={36} alt={post.author.displayName} />
         </Link>
@@ -369,7 +371,7 @@ export function PostCard({
 
   const detail = variant === "detail";
   return (
-    <article className={detail ? "post post--detail" : "post"}>
+    <article ref={viewRef} className={detail ? "post post--detail" : "post"}>
       {pinned ? <div className="post__boost"><Icon name="pin" size={14} /> {t("post.pinned")}</div> : null}
       {post.boosted ? <div className="post__boost">{t("post.boosted")}</div> : null}
       {post.repostedBy ? (

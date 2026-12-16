@@ -64,6 +64,8 @@ export interface RequestOptions {
   body?: unknown;
   idempotencyKey?: string;
   signal?: AbortSignal;
+  /** Outlives the page (sent on page hide); sendBeacon cannot carry the bearer token */
+  keepalive?: boolean;
 }
 
 /** Call an endpoint under /api/v1. */
@@ -84,6 +86,7 @@ export async function request<T>(url: string, opts: RequestOptions = {}, retried
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
     credentials: "same-origin",
     signal: opts.signal,
+    keepalive: opts.keepalive,
   });
   const bm = res.headers.get(BOOKMARK);
   if (bm) {

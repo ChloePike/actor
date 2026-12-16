@@ -9,6 +9,7 @@ import { compactNumber, relativeTime } from "../lib/format.ts";
 import { useEscape, usePaged } from "../lib/hooks.ts";
 import { useHls } from "../lib/hls.ts";
 import { useSession } from "../lib/session.tsx";
+import { markViewed } from "../lib/views.ts";
 import { LikeButton } from "./Like.tsx";
 import { ReportMenu } from "./Report.tsx";
 import { Empty } from "./States.tsx";
@@ -150,7 +151,7 @@ function ShortCard({ s, active, muted, onMuted }: { s: ShortView; active: boolea
       <div className="scard__cover" style={{ backgroundImage: cover ? `url("${cover}")` : undefined }} />
       {playing ? (
         <>
-          <ShortPlayer s={s} paused={paused} muted={muted} onMuted={onMuted} onProgress={setProgress} onFailed={() => setFailed(true)} />
+          <ShortPlayer s={s} paused={paused} muted={muted} onMuted={onMuted} onProgress={setProgress} onFailed={() => setFailed(true)} onWatched={() => me && !own(s, me.id) && markViewed(s.id)} />
           <button type="button" className="scard__tap" aria-label={t(paused ? "drama.play" : "drama.pause")} onClick={tap} />
           {paused ? (
             <div className="scard__paused" aria-hidden>
@@ -207,7 +208,7 @@ function ShortCard({ s, active, muted, onMuted }: { s: ShortView; active: boolea
  * mp4. With a sound the video stays muted and the sound's clip plays along from its start, restarting with each loop.
  * Autoplay with sound is refused by browsers until the page had a tap; then it falls back to muted.
  */
-function ShortPlayer({ s, paused, muted, onMuted, onProgress, onFailed }: { s: ShortView; paused: boolean; muted: boolean; onMuted: (m: boolean) => void; onProgress: (p: number) => void; onFailed: () => void }) {
+function ShortPlayer({ s, paused, muted, onMuted, onProgress, onFailed, onWatched }: { s: ShortView; paused: boolean; muted: boolean; onMuted: (m: boolean) => void; onProgress: (p: number) => void; onFailed: () => void; onWatched: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const audio = useRef<HTMLAudioElement>(null);
   const media = s.media[0]!;
@@ -242,6 +243,8 @@ function ShortPlayer({ s, paused, muted, onMuted, onProgress, onFailed }: { s: S
     const v = video.current;
     if (!v || !v.duration) return;
     onProgress(v.currentTime / v.duration);
+    // Played two seconds: a view (post view count, the author's heat)
+    if (v.currentTime >= 2) onWatched();
     // A loop restarts the clip too
     if (v.currentTime < last.current && audio.current) audio.current.currentTime = startAt;
     last.current = v.currentTime;

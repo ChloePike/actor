@@ -389,6 +389,8 @@ export interface AdminOrderView extends OrderView {
   accountId: string;
   username: string | null;
   provider: string;
+  /** A charge of a membership that still renews; refunding it stops the renewals */
+  renews: boolean;
 }
 
 export interface AdminPayoutView extends PayoutView { username: string | null }

@@ -47,9 +47,9 @@ export async function createOrder(ctx: Ctx, accountId: string, item: OrderItem, 
     [sku, quantity, amountMinor, currency] = [pack.sku, pack.points, pack.priceMinor, pack.currency.toUpperCase()];
     description = opts.describe({ kind: "points", points: pack.points });
   } else if (item.kind === "character_slot") {
-    // sku: the slot it renews, or "new"; quantity: days paid
+    // A permanent slot paid once; quantity (days) 0 = no end
     const price = await characters.slotPrice(ctx);
-    [sku, quantity, amountMinor, currency] = [await characters.checkSlotOrder(ctx, accountId, item.slotId), 30, price.priceMinor, price.currency];
+    [sku, quantity, amountMinor, currency] = [characters.PERMANENT_SKU, 0, price.priceMinor, price.currency];
     description = opts.describe({ kind: "character_slot" });
   } else {
     const plan = plans.find((p) => p.id === item.planId);
@@ -168,14 +168,21 @@ async function applyToOrder(ctx: Ctx, order: OrderRow, evt: OrderPaymentEvent): 
 
 /**
  * Admin refund: checks the order can be refunded, then hands the provider call to the order.refund job.
- * Refunding an already refunded order is a no-op, so the admin action can be retried.
+ * Refunding an already refunded order is a no-op, so the admin action can be retried. A charge of an auto-renewing
+ * membership also stops its renewals first (the staff stop, stopMembership); returns that membership's id for the audit.
  */
-export async function requestRefund(ctx: Ctx, orderId: string): Promise<void> {
-  const order = await one<OrderRow>(ctx.db.primary("commerce"), "SELECT * FROM orders WHERE id = ?", orderId);
+export async function requestRefund(ctx: Ctx, orderId: string): Promise<{ stoppedMembership: string | null }> {
+  const db = ctx.db.primary("commerce");
+  const order = await one<OrderRow>(db, "SELECT * FROM orders WHERE id = ?", orderId);
   if (!order) throw new AppError("not_found");
-  if (order.status === "refunded") return;
+  if (order.status === "refunded") return { stoppedMembership: null };
   if (order.status !== "paid" || order.provider !== ctx.payments.id || !order.provider_ref) throw new AppError("conflict");
+  const renewing = order.membership_id
+    ? await one(db, "SELECT 1 AS x FROM memberships WHERE id = ? AND status <> 'canceled'", order.membership_id)
+    : null;
+  if (renewing) await stopMembership(ctx, order.membership_id!);
   await ctx.jobs.dispatch({ type: "order.refund", orderId });
+  return { stoppedMembership: renewing ? order.membership_id : null };
 }
 
 /**
@@ -276,8 +283,8 @@ async function revoke(ctx: Ctx, order: OrderRow, source: "refund" | "dispute"): 
 
 /**
  * A dispute closed in our favour: the payer gets back the bought points revoke took, the payees the earnings it
- * clawed back, and the order is paid again, so a later refund revokes it afresh. A membership period or a Character
- * slot that revoke ended is not reinstated (staff grant a complimentary period). Safe to rerun: each step renames
+ * clawed back, and the order is paid again, so a later refund revokes it afresh. A permanent Character slot comes back;
+ * a membership period or a 30-day slot that revoke ended is not (staff grant a complimentary period). Safe to rerun: each step renames
  * the idempotency key of the entry it reverses, so nothing is left to reverse the second time.
  */
 async function restoreDisputed(ctx: Ctx, order: OrderRow): Promise<void> {
@@ -294,6 +301,7 @@ async function restoreDisputed(ctx: Ctx, order: OrderRow): Promise<void> {
     stmt(db, "UPDATE points_ledger SET idem_key = idem_key || ':' || id WHERE idem_key = ?", key),
   ]);
   await restoreClawbacks(ctx, order.id);
+  if (order.kind === "character_slot") await characters.restorePaidSlot(ctx, order.account_id, order.id, order.sku);
   await run(db, "UPDATE orders SET status = 'paid' WHERE id = ? AND status = 'disputed'", order.id);
   await moderation.liftChargeback(ctx, order.account_id, order.id);
 }
@@ -490,10 +498,16 @@ export async function subscriptionsOf(ctx: Ctx, accountId: string): Promise<Subs
 
 /** Newest first; cursor = the last order id seen. */
 export async function adminOrders(ctx: Ctx, f: { accountId?: string; kind?: string; status?: string; before?: string }, limit: number): Promise<Array<Omit<AdminOrderView, "username">>> {
-  const conds: Array<[string, string | undefined]> = [["account_id = ?", f.accountId], ["kind = ?", f.kind], ["status = ?", f.status], ["id < ?", f.before]];
+  const conds: Array<[string, string | undefined]> = [["o.account_id = ?", f.accountId], ["o.kind = ?", f.kind], ["o.status = ?", f.status], ["o.id < ?", f.before]];
   const where = conds.filter(([, x]) => x).map(([c]) => c).join(" AND ");
   const params = conds.flatMap(([, x]) => (x ? [x] : []));
-  const rows = await many<OrderRow>(ctx.db.get("commerce"), `SELECT * FROM orders ${where ? `WHERE ${where}` : ""} ORDER BY id DESC LIMIT ?`, ...params, limit);
+  const rows = await many<OrderRow & { renews: number }>(
+    ctx.db.get("commerce"),
+    `SELECT o.*, COALESCE(m.status <> 'canceled', 0) AS renews FROM orders o LEFT JOIN memberships m ON m.id = o.membership_id
+      ${where ? `WHERE ${where}` : ""} ORDER BY o.id DESC LIMIT ?`,
+    ...params,
+    limit,
+  );
   return rows.map((o) => ({
     id: o.id,
     kind: o.kind,
@@ -506,6 +520,7 @@ export async function adminOrders(ctx: Ctx, f: { accountId?: string; kind?: stri
     paidAt: o.paid_at,
     accountId: o.account_id,
     provider: o.provider,
+    renews: !!o.renews,
   }));
 }
 

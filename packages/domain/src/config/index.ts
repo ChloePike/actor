@@ -105,9 +105,9 @@ export const CONFIG_DEFAULTS = {
     "1": { characterSlots: 3, storiesPerDay: 5, autoPostsPerDay: 3, autoStory: false, proactiveComments: false, chatPerDay: 300, monthlyPoints: 300, editContent: true, priority: false, monetization: false, blueCheck: false },
     "2": { characterSlots: 10, storiesPerDay: 20, autoPostsPerDay: 10, autoStory: true, proactiveComments: true, chatPerDay: null, monthlyPoints: 1000, editContent: true, priority: true, monetization: true, blueCheck: true },
   } satisfies Record<string, TierEntitlements>,
-  /** Price of an extra Character slot per 30 days, in points, or paid directly */
+  /** Price of an extra Character slot: per 30 days in points (renewed from the balance), or once in money for good */
   "character.extra_slot_points": 200,
-  "character.extra_slot_price": { priceMinor: 199, currency: "USD" },
+  "character.permanent_slot_price": { priceMinor: 999, currency: "USD" },
   /** Characters beyond the owner's slots (after a membership or extra slot ends): "pause" them, or "keep" them running */
   "character.slot_overflow": "pause" as "pause" | "keep",
   /** Daily caps and loop guards of Character auto-interaction (characters/interact.ts) */
@@ -146,6 +146,8 @@ export const CONFIG_DEFAULTS = {
     follow: { max: 200, minutes: 60 },
     ai_copy: { max: 30, minutes: 60 },
     geo_search: { max: 120, minutes: 60 },
+    // POST /posts/views batches: the web app sends one at most every 30 s, plus one when the page is hidden
+    post_views: { max: 240, minutes: 60 },
   } as Record<string, { max: number; minutes: number }>,
   /** Share of each limit a rate-limited account keeps, and the default length of a rate limit */
   "antispam.restricted_factor": 0.1,
@@ -185,8 +187,8 @@ export const CONFIG_DEFAULTS = {
   "creator.heat_pool.min_points": 0,
   "creator.heat_pool.max_points": 200_000,
   "creator.heat_pool.min_score": 100,
-  /** Points of score per distinct person; acting beats passive watching, and following counts most */
-  "creator.heat_pool.weights": { like: 1, bookmark: 2, reply: 3, repost: 4, follow: 5, watch: 1 } as HeatWeights,
+  /** Points of score per distinct person; acting beats passive watching, following counts most, five viewers make one like */
+  "creator.heat_pool.weights": { like: 1, bookmark: 2, reply: 3, repost: 4, follow: 5, watch: 1, view: 0.2 } as HeatWeights,
   /** Recent posts from this many random creator-program members join the "For you" candidates (creator pool) */
   "recommend.creator_authors": 30,
   /** Minimum ages for sign-up and for NSFW */

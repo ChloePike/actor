@@ -30,7 +30,7 @@ export default function Pricing() {
   const navigate = useNavigate();
   return (
     <>
-      <PageHeader meta={config ? <SavedMeta keys={[...RATE_KEYS, ...ACTION_KEYS, "points.packs", "tiers", ...CUT_KEYS, ...HEAT_KEYS, "payout.crypto.networks"]} /> : undefined} />
+      <PageHeader meta={config ? <SavedMeta keys={[...RATE_KEYS, ...ACTION_KEYS, "points.packs", SLOT_PRICE, "tiers", ...CUT_KEYS, ...HEAT_KEYS, "payout.crypto.networks"]} /> : undefined} />
       {config ? (
         <div className="adm-toolbar">
           <Chip selected={!rules} onClick={() => navigate("/pricing")}>{t("admin.pricing.tab.prices")}</Chip>
@@ -43,6 +43,7 @@ export default function Pricing() {
           {config ? <ActionPrices /> : null}
           {config ? <Rates /> : null}
           {config ? <Packs /> : null}
+          {config ? <SlotPrice /> : null}
           {config ? <PayoutNetworksEditor /> : null}
         </div>
         <div>
@@ -179,6 +180,40 @@ function Packs() {
               <div className="row" style={{ gap: 8, marginTop: 12 }}>
                 <Button variant="secondary" onClick={() => setDraft([...rows, { sku: "", points: "", priceMinor: "", currency: "USD" }])}>{t("admin.pricing.addPack")}</Button>
                 <Button disabled={!draft || !valid || save.isPending} onClick={() => save.mutate({ key: "points.packs", value: rows.map((r) => ({ sku: r.sku, points: Number(r.points), priceMinor: Number(r.priceMinor), currency: r.currency })) satisfies Pack[] }, { onSuccess: () => setDraft(null) })}>{t("common.save")}</Button>
+              </div>
+              <ErrorLine error={save.error} />
+            </>
+          );
+        }}
+      </QueryView>
+    </section>
+  );
+}
+
+const SLOT_PRICE = "character.permanent_slot_price";
+
+/** Price of a permanent extra Character slot, paid once in money (minor units); points slots are under action prices */
+function SlotPrice() {
+  const t = useT();
+  const locale = useLocale();
+  const q = useConfigValues<{ [SLOT_PRICE]: { priceMinor: number; currency: string } }>([SLOT_PRICE]);
+  const save = useSaveConfig();
+  const [draft, setDraft] = useState<{ priceMinor: string; currency: string } | null>(null);
+  return (
+    <section className="adm-section">
+      <h2>{t("admin.pricing.slotPrice")}</h2>
+      <p className="adm-hint">{t("admin.pricing.slotPriceHint")}</p>
+      <QueryView query={q} skeleton={<TableSkeleton rows={1} cols={3} />}>
+        {(v) => {
+          const d = draft ?? { priceMinor: String(v[SLOT_PRICE].priceMinor), currency: v[SLOT_PRICE].currency };
+          const valid = isInt(d.priceMinor) && Number(d.priceMinor) > 0 && /^[A-Z]{3}$/.test(d.currency);
+          return (
+            <>
+              <div className="row" style={{ gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                <span className="adm-num"><TextField label={t("admin.plan.price")} inputMode="numeric" value={d.priceMinor} onChange={(priceMinor) => setDraft({ ...d, priceMinor })} /></span>
+                <span className="adm-num"><TextField label={t("admin.plan.currency")} value={d.currency} onChange={(currency) => setDraft({ ...d, currency: currency.toUpperCase() })} /></span>
+                <span className="muted">{valid ? money(Number(d.priceMinor), d.currency, locale) : "—"}</span>
+                <Button size="sm" className="adm-btn" disabled={!draft || !valid || save.isPending} onClick={() => save.mutate({ key: SLOT_PRICE, value: { priceMinor: Number(d.priceMinor), currency: d.currency } }, { onSuccess: () => setDraft(null) })}>{t("common.save")}</Button>
               </div>
               <ErrorLine error={save.error} />
             </>
@@ -444,7 +479,7 @@ function HeatPool() {
           const d = draft ?? initial;
           const num = (x: string | undefined, max = Infinity) => x !== undefined && x.trim() !== "" && Number.isFinite(Number(x)) && Number(x) >= 0 && Number(x) <= max;
           const valid = num(d.share, 100) && num(d.gold, 100) && HEAT_NUMBERS.every((k) => num(d[k]) && Number.isInteger(Number(d[k]))) && HEAT_KINDS.every((k) => num(d[k]));
-          const field = (k: string, label: string) => <span className="adm-num"><TextField label={label} inputMode="numeric" value={d[k] ?? ""} onChange={(x) => setDraft({ ...d, [k]: x })} /></span>;
+          const field = (k: string, label: string) => <span className="adm-num"><TextField label={label} inputMode="text" value={d[k] ?? ""} onChange={(x) => setDraft({ ...d, [k]: x })} /></span>;
           const submit = async () => {
             const next: Array<[string, unknown]> = [
               ["creator.heat_pool.share", Number(d.share) / 100],
