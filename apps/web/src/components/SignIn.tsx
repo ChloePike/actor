@@ -108,18 +108,27 @@ export function useSignIn(stay = false) {
   }, [wait]);
   const google = (idToken: string, nonce: string) =>
     api<TokenResponse>("/auth/google", { method: "POST", body: { idToken, nonce, timeZone: deviceTimeZone() } }).then((r) => finishSignIn(r, navigate, stay));
-  const canSend = /^\S+@\S+\.\S+$/.test(email) && turnstile.ready && !start.isPending;
+  // Next works before the invisible check has its token: the send waits for it
+  const [queued, setQueued] = useState(false);
+  const canSend = /^\S+@\S+\.\S+$/.test(email) && !start.isPending && !queued;
   const send = (e?: FormEvent) => {
     e?.preventDefault();
-    if (canSend) start.mutate();
+    if (!canSend) return;
+    if (turnstile.ready) start.mutate();
+    else setQueued(true);
   };
+  useEffect(() => {
+    if (!queued || !turnstile.ready) return;
+    setQueued(false);
+    start.mutate();
+  }, [queued, turnstile.ready]);
   const onCode = (v: string) => {
     setCode(v);
     verify.reset();
     if (v.length === 6) verify.mutate(v);
   };
   const err = (stage === "code" ? verify.error ?? start.error : start.error) as ApiError | null;
-  return { clientId: cfg.data?.googleClientId, stage, setStage, email, setEmail, code, wait, start, verify, google, canSend, send, onCode, err, captcha: cfg.data?.turnstileSiteKey ? <div ref={turnstile.ref} /> : null };
+  return { clientId: cfg.data?.googleClientId, stage, setStage, email, setEmail, code, wait, start, verify, google, canSend, sending: queued || start.isPending, send, onCode, err, captcha: cfg.data?.turnstileSiteKey ? <div ref={turnstile.ref} /> : null };
 }
 
 /** The sign-in column of the dialog and the /login page: Google, "or", email, Next; then the code step. */
@@ -136,7 +145,7 @@ export function SignInForm() {
         <CodeBoxes label={t("login.codeLabel")} value={s.code} onChange={s.onCode} disabled={s.verify.isPending} />
         {alert}
         <div className="lg__links">
-          {s.wait > 0 ? t("login.resendIn", { n: s.wait }) : <button type="button" disabled={!s.canSend} onClick={() => s.start.mutate()}>{t("login.resend")}</button>}
+          {s.wait > 0 ? t("login.resendIn", { n: s.wait }) : <button type="button" disabled={!s.canSend} onClick={() => s.send()}>{t("login.resend")}</button>}
           <button type="button" onClick={() => s.setStage("email")}>{t("common.back")}</button>
         </div>
       </div>
@@ -145,7 +154,7 @@ export function SignInForm() {
         <GoogleButton clientId={s.clientId} onCredential={s.google} />
         <div className="lg__or">{t("login.or")}</div>
         <EmailField value={s.email} onChange={s.setEmail} />
-        <button type="submit" className="lg__btn lg__btn--primary" disabled={!s.canSend}>{t("login.next")}</button>
+        <button type="submit" className="lg__btn lg__btn--primary" disabled={!s.canSend} aria-busy={s.sending}>{t("login.next")}</button>
         {alert}
         <div className="lg__fine">{t("login.fine")}</div>
       </form>
