@@ -20,6 +20,8 @@ cf r2 buckets lifecycle replace sp-episodes --force --rules '[
   {"id": "abort-multipart", "enabled": true, "conditions": {"prefix": ""},
    "abortMultipartUploadsTransition": {"condition": {"type": "Age", "maxAge": 604800}}}
 ]'
+# Public snapshots (signed-out lists, post pages, profiles). Put the id it prints in PUBLIC_CACHE_KV_ID before deploying.
+cf kv namespaces create --title sp-public-cache
 cf queues create --queue-name sp-jobs
 cf queues create --queue-name sp-jobs-dlq
 # Character memory vectors (bge-m3: 1024 dimensions); recall filters on the person and the scope

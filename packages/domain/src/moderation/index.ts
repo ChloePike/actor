@@ -370,6 +370,7 @@ export async function setRemoved(ctx: Ctx, kind: ModeratedKind, id: string, remo
     if (p.reply_to && results[0]?.meta.changes) await ctx.realtime.bumpCounter(p.reply_to, "replies", removed ? -1 : 1);
     await strike(results, p.author_id);
     await closed(results);
+    await ctx.jobs.dispatch({ type: "public.refresh", subject: "post", id: id });
     // The search index drops or re-adds the post based on its status
     await ctx.jobs.dispatch({ type: "search.index", postId: id });
     return;
@@ -590,6 +591,7 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
     if (take) held.posts = [{ id: postId, status: p.status, replyTo: p.reply_to }];
     await ctx.jobs.dispatchMany([
       { type: "recommend.index", subject: "post", id: postId },
+      { type: "public.refresh", subject: "post", id: postId },
       { type: "search.index", postId },
     ]);
   } else {
@@ -631,7 +633,7 @@ export async function takeDownMedia(ctx: Ctx, key: string, labels: string[]): Pr
     held.stories = picks.map((x) => x.id);
     held.avatars = owned.filter((a) => a.avatar_key === key).map((a) => a.id);
     held.banners = owned.filter((a) => a.banner_key === key).map((a) => a.id);
-    if (removed.length) await ctx.jobs.dispatchMany(removed.map((p) => ({ type: "recommend.index" as const, subject: "post" as const, id: p.id })));
+    if (removed.length) await ctx.jobs.dispatchMany(removed.flatMap((p) => [{ type: "recommend.index" as const, subject: "post" as const, id: p.id }, { type: "public.refresh" as const, subject: "post" as const, id: p.id }]));
   }
   if (!keep) await ctx.jobs.dispatch({ type: "media.delete", ...objects });
   await logBlock(ctx, "media", key, m.owner_id, labels, keep ? { held } : { review: false });

@@ -524,6 +524,7 @@ export async function updateProfile(ctx: Ctx, actorId: string, targetId: string,
   if ((Object.keys(patch) as (keyof ProfilePatch)[]).every((k) => CHAT_SETTINGS.has(k) || patch[k] === undefined)) return;
   await ctx.jobs.dispatchMany([
     { type: "search.index", postId: `account:${targetId}` },
+    { type: "public.refresh", subject: "profile", id: targetId },
     ...(patch.isPrivate !== undefined ? [{ type: "posts.privacy" as const, authorId: targetId }] : []),
   ]);
 }

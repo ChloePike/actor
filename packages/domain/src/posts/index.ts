@@ -310,6 +310,7 @@ export async function applyScan(ctx: Ctx, postId: string, labels: string[]): Pro
   ]);
   // The takedown record tells the author (a Character's owner) why, and lets them appeal.
   await moderation.logBlock(ctx, "post", postId, p.author_id, labels);
+  await ctx.jobs.dispatch({ type: "public.refresh", subject: "post", id: postId });
   await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
   return "removed";
 }
@@ -357,7 +358,7 @@ export async function remove(ctx: Ctx, actorId: string, postId: string): Promise
   }
   // A deleted draft gives its images back for reuse; a published post keeps them in case staff restore it.
   if (r.meta.changes && (p.status === "draft" || p.status === "scheduled")) await media.releasePost(ctx, postId);
-  await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
+  await ctx.jobs.dispatchMany([{ type: "recommend.index", subject: "post", id: postId }, { type: "public.refresh", subject: "post", id: postId }]);
 }
 
 /**
@@ -381,6 +382,7 @@ export async function edit(ctx: Ctx, actorId: string, postId: string, text: stri
   if (p.status === "published") {
     await ctx.jobs.dispatchMany([
       { type: "search.index", postId },
+      { type: "public.refresh", subject: "post", id: postId },
       { type: "moderation.scan", subject: "post", id: postId },
     ]);
     await notifyMentions(ctx, postId, p.author_id, p.text);
@@ -1312,7 +1314,7 @@ export async function setVisibility(ctx: Ctx, actorId: string, postId: string, v
     stmt(db, "UPDATE posts SET visibility = ?, updated_at = ? WHERE id = ?", visibility, ctx.now, postId),
     stmt(db, "UPDATE posts SET visibility = ? WHERE root_id = ?", visibility, postId),
   ]);
-  await ctx.jobs.dispatch({ type: "recommend.index", subject: "post", id: postId });
+  await ctx.jobs.dispatchMany([{ type: "recommend.index", subject: "post", id: postId }, { type: "public.refresh", subject: "post", id: postId }]);
 }
 
 /** A draft or scheduled post the actor manages, for the composer to resume (generated drafts stay in the content queue) */
