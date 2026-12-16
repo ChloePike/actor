@@ -15,10 +15,25 @@ import { useSession } from "../lib/session.tsx";
 import { PRIMARY_NAV, SECONDARY_NAV, type NavItem } from "./nav.ts";
 import "./shell.css";
 
+/** Paths a visitor can open; the rest open the sign-in dialog over the current page instead of navigating */
+const PUBLIC = /^\/($|explore|drama|shorts(?!\/make)|u\/|p\/|s\/|t\/|legal)/;
+
+/** onClick for a link or button to `to`: signed out and not public, it opens the sign-in dialog and stays */
+function useGate() {
+  const { signedIn } = useSession();
+  return (to: string) => (e?: { preventDefault(): void }) => {
+    if (signedIn || PUBLIC.test(to)) return false;
+    e?.preventDefault();
+    openSignIn();
+    return true;
+  };
+}
+
 function SideLink({ item, count }: { item: NavItem; count?: number }) {
   const t = useT();
+  const gate = useGate();
   return (
-    <NavLink to={item.to} end={item.to === "/"} className="side-link">
+    <NavLink to={item.to} end={item.to === "/"} className="side-link" onClick={gate(item.to)}>
       {({ isActive }) => (
         <>
           <Icon name={item.icon} size={26} strong={isActive} />
@@ -36,6 +51,8 @@ function Sidebar() {
   const { acting } = useActing();
   const unread = useUnread();
   const navigate = useNavigate();
+  const gate = useGate();
+  const compose = () => gate("/compose")() || navigate("/compose");
   const [switching, setSwitching] = useState(false);
   // Acting as a Character, Messages opens its chats and Profile its profile.
   const nav = PRIMARY_NAV.map((item) => (acting && item.to === "/messages" ? { ...item, to: `/studio/${acting.account.id}/chats` } : item));
@@ -51,10 +68,10 @@ function Sidebar() {
         <SideLink key={item.to} item={item} />
       ))}
       <div className="shell__wide" style={{ flexDirection: "column", marginTop: 12 }}>
-        <Button onClick={() => navigate("/compose")}>{t("nav.compose")}</Button>
+        <Button onClick={compose}>{t("nav.compose")}</Button>
       </div>
       <div className="shell__narrow" style={{ marginTop: 12 }}>
-        <IconButton icon="add" label={t("nav.compose")} onClick={() => navigate("/compose")} />
+        <IconButton icon="add" label={t("nav.compose")} onClick={compose} />
       </div>
       {!me && ready ? (
         <div className="shell__wide" style={{ flexDirection: "column", marginTop: "auto" }}>
@@ -125,6 +142,7 @@ export function AppShell() {
   const { pathname } = useLocation();
   const unread = useUnread();
   const main = usePageMotion(pathname);
+  const gate = useGate();
   return (
     <div className="shell" data-split={SPLIT.test(pathname) || undefined} data-full={FULL.test(pathname) || undefined} data-stage={STAGE.test(pathname) || undefined}>
       <div className="shell__row">
@@ -145,7 +163,7 @@ export function AppShell() {
           active={activeBottom(pathname)}
           unread={unread.messages > 0}
           renderLink={(key, props) => (
-            <Link to={BOTTOM[key]} className={props.className} aria-label={props["aria-label"]} aria-current={props["aria-current"]}>
+            <Link to={BOTTOM[key]} onClick={gate(BOTTOM[key])} className={props.className} aria-label={props["aria-label"]} aria-current={props["aria-current"]}>
               {props.children}
             </Link>
           )}
