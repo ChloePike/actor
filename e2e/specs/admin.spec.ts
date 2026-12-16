@@ -42,6 +42,7 @@ test.describe("admin console", () => {
 
     // A takedown closes the post's reports, so the report leaves the queue with it
     await panel.getByRole("button", { name: t("admin.report.takeDown") }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: t("admin.report.takeDown") }).click();
     await expect(panel).toHaveCount(0);
     await expect.poll(() => reporter.api("GET", `/posts/${id}`).then(() => "visible", () => "gone")).toBe("gone");
   });

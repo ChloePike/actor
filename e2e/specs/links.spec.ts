@@ -52,11 +52,14 @@ test.describe("outbound links", () => {
 
     const page = await as(await staff());
     await page.goto(`${ADMIN}/links`);
+    // The list reloads once the search settles; a dialog opened before that goes with the old row
+    const searched = page.waitForResponse((r) => r.url().includes("/links?") && r.url().includes(encodeURIComponent(host)));
     await page.getByPlaceholder(t("admin.links.search")).fill(host);
+    await searched;
     const row = page.getByRole("row").filter({ hasText: host });
     await expect(row).toBeVisible();
     await row.getByRole("button", { name: t("admin.links.block"), exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: t("admin.links.block"), exact: true }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: t("admin.links.block"), exact: true }).click();
     await expect(row.getByRole("button", { name: t("admin.links.unblock"), exact: true })).toBeVisible();
 
     const res = await request.get(short, { maxRedirects: 0, headers: { "accept-language": "en" } });
