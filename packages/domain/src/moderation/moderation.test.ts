@@ -105,7 +105,8 @@ describe("media moderation", () => {
     await markMediaClean(ctx(), "u/alice/clean.jpg");
     const ref = media.messageRef("dm-1", "m1");
     await media.claimForMessage(ctx(), "alice", ref, [{ key: "u/alice/chat.jpg", kind: "image" }, { key: "u/alice/clean.jpg", kind: "image" }]);
-    expect(env.jobs).toEqual([{ type: "moderation.scan", subject: "media", id: "u/alice/chat.jpg" }]);
+    expect(env.jobs).toEqual([]);
+    expect(env.content.prepare("SELECT key FROM image_scan_queue").all()).toEqual([{ key: "u/alice/chat.jpg" }]);
     // Someone else's upload, or one already sent, is refused and nothing stays claimed.
     await expect(media.claimForMessage(ctx(), "alice", media.messageRef("dm-1", "m2"), [{ key: "u/alice/chat.jpg", kind: "image" }])).rejects.toMatchObject({ code: "media_in_use" });
     await expect(media.claimForMessage(ctx(), "alice", media.messageRef("dm-1", "m3"), [{ key: "u/bob/theirs.jpg", kind: "image" }])).rejects.toMatchObject({ code: "media_in_use" });

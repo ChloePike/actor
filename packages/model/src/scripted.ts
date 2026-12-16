@@ -70,6 +70,8 @@ function defaultScript(req: CompletionRequest): string {
     case "moderation":
     case "moderation_image":
       return JSON.stringify({ labels: [] });
+    case "image_text":
+      return JSON.stringify({ results: (req.images ?? []).map((_, i) => ({ i, text: "", qr: false })) });
     case "copy": {
       const draft = req.messages.at(-1)?.content ?? "";
       return JSON.stringify({ text: draft.trim(), hashtags: ["daily", "photo"] });

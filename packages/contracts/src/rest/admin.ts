@@ -238,8 +238,12 @@ export interface ReportView {
   target: ModerationTarget | null;
   /** Open reports on the same subject, this one included */
   openCount: number;
-  /** The latest AI block of the subject (posts, comments), with confidence where known */
-  ai: { labels: string[]; scores: Record<string, number> | null } | null;
+  /**
+   * The AI's read of the subject, with confidence where known: its latest block (`block`, posts and comments), else
+   * the check the first report started (`report`; `likely`: a label crossed its blocking threshold). A check never
+   * takes anything down by itself.
+   */
+  ai: { labels: string[]; scores: Record<string, number> | null; likely: boolean; source: "block" | "report" } | null;
   /** Takedowns and restrictions on the author's record that stand (not reversed) */
   history: number;
 }

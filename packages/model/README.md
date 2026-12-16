@@ -22,6 +22,7 @@ changes without a deploy (`ConfigCache`).
 | `post`       | auto-posts                                                              |
 | `moderation` | text moderation of personas, posts, comments and answers (label vocabulary, JSON) |
 | `moderation_image` | image moderation (a vision model, same label vocabulary)           |
+| `image_text`       | text and QR code read from an uploaded picture (vision), for the image spam scan |
 | `copy`       | copywriting help in the post composer (rewrite, expand, shorten, hashtags; JSON) |
 
 A request may carry `images` (data: URLs, sent with the last user message as content parts) and `schema` (a JSON

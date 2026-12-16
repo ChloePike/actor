@@ -264,8 +264,8 @@ describe("Q&A sticker", () => {
     await answer(ctx("bob", NOW + 1), "bob", id, "again");
     await answer(ctx("carol", NOW + 2), "carol", id, "kind");
     expect(env.jobs.filter((j) => j.type === "moderation.scan")).toEqual([
-      { type: "moderation.scan", subject: "answer", id: `${id}:bob` },
-      { type: "moderation.scan", subject: "answer", id: `${id}:carol` },
+      { type: "moderation.scan", subject: "answer", id: `${id}:bob`, ai: false },
+      { type: "moderation.scan", subject: "answer", id: `${id}:carol`, ai: false },
     ]);
     expect(await answerText(ctx(null), `${id}:bob`)).toEqual({ text: "nasty", responderId: "bob" });
     expect(await applyAnswerScan(ctx(null), `${id}:carol`, [])).toBe(false);

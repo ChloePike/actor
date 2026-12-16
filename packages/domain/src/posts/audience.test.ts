@@ -186,7 +186,8 @@ describe("images and drafts", () => {
     const a = upload("alice", 1);
     const id = await say("alice", "", { media: [a] });
     expect(ref(a.key)).toBe(`post:${id}`);
-    expect(env.jobs).toContainEqual({ type: "moderation.scan", subject: "media", id: a.key });
+    expect(env.content.prepare("SELECT key FROM image_scan_queue").all()).toEqual([{ key: a.key }]);
+    expect(env.jobs).not.toContainEqual({ type: "moderation.scan", subject: "media", id: a.key });
     await expect(say("alice", "again", { media: [a] })).rejects.toMatchObject({ code: "media_in_use" });
     await expect(say("bobby", "theirs", { media: [upload("alice", 2)] })).rejects.toMatchObject({ code: "forbidden" });
     await expect(say("alice", "video", { media: [{ ...upload("alice", 3), kind: "video" }] })).rejects.toMatchObject({ code: "bad_request" });

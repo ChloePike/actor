@@ -8,7 +8,7 @@ import * as social from "./handlers/character-social.ts";
 import { sendOtp, staffAlert } from "./handlers/email.ts";
 import { fanoutPost, notifySubscribers } from "./handlers/fanout.ts";
 import { deleteObjects, hold, image, refreshSeries, transcode } from "./handlers/media.ts";
-import { scan } from "./handlers/moderation.ts";
+import { reportCheck, scan } from "./handlers/moderation.ts";
 import { notify } from "./handlers/notify.ts";
 import { announcementPush, pushDigest, pushSend } from "./handlers/push.ts";
 import * as recommend from "./handlers/recommend.ts";
@@ -44,6 +44,7 @@ const handlers: Handlers = {
   "search.index": indexForSearch,
   "search.accounts_backfill": accountsBackfill,
   "moderation.scan": scan,
+  "moderation.report_check": reportCheck,
   "media.transcode": transcode,
   "media.image": image,
   "media.delete": deleteObjects,

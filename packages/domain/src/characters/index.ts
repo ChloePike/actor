@@ -21,6 +21,7 @@ import type {
 import { AppError, newId } from "@app/core";
 import { batch, many, one, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
+import * as moderation from "../moderation/index.ts";
 import { effectiveTier } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 import * as posts from "../posts/index.ts";
@@ -94,6 +95,8 @@ export async function create(ctx: Ctx, actor: { id: string; tier: number }, inpu
   if (input.avatarKey && !input.avatarKey.startsWith(`u/${actor.id}/`)) throw new AppError("forbidden");
   await accounts.assertUsernameFree(ctx, input.username);
   const id = newId(ctx.now);
+  // A profile its owner wrote is live at once; the AI check of it is a spot check (moderation.sample_rate).
+  const checked = await moderation.sampled(ctx, actor.id);
   await batch(core, [
     stmt(
       core,
@@ -110,15 +113,11 @@ export async function create(ctx: Ctx, actor: { id: string; tier: number }, inpu
     ),
     stmt(
       core,
-      "INSERT INTO characters (account_id, persona, greeting, nsfw, review, style, topics, time_zone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT time_zone FROM accounts WHERE id = ?), 'UTC'), ?, ?)",
-      id, input.persona, input.greeting, input.nsfw ? 1 : 0, input.review ? 1 : 0, JSON.stringify([...new Set(input.style ?? [])]), JSON.stringify([...new Set(input.topics ?? [])]), actor.id, ctx.now, ctx.now,
+      "INSERT INTO characters (account_id, persona, greeting, nsfw, review, style, topics, review_status, time_zone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE((SELECT time_zone FROM accounts WHERE id = ?), 'UTC'), ?, ?)",
+      id, input.persona, input.greeting, input.nsfw ? 1 : 0, input.review ? 1 : 0, JSON.stringify([...new Set(input.style ?? [])]), JSON.stringify([...new Set(input.topics ?? [])]), checked ? "pending" : "approved", actor.id, ctx.now, ctx.now,
     ),
   ]);
-  // User-created Characters are reviewed by AI before they can post or chat proactively.
-  await ctx.jobs.dispatchMany([
-    { type: "moderation.scan", subject: "character", id },
-    { type: "search.index", postId: `account:${id}` },
-  ]);
+  await ctx.jobs.dispatchMany([...(checked ? [{ type: "moderation.scan" as const, subject: "character" as const, id }] : []), { type: "search.index", postId: `account:${id}` }]);
   return id;
 }
 
@@ -199,7 +198,8 @@ export async function update(ctx: Ctx, actorId: string, id: string, input: Updat
   if ([displayName, bio, avatarKey, bannerKey].some((v) => v !== undefined)) await accounts.updateProfile(ctx, actorId, id, { displayName, bio, avatarKey, bannerKey });
 
   const cols: Array<[string, unknown]> = [];
-  if (input.persona !== undefined) cols.push(["persona", input.persona], ["review_status", "pending"]);
+  const checked = input.persona !== undefined && (await moderation.sampled(ctx, actorId));
+  if (input.persona !== undefined) cols.push(["persona", input.persona], ["review_status", checked ? "pending" : "approved"]);
   if (input.greeting !== undefined) cols.push(["greeting", input.greeting]);
   if (input.style !== undefined) cols.push(["style", JSON.stringify([...new Set(input.style)])]);
   if (input.topics !== undefined) cols.push(["topics", JSON.stringify([...new Set(input.topics)])]);
@@ -222,7 +222,7 @@ export async function update(ctx: Ctx, actorId: string, id: string, input: Updat
   }
   if (input.publishMode !== undefined) writes.push(stmt(core, "UPDATE accounts SET publish_mode = ?, updated_at = ? WHERE id = ?", input.publishMode, ctx.now, id));
   await batch(core, writes);
-  if (input.persona !== undefined) await ctx.jobs.dispatch({ type: "moderation.scan", subject: "character", id });
+  if (checked) await ctx.jobs.dispatch({ type: "moderation.scan", subject: "character", id });
 }
 
 interface ManagedRow {

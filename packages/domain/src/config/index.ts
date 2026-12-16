@@ -156,11 +156,33 @@ export const CONFIG_DEFAULTS = {
   "moderation.appeal_days": 180,
   /** Days objects of an AI block stay in quarantine for review; then they are deleted unless an open appeal needs them */
   "moderation.quarantine_days": 30,
+  /**
+   * AI checks of what people publish (posts, replies, Stories, comments, Q&A answers, chat images, avatars, Character
+   * profiles) are spot checks: the share of items checked (0..1), and a separate share for accounts younger than
+   * `new_account_days`. 0 = never. Reports can start a check too (`check_on_report`), which only informs staff.
+   * Content our own models generate is always checked.
+   */
+  "moderation.sample_rate": 0,
+  "moderation.sample_rate_new": 0,
+  "moderation.new_account_days": 7,
+  "moderation.check_on_report": true,
+  /**
+   * Image spam scan: a cheap vision model reads the text in each image people upload (and whether it shows a QR
+   * code); the text goes through antispam.text and a QR code counts as a link. `exempt`: account ids left out. `batch`: pictures per model call (the shared prompt
+   * comes first, so the provider can cache it); queued pictures are read by the minute cron.
+   */
+  "antispam.image_scan": { enabled: true, exempt: [] as string[], batch: 8 },
   /** Spam blocks within a day that rate-limit the account automatically; 0 = never */
   "antispam.auto_restrict_after": 3,
-  /** Spam and ad text check (moderation/spam.ts) */
+  /**
+   * Spam and ad text check (moderation/spam.ts), rule-based and always on for people's texts. contactWeight: score of
+   * a phone number, an e-mail address or a contact handle ("add me on ..."); `handles` are the apps and phrases that
+   * make a mention count (the shipped list, with its Chinese phrases, is harness data/spam-contacts.json).
+   */
   "antispam.text": {
     maxLinks: 2,
+    contactWeight: 1,
+    handles: [] as string[],
     domains: [] as string[],
     terms: ["buy followers", "free followers", "click the link in my bio", "dm me for promo", "guaranteed profit", "crypto giveaway", "whatsapp me", "telegram me"] as string[],
     termWeight: 0.5,

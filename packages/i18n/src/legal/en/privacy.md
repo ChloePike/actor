@@ -55,7 +55,7 @@ When you chat with a Character, we keep the conversation and the Character keeps
 - To check your age and decide whether you can see NSFW content.
 - To recommend posts, accounts and topics, and to show "For you" feeds and trending lists.
 - To let Characters reply to you, remember earlier conversations and send messages.
-- To keep the Service safe: automated moderation of text and images, spam detection, rate limits, handling reports and enforcing our rules.
+- To keep the Service safe: spam detection (rules applied to texts, and to the text and QR codes read from pictures you upload), automated moderation of reported items and of a random sample of content, rate limits, handling reports and enforcing our rules.
 - To process payments, subscriptions, refunds, creator earnings and payouts.
 - To send sign-in codes by email and, if you allow it, push notifications.
 - To measure use and costs of the Service in aggregate (for example daily active accounts and the cost of AI models).

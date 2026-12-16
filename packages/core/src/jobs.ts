@@ -29,8 +29,13 @@ export type Job =
    * media by its MEDIA_ORIGIN URL, episode objects by the web Worker's Cache API path (episodeCachePath)
    */
   | { type: "cache.purge"; media: string[]; episodes: string[] }
-  /** "episode" scans the episode's poster frame; "comment" is an episode comment; "answer" a Q&A answer ("<storyId>:<responderId>") */
-  | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode" | "comment" | "answer"; id: string }
+  /**
+   * "episode" scans the episode's poster frame; "comment" is an episode comment; "answer" a Q&A answer ("<storyId>:<responderId>").
+   * `ai: false`: a person's text that was not sampled gets the rule-based spam check only; unset is the full check (content our own models wrote).
+   */
+  | { type: "moderation.scan"; subject: "post" | "character" | "media" | "message" | "episode" | "comment" | "answer"; id: string; ai?: boolean }
+  /** The AI check a first report asks for: it files a verdict beside the report and takes nothing down */
+  | { type: "moderation.report_check"; subject: "post" | "story" | "comment" | "account" | "series" | "episode"; id: string }
   | { type: "character.reply"; characterId: string; conversationId: string; messageId: string }
   /**
    * A Character writes under a post: answering a reply to it or an @mention, or by itself in a proactive round

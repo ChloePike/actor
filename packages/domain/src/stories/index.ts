@@ -1,6 +1,7 @@
 import type { Page, StoryAnswerView, StoryOverlay, StoryOverlayInput, StoryQuotaView, StoryReelView, StoryRingView, StoryView, StoryViewerView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, newId } from "@app/core";
 import { batch, many, one, placeholders, stmt } from "@app/db";
+import * as moderation from "../moderation/index.ts";
 import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
 import type { TierEntitlements } from "../config/index.ts";
@@ -412,7 +413,7 @@ export async function answer(ctx: Ctx, viewerId: string, storyId: string, text: 
   if (inserted?.meta.changes) {
     await ctx.jobs.dispatchMany([
       { type: "notify", accountId: s.author_id, kind: "story_answer", actorId: viewerId, subjectId: storyId },
-      { type: "moderation.scan", subject: "answer", id: `${storyId}:${viewerId}` },
+      { type: "moderation.scan", subject: "answer", id: `${storyId}:${viewerId}`, ai: await moderation.sampled(ctx, viewerId) },
     ]);
   }
 }

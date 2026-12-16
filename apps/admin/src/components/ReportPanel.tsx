@@ -1,6 +1,6 @@
 import { AI_LABELS, type ReportView } from "@app/contracts";
 import { useLocale, useT } from "@app/i18n/react";
-import { Button } from "@app/ui";
+import { Button, Tag } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { Link } from "react-router";
 import { adminApi } from "../lib/api.ts";
@@ -100,8 +100,11 @@ export function ReportPanel({ report: r, reason, onClose, onDone }: { report: Re
           ) : null}
           {r.ai ? (
             <>
-              <dt>{t("admin.report.aiVerdict")}</dt>
-              <dd>{r.ai.labels.map((l) => (r.ai?.scores?.[l] != null ? `${label(l)} ${Math.round(r.ai.scores[l] * 100)}%` : label(l))).join(", ") || "\u2014"}</dd>
+              <dt>{t(r.ai.source === "report" ? "admin.report.aiCheck" : "admin.report.aiVerdict")}</dt>
+              <dd>
+                {r.ai.likely ? <Tag strong>{t("admin.report.aiLikely")}</Tag> : null}{" "}
+                {r.ai.labels.map((l) => (r.ai?.scores?.[l] != null ? `${label(l)} ${Math.round(r.ai.scores[l] * 100)}%` : label(l))).join(", ") || t("admin.report.aiNothing")}
+              </dd>
             </>
           ) : null}
           {author ? (

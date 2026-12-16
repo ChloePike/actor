@@ -9,6 +9,7 @@ import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
+import * as media from "../media/index.ts";
 import * as stories from "../stories/index.ts";
 
 export async function privacy(ctx: Ctx, accountId: string): Promise<MessagingPrivacy> {
@@ -57,7 +58,7 @@ export async function blockedBetween(ctx: Ctx, a: string, b: string): Promise<bo
 
 /**
  * Media of a message being forwarded. The forward carries the same objects (no copy), so only media that is safe to
- * show in another chat goes: scanned images and transcoded videos that passed moderation. Voice messages are never
+ * show in another chat goes: images and transcoded videos that are not blocked. Voice messages are never
  * scanned, and a Character's library assets are paid per fan, so neither can be forwarded (not_forwardable).
  */
 export async function assertForwardableMedia(ctx: Ctx, keys: string[]): Promise<void> {
@@ -65,7 +66,7 @@ export async function assertForwardableMedia(ctx: Ctx, keys: string[]): Promise<
   if (!uniq.length) return;
   const rows = await many<{ key: string }>(
     ctx.db.get("content"),
-    `SELECT key FROM media WHERE key IN (${placeholders(uniq.length)}) AND moderation = 'ok' AND status = 'ready' AND kind IN ('image', 'video') AND (ref IS NULL OR ref NOT LIKE 'asset:%')`,
+    `SELECT key FROM media WHERE key IN (${placeholders(uniq.length)}) AND (moderation IS NULL OR moderation = 'ok') AND status = 'ready' AND kind IN ('image', 'video') AND (ref IS NULL OR ref NOT LIKE 'asset:%')`,
     ...uniq,
   );
   if (rows.length !== uniq.length) throw new AppError("not_forwardable");
@@ -220,7 +221,7 @@ export async function addAsset(
     row.tags,
     row.created_at,
   );
-  if (input.kind === "image") await ctx.jobs.dispatch({ type: "moderation.scan", subject: "media", id: input.key });
+  if (input.kind === "image") await media.queueScans(ctx, actorId, [input.key]);
   return view(ctx, row, await videoUrls(ctx, input.kind === "video" ? [input.key] : []));
 }
 
