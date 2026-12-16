@@ -197,10 +197,9 @@ export const contentRoutes = router()
     return c.json({ id }, 201);
   })
   .get("/shorts", async (c) => {
-    const me = viewerOf(c);
     const { feed, cursor } = query(c, ShortsQuery);
     const ctx = c.get("ctx");
-    const page = feed === "following" ? await posts.shortsFollowing(ctx, me.id, cursor, limitOf(c, 6, 20)) : await recommend.shortsForYou(ctx, cursor, limitOf(c, 6, 20));
+    const page = feed === "following" ? await posts.shortsFollowing(ctx, viewerOf(c).id, cursor, limitOf(c, 6, 20)) : await recommend.shortsForYou(ctx, cursor, limitOf(c, 6, 20));
     return c.json((await posts.shortViews(ctx, page)) satisfies Page<ShortView>);
   })
   .get("/search/posts", async (c) => c.json({ items: await posts.search(c.get("ctx"), (c.req.query("q") ?? "").slice(0, 100), limitOf(c)) }))

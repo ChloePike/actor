@@ -7,6 +7,7 @@ import { DramaFeed, DramaFeedFrame, DramaFeedSkeleton } from "../components/Dram
 import { FollowingList, SeriesGridSkeleton } from "../components/Series.tsx";
 import { Empty, ErrorView, QueryView } from "../components/States.tsx";
 import { useApi, usePaged } from "../lib/hooks.ts";
+import { useRequireAccount } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
 const FEED_PAGE = 6;
@@ -15,9 +16,10 @@ export default function Drama() {
   // The "caught up" board links here with the theater tab open.
   const initial = (useLocation().state as { tab?: string } | null)?.tab === "shelf" ? 2 : 0;
   const [tab, setTab] = useState(initial);
+  const needAccount = useRequireAccount();
   const feed = usePaged<DramaFeedItem>(["drama", "feed"], `/drama/feed?limit=${FEED_PAGE}`, tab === 0);
   const following = useApi<{ items: FollowedSeriesView[] }>(["drama", "following"], "/drama/following", tab === 1);
-  const tabs = <DramaTabs active={tab} onChange={setTab} />;
+  const tabs = <DramaTabs active={tab} onChange={(i) => (i !== 1 || needAccount()) && setTab(i)} />;
 
   if (tab === 0) {
     return (

@@ -351,6 +351,7 @@
   "login.resendIn": "You can resend in {n} s",
   "login.resend": "Resend code",
   "login.heading": "Sign in or sign up",
+  "login.allOptions": "All sign-in options",
   "membership.autoPosts": "{n} auto-post per Character per day|{n} auto-posts per Character per day",
   "membership.autoStory": "Auto-posted Stories",
   "membership.blueCheck": "Blue check",

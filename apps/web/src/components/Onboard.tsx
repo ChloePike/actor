@@ -1,6 +1,7 @@
 import { useT } from "@app/i18n/react";
 import { Button, IconButton, Sheet } from "@app/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useSession } from "../lib/session.tsx";
 import "./onboard.css";
 
 export const ONBOARD_STEPS = 4;
@@ -129,23 +130,29 @@ interface InstallEvent extends Event {
 }
 
 const INSTALL_DISMISSED = "install_dismissed";
+const INSTALL_SNOOZE_MS = 90 * 24 * 3600_000;
 
-/** Board InstallPwa: offers "add to Home Screen" where the browser allows it (Chromium's beforeinstallprompt). */
+/**
+ * Board InstallPwa: offers "add to Home Screen" where the browser allows it (Chromium's beforeinstallprompt), to
+ * signed-in people on a phone, and not again for 90 days after "Not now".
+ */
 export function InstallPrompt() {
   const t = useT();
+  const { signedIn } = useSession();
   const [event, setEvent] = useState<InstallEvent | null>(null);
   useEffect(() => {
-    if (localStorage.getItem(INSTALL_DISMISSED)) return;
+    if (!signedIn || !window.matchMedia("(max-width: 699px)").matches) return;
+    if (Date.now() - Number(localStorage.getItem(INSTALL_DISMISSED)) < INSTALL_SNOOZE_MS) return;
     const on = (e: Event) => {
       e.preventDefault();
       setEvent(e as InstallEvent);
     };
     window.addEventListener("beforeinstallprompt", on);
     return () => window.removeEventListener("beforeinstallprompt", on);
-  }, []);
+  }, [signedIn]);
   if (!event) return null;
   const later = () => {
-    localStorage.setItem(INSTALL_DISMISSED, "1");
+    localStorage.setItem(INSTALL_DISMISSED, String(Date.now()));
     setEvent(null);
   };
   return (

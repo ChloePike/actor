@@ -8,13 +8,14 @@ import { PullToRefresh } from "../components/PullToRefresh.tsx";
 import { StoryBar } from "../components/StoryBar.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 import { realtime } from "../lib/realtime.ts";
-import { useSession } from "../lib/session.tsx";
+import { useRequireAccount, useSession } from "../lib/session.tsx";
 
 export default function Home() {
   const t = useT();
   const navigate = useNavigate();
   const { me } = useSession();
   const [tab, setTab] = useState(0);
+  const needAccount = useRequireAccount();
   const qc = useQueryClient();
   // Board HomeNew: the hub announces posts fanned out to this account since the feed loaded
   const [fresh, setFresh] = useState(0);
@@ -33,7 +34,7 @@ export default function Home() {
     setFresh(0);
     return Promise.all([qc.refetchQueries({ queryKey: ["feed", tab === 0 ? "for-you" : "following"] }), qc.refetchQueries({ queryKey: ["stories"] })]);
   };
-  const tabs = <Tabs items={[t("home.tabs.forYou"), t("home.tabs.following")]} active={tab} onChange={setTab} />;
+  const tabs = <Tabs items={[t("home.tabs.forYou"), t("home.tabs.following")]} active={tab} onChange={(i) => (i === 0 || needAccount()) && setTab(i)} />;
   return (
     <>
       <PageHeader>

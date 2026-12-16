@@ -1,6 +1,7 @@
 import type { MeView } from "@app/contracts";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "react-router";
 import { api, onAuthChange, refresh } from "./api.ts";
 import { realtime } from "./realtime.ts";
 
@@ -30,6 +31,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     else realtime.stop();
   }, [live]);
   return <SessionContext.Provider value={{ ready: ready && (!signedIn || !me.isPending), signedIn, me: me.data ?? null }}>{children}</SessionContext.Provider>;
+}
+
+/** Returns a check for actions that need an account: signed out, it sends the visitor to sign-in and answers false */
+export function useRequireAccount(): () => boolean {
+  const { signedIn } = useSession();
+  const navigate = useNavigate();
+  return () => {
+    if (!signedIn) navigate(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+    return signedIn;
+  };
 }
 
 export function useSession(): SessionState {
