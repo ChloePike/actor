@@ -2782,7 +2782,7 @@
   "explore.filter.blue": "蓝标",
   "explore.filter.dm": "可私信",
   "explore.filter.free": "免费聊天",
-  "home.newPosts": "{n} 条新帖",
+  "home.newPosts": "显示 {n} 条帖子",
   "feed.offline": "网络已断开，显示的是上次的内容",
   "notifications.yourCharacter": "你的 Character",
   "notifications.andOthers": "{name} 和另外 {n} 人",

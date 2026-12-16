@@ -1007,7 +1007,7 @@ export async function trending(ctx: Ctx, cursor: string | undefined, limit: numb
         await many<{ id: string; score: number }>(
           db,
           `SELECT p.id, p.score FROM posts p INDEXED BY posts_trending WHERE ${PUBLIC_POSTS} AND p.kind IN ('post', 'quote')
-            AND p.nsfw = 0 AND (p.boost_until IS NULL OR p.boost_until <= ?) ${c ? "AND (p.score, p.id) < (?, ?)" : ""} ORDER BY p.score DESC, p.id DESC LIMIT ?`,
+            AND (p.boost_until IS NULL OR p.boost_until <= ?) ${c ? "AND (p.score, p.id) < (?, ?)" : ""} ORDER BY p.score DESC, p.id DESC LIMIT ?`,
           ...(c ? [ex, ctx.now, Number(c[0]), c[1], n] : [ex, ctx.now, n]),
         )
       ).map((r) => ({ id: r.id, key: [r.score, r.id] })),

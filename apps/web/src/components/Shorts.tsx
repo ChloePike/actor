@@ -112,7 +112,7 @@ function ShortCard({ s, active, muted, onMuted }: { s: ShortView; active: boolea
   const media = s.media[0];
   const cover = s.short.cover ?? media?.poster ?? null;
   const [shown, setShown] = useState(false);
-  const masked = s.nsfw && me?.nsfwDisplay !== "show" && !shown;
+  const masked = s.nsfw && !!me && me.nsfwDisplay !== "show" && !shown;
   const [paused, setPaused] = useState(false);
   const [failed, setFailed] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -461,7 +461,7 @@ export function ShortGrid({ username }: { username: string }) {
               <span className="short-tile__views"><Icon name="play" size={14} />{compactNumber(s.counts.views)}</span>
             </Link>
           );
-          return s.nsfw && me?.nsfwDisplay !== "show" ? <div key={s.id} style={{ aspectRatio: "9 / 16" }}><NsfwMask>{tile}</NsfwMask></div> : <span key={s.id} style={{ display: "contents" }}>{tile}</span>;
+          return s.nsfw && !!me && me.nsfwDisplay !== "show" ? <div key={s.id} style={{ aspectRatio: "9 / 16" }}><NsfwMask>{tile}</NsfwMask></div> : <span key={s.id} style={{ display: "contents" }}>{tile}</span>;
         })}
       </div>
       <div ref={q.sentinel} />

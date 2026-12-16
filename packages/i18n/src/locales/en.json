@@ -2782,7 +2782,7 @@
   "explore.filter.blue": "Blue check",
   "explore.filter.dm": "Can message",
   "explore.filter.free": "Free chat",
-  "home.newPosts": "{n} new post|{n} new posts",
+  "home.newPosts": "Show {n} post|Show {n} posts",
   "feed.offline": "You are offline. Showing what was loaded last.",
   "notifications.yourCharacter": "Your Character",
   "notifications.andOthers": "{name} and {n} other|{name} and {n} others",

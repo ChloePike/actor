@@ -650,8 +650,8 @@ button.notice { border-width: 0 0 1px; background: none; color: inherit; font: i
 .story-sources { display: flex; gap: 8px; padding: 12px 0 12px 16px; overflow-x: auto; scrollbar-width: none; }
 
 /* Board HomeNew: "N new posts" pill under the header, offline notice over the bottom of the list */
-.feed-fresh { position: absolute; inset-inline: 0; top: calc(100% + 12px); display: flex; justify-content: center; pointer-events: none; }
-.feed-fresh > .sui-btn { pointer-events: auto; }
+.feed-fresh { display: block; width: 100%; padding: 16px; border: 0; border-bottom: 1px solid var(--border); background: none; color: var(--accent-link); font: inherit; font-size: 15px; text-align: center; cursor: pointer; }
+.feed-fresh:hover { background: var(--surface); }
 .feed-offline { position: sticky; bottom: 16px; z-index: 4; margin: 0 16px 16px; padding: 12px 16px; border-radius: 12px; background: var(--primary); color: var(--on-primary); display: flex; align-items: center; gap: 12px; }
 .feed-offline .link-button { color: inherit; font-weight: 700; }
 @media (max-width: 699px) { .feed-offline { bottom: 76px; } }

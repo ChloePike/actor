@@ -59,13 +59,13 @@ describe("content filter", () => {
     expect(ids((await posts.replies(ctx("pub"), root, undefined, 20)).items)).toEqual([plain, spoiler, ai, video, nsfw, own]);
   });
 
-  it("never shows NSFW to minors or signed-out viewers, and refuses the setting under age", async () => {
+  it("never shows NSFW to minors, shows it to signed-out viewers, and refuses the setting under age", async () => {
     const nsfw = post("pub", { nsfw: true });
     await expect(accounts.updateContentPrefs(ctx("teen"), "teen", { nsfwDisplay: "show" })).rejects.toMatchObject({ code: "age_restricted" });
     env.core.prepare("UPDATE accounts SET nsfw_display = 'show' WHERE id = 'teen'").run();
     expect((await accounts.contentPrefs(ctx("teen"), "teen")).nsfwDisplay).toBe("hide");
     expect(await posts.hydrate(ctx("teen"), [nsfw], { direct: true })).toEqual([]);
-    expect(await posts.hydrate(ctx(null), [nsfw], { direct: true })).toEqual([]);
+    expect(ids(await posts.hydrate(ctx(null), [nsfw], { direct: true }))).toEqual([nsfw]);
     expect(ids(await posts.hydrate(ctx("viewer"), [nsfw]))).toEqual([nsfw]);
   });
 

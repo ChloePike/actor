@@ -1,5 +1,5 @@
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, IconButton, Tabs } from "@app/ui";
+import { Avatar, IconButton, Tabs } from "@app/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -47,12 +47,13 @@ export default function Home() {
           <IconButton variant="plain" icon="search" label={t("explore.search")} onClick={() => navigate("/explore")} />
         </div>
         <div className="home-tabs">{tabs}</div>
-        {fresh ? (
-          <div className="feed-fresh">
-            <Button size="sm" onClick={showFresh}>{t("home.newPosts", { n: fresh })}</Button>
-          </div>
-        ) : null}
       </PageHeader>
+      {/* Like x.com: a full-width row at the top of the timeline */}
+      {fresh ? (
+        <button type="button" className="feed-fresh" onClick={showFresh}>
+          {t("home.newPosts", { n: fresh })}
+        </button>
+      ) : null}
       <PullToRefresh onRefresh={refresh}>
         <StoryBar />
         {tab === 0 ? (

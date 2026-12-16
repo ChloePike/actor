@@ -94,7 +94,8 @@ export interface ContentFilter {
   kinds: ReadonlySet<HiddenKind>;
 }
 
-const ANONYMOUS: ContentFilter = { nsfw: "hide", words: [], kinds: new Set() };
+/** Signed-out viewers see NSFW posts (user decision 2026-12-16); minors are hidden through their birthday */
+const ANONYMOUS: ContentFilter = { nsfw: "show", words: [], kinds: new Set() };
 const filters = new WeakMap<Ctx, Promise<ContentFilter>>();
 
 /** The filter of an account; for the request's own viewer it is read once per request. */

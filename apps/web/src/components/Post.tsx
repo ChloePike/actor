@@ -51,7 +51,8 @@ function Media({ post, onDoubleTap }: { post: PostView; onDoubleTap?: () => void
   const tap = useRef<{ at: number; timer: number } | null>(null);
   const m = post.media[0];
   if (!m) return null;
-  const masked = post.nsfw && me?.nsfwDisplay !== "show";
+  // Signed-out viewers see NSFW uncovered; a signed-in viewer by their setting
+  const masked = post.nsfw && !!me && me.nsfwDisplay !== "show";
   const images = post.media.filter((x) => x.kind === "image");
   // A single tap waits for a possible second one before it opens the viewer
   const onTap = (index: number) => {

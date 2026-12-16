@@ -65,7 +65,7 @@ export default function Profile() {
   if (q.error || !q.data) return <><PageHeader back title={`@${username}`} /><ErrorView error={q.error} onRetry={() => void q.refetch()} /></>;
   const p = q.data;
   const v = p.viewer;
-  const gated = p.nsfw && !v.manages && !nsfwOk && me?.nsfwDisplay !== "show";
+  const gated = p.nsfw && !v.manages && !nsfwOk && !!me && me.nsfwDisplay !== "show";
   const message = async () => {
     const { id } = await api<{ id: string }>("/chat/conversations", { method: "POST", body: { with: p.id } });
     navigate(`/messages/${id}`);

@@ -254,9 +254,9 @@ describe("home For you", () => {
     expect(vectors.queries).toBe(0);
 
     const plain = await forYou(ctx(null, NOW, {}), undefined, 50);
-    expect(plain.items.map((p) => p.id)).toEqual([top, friend]);
+    // Signed out: NSFW is shown too (user decision 2026-12-16)
+    expect(plain.items.map((p) => p.id)).toEqual([spicy, top, friend]);
     expect(plain.items.map((p) => p.id)).not.toContain(boosted);
-    expect(plain.items.map((p) => p.id)).not.toContain(spicy);
   });
 
   it("brings in followed accounts' recent posts from the UserHub timeline", async () => {
