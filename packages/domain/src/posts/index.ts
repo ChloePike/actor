@@ -1,4 +1,4 @@
-import type { DraftView, MediaView, Page, PlaceRef, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab, ReplyPolicy, ShortAudio, ShortInfo, SoundView } from "@app/contracts";
+import type { CreatedPost, DraftView, MediaView, Page, PlaceRef, PostDetailView, PostView, PostVisibility, QueueItem, QuotedPostView, QueueTab, ReplyPolicy, ShortAudio, ShortInfo, SoundView } from "@app/contracts";
 import { AppError, decodeCursor, encodeCursor, idFloor, newId } from "@app/core";
 import { batch, ftsQuery, many, one, placeholders, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
@@ -87,14 +87,45 @@ export interface CreatePostInput {
 }
 
 /**
- * Media is claimed for the post in the media registry (media.claimForPost), so an upload serves one post and its
- * scan can take that post down. A reply takes its parent's audience; a quote needs a public post.
+ * A post's checks done and its columns decided, ready for `write`. Plain JSON, so it travels in the `posts.write` job.
+ * `claim` lists what the media registry must hand to the post.
  */
-export async function create(ctx: Ctx, actorId: string, input: CreatePostInput): Promise<string> {
+export type PreparedPost = {
+  id: string;
+  actorId: string;
+  authorId: string;
+  kind: "post" | "reply" | "quote";
+  text: string;
+  media: StoredMedia[];
+  claim: Array<{ key: string; kind: "image" | "video" }>;
+  untranscoded: boolean;
+  nsfw: boolean;
+  replyTo: string | null;
+  rootId: string | null;
+  quoteOf: string | null;
+  status: "draft" | "scheduled" | "published";
+  publishAt: number | null;
+  visibility: PostVisibility;
+  replyPolicy: ReplyPolicy;
+  location: string | null;
+  place: [string | null, number | null, number | null];
+  authorPrivate: number;
+  short: number;
+  audio: ShortAudio | null;
+  soundId: string | null;
+  soundStart: number | null;
+  createdAt: number;
+};
+
+/**
+ * Every check and read behind a new post, and nothing written: the actor's rights, the parent's audience and reply
+ * gate, the sound, the quote, the media (assertClaimable) and the author's privacy. A reply takes its parent's
+ * audience; a quote needs a public post.
+ */
+export async function prepare(ctx: Ctx, actorId: string, input: CreatePostInput): Promise<PreparedPost> {
   if (!input.text.trim() && !input.media.length) throw new AppError("bad_request", "empty post");
   assertMedia(actorId, input.media, !!input.short);
   if (!(await accounts.canManage(ctx, actorId, input.authorId))) throw new AppError("forbidden");
-  const db = ctx.db.get("content");
   const id = newId(ctx.now);
   let rootId: string | null = null;
   let visibility = input.visibility ?? "public";
@@ -110,57 +141,160 @@ export async function create(ctx: Ctx, actorId: string, input: CreatePostInput):
   if (input.sound && !input.short) await stories.sound(ctx, input.sound);
   if (input.quoteOf && (await visiblePost(ctx, input.quoteOf, input.authorId)).visibility !== "public") throw new AppError("forbidden");
   const planned = input.scheduledAt && input.scheduledAt > ctx.now ? input.scheduledAt : null;
-  const status = input.draft ? "draft" : planned ? "scheduled" : "published";
   const short = input.short;
-  // The sound is checked before anything is claimed; its use is counted with the insert.
-  const soundUse = short?.audio === "sound" && short.sound ? await stories.useSound(ctx, actorId, short.sound.id, short.sound.startMs) : null;
-  const claimed = short?.cover?.claim ? [...input.media, { key: short.cover.key, kind: "image" as const }] : input.media;
-  await media.claimForPost(ctx, actorId, id, claimed, { untranscoded: !!short });
-  let stored: StoredMedia[];
-  try {
-    stored = await storedMedia(ctx, input.media, !!short);
-    if (short?.cover) stored[0]!.cover = short.cover.key;
-  } catch (e) {
-    await media.releasePost(ctx, id);
-    throw e;
-  }
+  const claim = short?.cover?.claim ? [...input.media, { key: short.cover.key, kind: "image" as const }] : input.media;
+  const opts = { untranscoded: !!short };
+  await media.assertClaimable(ctx, actorId, claim, opts);
+  const stored = await storedMedia(ctx, input.media, !!short);
+  if (short?.cover) stored[0]!.cover = short.cover.key;
+  const shortSound = short?.audio === "sound" ? short.sound : undefined;
+  return {
+    id,
+    actorId,
+    authorId: input.authorId,
+    kind: input.replyTo ? "reply" : input.quoteOf ? "quote" : "post",
+    text: input.text,
+    media: stored,
+    claim: claim.map((m) => ({ key: m.key, kind: m.kind })),
+    untranscoded: opts.untranscoded,
+    nsfw: input.nsfw,
+    replyTo: input.replyTo ?? null,
+    rootId,
+    quoteOf: input.quoteOf ?? null,
+    status: input.draft ? "draft" : planned ? "scheduled" : "published",
+    publishAt: planned,
+    visibility,
+    replyPolicy,
+    location: input.location?.trim() || null,
+    place: placeCols(input.location, input.place),
+    authorPrivate: await authorPrivate(ctx, input.authorId),
+    short: short ? 1 : 0,
+    audio: short?.audio ?? null,
+    // A Short's sound (audio = 'sound'), else the post's music
+    soundId: shortSound ? shortSound.id : short ? null : (input.sound ?? null),
+    soundStart: shortSound ? shortSound.startMs : null,
+    createdAt: ctx.now,
+  };
+}
+
+/**
+ * Store a prepared post: claim its media in the registry (so an upload serves one post and its scan can take that post
+ * down), insert the row (with a Short's sound use, `soundUse`) and, when published, run the side effects.
+ * `redelivered`: the posts.write job may run again, so a row that exists already means a finished write and nothing
+ * is done. The one window left: a crash after the insert and before afterPublish dispatches its jobs loses those side
+ * effects, since the redelivery sees the row.
+ */
+export async function write(ctx: Ctx, p: PreparedPost, opts: { soundUse?: D1PreparedStatement | null; redelivered?: boolean } = {}): Promise<void> {
+  const db = ctx.db.get("content");
+  if (opts.redelivered && (await one(db, "SELECT 1 AS ok FROM posts WHERE id = ?", p.id))) return;
+  await media.claimForPost(ctx, p.actorId, p.id, p.claim, { untranscoded: p.untranscoded });
   try {
     const insert = stmt(
       db,
       `INSERT INTO posts (id, author_id, posted_by, kind, text, media, nsfw, reply_to, root_id, quote_of, status, publish_at, visibility, reply_policy, location, place_id, lat, lng, author_private, short, audio, sound_id, sound_start, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      input.authorId,
-      actorId === input.authorId ? null : actorId,
-      input.replyTo ? "reply" : input.quoteOf ? "quote" : "post",
-      input.text,
-      JSON.stringify(stored),
-      input.nsfw ? 1 : 0,
-      input.replyTo ?? null,
-      rootId,
-      input.quoteOf ?? null,
-      status,
-      planned,
-      visibility,
-      replyPolicy,
-      input.location?.trim() || null,
-      ...placeCols(input.location, input.place),
-      await authorPrivate(ctx, input.authorId),
-      short ? 1 : 0,
-      short?.audio ?? null,
-      // A Short's sound (audio = 'sound'), else the post's music
-      soundUse ? short!.sound!.id : short ? null : (input.sound ?? null),
-      soundUse ? short!.sound!.startMs : null,
-      ctx.now,
-      ctx.now,
+      p.id,
+      p.authorId,
+      p.actorId === p.authorId ? null : p.actorId,
+      p.kind,
+      p.text,
+      JSON.stringify(p.media),
+      p.nsfw ? 1 : 0,
+      p.replyTo,
+      p.rootId,
+      p.quoteOf,
+      p.status,
+      p.publishAt,
+      p.visibility,
+      p.replyPolicy,
+      p.location,
+      ...p.place,
+      p.authorPrivate,
+      p.short,
+      p.audio,
+      p.soundId,
+      p.soundStart,
+      p.createdAt,
+      p.createdAt,
     );
-    await batch(db, soundUse ? [insert, soundUse] : [insert]);
+    await batch(db, opts.soundUse ? [insert, opts.soundUse] : [insert]);
   } catch (e) {
-    await media.releasePost(ctx, id);
+    // A concurrent delivery may have stored the post: its claim stays.
+    if (!(opts.redelivered && (await one(db, "SELECT 1 AS ok FROM posts WHERE id = ?", p.id)))) await media.releasePost(ctx, p.id);
     throw e;
   }
-  if (status === "published") await afterPublish(ctx, id, input.authorId, input.replyTo ?? null);
-  return id;
+  if (p.status === "published") await afterPublish(ctx, p.id, p.authorId, p.replyTo);
+}
+
+/**
+ * Media is claimed for the post in the media registry (media.claimForPost), so an upload serves one post and its
+ * scan can take that post down. A reply takes its parent's audience; a quote needs a public post.
+ */
+export async function create(ctx: Ctx, actorId: string, input: CreatePostInput): Promise<string> {
+  const prepared = await prepare(ctx, actorId, input);
+  const short = input.short;
+  // The sound is checked before anything is claimed; its use is counted with the insert.
+  const soundUse = short?.audio === "sound" && short.sound ? await stories.useSound(ctx, actorId, short.sound.id, short.sound.startMs) : null;
+  await write(ctx, prepared, { soundUse });
+  return prepared.id;
+}
+
+/**
+ * Publish now without waiting for the D1 primary: the checks run here, the author's UserHub gets the post to show at
+ * once (`pending`), and the `posts.write` job stores it and runs the side effects. Drafts, scheduled posts and Shorts
+ * (their sound use is counted with the insert), and runs without the hub (tests, local runs of other apps), take the
+ * synchronous `create`.
+ */
+export async function publishAsync(ctx: Ctx, actorId: string, input: CreatePostInput): Promise<CreatedPost> {
+  const hub = ctx.realtime.pendingPosts;
+  const now = !input.draft && !input.short && !(input.scheduledAt && input.scheduledAt > ctx.now);
+  if (!hub || !now) return { id: await create(ctx, actorId, input) };
+  const prepared = await prepare(ctx, actorId, input);
+  const view = await pendingView(ctx, prepared);
+  await hub.put(actorId, { id: prepared.id, authorId: prepared.authorId, replyTo: prepared.replyTo, rootId: prepared.rootId, view, createdAt: prepared.createdAt });
+  try {
+    await ctx.jobs.dispatch({ type: "posts.write", actorId, post: prepared });
+  } catch (e) {
+    await hub.settle(actorId, prepared.id, "internal").catch(() => {});
+    throw e;
+  }
+  return { id: prepared.id, post: view };
+}
+
+/** The post as hydrate would show it right after publishing, built from the prepared columns instead of D1 */
+async function pendingView(ctx: Ctx, p: PreparedPost): Promise<PostView> {
+  const [authors, sounds, quoted, linksOf] = await Promise.all([
+    accounts.summaries(ctx, [p.authorId]),
+    p.soundId ? stories.soundCards(ctx, [p.soundId]) : Promise.resolve(new Map<string, SoundView>()),
+    p.quoteOf ? hydrate(ctx, [p.quoteOf], { direct: true }) : Promise.resolve([]),
+    links.lookup(ctx, [{ text: p.text, by: p.authorId }]),
+  ]);
+  const author = authors.get(p.authorId);
+  if (!author) throw new AppError("not_found");
+  const mediaOf = mediaViews(ctx, JSON.stringify(p.media));
+  const q = quoted[0];
+  return {
+    id: p.id,
+    author,
+    text: p.text,
+    media: mediaOf,
+    nsfw: p.nsfw,
+    createdAt: new Date(p.createdAt).toISOString(),
+    counts: { likes: 0, replies: 0, reposts: 0, views: 0 },
+    viewer: { liked: false, reposted: false, bookmarked: false },
+    replyTo: p.replyTo,
+    boosted: false,
+    editedAt: null,
+    visibility: p.visibility,
+    replyPolicy: p.replyPolicy,
+    sound: (p.soundId && sounds.get(p.soundId)) || null,
+    location: p.location,
+    place: placeOf({ place_id: p.place[0], lat: p.place[1], lng: p.place[2] }),
+    repostedBy: null,
+    quote: p.quoteOf ? (q ? { id: q.id, unavailable: false, author: q.author, text: q.text, media: q.media, nsfw: q.nsfw, createdAt: q.createdAt } : { id: p.quoteOf, unavailable: true }) : null,
+    ...links.withLinks(linksOf(p.text)),
+    pending: true,
+  };
 }
 
 /** place_id, lat, lng: a picked place only goes with a location label */
@@ -1351,3 +1485,4 @@ export async function draft(ctx: Ctx, actorId: string, postId: string): Promise<
 
 export { fanInThreshold, following } from "./following.ts";
 export { createShort, shortsByAuthor, shortsFollowing, shortViews, trendingShorts, type CreateShortInput } from "./shorts.ts";
+export { mergePending, pendingDetail } from "./pending.ts";

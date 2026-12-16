@@ -1,4 +1,4 @@
-import { ChangeMembership, ContentPrefsPatch, CreateOrder, DataExportRequest, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type DataExportView, type EarningsSummary, type ExportDownloadView, type LedgerEntry, type MembershipUsage, type MembershipView, type MessagingPrivacy, type OrderView, type NotificationView, type Page, type PayoutList, type PayoutQuote, type PayoutSource, type TipTarget } from "@app/contracts";
+import { ChangeMembership, ContentPrefsPatch, CreateOrder, DataExportRequest, InviteMember, LinkGoogle, MessagingPrivacyPatch, NotificationPrefsPatch, RequestPayout, SetInterests, SetPayoutMethod, type DataExportView, type EarningsSummary, type ExportDownloadView, type LedgerEntry, type MembershipUsage, type MembershipView, type MessagingPrivacy, type OrderView, type NotificationView, type Page, type PayoutList, type PayoutQuote, type PayoutSource, type PendingPostEntry, type TipTarget } from "@app/contracts";
 import { AppError, EXPORT_URL_TTL_SEC, exportExpired, exportPath, isExportId, signExport } from "@app/core";
 import * as v from "valibot";
 import * as accounts from "@app/domain/accounts";
@@ -28,6 +28,12 @@ const FOLLOW_KINDS = new Set(["follow", "follow_accepted"]);
 const DECISION_KINDS = new Set(["penalty_warn", "penalty_restrict", "penalty_suspend", "content_removed"]);
 
 export const meRoutes = router()
+  // Posts published through the queue that are unwritten, just written or failed (the web only needs them for a couple of minutes)
+  .get("/pending-posts", async (c) => {
+    const me = viewerOf(c);
+    const items = (await c.get("ctx").realtime.pendingPosts?.list(me.id)) ?? [];
+    return c.json({ items } satisfies { items: PendingPostEntry[] });
+  })
   .get("/notifications", async (c) => {
     const me = viewerOf(c);
     const items = await c.env.USER_HUB.getByName(me.id).notifications(c.req.query("before") ?? null, limitOf(c, 30, 100));

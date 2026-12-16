@@ -2,7 +2,7 @@ import type { RealtimePort } from "@app/domain/context";
 import type { RateLimiter } from "@app/domain/moderation";
 import type { RecommendStore } from "@app/domain/recommend";
 
-import { counterShardOf } from "@app/core";
+import { AppError, counterShardOf } from "@app/core";
 
 /** RealtimePort backed by the realtime Worker's Durable Objects. */
 export function realtimePort(env: Env): RealtimePort {
@@ -19,6 +19,13 @@ export function realtimePort(env: Env): RealtimePort {
       record: (accountId, seriesId, episode, at) => env.USER_HUB.getByName(accountId).watchRecord(seriesId, episode, at),
       recent: (accountId, limit) => env.USER_HUB.getByName(accountId).watchRecent(limit),
       last: (accountId, seriesId) => env.USER_HUB.getByName(accountId).watchLast(seriesId),
+    },
+    pendingPosts: {
+      async put(accountId, entry) {
+        if (!(await env.USER_HUB.getByName(accountId).pendingPut(entry))) throw new AppError("rate_limited");
+      },
+      list: (accountId) => env.USER_HUB.getByName(accountId).pendingList(),
+      settle: (accountId, postId, error) => env.USER_HUB.getByName(accountId).pendingSettle(postId, error),
     },
   };
 }

@@ -180,6 +180,24 @@ export async function claimForPost(ctx: Ctx, actorId: string, postId: string, it
   await queueScans(ctx, actorId, unscanned.map((m) => m.key));
 }
 
+/**
+ * What claimForPost would refuse, without claiming anything: an item that is not the actor's, is held by another
+ * post, was blocked, or is a video that is not transcoded yet. Posts that publish through a queue use it, so the
+ * request still answers these errors itself.
+ */
+export async function assertClaimable(ctx: Ctx, actorId: string, items: Array<{ key: string; kind: "image" | "video" }>, opts: { untranscoded?: boolean } = {}): Promise<void> {
+  const kinds = new Map(items.map((m) => [m.key, m.kind]));
+  if (!kinds.size) return;
+  const ok = await many<{ key: string; kind: string }>(
+    ctx.db.get("content"),
+    `SELECT key, kind FROM media WHERE key IN (SELECT value FROM json_each(?)) AND owner_id = ? AND ref IS NULL AND (moderation IS NULL OR moderation = 'ok')
+       AND (kind <> 'video' OR hls_key IS NOT NULL ${opts.untranscoded ? "OR instr(key, '/gen-') > 0" : ""})`,
+    JSON.stringify([...kinds.keys()]),
+    actorId,
+  );
+  if (ok.filter((r) => kinds.get(r.key) === r.kind).length !== kinds.size) throw new AppError("media_in_use");
+}
+
 /** A video's size and length, and its playlist and poster once transcoded */
 export async function videoMeta(ctx: Ctx, key: string): Promise<{ hls: string | null; poster: string | null; width: number; height: number; durationMs: number | null } | null> {
   const m = await one<{ hls_key: string | null; width: number | null; height: number | null; duration_ms: number | null }>(

@@ -12,6 +12,7 @@
 import type { RealtimeEnv } from "./env.ts";
 import { own } from "./exports.ts";
 import { DurableObject } from "cloudflare:workers";
+import type { PendingPostEntry } from "@app/contracts";
 import { REALTIME_SUBPROTOCOL, decodeClient, ErrorCode, NotificationKind } from "@app/contracts/realtime";
 import { AppError, counterShardOf, createLogger } from "@app/core";
 import { RecommendState, type Feed, type ListItem, type ReadRequest, type ReadResult, type SignalInput } from "@app/domain/recommend/state";
@@ -21,6 +22,7 @@ import type { LimitedAction } from "@app/domain/moderation";
 import { domainCtx } from "./ctx.ts";
 import { migrateNotificationGroups, storeNotifications, type Notice, type NotificationRow } from "./notify-batch.ts";
 import { frame } from "./frames.ts";
+import { listPending, putPending, settlePending } from "./pending-posts.ts";
 import { INBOX_MIGRATIONS, INBOX_SCHEMA, INBOX_VERSION, inboxEntry, inboxPeerRead, inboxUpdate, type ConversationEntry, type ConversationUpdate } from "./inbox.ts";
 
 export type { ConversationEntry, ConversationUpdate };
@@ -474,6 +476,19 @@ export class UserHub extends DurableObject<RealtimeEnv> {
   watchRecord(seriesId: string, episode: number, at: number): void {
     this.sql.exec("INSERT INTO watching (series_id, episode, updated_at) VALUES (?, ?, ?) ON CONFLICT(series_id) DO UPDATE SET episode = excluded.episode, updated_at = excluded.updated_at", seriesId, episode, at);
     this.sql.exec(`DELETE FROM watching WHERE series_id IN (SELECT series_id FROM watching ORDER BY updated_at DESC LIMIT -1 OFFSET ${WATCHING_CAP})`);
+  }
+
+  /** Posts published through the queue and not yet in D1 (pending-posts.ts); false = too many unwritten ones */
+  pendingPut(entry: Omit<PendingPostEntry, "doneAt" | "error">): boolean {
+    return putPending(this.sql, entry, Date.now());
+  }
+
+  pendingSettle(postId: string, error: string | null): void {
+    settlePending(this.sql, postId, error, Date.now());
+  }
+
+  pendingList(): PendingPostEntry[] {
+    return listPending(this.sql, Date.now());
   }
 
   watchLast(seriesId: string): number | null {

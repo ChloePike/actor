@@ -1,4 +1,4 @@
-import { POST_MEDIA_MAX, type ReplyPolicy, type SoundView, type DraftView, type PlaceRef, type PostDetailView, type PostVisibility, type StudioCharacter } from "@app/contracts";
+import { POST_MEDIA_MAX, type CreatedPost, type ReplyPolicy, type SoundView, type DraftView, type PlaceRef, type PostDetailView, type PostVisibility, type StudioCharacter } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
 import { Avatar, Button, Dialog, Icon, IconButton, NameLine, NsfwMask, Sheet, Switch, type IconName } from "@app/ui";
@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useBlocker } from "react-router";
-import { api, ApiError } from "../lib/api.ts";
+import { api, ApiError, holdPendingPosts } from "../lib/api.ts";
 import { useActing } from "../lib/acting.ts";
 import { plannedTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
@@ -137,7 +137,7 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
         if (mode === "posted") await api(`/drafts/${draftId}/publish`, { method: "POST" });
         return;
       }
-      await api<{ id: string }>("/posts", {
+      const created = await api<CreatedPost>("/posts", {
         method: "POST",
         body: {
           text,
@@ -154,6 +154,7 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
           scheduledAt: when ?? undefined,
         },
       });
+      if (created.post) holdPendingPosts();
     },
     onMutate: () => setProblem(null),
     onSuccess: (_r, mode) => {

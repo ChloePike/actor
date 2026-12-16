@@ -17,6 +17,26 @@ try {
   /* storage unavailable */
 }
 
+const PENDING_UNTIL = "pendingPostsUntil";
+const PENDING_WINDOW_MS = 2 * 60_000;
+
+/** After a post goes out through the queue, reads ask the server to add the viewer's unwritten posts for a while */
+export function holdPendingPosts(): void {
+  try {
+    localStorage.setItem(PENDING_UNTIL, String(Date.now() + PENDING_WINDOW_MS));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
+function pendingPostsOn(): boolean {
+  try {
+    return Number(localStorage.getItem(PENDING_UNTIL)) > Date.now();
+  } catch {
+    return false;
+  }
+}
+
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly details?: unknown) {
     super(message);
@@ -78,6 +98,7 @@ export async function request<T>(url: string, opts: RequestOptions = {}, retried
   const headers: Record<string, string> = {};
   if (accessToken) headers.authorization = `Bearer ${accessToken}`;
   if (bookmark) headers[BOOKMARK] = bookmark;
+  if (pendingPostsOn()) headers["x-pending-posts"] = "1";
   if (opts.body !== undefined) headers["content-type"] = "application/json";
   if (opts.idempotencyKey) headers["idempotency-key"] = opts.idempotencyKey;
   const res = await fetch(url, {

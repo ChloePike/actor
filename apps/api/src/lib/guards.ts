@@ -8,6 +8,11 @@ export function viewerOf(c: Context<AppEnv>) {
   return v;
 }
 
+/** The client holds posts the viewer just published through the queue: reads add them from the viewer's hub (posts.mergePending) */
+export function wantsPending(c: Context<AppEnv>): boolean {
+  return c.req.header("x-pending-posts") === "1";
+}
+
 /** The signed-in staff member. Admin routes check the role's areas in staffGate (lib/staff.ts) before this runs. */
 export function staffOf(c: Context<AppEnv>) {
   const v = viewerOf(c);

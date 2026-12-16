@@ -108,6 +108,8 @@ export type Job =
   | { type: "recommend.signal"; accountId: string; signal: RecommendSignal; subject: "post" | "series" | "account" | "topic"; id: string }
   /** The creator heat pool of a UTC month (YYYY-MM): computes the shares once, then pays a page and queues the rest */
   | { type: "creator.heat_pool"; month: string }
+  /** A post the API accepted and showed through the author's UserHub (domain/posts publishAsync): store it, run its side effects */
+  | { type: "posts.write"; actorId: string; post: Record<string, unknown> }
   /** A batch of posts the account saw on screen (POST /posts/views): view counts and the authors' heat */
   | { type: "posts.viewed"; accountId: string; ids: string[] };
 

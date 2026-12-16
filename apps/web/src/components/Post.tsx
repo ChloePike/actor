@@ -263,8 +263,10 @@ export function PostCard({
     if (navigator.share) void navigator.share({ url });
     else void navigator.clipboard.writeText(url);
   };
+  const actionsClass = post.pending ? "post__actions post__actions--pending" : "post__actions";
   const likeState = useLikeState(`/posts/${post.id}/like`, post.viewer.liked, post.counts.likes);
-  const viewRef = useViewRef(post.id, !!me && !own);
+  const pending = !!post.pending;
+  const viewRef = useViewRef(post.id, !!me && !own && !pending);
   if (gone) {
     return (
       <div className="post muted" role="status" style={{ padding: 16 }}>
@@ -283,7 +285,7 @@ export function PostCard({
     ) : null;
   const edited = editedAt ? <span title={new Date(editedAt).toLocaleString()}> · {t("post.edited")}</span> : null;
   const menu =
-    me && !editing ? (
+    me && !editing && !pending ? (
       <PostMenu
         post={{ ...post, visibility }}
         own={own}
@@ -320,7 +322,7 @@ export function PostCard({
     </p>
   ) : null;
   const like = <LikeButton path={`/posts/${post.id}/like`} liked={post.viewer.liked} count={post.counts.likes} showZero state={likeState} />;
-  const likeByTap = me ? () => likeState.set(true) : undefined;
+  const likeByTap = me && !pending ? () => likeState.set(true) : undefined;
   const comment = onReply ? (
     <button type="button" className="post__action" aria-label={t("post.reply")} onClick={() => onReply(post)}>
       <Icon name="comment" size={20} />
@@ -358,12 +360,13 @@ export function PostCard({
               {audience}
             </span>
           </Link>
+          {pending ? <div className="post__replying" role="status">{t("post.pending")}</div> : null}
           {replyingTo !== undefined ? <div className="post__replying">{t("post.replyingTo", { username: replyingTo })}</div> : null}
           {place}
           {body}
           <Media post={post} onDoubleTap={likeByTap} />
           {post.quote ? <QuoteCard quote={post.quote} /> : null}
-          <div className="post__actions">
+          <div className={actionsClass} inert={pending}>
             {like}
             {comment}
             {menu ? <span className="post__more">{menu}</span> : null}
@@ -379,6 +382,7 @@ export function PostCard({
     <article ref={viewRef} className={detail ? "post post--detail" : "post"}>
       {pinned ? <div className="post__boost"><Icon name="pin" size={14} /> {t("post.pinned")}</div> : null}
       {post.boosted ? <div className="post__boost">{t("post.boosted")}</div> : null}
+      {pending ? <div className="post__boost" role="status">{t("post.pending")}</div> : null}
       {post.repostedBy ? (
         <Link to={`/u/${post.repostedBy.username}`} className="post__boost row" style={{ gap: 6 }}>
           <Icon name="repost" size={14} />
@@ -430,7 +434,7 @@ export function PostCard({
           ) : null}
         </div>
       ) : null}
-      <div className="post__actions">
+      <div className={actionsClass} inert={pending}>
         {like}
         {comment}
         {me ? <RepostButton post={{ ...post, visibility }} /> : <Action icon="repost" label="post.repost" count={post.counts.reposts} />}

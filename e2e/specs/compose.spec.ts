@@ -36,6 +36,26 @@ test.describe("composer", () => {
     await expect(page.getByRole("button", { name: t("editor.open") })).toHaveCount(0);
   });
 
+  test("a published post is on the author's profile right away, before and after the queue writes it", async ({ as, user, uniq }) => {
+    const me = await user("writer");
+    const page = await as(me);
+    await page.goto("/compose");
+    const text = `queued ${uniq("async")}`;
+    await page.getByPlaceholder(t("compose.placeholder")).fill(text);
+    await page.getByRole("main").getByRole("button", { name: exact("compose.submit") }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await page.goto(`/u/${me.username}`);
+    await expect(page.locator("article.post").filter({ hasText: text })).toBeVisible();
+    // Once the job has written it, a reload lists it once and without the label
+    const card = page.locator("article.post").filter({ hasText: text });
+    await expect(async () => {
+      await page.reload();
+      await expect(card).toHaveCount(1);
+      await expect(card.getByText(t("post.pending"))).toBeHidden();
+    }).toPass({ timeout: 30_000 });
+  });
+
   test("mention picker, audience and publishing", async ({ as, user, uniq }) => {
     const me = await user("writer");
     const peer = await user("peer");

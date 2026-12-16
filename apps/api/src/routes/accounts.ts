@@ -13,7 +13,7 @@ import * as recommend from "@app/domain/recommend";
 import * as stories from "@app/domain/stories";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
-import { limit, viewerOf } from "../lib/guards.ts";
+import { limit, viewerOf, wantsPending } from "../lib/guards.ts";
 import { body, limitOf } from "../lib/validate.ts";
 
 /** Names shown in "followed by x, y and N others you follow" */
@@ -86,7 +86,8 @@ export const accountRoutes = router()
   .get("/u/:username/posts", async (c) => {
     const ctx = c.get("ctx");
     const a = await resolve(ctx, c.req.param("username"));
-    return c.json(await posts.byAuthor(ctx, a.id, c.req.query("cursor"), limitOf(c)));
+    const page = await posts.byAuthor(ctx, a.id, c.req.query("cursor"), limitOf(c));
+    return c.json(wantsPending(c) ? await posts.mergePending(ctx, page, c.req.query("cursor"), (e) => e.authorId === a.id && !e.replyTo) : page);
   })
   .get("/u/:username/shorts", async (c) => {
     const ctx = c.get("ctx");
