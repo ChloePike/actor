@@ -41,8 +41,10 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 - Per-user hot state belongs in the `UserHub` DO; chat messages only in `Conversation` DOs; counters go through `CounterShard`.
 - Side effects go through `ctx.jobs.dispatch()` (Queues behind the `JobBus` interface), never inline.
 - The chat list is patched from socket frames (`apps/web/src/lib/inbox.ts`), not refetched per message. A stale access
-  token is refreshed from `index.html` while the code downloads; only a 401 signs out, and tabs share one refresh.
+  token is refreshed from `index.html` while the code downloads, which also asks for the home feed (`bootFeed`, taken by
+  `lib/api.ts`) and the home chunks (`preloadHome`, `vite.config.ts`); only a 401 signs out, and tabs share one refresh.
 - Realtime frames are binary protobuf (`packages/contracts/proto`); run `pnpm gen` after editing the proto. Heartbeats are text `ping`.
+- `ConfigCache` is one per request over the isolate's `ConfigStore`: never share a pending load between requests.
 - No ORM, no zod (valibot). Keep `limits.cpuMs` as is unless there is a measured reason.
 
 ## Global performance

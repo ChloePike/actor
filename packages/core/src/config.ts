@@ -8,26 +8,40 @@ export interface ConfigSource {
   loadAll(): Promise<Record<string, unknown>>;
 }
 
+/** What an isolate keeps between requests */
+export class ConfigStore {
+  data: Record<string, unknown> | null = null;
+  version = -1;
+  checkedAt = 0;
+}
+
+/**
+ * One per request over the isolate's store: the keys a request reads at once share one load. The load is not shared
+ * between requests, because a Worker request must not wait on another one's I/O.
+ */
 export class ConfigCache {
-  private data: Record<string, unknown> | null = null;
-  private ver = -1;
-  private checkedAt = 0;
-  constructor(private readonly source: ConfigSource, private readonly ttlMs = 15_000) {}
+  private loading: Promise<void> | null = null;
+  constructor(private readonly source: ConfigSource, private readonly store = new ConfigStore(), private readonly ttlMs = 15_000) {}
 
   async get<T>(key: string, fallback: T): Promise<T> {
-    const now = Date.now();
-    if (!this.data || now - this.checkedAt > this.ttlMs) {
-      this.checkedAt = now;
-      const v = await this.source.version();
-      if (v !== this.ver || !this.data) {
-        this.data = await this.source.loadAll();
-        this.ver = v;
-      }
+    if (!this.store.data || Date.now() - this.store.checkedAt > this.ttlMs) {
+      this.loading ??= this.load().finally(() => (this.loading = null));
+      await this.loading;
     }
-    return (this.data[key] as T | undefined) ?? fallback;
+    return (this.store.data?.[key] as T | undefined) ?? fallback;
   }
 
   invalidate(): void {
-    this.data = null;
+    this.store.data = null;
+  }
+
+  private async load(): Promise<void> {
+    const { store } = this;
+    // Set first: while this request checks the version, others go on with the data there is
+    store.checkedAt = Date.now();
+    const version = await this.source.version();
+    if (store.data && version === store.version) return;
+    store.data = await this.source.loadAll();
+    store.version = version;
   }
 }

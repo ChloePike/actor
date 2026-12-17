@@ -1,5 +1,5 @@
 import { originHosts } from "@app/contracts";
-import { ConfigCache, DbSessions, counterShardOf, analyticsEventLog, kvPublicCache, createLogger, manualStablecoinPayouts, paymentProvider, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
+import { ConfigCache, ConfigStore, DbSessions, counterShardOf, analyticsEventLog, kvPublicCache, createLogger, manualStablecoinPayouts, paymentProvider, queueJobBus, vectorizeIndex, type MediaStore } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx, RealtimePort } from "@app/domain/context";
 import type { RateLimiter } from "@app/domain/moderation";
@@ -7,7 +7,7 @@ import type { RecommendStore } from "@app/domain/recommend/state";
 import type { ModelProvider } from "@app/model";
 import { modelFor } from "./adapters/ai.ts";
 
-let config: ConfigCache | null = null;
+const configStore = new ConfigStore();
 const log = createLogger({ worker: "jobs" });
 
 export function mediaStore(env: Env): MediaStore {
@@ -65,7 +65,7 @@ function embedder(env: Env, cfg: ConfigCache): Pick<ModelProvider, "embed"> {
 
 /** Jobs run off the request path, so they always read from the primary. */
 export function jobCtx(env: Env): Ctx {
-  config ??= new ConfigCache(d1ConfigSource(env.DB_CORE));
+  const config = new ConfigCache(d1ConfigSource(env.DB_CORE), configStore);
   return {
     db: new DbSessions({ core: env.DB_CORE, content: env.DB_CONTENT, commerce: env.DB_COMMERCE }, {}, true),
     jobs: queueJobBus(env.JOBS),

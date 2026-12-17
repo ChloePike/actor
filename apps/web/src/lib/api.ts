@@ -199,6 +199,15 @@ export function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 /** Writes a visitor may send; every other write needs an account */
 const VISITOR_WRITES = /^\/(api\/v1\/(auth\/|announcements\/[^/]+\/seen$)|oauth\/)/;
 
+/** The answer to the home feed's first page that index.html asked for while the code downloaded; good once, for the same account */
+async function bootAnswer(url: string, opts: RequestOptions): Promise<Response | null> {
+  const boot = window as { bootFeed?: { token: string | null; response: Promise<Response | null> } };
+  if (url !== "/api/v1/feed/for-you" || (opts.method ?? "GET") !== "GET" || !boot.bootFeed) return null;
+  const { token, response } = boot.bootFeed;
+  delete boot.bootFeed;
+  return token === accessToken ? response : null;
+}
+
 /** Call any same-origin endpoint (e.g. /oauth/*) with auth, bookmarks and error handling. */
 export async function request<T>(url: string, opts: RequestOptions = {}, retried = false): Promise<T> {
   // Until the start-up refresh settles, a signed-in browser's calls would go out as a visitor's (wrong lists, wrong
@@ -216,7 +225,7 @@ export async function request<T>(url: string, opts: RequestOptions = {}, retried
   if (pendingPostsOn()) headers["x-pending-posts"] = "1";
   if (opts.body !== undefined) headers["content-type"] = "application/json";
   if (opts.idempotencyKey) headers["idempotency-key"] = opts.idempotencyKey;
-  const res = await fetch(url, {
+  const res = (await bootAnswer(url, opts)) ?? await fetch(url, {
     method: opts.method ?? "GET",
     headers,
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),

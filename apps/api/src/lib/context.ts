@@ -1,5 +1,5 @@
 import { originHosts } from "@app/contracts";
-import { BOOKMARK_HEADER, ConfigCache, DbSessions, analyticsEventLog, createLogger, manualStablecoinPayouts, parseBookmarks, queueJobBus, kvPublicCache, vectorizeIndex, verifyToken } from "@app/core";
+import { BOOKMARK_HEADER, ConfigCache, ConfigStore, DbSessions, analyticsEventLog, createLogger, manualStablecoinPayouts, parseBookmarks, queueJobBus, kvPublicCache, vectorizeIndex, verifyToken } from "@app/core";
 import { d1ConfigSource } from "@app/domain/config";
 import type { Ctx } from "@app/domain/context";
 import type { MiddlewareHandler } from "hono";
@@ -8,8 +8,8 @@ import { apiPaymentProvider } from "../adapters/payments.ts";
 import { hubRateLimiter, hubRecommendStore, realtimePort } from "../adapters/realtime.ts";
 import type { AppEnv } from "./app.ts";
 
-// One config cache per isolate; revalidated by version row (see @app/core ConfigCache).
-let config: ConfigCache | null = null;
+// One config store per isolate; revalidated by version row (see @app/core ConfigCache).
+const configStore = new ConfigStore();
 const baseLog = createLogger({ worker: "api" });
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -29,7 +29,7 @@ export const suspendedMayCall = (method: string, path: string) => SUSPENDED_ROUT
  */
 export const contextMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   const env = c.env;
-  config ??= new ConfigCache(d1ConfigSource(env.DB_CORE.withSession("first-unconstrained")));
+  const config = new ConfigCache(d1ConfigSource(env.DB_CORE.withSession("first-unconstrained")), configStore);
   const write = WRITE_METHODS.has(c.req.method);
   const db = new DbSessions({ core: env.DB_CORE, content: env.DB_CONTENT, commerce: env.DB_COMMERCE }, parseBookmarks(c.req.header(BOOKMARK_HEADER) ?? null), write);
 

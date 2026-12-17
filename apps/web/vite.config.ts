@@ -1,12 +1,28 @@
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import { cloudflareDev, DEV_PORTS } from "../../infra/dev.ts";
 
 const api = `http://localhost:${DEV_PORTS.api}`;
 
+/** The home screen's own chunks start with the page instead of after the entry chunk has run (every path shares index.html) */
+const preloadHome: Plugin = {
+  name: "preload-home",
+  apply: "build",
+  transformIndexHtml: {
+    order: "post",
+    handler(html, { bundle }) {
+      const chunks = Object.values(bundle ?? {}).filter((c) => c.type === "chunk");
+      const home = chunks.find((c) => c.facadeModuleId?.endsWith("/screens/Home.tsx"));
+      if (!home) throw new Error("preload-home: no chunk for screens/Home.tsx");
+      const files = [home.fileName, ...home.imports].map((f) => `/${f}`).filter((f) => !html.includes(f));
+      return [{ tag: "script", injectTo: "head", children: `if (location.pathname === "/") ${JSON.stringify(files)}.forEach(function (f) { var l = document.createElement("link"); l.rel = "modulepreload"; l.href = f; document.head.append(l); });` }];
+    },
+  },
+};
+
 export default defineConfig(({ command }) => ({
-  plugins: [react(), cloudflare(cloudflareDev(command))],
+  plugins: [react(), preloadHome, cloudflare(cloudflareDev(command))],
   // The Workers plugin handles every WebSocket upgrade on the dev server, so the SPA connects to realtime directly
   // MEDIA_ORIGIN (a build variable) lets the app ask for resized pictures (sizedImage in @app/ui)
   define: {
