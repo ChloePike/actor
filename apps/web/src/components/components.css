@@ -476,6 +476,8 @@ span.story-ov__option { cursor: default; }
 .switch-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 4px 20px; border: 0; background: none; color: var(--text); font: inherit; text-align: start; cursor: pointer; }
 .switch-row:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .switch-row .grow { display: flex; flex-direction: column; align-items: flex-start; }
+.sui-popover .switch-row { padding-inline: 16px; }
+.menu-sep { height: 1px; margin: 4px 0; background: var(--line); }
 .switch-row__note { font-size: 13px; line-height: 18px; color: var(--text-muted); }
 /* Explore (boards Explore, Trending, SearchResults) */
 .explore-search { display: flex; align-items: center; gap: 4px; padding: 8px 16px; }

@@ -1023,6 +1023,7 @@
   "switch.add": "新建 Character",
   "switch.character": "Character",
   "switch.managed": "你管理的 Character",
+  "switch.signOut": "退出登录 @{username}",
   "switch.title": "切换账号",
   "switch.you": "你自己",
   "previously.welcome": "欢迎回来",

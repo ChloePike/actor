@@ -5,6 +5,7 @@ import { Avatar, Button, Chip, Dialog, EmptyState, Icon, IconButton, MenuRow, Na
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { Link, useBlocker, useLocation, useNavigate } from "react-router";
+import { SignOutDialog } from "../components/AccountSwitcher.tsx";
 import { SetCaption, SetGroup, SetLink, SetNote, SetRadio, SetSwitch } from "../components/SettingsRows.tsx";
 import { SessionsSection } from "./Sessions.tsx";
 import { ImagePicker, SaveError } from "../components/Studio.tsx";
@@ -16,7 +17,7 @@ import { GoogleButton } from "../components/GoogleButton.tsx";
 import { useApi, useEscape } from "../lib/hooks.ts";
 import { saveLocale } from "../lib/locale.ts";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
-import { signOut, useSession } from "../lib/session.tsx";
+import { useSession } from "../lib/session.tsx";
 import { getTheme, setTheme, type Theme } from "../lib/theme.ts";
 import { useLocaleSwitch } from "../app/LocaleSwitch.tsx";
 import { goBack, PageHeader } from "../layout/AppShell.tsx";
@@ -25,18 +26,11 @@ import { goBack, PageHeader } from "../layout/AppShell.tsx";
 export function SettingsIndex() {
   const t = useT();
   const locale = useLocale();
-  const navigate = useNavigate();
   const { me } = useSession();
   const points = useApi<PointsBalance>(["points"], "/me/points");
   const creator = useApi<{ status: CreatorStatus }>(["creator"], "/me/creator");
   const invites = useApi<InviteView>(["invites"], "/me/invites");
-  const chars = useApi<{ items: StudioCharacter[] }>(["me", "characters"], "/me/characters");
   const [confirmLogout, setConfirmLogout] = useState(false);
-  useEscape(confirmLogout, () => setConfirmLogout(false));
-  const logout = async () => {
-    await signOut();
-    navigate("/login");
-  };
   const loc = LOCALE_META[locale];
   const creatorStatus = creator.data?.status;
   return (
@@ -79,12 +73,7 @@ export function SettingsIndex() {
         <SetLink onClick={() => setConfirmLogout(true)} icon="logout" title={t("settings.logout")} />
       </SetGroup>
       <div style={{ height: 24 }} />
-      {confirmLogout ? (
-        <Dialog title={t("settings.logoutTitle")} text={chars.data?.items.length ? t("settings.logoutText") : undefined} onClose={() => setConfirmLogout(false)}>
-          <Button onClick={() => void logout()}>{t("settings.logoutConfirm")}</Button>
-          <Button variant="secondary" onClick={() => setConfirmLogout(false)}>{t("common.cancel")}</Button>
-        </Dialog>
-      ) : null}
+      {confirmLogout ? <SignOutDialog onClose={() => setConfirmLogout(false)} /> : null}
     </>
   );
 }

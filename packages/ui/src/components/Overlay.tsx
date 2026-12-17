@@ -55,15 +55,19 @@ export function Menu({ anchor, label, onClose, children }: { anchor: HTMLElement
 
 function Popover({ anchor, label, onClose, children }: { anchor: HTMLElement; label: string; onClose: () => void; children: ReactNode }) {
   const { panel } = useModal(onClose, 0);
-  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   useEffect(() => {
     const el = panel.current;
     const r = anchor.getBoundingClientRect();
     const h = el?.offsetHeight ?? 0;
     // Below the button when it fits, else above it
     const top = r.bottom + 4 + h <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h);
-    setPos({ top, right: Math.max(8, document.documentElement.clientWidth - r.right) });
-    const close = () => onClose();
+    // Right edges line up, or the left ones for a button near the left of the window
+    const left = r.right - (el?.offsetWidth ?? 0) >= 8 ? r.right - (el?.offsetWidth ?? 0) : r.left;
+    setPos({ top, left });
+    const close = (e: Event) => {
+      if (!(e.target instanceof Node && el?.contains(e.target))) onClose();
+    };
     addEventListener("scroll", close, { capture: true, passive: true });
     addEventListener("resize", close);
     return () => {
@@ -73,7 +77,7 @@ function Popover({ anchor, label, onClose, children }: { anchor: HTMLElement; la
   }, [anchor]);
   return (
     <div className="sui-popover-scrim" onClick={(e) => (e.stopPropagation(), onClose())}>
-      <div ref={panel} tabIndex={-1} className="sui-popover" role="menu" aria-label={label} style={pos ? { top: pos.top, right: pos.right } : { visibility: "hidden" }} onClick={(e) => e.stopPropagation()}>
+      <div ref={panel} tabIndex={-1} className="sui-popover" role="menu" aria-label={label} style={pos ? pos : { visibility: "hidden" }} onClick={(e) => e.stopPropagation()}>
         {children}
       </div>
     </div>

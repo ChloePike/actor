@@ -1,10 +1,11 @@
 import type { AccountSummary, StudioCharacter } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, MenuRow, NameLine, Sheet } from "@app/ui";
+import { Avatar, Button, Dialog, Menu, MenuRow, NameLine, Sheet } from "@app/ui";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 import { setActing, useActing } from "../lib/acting.ts";
-import { useSession } from "../lib/session.tsx";
+import { signOut, useSession } from "../lib/session.tsx";
 
 type Who = Pick<AccountSummary, "displayName" | "avatar" | "verified" | "kind">;
 
@@ -25,7 +26,7 @@ function Row({ account, note, on, onPick }: { account: Who; note: string; on: bo
  * The person and the Characters they own or manage as radio rows (boards SwitchAccount, ComposeAccount);
  * `current` is the chosen Character's id, null for the person.
  */
-export function AccountSheet({ title, current, onPick, onClose, children }: { title: string; current: string | null; onPick: (id: string | null, username: string) => void; onClose: () => void; children?: React.ReactNode }) {
+function AccountRows({ title, current, onPick }: { title: string; current: string | null; onPick: (id: string | null, username: string) => void }) {
   const t = useT();
   const { me } = useSession();
   const { characters } = useActing();
@@ -35,37 +36,66 @@ export function AccountSheet({ title, current, onPick, onClose, children }: { ti
     if (c.slotPaused) return `${kind} · ${t("character.state.slotPaused")}`;
     return c.status === "active" ? kind : `${kind} · ${t(`character.state.${c.status}`)}`;
   };
+  return (
+    <div role="radiogroup" aria-label={title}>
+      <Row account={{ displayName: me.displayName, avatar: me.avatar, verified: me.verified, kind: "human" }} note={t("switch.you")} on={!current} onPick={() => onPick(null, me.username!)} />
+      {characters.map((c) => (
+        <Row key={c.account.id} account={c.account} note={note(c)} on={current === c.account.id} onPick={() => onPick(c.account.id, c.account.username)} />
+      ))}
+    </div>
+  );
+}
+
+export function AccountSheet({ onClose, ...rows }: Parameters<typeof AccountRows>[0] & { onClose: () => void }) {
   return createPortal(
-    <Sheet label={title} title={title} onClose={onClose}>
-      <div role="radiogroup" aria-label={title}>
-        <Row account={{ displayName: me.displayName, avatar: me.avatar, verified: me.verified, kind: "human" }} note={t("switch.you")} on={!current} onPick={() => onPick(null, me.username!)} />
-        {characters.map((c) => (
-          <Row key={c.account.id} account={c.account} note={note(c)} on={current === c.account.id} onPick={() => onPick(c.account.id, c.account.username)} />
-        ))}
-      </div>
-      {children}
+    <Sheet label={rows.title} title={rows.title} onClose={onClose}>
+      <AccountRows {...rows} />
     </Sheet>,
     document.body,
   );
 }
 
-/** Board SwitchAccount: one tap between the person and the Characters they own or manage. */
-export function AccountSwitcher({ onClose }: { onClose: () => void }) {
+export function SignOutDialog({ onClose }: { onClose: () => void }) {
   const t = useT();
   const navigate = useNavigate();
+  const { characters } = useActing();
+  const leave = async () => {
+    await signOut();
+    onClose();
+    navigate("/login");
+  };
+  return createPortal(
+    <Dialog title={t("settings.logoutTitle")} text={characters.length ? t("settings.logoutText") : undefined} onClose={onClose}>
+      <Button onClick={() => void leave()}>{t("settings.logoutConfirm")}</Button>
+      <Button variant="secondary" onClick={onClose}>{t("common.cancel")}</Button>
+    </Dialog>,
+    document.body,
+  );
+}
+
+/** The account button's menu, like x.com's: switch between the person and their Characters (board SwitchAccount), add one, sign out */
+export function AccountMenu({ anchor, onClose }: { anchor: HTMLElement; onClose: () => void }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const { me } = useSession();
   const { acting } = useActing();
-  return (
-    <AccountSheet
-      title={t("switch.title")}
-      current={acting?.account.id ?? null}
-      onClose={onClose}
-      onPick={(id, username) => {
-        setActing(id);
-        onClose();
-        void navigate(`/u/${username}`);
-      }}
-    >
+  const [leaving, setLeaving] = useState(false);
+  if (leaving) return <SignOutDialog onClose={onClose} />;
+  return createPortal(
+    <Menu anchor={anchor} label={t("switch.title")} onClose={onClose}>
+      <AccountRows
+        title={t("switch.title")}
+        current={acting?.account.id ?? null}
+        onPick={(id, username) => {
+          setActing(id);
+          onClose();
+          void navigate(`/u/${username}`);
+        }}
+      />
+      <div className="menu-sep" aria-hidden />
       <MenuRow onClick={() => { onClose(); void navigate("/studio/new"); }}>{t("switch.add")}</MenuRow>
-    </AccountSheet>
+      <MenuRow onClick={() => setLeaving(true)}>{t("switch.signOut", { username: me?.username ?? "" })}</MenuRow>
+    </Menu>,
+    document.body,
   );
 }

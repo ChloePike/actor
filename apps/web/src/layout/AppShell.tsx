@@ -1,11 +1,11 @@
 import { useT } from "@app/i18n/react";
-import { Avatar, BottomNav, type BottomNavKey, Button, Icon, IconButton, Mascot, UnreadBadge } from "@app/ui";
+import { Avatar, BottomNav, type BottomNavKey, Button, Icon, IconButton, Mascot, UnreadBadge, Wordmark } from "@app/ui";
 import { useState } from "react";
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useNavigate } from "react-router";
 import { InstallPrompt } from "../components/Onboard.tsx";
 import { SignInDialog } from "../components/SignIn.tsx";
 import { Toaster } from "../components/Toast.tsx";
-import { AccountSwitcher } from "../components/AccountSwitcher.tsx";
+import { AccountMenu } from "../components/AccountSwitcher.tsx";
 import { AnnouncementBar } from "../components/AnnouncementBar.tsx";
 import { useUnread } from "../components/Unread.ts";
 import { RightRail } from "../components/RightRail.tsx";
@@ -56,13 +56,13 @@ function Sidebar() {
   const navigate = useNavigate();
   const gate = useGate();
   const compose = () => gate("/compose")() || navigate("/compose");
-  const [switching, setSwitching] = useState(false);
+  const [menu, setMenu] = useState<HTMLElement | null>(null);
   // Acting as a Character, Messages opens its chats and Profile its profile.
   const nav = PRIMARY_NAV.filter((item) => !visitor || PUBLIC.test(item.to)).map((item) => (acting && item.to === "/messages" ? { ...item, to: `/studio/${acting.account.id}/chats` } : item));
   const who = acting ? acting.account : me ? { displayName: me.displayName, username: me.username ?? "", avatar: me.avatar } : null;
   return (
     <nav className="shell__side" aria-label={t("nav.home")}>
-      <Link to="/" className="side-logo" aria-label={t("login.brand")}><Mascot /></Link>
+      <Link to="/" className="side-logo" aria-label={t("login.brand")}><Mascot /><span className="shell__label"><Wordmark height={24} /></span></Link>
       {nav.map((item) => (
         <SideLink key={item.to} item={item} count={item.badge ? unread[item.badge] : undefined} />
       ))}
@@ -87,15 +87,16 @@ function Sidebar() {
         </div>
       ) : null}
       {who ? (
-        <button type="button" className="side-account" aria-haspopup="dialog" aria-label={t("switch.title")} onClick={() => setSwitching(true)}>
+        <button type="button" className="side-account" aria-haspopup="menu" aria-expanded={!!menu} aria-label={t("switch.title")} onClick={(e) => setMenu(e.currentTarget)}>
           <Avatar src={who.avatar} size={40} alt={who.displayName} />
           <span className="shell__label side-account__text">
             <span className="side-account__name">{who.displayName}</span>
             <span className="side-account__handle">@{who.username}</span>
           </span>
+          <span className="shell__label"><Icon name="more" size={20} /></span>
         </button>
       ) : null}
-      {switching ? <AccountSwitcher onClose={() => setSwitching(false)} /> : null}
+      {menu ? <AccountMenu anchor={menu} onClose={() => setMenu(null)} /> : null}
     </nav>
   );
 }
