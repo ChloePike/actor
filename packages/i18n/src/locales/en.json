@@ -546,6 +546,7 @@
   "profile.nsfwGate.title": "This account is marked NSFW",
   "profile.private.text": "Once they approve your follow request, you'll see their posts and Stories.",
   "profile.private.title": "This account is private",
+  "profile.openAvatar": "Open {name}'s profile picture",
   "profile.share": "Share profile",
   "profile.tabs.bookmarks": "Bookmarks",
   "profile.tabs.drama": "Drama",

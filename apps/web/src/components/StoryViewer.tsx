@@ -1,7 +1,7 @@
 import { STORY_REACTIONS, type StoryAnswerView, type StoryReelView, type StoryView, type StoryViewerView } from "@app/contracts";
 import type { MessageKey } from "@app/i18n";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Dialog, Icon, IconButton, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, StoryProgress, TextField } from "@app/ui";
+import { Avatar, Button, Dialog, Icon, IconButton, Menu, MenuRow, NameLine, NsfwMask, Sheet, Skeleton, StoryProgress, TextField } from "@app/ui";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useNavigate } from "react-router";
@@ -330,28 +330,25 @@ export function StoryViewer({
       {answersOpen ? <StoryAnswers authorId={account.id} storyId={story.id} prompt={questionPrompt(story)} count={story.answers ?? 0} onClose={() => setAnswersOpen(false)} /> : null}
       {reporting ? <ReportSheet subject="story" id={story.id} onClose={() => setReporting(false)} /> : null}
       {tipping ? <TipSheet to={account} path={`/stories/${story.id}/tip`} onClose={() => setTipping(false)} /> : null}
-      {menuOpen
-        ? createPortal(
-            <Sheet label={t("stories.manage")} onClose={() => setMenuOpen(false)}>
-              {highlight ? (
-                <HighlightActions
-                  highlightId={highlight.id}
-                  title={highlight.title}
-                  storyId={story.id}
-                  onClose={() => setMenuOpen(false)}
-                  onChanged={(gone) => {
-                    setMenuOpen(false);
-                    onChanged?.(gone);
-                  }}
-                />
-              ) : (
-                <MenuRow onClick={() => (setMenuOpen(false), setSaving(true))}>{t("highlights.saveTo")}</MenuRow>
-              )}
-              <MenuRow onClick={() => (setMenuOpen(false), setConfirming(true))}>{t("stories.delete")}</MenuRow>
-            </Sheet>,
-            document.body,
-          )
-        : null}
+      {menuOpen ? (
+        <Menu label={t("stories.manage")} onClose={() => setMenuOpen(false)}>
+          {highlight ? (
+            <HighlightActions
+              highlightId={highlight.id}
+              title={highlight.title}
+              storyId={story.id}
+              onClose={() => setMenuOpen(false)}
+              onChanged={(gone) => {
+                setMenuOpen(false);
+                onChanged?.(gone);
+              }}
+            />
+          ) : (
+            <MenuRow onClick={() => (setMenuOpen(false), setSaving(true))}>{t("highlights.saveTo")}</MenuRow>
+          )}
+          <MenuRow onClick={() => (setMenuOpen(false), setConfirming(true))}>{t("stories.delete")}</MenuRow>
+        </Menu>
+      ) : null}
       {saving ? <SaveToHighlight storyId={story.id} account={account} onClose={() => setSaving(false)} /> : null}
       {viewersOpen ? <StoryViewers storyId={story.id} views={story.views ?? 0} onClose={() => setViewersOpen(false)} /> : null}
       {confirming ? (

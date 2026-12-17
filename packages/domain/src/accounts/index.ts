@@ -337,6 +337,7 @@ const BIGRAM_HITS = 200;
  * unapproved accounts never show up even if the index is stale. Shorter inputs, which trigram cannot match (a
  * 2-character CJK name, say), use prefix ranges: usernames, then display names on accounts_display_prefix; an input
  * of exactly two non-ASCII letters also matches inside names through accounts_bigrams (most followed first).
+ * A mention picker with only "@" typed gets the accounts the viewer followed last, then the most followed ones.
  */
 export async function search(
   ctx: Ctx,
@@ -366,6 +367,23 @@ export async function search(
   const usernamePrefix = (prefix: string) =>
     many<CardRow>(core, `SELECT ${CARD_COLS} FROM accounts a WHERE a.username >= ? AND a.username < ? AND ${LISTABLE} ${filterSql} ORDER BY a.username LIMIT ?`, prefix, `${prefix}~`, ...filterArgs, limit);
   if (handle && input.startsWith("@")) return toCards(ctx, await usernamePrefix(handle));
+  const unique = (rows: CardRow[]) => [...new Map(rows.map((r) => [r.id, r])).values()].slice(0, limit);
+  if (mention && input === "@") {
+    const ranked = (k: AccountSearchKind) =>
+      many<CardRow>(core, `SELECT ${CARD_COLS} FROM accounts a INDEXED BY accounts_${k}_rank WHERE a.kind = '${k}' AND a.status = 'active' AND a.is_private = 0 AND a.id <> ? AND ${LISTABLE} ${filterSql} ORDER BY a.followers DESC, a.id DESC LIMIT ?`, viewerId, ...filterArgs, limit);
+    const [followed, characters, humans] = await Promise.all([
+      many<CardRow>(
+        core,
+        `SELECT ${CARD_COLS} FROM follows f INDEXED BY follows_follower_time JOIN accounts a ON a.id = f.followee_id WHERE f.follower_id = ? AND ${LISTABLE} ${filterSql} ORDER BY f.created_at DESC LIMIT ?`,
+        viewerId,
+        ...filterArgs,
+        limit,
+      ),
+      ranked("character"),
+      ranked("human"),
+    ]);
+    return toCards(ctx, unique([...followed, ...humans.flatMap((h, i) => (characters[i] ? [h, characters[i]] : [h])), ...characters]));
+  }
   const match = ftsQuery(input);
   if (!match) {
     if (!input) return [];
@@ -396,16 +414,18 @@ export async function search(
       ),
       isGram([...prefix]) ? inside() : Promise.resolve([]),
     ]);
-    const seen = new Set<string>();
-    return toCards(ctx, [...users, ...names, ...infix].filter((r) => !seen.has(r.id) && !!seen.add(r.id)).slice(0, limit));
+    return toCards(ctx, unique([...users, ...names, ...infix]));
   }
   // Over-fetch so the filters still leave a full page; the IN list plus filterArgs must stay within D1's 100 bound parameters.
-  const hits = await many<{ rowid: number }>(ctx.db.get("content"), "SELECT rowid FROM accounts_fts WHERE accounts_fts MATCH ? ORDER BY rank LIMIT ?", match, 100 - filterArgs.length);
-  if (!hits.length) return [];
+  // A mention picker completes the username being typed first; names that match come after
+  const [hits, typed] = await Promise.all([
+    many<{ rowid: number }>(ctx.db.get("content"), "SELECT rowid FROM accounts_fts WHERE accounts_fts MATCH ? ORDER BY rank LIMIT ?", match, 100 - filterArgs.length),
+    mention && handle ? usernamePrefix(handle) : Promise.resolve([]),
+  ]);
+  if (!hits.length) return toCards(ctx, typed);
   const rows = await many<CardRow & { r: number }>(core, `SELECT a.rowid AS r, ${CARD_COLS} FROM accounts a WHERE a.rowid IN (${placeholders(hits.length)}) AND ${LISTABLE} ${filterSql}`, ...hits.map((h) => h.rowid), ...filterArgs);
   const byRowid = new Map(rows.map((r) => [r.r, r]));
-  const ordered = hits.map((h) => byRowid.get(h.rowid)).filter((r): r is CardRow & { r: number } => !!r).slice(0, limit);
-  return toCards(ctx, ordered);
+  return toCards(ctx, unique([...typed, ...hits.flatMap((h) => byRowid.get(h.rowid) ?? [])]));
 }
 
 export async function byUsername(ctx: Ctx, username: string): Promise<AccountRow | null> {

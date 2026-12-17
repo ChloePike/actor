@@ -16,7 +16,7 @@ import {
   type Verified,
 } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, EmptyState, Icon, MenuRow, NameLine, Points, Sheet, Skeleton, Switch, TextField } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, EmptyState, Icon, Menu, MenuRow, NameLine, Points, Sheet, Skeleton, Switch, TextField } from "@app/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -241,21 +241,18 @@ export function ShortsMake() {
         <Button disabled={!prompt.trim() || start.isPending || !info.data} onClick={() => (short ? setSheet("points") : start.mutate())}>{t("ai.generate")}</Button>
       </div>
 
-      {sheet === "account"
-        ? createPortal(
-            <Sheet title={t("shorts.make.pickAccount")} onClose={() => setSheet(null)}>
-              {maker.posters.map((x) => (
-                <MenuRow key={x.id} onClick={() => (setAsId(x.id), setFrame(undefined), setLibrary(null), setSheet(null))}>
-                  <span className="row" style={{ gap: 10 }}>
-                    <Avatar src={x.avatar} size={32} alt="" />
-                    <NameLine name={x.displayName} verified={x.verified} ai={x.character} />
-                  </span>
-                </MenuRow>
-              ))}
-            </Sheet>,
-            document.body,
-          )
-        : null}
+      {sheet === "account" ? (
+        <Menu label={t("shorts.make.pickAccount")} title={t("shorts.make.pickAccount")} onClose={() => setSheet(null)}>
+          {maker.posters.map((x) => (
+            <MenuRow key={x.id} onClick={() => (setAsId(x.id), setFrame(undefined), setLibrary(null), setSheet(null))}>
+              <span className="row" style={{ gap: 10 }}>
+                <Avatar src={x.avatar} size={32} alt="" />
+                <NameLine name={x.displayName} verified={x.verified} ai={x.character} />
+              </span>
+            </MenuRow>
+          ))}
+        </Menu>
+      ) : null}
       {sheet === "library"
         ? createPortal(
             <Sheet title={t("shorts.make.frame")} onClose={() => setSheet(null)}>

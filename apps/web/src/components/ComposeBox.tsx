@@ -93,6 +93,7 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
   const [picking, setPicking] = useState(false);
   const [problem, setProblem] = useState<{ key: MessageKey; n?: number } | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  const [expanded, setExpanded] = useState(!!autoFocus);
   const files = useRef<HTMLInputElement>(null);
   // Set once a submit succeeded, so the navigation that follows is not held back.
   const finished = useRef(false);
@@ -165,6 +166,8 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
       setPlace(null);
       setSound(null);
       setScheduledAt(null);
+      setExpanded(false);
+      if (compact && area.current) area.current.style.height = "";
       void qc.invalidateQueries({ queryKey: mode === "draft" ? ["drafts"] : replyTo ? ["replies"] : ["feed"] });
       if (draftId) void qc.invalidateQueries({ queryKey: ["drafts"] });
       if (blockerRef.current.state === "blocked") blockerRef.current.proceed();
@@ -256,48 +259,47 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
     </>
   );
 
-  // The reply bar under a post (board Post): avatar, one growing line, Reply; the tools show once something is typed.
+  // The reply bar under a post (board Post): one line until it is used, then taller with the tools in a row below (x.com)
   if (compact) {
     return (
-      <div className="reply-bar">
-        <div className="reply-bar__row">
-          <Avatar src={me?.avatar} size={36} alt={me?.displayName} />
-          <textarea
-            ref={area}
-            className="reply-bar__input"
-            rows={1}
-            autoFocus={autoFocus}
-            value={text}
-            maxLength={MAX_TEXT}
-            dir="auto"
-            aria-label={t("compose.replyPlaceholder")}
-            placeholder={t("compose.replyPlaceholder")}
-            onChange={(e) => {
-              setText(e.target.value);
-              setCaret(e.target.selectionStart);
-              e.target.style.height = "auto";
-              e.target.style.height = `${e.target.scrollHeight}px`;
-            }}
-            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !empty && !busy) submit.mutate("posted");
-              if (e.key === "Escape" && onCancel) onCancel();
-            }}
-          />
+      <div className={expanded || !empty ? "reply-bar reply-bar--open" : "reply-bar"}>
+        <Avatar src={me?.avatar} size={36} alt={me?.displayName} />
+        <textarea
+          ref={area}
+          className="reply-bar__input"
+          rows={1}
+          autoFocus={autoFocus}
+          value={text}
+          maxLength={MAX_TEXT}
+          dir="auto"
+          aria-label={t("compose.replyPlaceholder")}
+          placeholder={t("compose.replyPlaceholder")}
+          onChange={(e) => {
+            setText(e.target.value);
+            setCaret(e.target.selectionStart);
+            e.target.style.height = "auto";
+            e.target.style.height = `${e.target.scrollHeight}px`;
+          }}
+          onFocus={() => setExpanded(true)}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !empty && !busy) submit.mutate("posted");
+            if (e.key === "Escape" && onCancel) onCancel();
+          }}
+        />
+        <div className="reply-bar__extra">
+          {token ? <TokenSuggestions token={token} onPick={complete} /> : null}
+          {thumbs}
+          {status}
+        </div>
+        <div className="reply-bar__tools">
           <IconButton icon="images" variant="plain" label={t("compose.addImages")} disabled={images.length >= POST_MEDIA_MAX || hasVideo(images)} onClick={() => files.current?.click()} />
+          {expanded || !empty ? <IconButton icon="at-sign" variant="plain" label={t("compose.mention")} onClick={() => insert("@")} /> : null}
+          <span className="grow" />
+          {text ? <span className="composer__count">{text.length} / {MAX_TEXT}</span> : null}
           <Button size="sm" disabled={empty || busy} onClick={() => submit.mutate("posted")}>{t("post.reply")}</Button>
         </div>
-        {token && token.query ? <TokenSuggestions token={token} onPick={complete} /> : null}
-        {thumbs}
-        {text ? (
-          <div className="row" style={{ gap: 4, paddingInlineStart: 36 }}>
-            <IconButton icon="at-sign" variant="plain" label={t("compose.mention")} onClick={() => insert("@")} />
-            <span className="grow" />
-            <span className="muted" style={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }}>{text.length} / {MAX_TEXT}</span>
-          </div>
-        ) : null}
         {fileInput}
-        {status}
       </div>
     );
   }
@@ -334,7 +336,7 @@ export function ComposeBox({ replyTo, quoteOf, compact, draftId, ai, autoFocus, 
           onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))}
           onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         />
-        {token && token.query ? <div className="composer__pad"><TokenSuggestions token={token} onPick={complete} /></div> : null}
+        {token ? <div className="composer__pad"><TokenSuggestions token={token} onPick={complete} /></div> : null}
         {quote.data ? (
           <div className="composer__pad">
             <QuoteCard quote={{ id: quote.data.id, unavailable: false, author: quote.data.author, text: quote.data.text, media: quote.data.media, nsfw: quote.data.nsfw, createdAt: quote.data.createdAt }} />

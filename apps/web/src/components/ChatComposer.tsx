@@ -1,6 +1,6 @@
 import type { AccountSummary, AssetPrices, AssetRequestResult, PlaceRef, SoundView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, Composer, Icon, IconButton, Points, Sheet, TextField, type IconName } from "@app/ui";
+import { Button, Chip, Composer, Icon, IconButton, Menu, Points, Sheet, TextField, type IconName } from "@app/ui";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { api, ApiError } from "../lib/api.ts";
@@ -94,7 +94,7 @@ export function ChatComposer({
         <Composer placeholder={placeholder} disabled={disabled} onSend={onText} onAdd={() => setAttach(true)} onMic={canRecord ? () => setRecording(true) : undefined} onType={onType} />
       )}
       {attach ? (
-        <Sheet label={t("chat.attach")} onClose={() => setAttach(false)}>
+        <Menu align="start" label={t("chat.attach")} onClose={() => setAttach(false)}>
           <div className="chat-attach">
             {tile("images", t("chat.attach.photos"), () => photos.current?.click())}
             {tile("shorts", t("chat.attach.video"), () => videos.current?.click())}
@@ -106,7 +106,7 @@ export function ChatComposer({
             {tile("music", t("chat.attach.music"), () => setMusic(true))}
           </div>
           {ask?.characters.length ? <AskPrices /> : null}
-        </Sheet>
+        </Menu>
       ) : null}
       {tipping && tipTo ? <TipSheet to={tipTo} path={`/accounts/${tipTo.id}/tips`} onClose={() => setTipping(false)} /> : null}
       {asking && ask ? <AskSheet conversationId={ask.conversationId} characters={ask.characters} onClose={() => setAsking(false)} /> : null}

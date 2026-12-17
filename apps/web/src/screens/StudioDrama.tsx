@@ -1,6 +1,6 @@
 import type { CreatorStatus, PublicConfig, StudioCharacter, StudioEpisode, StudioEpisodes, StudioSeries, StudioSeriesDetail } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, Dialog, IconButton, Sheet, Skeleton } from "@app/ui";
+import { Button, Chip, Dialog, IconButton, Menu, Skeleton } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
@@ -186,7 +186,7 @@ export function StudioSeriesHome() {
         back
         title={series?.title ?? t("studio.drama.title")}
         subtitle={series ? progressOf(t, series) : undefined}
-        trailing={series ? <IconButton variant="plain" icon="settings" label={t("studio.drama.menu")} onClick={() => setMenu(true)} /> : null}
+        trailing={series ? <IconButton variant="plain" icon="settings" label={t("studio.drama.menu")} aria-haspopup="menu" onClick={() => setMenu(true)} /> : null}
       />
       <QueryView query={both(s, eps)} skeleton={<ListSkeleton rows={5} lines={2} avatar={44} />}>
         {([series, list]) => {
@@ -211,13 +211,13 @@ export function StudioSeriesHome() {
               )}
               {open ? <EpisodeActions key={open.id} e={open} onClose={() => setOpen(null)} onDone={refresh} /> : null}
               {menu ? (
-                <Sheet title={t("studio.drama.menu")} onClose={() => setMenu(false)}>
+                <Menu label={t("studio.drama.menu")} title={t("studio.drama.menu")} onClose={() => setMenu(false)}>
                   <SettingRow icon="edit" label={t("studio.drama.edit")} onClick={() => go(`/studio/drama/${id}/edit`)} />
                   <SettingRow icon="points" label={t("studio.drama.settings")} onClick={() => go(`/studio/drama/${id}/pricing`)} />
                   {series.status === "draft" ? null : <SettingRow icon="trend" label={t("studio.analytics.heading")} onClick={() => go(`/studio/drama/${id}/stats`)} />}
                   {series.status === "draft" ? null : <SettingRow icon="play" label={t("studio.drama.viewPage")} onClick={() => go(`/s/${id}`)} />}
                   <SettingRow icon="delete" label={t("studio.drama.takeDown")} onClick={() => { setMenu(false); takeDown.reset(); setConfirm(true); }} />
-                </Sheet>
+                </Menu>
               ) : null}
               {confirm ? (
                 <Dialog title={t("studio.drama.takeDownTitle", { title: series.title })} text={t("studio.drama.takeDownText")} onClose={() => setConfirm(false)}>

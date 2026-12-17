@@ -546,6 +546,7 @@
   "profile.nsfwGate.title": "这个账号标记为 NSFW",
   "profile.private.text": "对方通过你的关注申请后，才能看到帖子和 Story。",
   "profile.private.title": "这是私密账号",
+  "profile.openAvatar": "查看 {name} 的头像",
   "profile.share": "分享主页",
   "profile.tabs.bookmarks": "收藏",
   "profile.tabs.drama": "短剧",

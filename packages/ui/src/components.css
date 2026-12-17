@@ -19,6 +19,7 @@
 .sui-avatar__unseen{stroke:var(--accent)}
 .sui-avatar__seen{stroke:var(--border)}
 .sui-nameline{display:inline-flex;align-items:center;gap:2px;max-width:100%;min-width:0;font:700 15px/22px var(--font-sans);color:var(--text)}
+.sui-bubble--mine .sui-nameline{color:inherit}
 .sui-nameline .sui-aitag{margin-inline-start:3px}
 .sui-nameline--lg{font-size:20px;line-height:26px;letter-spacing:-.01em;gap:3px}
 .sui-nameline--lg .sui-aitag{margin-inline-start:4px}
@@ -167,3 +168,7 @@
 @media (prefers-color-scheme:light){:root:not([data-theme]) .sui-popover{box-shadow:0 0 15px rgba(101,119,134,.2),0 0 3px 1px rgba(101,119,134,.15)}}
 .sui-popover .sui-menurow{min-height:44px;padding:4px 16px;font-weight:700}
 .sui-popover .sui-menurow:hover{background:var(--surface)}
+.sui-popover .sui-menurow__desc{font-weight:400}
+.sui-popover .sui-reactpick{padding:4px 8px;font-size:22px;line-height:36px}
+.sui-popover .sui-reactpick button{width:40px}
+.sui-popover .sui-reactpick button:hover{background:var(--surface)}

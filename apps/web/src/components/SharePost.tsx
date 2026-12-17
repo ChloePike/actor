@@ -1,6 +1,6 @@
 import type { ConversationList, ConversationSummary } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Icon, MenuRow, Sheet } from "@app/ui";
+import { Avatar, Icon, Menu, MenuRow } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { useActing } from "../lib/acting.ts";
@@ -34,7 +34,7 @@ export function SharePost({ postId, onClose, reposted, toStory }: { postId: stri
   };
   const [copied, setCopied] = useState(false);
   return (
-    <Sheet title={t("share.title")} onClose={onClose}>
+    <Menu label={t("share.title")} title={t("share.title")} onClose={onClose}>
       {chats.isPending ? <ListSkeleton rows={1} /> : null}
       {chats.data?.items.length ? (
         <div className="share-chats">
@@ -66,6 +66,6 @@ export function SharePost({ postId, onClose, reposted, toStory }: { postId: stri
       {"share" in navigator ? (
         <MenuRow onClick={() => void navigator.share({ url }).then(onClose, () => {})}>{t("share.more")}</MenuRow>
       ) : null}
-    </Sheet>
+    </Menu>
   );
 }

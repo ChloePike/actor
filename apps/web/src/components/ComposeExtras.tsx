@@ -1,7 +1,7 @@
 import { POST_VISIBILITIES, REPLY_POLICIES, type ReplyPolicy, type AccountCard, type PlaceRef, type PlaceView, type PostVisibility, type PublicConfig, type TopicView } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import type { IconName } from "@app/ui";
-import { Avatar, Button, Icon, MenuRow, NameLine, Sheet, TextField } from "@app/ui";
+import { Avatar, Button, Icon, Menu, MenuRow, NameLine, Sheet, TextField } from "@app/ui";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import { ApiError } from "../lib/api.ts";
@@ -18,11 +18,11 @@ export function tokenAt(text: string, caret: number): { trigger: "@" | "#"; quer
   return { trigger: m[2] as "@" | "#", query: m[3]!, start: caret - m[3]!.length - 1 };
 }
 
-/** Accounts or topics matching the token being typed; picking one completes it in the text. */
+/** Accounts (a bare @ lists ones the viewer follows) or topics matching the token being typed; picking one completes it in the text. */
 export function TokenSuggestions({ token, onPick }: { token: { trigger: "@" | "#"; query: string }; onPick: (value: string) => void }) {
   const t = useT();
-  const q = encodeURIComponent(token.trigger === "@" ? `@${token.query}` : token.query);
-  const people = useApi<{ items: AccountCard[] }>(["search", "accounts", token.query, "mention"], `/search/accounts?q=${q}&limit=6&mention=1`, token.trigger === "@" && token.query.length > 0);
+  const q = encodeURIComponent(token.query || token.trigger);
+  const people = useApi<{ items: AccountCard[] }>(["search", "accounts", token.query, "mention"], `/search/accounts?q=${q}&limit=6&mention=1`, token.trigger === "@");
   const tags = useApi<{ items: TopicView[] }>(["search", "topics", token.query], `/search/topics?q=${q}&limit=6`, token.trigger === "#" && token.query.length > 0);
   const rows =
     token.trigger === "@"
@@ -53,25 +53,23 @@ export const REPLY_POLICY_ICON: Record<ReplyPolicy, IconName> = { everyone: "lan
 /** Board Compose "who can reply"; replies follow their thread's root */
 export function ReplyPolicySheet({ value, onChange, onClose }: { value: ReplyPolicy; onChange: (v: ReplyPolicy) => void; onClose: () => void }) {
   const t = useT();
-  return createPortal(
-    <Sheet title={t("compose.replyPolicy")} onClose={onClose}>
+  return (
+    <Menu label={t("compose.replyPolicy")} title={t("compose.replyPolicy")} onClose={onClose}>
       {REPLY_POLICIES.map((v) => (
         <ChoiceRow key={v} label={t(`compose.replyPolicy.${v}`)} selected={v === value} onSelect={() => (onChange(v), onClose())} />
       ))}
-    </Sheet>,
-    document.body,
+    </Menu>
   );
 }
 
 export function VisibilitySheet({ value, onChange, onClose }: { value: PostVisibility; onChange: (v: PostVisibility) => void; onClose: () => void }) {
   const t = useT();
-  return createPortal(
-    <Sheet title={t("compose.visibility")} onClose={onClose}>
+  return (
+    <Menu label={t("compose.visibility")} title={t("compose.visibility")} onClose={onClose}>
       {POST_VISIBILITIES.map((v) => (
         <ChoiceRow key={v} label={t(`compose.visibility.${v}`)} selected={v === value} onSelect={() => (onChange(v), onClose())} />
       ))}
-    </Sheet>,
-    document.body,
+    </Menu>
   );
 }
 

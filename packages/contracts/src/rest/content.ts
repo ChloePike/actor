@@ -285,7 +285,11 @@ export interface PostDetailView extends PostView {
   tippable: boolean;
   /** The viewer may reply under the thread's reply policy (false when signed out) */
   canReply: boolean;
+  /** Replies only: the posts above this one, the thread's first post first; one the viewer may not see keeps its place */
+  parents?: ThreadParent[];
 }
+
+export type ThreadParent = PostView | { id: string; unavailable: true };
 
 /** A draft or scheduled post of the viewer's own account, as the composer resumes it */
 export interface DraftView {

@@ -86,6 +86,11 @@
 .chat__line { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 .chat__line[data-mine] { align-items: flex-end; }
 .chat__row { max-width: 100%; display: flex; align-items: flex-end; gap: 6px; }
+/* With a mouse the time shows only for the message under it (touch has no hover, so it stays there) */
+@media (hover: hover) {
+  .chat__row > .sui-msgmeta time { opacity: 0; transition: opacity var(--motion-fast) linear; }
+  .chat__line:hover .sui-msgmeta time, .chat__line:focus-within .sui-msgmeta time { opacity: 1; }
+}
 .chat__line[data-mine] .chat__row { flex-direction: row-reverse; }
 .chat__stack { min-width: 0; max-width: 100%; display: flex; flex-direction: column; align-items: inherit; gap: 4px; }
 /* Groups: others' messages carry the sender's name (first of a run) and avatar (last of a run) */
@@ -105,6 +110,7 @@
 .player.chat__image { width: 270px; }
 /* Photos and videos sent alone: no bubble, the time on a scrim label over the corner */
 .chat__media { position: relative; display: flex; flex-direction: column; gap: 4px; }
+.chat__photo { display: block; padding: 0; border: 0; border-radius: var(--radius-bubble); background: none; cursor: zoom-in; }
 .chat__media .chat__image { width: 220px; max-width: 70vw; min-height: 120px; max-height: 320px; object-fit: cover; border-radius: var(--radius-bubble); }
 .chat__pill { position: absolute; bottom: 8px; display: flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--scrim); color: #fff; font-size: 11px; line-height: 16px; font-variant-numeric: tabular-nums; }
 .chat__pill--start { left: 8px; }
@@ -162,6 +168,12 @@
 .chat-attach button { all: unset; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; cursor: pointer; text-align: center; }
 .chat-attach__tile { width: 56px; height: 56px; border-radius: 16px; background: var(--bg); display: flex; align-items: center; justify-content: center; }
 .chat-attach button:focus-visible .chat-attach__tile { outline: 2px solid var(--text); outline-offset: 2px; }
+.sui-popover .chat-attach { display: block; padding: 0; }
+.sui-popover .chat-attach button { width: 100%; box-sizing: border-box; min-height: 44px; flex-direction: row; gap: 12px; padding: 4px 16px; font-size: 15px; line-height: 22px; font-weight: 700; text-align: start; }
+.sui-popover .chat-attach button:hover { background: var(--surface); }
+.sui-popover .chat-attach button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+.sui-popover .chat-attach__tile { width: 24px; height: 24px; background: none; outline: 0 !important; }
+.sui-popover .chat-attach__note { padding: 8px 16px; }
 .chat-attach__note { padding: 12px 20px 0; font-size: 12px; line-height: 16px; color: var(--text-muted); }
 
 .chat-voice { display: flex; align-items: center; gap: 12px; padding: 0 4px; min-height: 38px; font-variant-numeric: tabular-nums; }

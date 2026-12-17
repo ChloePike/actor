@@ -1,5 +1,5 @@
 import { useT } from "@app/i18n/react";
-import { Button, Dialog, IconButton, MenuRow, Sheet } from "@app/ui";
+import { Button, Dialog, IconButton, Menu, MenuRow } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -47,20 +47,17 @@ export function AccountActions({ accountId, username, muting, onChange }: { acco
   };
   return (
     <>
-      <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")} />
-      {open === "menu"
-        ? createPortal(
-            <Sheet label={t("common.more")} onClose={close}>
-              <MenuRow onClick={act(() => shareLink(`/u/${username}`))}>{t("profile.share")}</MenuRow>
-              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/u/${username}`))}>{t("post.copyLink")}</MenuRow>
-              <MenuRow onClick={act(() => stop.mutate())}>{t("profile.stopRecommending")}</MenuRow>
-              <MenuRow onClick={() => m.mutate({ kind: "mute", on: !muting })}>{t(muting ? "profile.unmute" : "post.muteAuthor", { username })}</MenuRow>
-              <MenuRow onClick={() => setOpen("block")}>{t("post.blockAuthor", { username })}</MenuRow>
-              <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow>
-            </Sheet>,
-            document.body,
-          )
-        : null}
+      <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="menu" onClick={() => setOpen("menu")} />
+      {open === "menu" ? (
+        <Menu label={t("common.more")} onClose={close}>
+          <MenuRow onClick={act(() => shareLink(`/u/${username}`))}>{t("profile.share")}</MenuRow>
+          <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}/u/${username}`))}>{t("post.copyLink")}</MenuRow>
+          <MenuRow onClick={act(() => stop.mutate())}>{t("profile.stopRecommending")}</MenuRow>
+          <MenuRow onClick={() => m.mutate({ kind: "mute", on: !muting })}>{t(muting ? "profile.unmute" : "post.muteAuthor", { username })}</MenuRow>
+          <MenuRow onClick={() => setOpen("block")}>{t("post.blockAuthor", { username })}</MenuRow>
+          <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow>
+        </Menu>
+      ) : null}
       {open === "block"
         ? createPortal(
             <Dialog title={t("post.blockAuthor", { username })} text={t("profile.blockConfirm")} onClose={close}>
@@ -93,18 +90,15 @@ export function SeriesActions({ seriesId, title }: { seriesId: string; title: st
   return (
     <>
       <IconButton variant="plain" icon="share" label={t("drama.share")} onClick={() => shareLink(path)} />
-      <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")} />
-      {open === "menu"
-        ? createPortal(
-            <Sheet label={t("common.more")} onClose={close}>
-              <MenuRow onClick={act(() => shareLink(path))}>{t("drama.share")}</MenuRow>
-              <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}${path}`))}>{t("post.copyLink")}</MenuRow>
-              {signedIn ? <MenuRow onClick={act(() => stop.mutate())}>{t("drama.notInterested")}</MenuRow> : null}
-              {signedIn ? <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow> : null}
-            </Sheet>,
-            document.body,
-          )
-        : null}
+      <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="menu" onClick={() => setOpen("menu")} />
+      {open === "menu" ? (
+        <Menu label={t("common.more")} onClose={close}>
+          <MenuRow onClick={act(() => shareLink(path))}>{t("drama.share")}</MenuRow>
+          <MenuRow onClick={act(() => void navigator.clipboard?.writeText(`${location.origin}${path}`))}>{t("post.copyLink")}</MenuRow>
+          {signedIn ? <MenuRow onClick={act(() => stop.mutate())}>{t("drama.notInterested")}</MenuRow> : null}
+          {signedIn ? <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow> : null}
+        </Menu>
+      ) : null}
       {open === "report" ? <ReportSheet subject="series" id={seriesId} onClose={close} /> : null}
     </>
   );

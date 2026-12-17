@@ -25,10 +25,10 @@ test("notifications: like, follow and mention arrive, tabs filter them, a row op
 
   const page = await as(me);
   await page.goto("/notifications");
-  const rows = page.getByRole("main").getByRole("link");
-  const liked = rows.filter({ hasText: t("notifications.kind.like", { name: fan.username }) });
-  const followed = rows.filter({ hasText: t("notifications.kind.follow", { name: fan.username }) });
-  const mentioned = rows.filter({ hasText: t("notifications.kind.mention", { name: fan.username }) });
+  const row = (kind: "like" | "follow" | "mention") => page.getByRole("main").getByRole("link", { name: t(`notifications.kind.${kind}`, { name: fan.username }) });
+  const liked = row("like");
+  const followed = row("follow");
+  const mentioned = row("mention");
   await expect(liked.first()).toBeVisible();
   await expect(followed.first()).toBeVisible();
   await expect(mentioned.first()).toBeVisible();
@@ -48,4 +48,9 @@ test("notifications: like, follow and mention arrive, tabs filter them, a row op
   await page.getByRole("tab", { name: t("notifications.tabs.all") }).click();
   await liked.first().click();
   await expect(page).toHaveURL(new RegExp(`/p/${postId}$`));
+
+  // The name leads to the account, not to the post
+  await page.goBack();
+  await page.getByRole("main").getByRole("link", { name: fan.username, exact: true }).last().click();
+  await expect(page).toHaveURL(new RegExp(`/u/${fan.username}$`));
 });

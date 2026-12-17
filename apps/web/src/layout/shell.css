@@ -6,7 +6,10 @@
 .shell__topbar { position: sticky; top: 0; z-index: 10; display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; height: 52px; padding: 0 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--line); }
 .shell__topbar-title { text-align: center; font-weight: 700; font-size: 17px; }
 .shell__bottom { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; padding-bottom: env(safe-area-inset-bottom); background: var(--bg); }
+/* The side nav stays at the same place on every page: from 700px at the left edge with the column centred beside it, from
+   1160px the rail takes what is left of the row, which makes it as wide as a page without one (Messages, Shorts) */
 @container (min-width: 700px) {
+  .shell__main { margin-inline: auto; }
   .shell__side { display: flex; flex-direction: column; gap: 4px; width: 72px; align-items: center; position: sticky; top: 0; height: 100dvh; padding: 12px 12px 16px; flex: none; }
   .shell__topbar, .shell__bottom { display: none; }
   .shell__main { border-inline: 1px solid var(--line); padding-bottom: 0; }
@@ -19,7 +22,7 @@
   .shell__label { display: block; }
   .shell__wide { display: flex; }
   .shell__narrow { display: none; }
-  .shell__rail { display: block; flex: 0 1 348px; min-width: 280px; position: sticky; top: 0; padding: 12px 16px 24px 28px; }
+  .shell__rail { display: block; flex: 1 1 348px; min-width: 280px; position: sticky; top: 0; padding: 12px 16px 24px 28px; }
 }
 .side-logo { display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; flex: none; border-radius: 50%; }
 @container (min-width: 1160px) {

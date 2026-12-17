@@ -21,6 +21,9 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 - **Motion follows the Motion board.** Page pushes and back run as view transitions (`layout/page-motion.ts` wraps the
   router, CSS in `shell.css`; swipe-back is left to the browser); `QueryView` fades content in after its skeleton;
   `morphPhoto` grows a picture from its thumbnail. Durations and curves come from the `--motion-*` / `--ease-*` tokens.
+- **Short lists of actions or choices use `Menu`** (`@app/ui`), not `Sheet`: from 700px a popover next to the button just
+  clicked or at the point of a right click, below that the bottom sheet. `Sheet` is for forms, pickers and long content.
+- **Nothing moves sideways between screens**: `scrollbar-gutter: stable` on the root, the side navigation at one place.
 - **Video uses the app's own controls**, never the native ones: `VideoPlayer` (posts, chat; requests nothing until
   played) or `PlayerControls` beside an existing `<video>` (`components/Player.tsx`). Shorts and the drama feed have theirs.
 - **API types live in `packages/contracts`**: request schemas (valibot) and response types. The API and domain return
@@ -509,7 +512,7 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   `account.username_change_days` (30), deletion with an undo period `account.delete_undo_days` (30): status `deleting`
   plus `delete_after`; signing in or `POST /me/account/restore` cancels; the 10-minute cron sends `delete.account` when due
   (owned Characters go with it). Content prefs: `nsfw_display` hide/blur/show, `show` by default (sign-up writes it, core/0040; replaces `show_nsfw`; minors always hide;
-  signed-out viewers see NSFW uncovered, trending lists included; explicit Character chat needs an NSFW Character and an adult viewer, whatever the setting: such a chat is in the `intimate` mode from the first message, no stage or ask needed, and its replies go to model purpose `reply_nsfw` (default `deepseek/deepseek-v4.1-flash-cyber`); the crisis, banned, minor and heavy modes still win, and a turn whose read is missing is written again without it), muted words and hidden kinds (`ai`, `video`) applied in
+  signed-out viewers see NSFW uncovered, trending lists included; explicit Character chat needs an NSFW Character and an adult viewer, whatever the setting: such a chat is in the `intimate` mode from the first message, no stage or ask needed, crude talk is answered in kind, and its replies go to model purpose `reply_nsfw` (default `deepseek/deepseek-v4.1-flash-cyber`); the crisis, banned, minor and heavy modes still win, and a turn whose read is missing is written again without it), muted words and hidden kinds (`ai`, `video`) applied in
   `posts.hydrate` lists and reply notifications (own and own Characters' posts are never filtered).
 - Profile: posts count, mutual / follows-you mark, followers you know, NSFW account mark and gate, pinned post (post
   menu), Bookmarks tab (own), private Likes, Character card, the owner's Characters, Drama tab (series by owner, lead or
@@ -518,7 +521,9 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
 - Profile bell (`post_subscriptions`, core/0030): `PUT/DELETE /accounts/:id/subscribe`; each published post queues
   `notify.subscribers`, which sends `new_post` to subscribers the post's audience includes (none for only-me,
   followers only for followers posts or private authors, never to accounts the author blocks). Characters' profiles
-  show "acting in" (`GET /accounts/u/:username/acting`). Post page: replies come with up to 2 nested replies
+  show "acting in" (`GET /accounts/u/:username/acting`). Post page: a reply opens with its thread above it
+  (`PostDetailView.parents`, read per request and never kept in KV, gone or hidden ones as `unavailable`), scrolled to the
+  reply itself; replies come with up to 2 nested replies
   (`?thread=1`), replying to one opens a "replying to @x" bar. Notifications carry `thumb` and `followState`.
 - Explore: Nearby chip (`GET /explore/nearby?lat&lng`, posts with a place within 25 km in 30 days; the browser's
   position is rounded and never stored), rising accounts by day/week/month (`account_growth`, core/0030), story rings

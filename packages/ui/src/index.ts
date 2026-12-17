@@ -9,7 +9,7 @@ export { SearchField, TextField, Switch, type TextFieldProps } from "./component
 export { Tabs, BottomNav, type BottomNavKey } from "./components/Navigation.tsx";
 export { NsfwMask, Skeleton, EmptyState, Points, StoryProgress } from "./components/Media.tsx";
 export { MessageBubble, MessageMeta, Composer, ReactionPicker, MessageReactions, type MessageStatus } from "./components/Chat.tsx";
-export { Sheet, Menu, MenuRow, Dialog } from "./components/Overlay.tsx";
+export { Sheet, Menu, MenuRow, Dialog, type MenuPoint } from "./components/Overlay.tsx";
 export { DataTable, Tag, SideNav, type Column, type SideNavItem } from "./components/Table.tsx";
 export { Markdown, TableOfContents, parseMarkdown, type MdBlock, type RenderLink } from "./components/Markdown.tsx";
 export { cx } from "./components/cx.ts";

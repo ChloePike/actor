@@ -163,6 +163,40 @@ test.describe("composer", () => {
     await expect(quote.getByRole("link", { name: t("post.quoteLabel", { name: peer.username }) })).toContainText(original);
   });
 
+  test("a reply opens with its thread above it; the reply box grows and @ lists people", async ({ as, user, uniq }) => {
+    const me = await user("author");
+    const friend = await user("friend");
+    await me.api("PUT", `/accounts/${friend.id}/follow`);
+    const text = (label: string) => `${uniq(label)} ${"line ".repeat(120)}`;
+    const { id: root } = await publish(friend, { text: text("root") });
+    const { id: middle } = await publish(me, { text: text("middle"), replyTo: root });
+    const { id: leaf } = await publish(friend, { text: uniq("leaf"), replyTo: middle });
+
+    const page = await as(me, { viewport: { width: 1280, height: 700 } });
+    await page.goto(`/p/${leaf}`);
+    const above = page.locator(".post-parents article");
+    await expect(above).toHaveCount(2);
+    const top = () => page.locator(".post--detail").evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    await expect.poll(top).toBeLessThan(80);
+    expect(await top()).toBeGreaterThan(40);
+    await expect(above.first()).not.toBeInViewport();
+
+    const box = page.getByPlaceholder(t("compose.replyPlaceholder"));
+    const height = () => box.evaluate((e) => e.clientHeight);
+    const closed = await height();
+    await box.click();
+    await expect.poll(height).toBeGreaterThan(closed + 40);
+    await page.getByRole("button", { name: t("compose.mention") }).click();
+    await page.getByRole("listbox", { name: t("compose.suggestions") }).getByRole("button").filter({ hasText: `@${friend.username}` }).click();
+    await expect(box).toHaveValue(`@${friend.username} `);
+
+    await page.mouse.wheel(0, -5000);
+    await expect(above.first()).toBeInViewport();
+    await above.last().locator(".post__text").click();
+    await expect(page).toHaveURL(new RegExp(`/p/${middle}$`));
+    await expect(above).toHaveCount(1);
+  });
+
   test("who can reply: only mentioned people get the reply box", async ({ as, user, uniq }) => {
     const me = await user("writer");
     const peer = await user("peer");

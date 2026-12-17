@@ -1424,6 +1424,28 @@ export async function detail(ctx: Ctx, postId: string): Promise<PostDetailView> 
   return { ...p, tippable, canReply: replyable };
 }
 
+/** Posts shown above a reply; a deeper thread starts at the nearest ones */
+const MAX_PARENTS = 50;
+
+/**
+ * Adds the posts a reply answers, up to the thread's first one. Read for every request, also when the post itself came
+ * from the public snapshot: a parent taken down must not live on in its replies' snapshots.
+ */
+export async function withParents(ctx: Ctx, p: PostDetailView): Promise<PostDetailView> {
+  if (!p.replyTo) return p;
+  const rows = await many<{ id: string }>(
+    ctx.db.get("content"),
+    `WITH RECURSIVE up (id, reply_to, n) AS (
+       SELECT id, reply_to, 1 FROM posts WHERE id = ?
+       UNION ALL SELECT p.id, p.reply_to, up.n + 1 FROM up JOIN posts p ON p.id = up.reply_to WHERE up.n < ?)
+     SELECT id FROM up ORDER BY n DESC`,
+    p.replyTo,
+    MAX_PARENTS,
+  );
+  const views = new Map((await hydrate(ctx, rows.map((r) => r.id))).map((v) => [v.id, v]));
+  return { ...p, parents: rows.map((r) => views.get(r.id) ?? { id: r.id, unavailable: true }) };
+}
+
 /**
  * Tip on a post, paid to its author, who must be in the creator program (the same rules as Story tips). Managers
  * cannot tip the accounts they run. The idempotency key makes a retried request a no-op.

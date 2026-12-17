@@ -14,7 +14,7 @@ export function MessageMeta({ time, status }: { time: string; status?: MessageSt
   const t = useT();
   return (
     <span className="sui-msgmeta">
-      {time}
+      <time>{time}</time>
       {status ? <Icon name={status} size={status === "sent" || status === "read" ? 16 : 14} strong label={t(`chat.status.${status}`)} /> : null}
     </span>
   );

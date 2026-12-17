@@ -148,6 +148,8 @@ export function AppShell() {
   const rail = useMedia("(min-width: 1160px)") && !SPLIT.test(pathname) && !STAGE.test(pathname);
   return (
     <div className="shell" data-split={SPLIT.test(pathname) || undefined} data-full={FULL.test(pathname) || undefined} data-stage={STAGE.test(pathname) || undefined}>
+      {/* Before the page, so a screen that picks its own starting point (PostDetail) has the last word */}
+      <ScrollRestoration />
       <div className="shell__row">
         <Sidebar />
         <main className="shell__main">
@@ -156,7 +158,6 @@ export function AppShell() {
         </main>
         {rail ? <aside className="shell__rail"><RightRail /></aside> : null}
       </div>
-      <ScrollRestoration />
       <Toaster />
       <InstallPrompt />
       <SignInDialog />

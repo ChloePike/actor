@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 /**
  * Closes on Escape and moves focus into the panel when it opens (back to the opener when it closes).
@@ -43,28 +44,51 @@ export function Sheet({ title, label, onClose, children }: { title?: string; lab
   );
 }
 
+// The button clicked last: what a menu without an `anchor` opens next to. (Safari does not focus a clicked button.)
+let clicked: Element | null = null;
+if (typeof document !== "undefined") document.addEventListener("click", (e) => { if (e.target instanceof Element) clicked = e.target.closest("button, a, [role=button]"); }, true);
+
+/** Where a right click or long press happened, in window coordinates */
+export interface MenuPoint { x: number; y: number }
+
 /**
- * A menu for a button: on wide screens a popover next to `anchor` (like x.com's context menu), under 700px the
- * bottom Sheet. Closes on Escape, a click outside, scroll and resize.
+ * A short list of actions or choices: on wide screens a popover next to `anchor` (like x.com's context menu), by
+ * default the button just clicked, or at the point of a right click; under 700px the bottom Sheet, which also shows
+ * `title`. `align`: which edges of button and popover line up. Closes on Escape, a click outside and resize, next to a
+ * button also on scroll.
  */
-export function Menu({ anchor, label, onClose, children }: { anchor: HTMLElement | null; label: string; onClose: () => void; children: ReactNode }) {
+export function Menu({ anchor, label, title, align = "end", onClose, children }: { anchor?: HTMLElement | MenuPoint | null; label: string; title?: string; align?: "start" | "end"; onClose: () => void; children: ReactNode }) {
+  const [opener] = useState(() => clicked);
+  const at = anchor ?? (opener?.isConnected ? (opener as HTMLElement) : null);
   const wide = typeof matchMedia === "function" && matchMedia("(min-width: 700px)").matches;
-  if (!wide || !anchor) return <Sheet label={label} onClose={onClose}>{children}</Sheet>;
-  return <Popover anchor={anchor} label={label} onClose={onClose}>{children}</Popover>;
+  return createPortal(
+    wide && at ? <Popover anchor={at} align={align} label={label} onClose={onClose}>{children}</Popover> : <Sheet title={title} label={label} onClose={onClose}>{children}</Sheet>,
+    document.body,
+  );
 }
 
-function Popover({ anchor, label, onClose, children }: { anchor: HTMLElement; label: string; onClose: () => void; children: ReactNode }) {
+function Popover({ anchor, align, label, onClose, children }: { anchor: HTMLElement | MenuPoint; align: "start" | "end"; label: string; onClose: () => void; children: ReactNode }) {
   const { panel } = useModal(onClose, 0);
-  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const [pos, setPos] = useState<CSSProperties | null>(null);
   useEffect(() => {
     const el = panel.current;
-    const r = anchor.getBoundingClientRect();
     const h = el?.offsetHeight ?? 0;
-    // Below the button when it fits, else above it
-    const top = r.bottom + 4 + h <= innerHeight - 8 ? r.bottom + 4 : Math.max(8, r.top - 4 - h);
-    // Right edges line up, or the left ones for a button near the left of the window
-    const left = r.right - (el?.offsetWidth ?? 0) >= 8 ? r.right - (el?.offsetWidth ?? 0) : r.left;
-    setPos({ top, left });
+    const w = el?.offsetWidth ?? 0;
+    if (!(anchor instanceof HTMLElement)) {
+      // From the pointer to the right and down, to the other side where the window ends
+      const { x, y } = anchor;
+      const left = x + w <= innerWidth - 8 ? x : Math.max(8, x - w);
+      const down = y + h <= innerHeight - 8;
+      setPos({ left, ...(down ? { top: y } : { bottom: Math.max(8, Math.min(innerHeight - y, innerHeight - 8 - h)) }), transformOrigin: `${x - left}px ${down ? "0" : "100%"}` });
+      addEventListener("resize", onClose);
+      return () => removeEventListener("resize", onClose);
+    }
+    const r = anchor.getBoundingClientRect();
+    // Below the button when it fits, else above it, held by its bottom edge so a row that loads late grows it upwards
+    const down = r.bottom + 4 + h <= innerHeight - 8;
+    // The other edge for a button near the left of the window
+    const left = align === "end" && r.right - w >= 8 ? r.right - w : Math.max(8, Math.min(r.left, innerWidth - 8 - w));
+    setPos({ left, ...(down ? { top: r.bottom + 4 } : { bottom: Math.max(8, Math.min(innerHeight - r.top + 4, innerHeight - 8 - h)) }), transformOrigin: `${left === r.left ? "0" : "100%"} ${down ? "0" : "100%"}` });
     const close = (e: Event) => {
       if (!(e.target instanceof Node && el?.contains(e.target))) onClose();
     };
@@ -76,7 +100,7 @@ function Popover({ anchor, label, onClose, children }: { anchor: HTMLElement; la
     };
   }, [anchor]);
   return (
-    <div className="sui-popover-scrim" onClick={(e) => (e.stopPropagation(), onClose())}>
+    <div className="sui-popover-scrim" onClick={(e) => (e.stopPropagation(), onClose())} onContextMenu={(e) => (e.preventDefault(), e.stopPropagation(), onClose())}>
       <div ref={panel} tabIndex={-1} className="sui-popover" role="menu" aria-label={label} style={pos ? pos : { visibility: "hidden" }} onClick={(e) => e.stopPropagation()}>
         {children}
       </div>

@@ -81,10 +81,10 @@ function noticeIcon(kind: string): "gift" | "character" | "bell" | "member" | "p
 
 const NAME = "\u0000";
 
-/** The sentence with the actor's name in bold: the name goes in as a marker, so no translation needs markup. */
-function Sentence({ text, name }: { text: string; name: string }) {
+/** The sentence with the actor's name linked to their profile: the name goes in as a marker, so no translation needs markup. */
+function Sentence({ text, actor }: { text: string; actor: NotificationView["actor"] }) {
   const parts = text.split(NAME);
-  return <span className="notice__text">{parts.map((p, n) => (n === 0 ? p : <span key={n}><b>{name}</b>{p}</span>))}</span>;
+  return <span className="notice__text">{parts.map((p, n) => (n === 0 ? p : <span key={n}><Link to={`/u/${actor?.username}`} className="notice__actor">{actor?.displayName}</Link>{p}</span>))}</span>;
 }
 
 export default function Notifications() {
@@ -125,15 +125,27 @@ export default function Notifications() {
           d.items
             .filter((i) => !kinds || kinds.includes(i.kind))
             .map((i) => {
-              const body = (
-                <>
+              const text = `${OWN_CHARACTER_KINDS.has(i.kind) ? `${t("notifications.yourCharacter")} ` : ""}${t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor ? (i.others ? t("notifications.andOthers", { name: NAME, n: i.others }) : NAME) : "", n: i.count ?? 1, ...(i.kind === "heat_pool_paid" ? heatPoolNotice(i.subjectId) : {}), ...(i.kind === "post_failed" ? { reason: t(`error.${postFailedNotice(i.subjectId).code}` as MessageKey) } : {}) })}`;
+              const label = text.replaceAll(NAME, i.actor?.displayName ?? "");
+              // Exports sit in a private bucket (the row asks for a fresh signed link); comments and tips ask where they live
+              const act = i.kind === "export_ready" ? download : i.kind === "tip" ? openTip : EPISODE_COMMENT_KINDS.has(i.kind) ? openComment : null;
+              // A follower's notice can follow back from the list
+              const back = i.followState && i.followState !== "following" ? i.followState : null;
+              return (
+                <div key={i.id} className={back ? "notice notice--action" : "notice"}>
+                  {act ? (
+                    <button type="button" className="notice__open" aria-label={label} disabled={act.isPending} onClick={() => act.mutate(i.subjectId)} />
+                  ) : (
+                    <Link to={target(i, me?.username)} className="notice__open" aria-label={label} />
+                  )}
                   <span className={i.read ? "notice__dot" : "notice__dot notice__dot--on"} aria-label={i.read ? undefined : t("notifications.unread")} />
-                  {i.actor && !OWN_CHARACTER_KINDS.has(i.kind) ? <Avatar src={i.actor.avatar} size={40} alt={i.actor.displayName} /> : <span className="notice__icon"><Icon name={noticeIcon(i.kind)} size={20} /></span>}
+                  {i.actor && !OWN_CHARACTER_KINDS.has(i.kind) ? (
+                    <Link to={`/u/${i.actor.username}`} className="notice__actor" aria-label={i.actor.displayName}><Avatar src={i.actor.avatar} size={40} alt="" /></Link>
+                  ) : (
+                    <span className="notice__icon"><Icon name={noticeIcon(i.kind)} size={20} /></span>
+                  )}
                   <span className="grow">
-                    <Sentence
-                      text={`${OWN_CHARACTER_KINDS.has(i.kind) ? `${t("notifications.yourCharacter")} ` : ""}${t(`notifications.kind.${i.kind}` as MessageKey, { name: i.actor ? (i.others ? t("notifications.andOthers", { name: NAME, n: i.others }) : NAME) : "", n: i.count ?? 1, ...(i.kind === "heat_pool_paid" ? heatPoolNotice(i.subjectId) : {}), ...(i.kind === "post_failed" ? { reason: t(`error.${postFailedNotice(i.subjectId).code}` as MessageKey) } : {}) })}`}
-                      name={i.actor?.displayName ?? ""}
-                    />
+                    <Sentence text={text} actor={i.actor} />
                     {i.decision ? (
                       <span className="notice__time">
                         {t(reasonKey(i.decision.reason))} · {t(i.decision.automated ? "standing.automated" : "standing.byStaff")}
@@ -144,36 +156,9 @@ export default function Notifications() {
                   {i.decision?.appealable ? <Tag>{t("notifications.appeal")}</Tag> : null}
                   {i.thumb ? <span className="notice__thumb" role="img" aria-label={t("notifications.thumb")} style={{ backgroundImage: `url("${i.thumb}")` }} /> : null}
                   {VIEW_KINDS.has(i.kind) ? <span className="sui-btn sui-btn--secondary sui-btn--sm" aria-hidden>{t("notifications.view")}</span> : null}
-                </>
+                  {back && i.actor ? <span className="notice__action"><FollowButton accountId={i.actor.id} initial={back} back /></span> : null}
+                </div>
               );
-              // A follower's notice can follow back from the list; the button sits beside the row's link, not in it
-              if (i.followState && i.followState !== "following" && i.actor) {
-                return (
-                  <div key={i.id} className="notice-row">
-                    <Link to={target(i, me?.username)} className="notice notice--action">{body}</Link>
-                    <span className="notice-row__action">
-                      <FollowButton accountId={i.actor.id} initial={i.followState} back />
-                    </span>
-                  </div>
-                );
-              }
-              // Exports sit in a private bucket: the row asks for a fresh signed link instead of linking to a page
-              if (i.kind === "export_ready") {
-                return (
-                  <button key={i.id} type="button" className="notice" disabled={download.isPending} onClick={() => download.mutate(i.subjectId)}>
-                    {body}
-                  </button>
-                );
-              }
-              if (EPISODE_COMMENT_KINDS.has(i.kind) || i.kind === "tip") {
-                const open = i.kind === "tip" ? openTip : openComment;
-                return (
-                  <button key={i.id} type="button" className="notice" disabled={open.isPending} onClick={() => open.mutate(i.subjectId)}>
-                    {body}
-                  </button>
-                );
-              }
-              return <Link key={i.id} to={target(i, me?.username)} className="notice">{body}</Link>;
             })
         }
       </QueryView>

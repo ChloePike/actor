@@ -8,6 +8,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { AccountActions, shareLink, useBlockToggle } from "../components/AccountActions.tsx";
 import { FollowButton } from "../components/AccountRow.tsx";
 import { SeriesListRow } from "../components/Series.tsx";
+import { ImageViewer } from "../components/ImageViewer.tsx";
 import { HighlightsRow } from "../components/Highlights.tsx";
 import { PagedList } from "../components/PagedList.tsx";
 import { PostList } from "../components/PostList.tsx";
@@ -55,6 +56,7 @@ export default function Profile() {
   const [tab, setTab] = useState<TabKey>("posts");
   const [sheet, setSheet] = useState<"tip" | null>(null);
   const [nsfwOk, setNsfwOk] = useState(false);
+  const [photo, setPhoto] = useState(false);
   const { signedIn, me } = useSession();
   const qc = useQueryClient();
   const q = useApi<ProfileView>(["profile", username], `/accounts/u/${username}`);
@@ -89,8 +91,11 @@ export default function Profile() {
               <Avatar src={p.avatar} size={92} stories={p.stories.total} unseen={p.stories.unseen} />
             </Link>
           ) : (
-            <Avatar src={p.avatar} size={92} alt={p.displayName} />
+            <button type="button" className="profile__photo" disabled={!p.avatar} aria-label={t("profile.openAvatar", { name: p.displayName })} onClick={() => setPhoto(true)}>
+              <Avatar src={p.avatar} size={92} />
+            </button>
           )}
+          {photo && p.avatar ? <ImageViewer images={[{ kind: "image", url: p.avatar, width: 0, height: 0 }]} thumb={() => undefined} start={0} onClose={() => setPhoto(false)} /> : null}
         </span>
         {v.manages ? (
           <>

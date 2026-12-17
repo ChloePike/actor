@@ -1,6 +1,6 @@
 import { REPORT_REASONS, type ReportReason, type ReportSubject } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Icon, MenuRow, Sheet } from "@app/ui";
+import { Button, Icon, Menu, MenuRow, Sheet } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { createPortal } from "react-dom";
@@ -44,17 +44,14 @@ export function ReportMenu({ subject, id, className }: { subject: ReportSubject;
   const [open, setOpen] = useState<"menu" | "report" | null>(null);
   return (
     <>
-      <button type="button" className={className ?? "post__action"} aria-label={t("common.more")} aria-haspopup="dialog" onClick={() => setOpen("menu")}>
+      <button type="button" className={className ?? "post__action"} aria-label={t("common.more")} aria-haspopup="menu" onClick={() => setOpen("menu")}>
         <Icon name="more" size={20} />
       </button>
-      {open === "menu"
-        ? createPortal(
-            <Sheet label={t("common.more")} onClose={() => setOpen(null)}>
-              <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow>
-            </Sheet>,
-            document.body,
-          )
-        : null}
+      {open === "menu" ? (
+        <Menu label={t("common.more")} onClose={() => setOpen(null)}>
+          <MenuRow onClick={() => setOpen("report")}>{t("report.action")}</MenuRow>
+        </Menu>
+      ) : null}
       {open === "report" ? <ReportSheet subject={subject} id={id} onClose={() => setOpen(null)} /> : null}
     </>
   );

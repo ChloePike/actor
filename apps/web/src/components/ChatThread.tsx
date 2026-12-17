@@ -2,12 +2,13 @@ import type { AccountSummary, LinkMap, ChatHistory, ChatMessageView, ChatPlace, 
 import { CHAT_REACTIONS, messageReportId } from "@app/contracts";
 import { MediaKind, type ChatMessage } from "@app/contracts/realtime";
 import { useT } from "@app/i18n/react";
-import { Avatar, Icon, MenuRow, MessageBubble, MessageMeta, MessageReactions, NameLine, NsfwMask, ReactionPicker, Sheet, UnreadBadge, type MessageStatus } from "@app/ui";
+import { Avatar, Icon, MenuRow, Menu, MessageBubble, MessageMeta, MessageReactions, NameLine, NsfwMask, ReactionPicker, UnreadBadge, type MenuPoint, type MessageStatus } from "@app/ui";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { clockTime, formatDuration } from "../lib/format.ts";
 import { useSession } from "../lib/session.tsx";
 import { StoryQuote, type StoryRef } from "./StoryQuote.tsx";
+import { ImageViewer, morphPhoto } from "./ImageViewer.tsx";
 import { VideoPlayer } from "./Player.tsx";
 import { ReportSheet } from "./Report.tsx";
 import { SoundCardBody } from "./SoundCard.tsx";
@@ -133,7 +134,7 @@ export function previewText(t: ReturnType<typeof useT>, preview: string): string
 }
 
 /** One chat in an inbox (board Messages): the other member or the group, the newest text and how many are unread. */
-export function ConversationRow({ item: c, to, active, onMenu }: { item: ConversationSummary; to: string; active?: boolean; onMenu?: () => void }) {
+export function ConversationRow({ item: c, to, active, onMenu }: { item: ConversationSummary; to: string; active?: boolean; onMenu?: (at: MenuPoint | HTMLElement) => void }) {
   const t = useT();
   const group = c.kind === "group";
   const name = group ? c.title : (c.peer?.displayName ?? "");
@@ -169,7 +170,7 @@ export function ConversationRow({ item: c, to, active, onMenu }: { item: Convers
           </span>
         </span>
       </Link>
-      {onMenu ? <button type="button" className="chat-row__more" aria-label={t("chat.menu")} onClick={onMenu}><Icon name="more" size={18} /></button> : null}
+      {onMenu ? <button type="button" className="chat-row__more" aria-label={t("chat.menu")} onClick={(e) => onMenu(e.currentTarget)}><Icon name="more" size={18} /></button> : null}
     </div>
   );
 }
@@ -219,10 +220,10 @@ export function ChatPeerTitle({ peer }: { peer: AccountSummary | null | undefine
 const LONG_PRESS_MS = 500;
 
 /**
- * Right click or a long press opens a menu. A long press that opened it swallows the click that follows, so a row
+ * Right click or a long press opens a menu at that point. A long press that opened it swallows the click that follows, so a row
  * that is also a link does not navigate.
  */
-export function useMenuPress(onOpen?: () => void) {
+export function useMenuPress(onOpen?: (at: MenuPoint) => void) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fired = useRef(false);
   if (!onOpen) return {};
@@ -234,15 +235,16 @@ export function useMenuPress(onOpen?: () => void) {
     onContextMenu: (e: React.MouseEvent) => {
       e.preventDefault();
       cancel();
-      onOpen();
+      onOpen({ x: e.clientX, y: e.clientY });
     },
     onPointerDown: (e: React.PointerEvent) => {
       fired.current = false;
       if (e.pointerType !== "touch") return;
       cancel();
+      const at = { x: e.clientX, y: e.clientY };
       timer.current = setTimeout(() => {
         fired.current = true;
-        onOpen();
+        onOpen(at);
       }, LONG_PRESS_MS);
     },
     onPointerUp: cancel,
@@ -326,6 +328,7 @@ export function MessageList({
   const t = useT();
   const bottom = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<ChatMsg | null>(null);
+  const [menuAt, setMenuAt] = useState<MenuPoint | null>(null);
   const [reporting, setReporting] = useState<string | null>(null);
 
   // Braces matter: newer browsers return a Promise from scrollIntoView, and an effect may only return a cleanup.
@@ -400,7 +403,7 @@ export function MessageList({
                 </div>
               ) : null}
               <div className="chat__row">
-                {menuable ? <WithMenu onOpen={() => setMenu(m)}>{body}</WithMenu> : body}
+                {menuable ? <WithMenu onOpen={(at) => { setMenuAt(at); setMenu(m); }}>{body}</WithMenu> : body}
                 {bare(m) ? null : meta}
               </div>
               {m.unsent ? null : (
@@ -420,7 +423,7 @@ export function MessageList({
       {typing ? <div className="chat__typing sui-enter-fade" aria-live="polite">{typing}<span className="chat__dots" aria-hidden><i /><i /><i /></span></div> : null}
       <div ref={bottom} />
       {menu ? (
-        <Sheet label={t("chat.menu")} onClose={() => setMenu(null)}>
+        <Menu anchor={menuAt} label={t("chat.menu")} onClose={() => setMenu(null)}>
           {actions ? (
             <ReactionPicker
               emojis={CHAT_REACTIONS}
@@ -444,7 +447,7 @@ export function MessageList({
           ) : null}
           {actions ? <MenuRow description={t("chat.deleteForMeHint")} onClick={() => { actions.onHide(menu); setMenu(null); }}>{t("chat.delete")}</MenuRow> : null}
           {reportable && menu.senderId !== selfId ? <MenuRow onClick={() => { setReporting(menu.id!); setMenu(null); }}>{t("chat.report")}</MenuRow> : null}
-        </Sheet>
+        </Menu>
       ) : null}
       {reporting ? <ReportSheet subject="message" id={messageReportId(conversationId, reporting)} onClose={() => setReporting(null)} /> : null}
     </div>
@@ -479,16 +482,21 @@ function SystemLine({ event: e, selfId, nameOf }: { event: ChatSystemEvent; self
 function ChatMediaItem({ media: m }: { media: ChatMedia }) {
   const t = useT();
   const { me } = useSession();
+  const img = useRef<HTMLImageElement>(null);
+  const [open, setOpen] = useState(false);
   if (m.kind === "audio") return <VoiceClip url={m.url} durationMs={m.durationMs ?? 0} />;
   const body =
     m.kind === "video" ? (
       <ChatVideo url={m.url} poster={m.posterUrl ?? undefined} width={m.width} height={m.height} />
     ) : (
-      <img className="chat__image" src={m.url} width={m.width || undefined} height={m.height || undefined} alt={t("chat.image")} loading="lazy" />
+      <button type="button" className="chat__photo" aria-label={t("chat.image")} onClick={() => morphPhoto(img.current ?? undefined, () => setOpen(true))}>
+        <img ref={img} className="chat__image" src={m.url} width={m.width || undefined} height={m.height || undefined} alt="" loading="lazy" />
+      </button>
     );
+  const viewer = open ? <ImageViewer images={[{ ...m, kind: "image" }]} thumb={() => img.current ?? undefined} start={0} onClose={() => morphPhoto(img.current ?? undefined, () => setOpen(false), true)} /> : null;
   const display = me?.nsfwDisplay ?? "hide";
-  if (!m.nsfw || display === "show") return body;
-  return <span className="chat__nsfw"><NsfwMask revealed={display === "hide" ? false : undefined}>{body}</NsfwMask></span>;
+  if (!m.nsfw || display === "show") return <>{body}{viewer}</>;
+  return <span className="chat__nsfw"><NsfwMask revealed={display === "hide" ? false : undefined}>{body}</NsfwMask>{viewer}</span>;
 }
 
 /** The message a reply answers; tapping it scrolls there when it is on screen */
@@ -614,7 +622,7 @@ function SharedPost({ post }: { post: { id: string; view: PostView | null } }) {
 }
 
 /** Opens the message menu on right click, a long press, or Enter / the context-menu key when focused. */
-function WithMenu({ onOpen, children }: { onOpen: () => void; children: React.ReactNode }) {
+function WithMenu({ onOpen, children }: { onOpen: (at: MenuPoint) => void; children: React.ReactNode }) {
   const press = useMenuPress(onOpen);
   return (
     <div
@@ -624,9 +632,12 @@ function WithMenu({ onOpen, children }: { onOpen: () => void; children: React.Re
       aria-haspopup="menu"
       {...press}
       onKeyDown={(e) => {
+        // Keys on something inside (a picture, a link) are its own
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === "ContextMenu") {
           e.preventDefault();
-          onOpen();
+          const r = e.currentTarget.getBoundingClientRect();
+          onOpen({ x: r.left, y: r.bottom });
         }
       }}
     >

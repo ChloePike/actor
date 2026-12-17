@@ -1,6 +1,6 @@
 import type { ChatSearchHit, ConversationFilter, ConversationSummary } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Chip, Dialog, Icon, IconButton, MenuRow, SearchField, Sheet, UnreadBadge } from "@app/ui";
+import { Button, Chip, Dialog, Icon, IconButton, Menu, MenuRow, SearchField, UnreadBadge, type MenuPoint } from "@app/ui";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, Outlet, useNavigate, useParams } from "react-router";
@@ -30,7 +30,7 @@ function InboxList({ filter, emptyTitle, emptyText, active }: { filter: Conversa
   const t = useT();
   const navigate = useNavigate();
   const q = useInbox(filter);
-  const [menu, setMenu] = useState<ConversationSummary | null>(null);
+  const [menu, setMenu] = useState<{ item: ConversationSummary; at: MenuPoint | HTMLElement } | null>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = q;
   useEffect(() => {
@@ -54,16 +54,16 @@ function InboxList({ filter, emptyTitle, emptyText, active }: { filter: Conversa
   }
   return (
     <>
-      {items.map((c) => <ConversationRow key={c.conversationId} item={c} to={`/messages/${c.conversationId}`} active={c.conversationId === active} onMenu={filter === "requests" ? undefined : () => setMenu(c)} />)}
+      {items.map((c) => <ConversationRow key={c.conversationId} item={c} to={`/messages/${c.conversationId}`} active={c.conversationId === active} onMenu={filter === "requests" ? undefined : (at) => setMenu({ item: c, at })} />)}
       <div ref={sentinel} />
       {q.isFetchingNextPage ? <ListSkeleton rows={2} /> : null}
-      {menu ? <ConversationMenu item={menu} onClose={() => setMenu(null)} /> : null}
+      {menu ? <ConversationMenu {...menu} onClose={() => setMenu(null)} /> : null}
     </>
   );
 }
 
 /** Pin, mute and delete one chat */
-function ConversationMenu({ item, onClose }: { item: ConversationSummary; onClose: () => void }) {
+function ConversationMenu({ item, at, onClose }: { item: ConversationSummary; at: MenuPoint | HTMLElement; onClose: () => void }) {
   const t = useT();
   const qc = useQueryClient();
   const [confirm, setConfirm] = useState(false);
@@ -85,7 +85,7 @@ function ConversationMenu({ item, onClose }: { item: ConversationSummary; onClos
     );
   }
   return (
-    <Sheet label={t("chat.menu")} onClose={onClose}>
+    <Menu anchor={at} label={t("chat.menu")} onClose={onClose}>
       <MenuRow onClick={() => act.mutate({ path: "/pin", method: "PUT", body: { on: !item.pinned } })}>
         <span className="row"><Icon name="pin" size={20} />{t(item.pinned ? "chat.unpin" : "chat.pin")}</span>
       </MenuRow>
@@ -96,7 +96,7 @@ function ConversationMenu({ item, onClose }: { item: ConversationSummary; onClos
         <span className="row" style={{ color: "var(--unread)" }}><Icon name="delete" size={20} />{t("chat.deleteChat")}</span>
       </MenuRow>
       {error ? <div role="alert" className="page-section" style={{ color: "var(--unread)" }}>{t(error.code === "conflict" ? "chat.pinLimit" : error.messageKey)}</div> : null}
-    </Sheet>
+    </Menu>
   );
 }
 

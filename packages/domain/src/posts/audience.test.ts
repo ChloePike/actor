@@ -112,6 +112,12 @@ describe("who can @mention me", () => {
     expect(await picked("@bobby")).toEqual(["bobby"]);
     expect(await picked("@carol")).toEqual([]);
     expect(await picked("@dave")).toEqual([]);
+    // Only "@" typed: who the viewer follows first, then popular accounts, never themselves or someone who refuses
+    expect(await picked("@")).toEqual(["bobby"]);
+    policy.run("everyone", "dave");
+    env.core.prepare("INSERT INTO follows (follower_id, followee_id, created_at) VALUES ('alice', 'dave', 1)").run();
+    expect(await picked("@")).toEqual(["dave", "bobby"]);
+    policy.run("following", "dave");
     expect((await accounts.search(ctx("alice"), "@carol", undefined, 10)).map((a) => a.id)).toEqual(["carol"]);
     expect([...(await accounts.mentionable(ctx("alice"), "alice", ["bobby", "carol", "dave", "mira"]))].sort()).toEqual(["bobby", "mira"]);
   });
@@ -178,6 +184,22 @@ describe("reposts", () => {
   it("refuses posts that are not public", async () => {
     const fol = await say("alice", "friends", { visibility: "followers" });
     await expect(posts.repost(ctx("bobby"), "bobby", fol, true)).rejects.toMatchObject({ code: "forbidden" });
+  });
+});
+
+describe("the posts above a reply", () => {
+  it("come first to last, keep the place of one that is gone, and follow the viewer's access", async () => {
+    const root = await say("alice", "root");
+    const a = await say("bobby", "first", { replyTo: root });
+    const b = await say("carol", "second", { replyTo: a });
+    const leaf = await say("dave", "third", { replyTo: b });
+    const above = async (viewer: string | null, id: string) => (await posts.withParents(ctx(viewer), await posts.detail(ctx(viewer), id))).parents?.map((p) => ("unavailable" in p ? "gone" : p.text));
+    expect(await above(null, leaf)).toEqual(["root", "first", "second"]);
+    expect(await above(null, root)).toBeUndefined();
+    await block(ctx("dave"), "dave", "bobby", "block");
+    expect(await above("dave", leaf)).toEqual(["root", "gone", "second"]);
+    await posts.remove(ctx("carol"), "carol", b);
+    expect(await above(null, leaf)).toEqual(["root", "first", "gone"]);
   });
 });
 

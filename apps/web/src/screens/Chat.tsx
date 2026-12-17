@@ -1,7 +1,7 @@
 import type { AccountSummary, ChatPlace, ChatSearchMessage, PlaceRef, PointsBalance, Presence, PreviouslyView, ProfileView, SoundView } from "@app/contracts";
 import { ErrorCode, MediaKind } from "@app/contracts/realtime";
 import { useT } from "@app/i18n/react";
-import { AiTag, Avatar, Button, Chip, CreatorLine, Icon, IconButton, MenuRow, NameLine, SearchField, Sheet, Skeleton } from "@app/ui";
+import { AiTag, Avatar, Button, Chip, CreatorLine, Icon, IconButton, Menu, MenuRow, NameLine, SearchField, Skeleton } from "@app/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
@@ -358,7 +358,7 @@ export default function Chat() {
             {status ? <span className="chat__status">{status}</span> : null}
           </span>
         </Link>
-        <IconButton variant="plain" icon="more" label={t("common.more")} onClick={() => setMenuOpen(true)} />
+        <IconButton variant="plain" icon="more" label={t("common.more")} aria-haspopup="menu" onClick={() => setMenuOpen(true)} />
       </header>
       {searching ? <InChatSearch conversationId={id} members={members} selfId={me?.id ?? ""} /> : null}
       {group && c?.announcement ? (
@@ -411,7 +411,7 @@ export default function Chat() {
       ) : null}
       {forwarding ? <ForwardSheet conversationId={id} messageId={forwarding} onClose={() => setForwarding(null)} /> : null}
       {menuOpen ? (
-        <Sheet label={t("common.more")} onClose={() => setMenuOpen(false)}>
+        <Menu label={t("common.more")} onClose={() => setMenuOpen(false)}>
           <MenuRow onClick={() => { setSearching((x) => !x); setMenuOpen(false); }}>
             <span className="row"><Icon name="search" size={20} />{t("chat.search")}</span>
           </MenuRow>
@@ -424,7 +424,7 @@ export default function Chat() {
               <span className="row"><Icon name="profile" size={20} />{t("chat.viewProfile")}</span>
             </MenuRow>
           ) : null}
-        </Sheet>
+        </Menu>
       ) : null}
       {quota ? (
         <div className="chat-quota" role="alert">

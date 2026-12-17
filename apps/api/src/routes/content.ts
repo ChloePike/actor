@@ -77,12 +77,12 @@ export const contentRoutes = router()
   .get("/posts/:id", async (c) => {
     const ctx = c.get("ctx");
     try {
-      return c.json(await publiccache.postPage(ctx, c.req.param("id")));
+      return c.json(await posts.withParents(ctx, await publiccache.postPage(ctx, c.req.param("id"))));
     } catch (e) {
       // Just published through the queue: the author's hub has it before D1 does
       const pending = e instanceof AppError && e.code === "not_found" && wantsPending(c) ? await posts.pendingDetail(ctx, c.req.param("id")) : null;
       if (!pending) throw e;
-      return c.json(pending);
+      return c.json(await posts.withParents(ctx, pending));
     }
   })
   .patch("/posts/:id", async (c) => {

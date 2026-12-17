@@ -1,6 +1,6 @@
 import { DM_POLICIES, MENTION_POLICIES, type BlockedAccountView, type ContentPrefs, type FollowRequestView, type MessagingPrivacy } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Button, Sheet, Tabs } from "@app/ui";
+import { Button, Menu, Tabs } from "@app/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { AccountRow } from "../components/AccountRow.tsx";
@@ -54,21 +54,21 @@ export function PrivacySettings() {
       </SetGroup>
       <div style={{ height: 24 }} />
       {picking === "dm" ? (
-        <Sheet title={t("privacy.dm.title")} onClose={() => setPicking(null)}>
+        <Menu label={t("privacy.dm.title")} title={t("privacy.dm.title")} onClose={() => setPicking(null)}>
           <div role="radiogroup" aria-label={t("privacy.dm.title")}>
             {DM_POLICIES.map((policy) => (
               <SetRadio key={policy} checked={p?.dmPolicy === policy} title={t(`privacy.dm.${policy}`)} sub={t(`privacy.dm.${policy}Hint`)} onSelect={() => { save.mutate({ dmPolicy: policy }); setPicking(null); }} />
             ))}
           </div>
-        </Sheet>
+        </Menu>
       ) : picking === "mention" ? (
-        <Sheet title={t("privacy.mention.title")} onClose={() => setPicking(null)}>
+        <Menu label={t("privacy.mention.title")} title={t("privacy.mention.title")} onClose={() => setPicking(null)}>
           <div role="radiogroup" aria-label={t("privacy.mention.title")}>
             {MENTION_POLICIES.map((policy) => (
               <SetRadio key={policy} checked={p?.mentionPolicy === policy} title={t(`privacy.mention.${policy}`)} sub={t(`privacy.mention.${policy}Hint`)} onSelect={() => { save.mutate({ mentionPolicy: policy }); setPicking(null); }} />
             ))}
           </div>
-        </Sheet>
+        </Menu>
       ) : null}
     </>
   );

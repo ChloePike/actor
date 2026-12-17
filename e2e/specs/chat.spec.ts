@@ -34,8 +34,16 @@ test.describe("chat", () => {
 
     // Message menu: react from the picker, then toggle the chip off
     const bubble = mine.getByRole("button").first();
-    await bubble.click({ button: "right" });
+    const box = (await bubble.boundingBox())!;
+    const at = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+    await page.mouse.click(at.x, at.y, { button: "right" });
     let menu = sheet(page, t("chat.menu"));
+    // It opens at the pointer and stays inside the window
+    await menu.evaluate((e) => Promise.all(e.getAnimations().map((x) => x.finished)));
+    const opened = (await menu.boundingBox())!;
+    expect(Math.min(Math.abs(opened.x - at.x), Math.abs(opened.x + opened.width - at.x))).toBeLessThan(2);
+    const size = page.viewportSize()!;
+    expect(opened.x >= 0 && opened.y >= 0 && opened.x + opened.width <= size.width && opened.y + opened.height <= size.height).toBe(true);
     const emoji = (await menu.getByRole("group", { name: t("chat.react") }).getByRole("button").first().innerText()).trim();
     await menu.getByRole("group", { name: t("chat.react") }).getByRole("button").first().click();
     const chip = mine.getByRole("button", { name: t("chat.reaction.count", { emoji, n: 1 }) });
@@ -74,7 +82,7 @@ test.describe("chat", () => {
       if (/\/chat\/conversations\?/.test(r.url())) listReads.push(r.url());
     });
     await page.goto(`/u/${character.username}`);
-    await page.getByRole("button", { name: t("profile.chat") }).click();
+    await page.getByRole("button", { name: exact("profile.chat") }).click();
     await expect(page).toHaveURL(/\/messages\/dm-/);
     const row = page.getByRole("region", { name: t("messages.title") }).getByRole("link").filter({ hasText: character.displayName });
     const input = page.getByRole("textbox", { name: t("chat.placeholder") });

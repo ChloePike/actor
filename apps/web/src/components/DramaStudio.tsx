@@ -1,6 +1,6 @@
 import { DRAMA_GENRES, type DramaCadence, type DramaGenre, type DramaPriceBounds, type DramaPricing, type StudioCharacter, type StudioEpisode, type StudioSeries, type StudioSeriesDetail } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Avatar, Button, Chip, Dialog, Icon, MenuRow, Points, Sheet, Switch, Tag, TextField } from "@app/ui";
+import { Avatar, Button, Chip, Dialog, Icon, Menu, MenuRow, Points, Sheet, Switch, Tag, TextField } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -386,6 +386,21 @@ export function EpisodeActions({ e, onClose, onDone }: { e: StudioEpisode; onClo
     );
   }
   const at = when ? new Date(when).getTime() : NaN;
+  if (view === "menu") {
+    return (
+      <Menu label={t("drama.episode", { n: e.idx })} title={t("drama.episode", { n: e.idx })} onClose={onClose}>
+        {e.status === "ready" ? <MenuRow onClick={() => act.mutate({ action: "publish" })}>{t("studio.episode.publishNow")}</MenuRow> : null}
+        {e.status === "ready" || e.status === "processing" ? (
+          <MenuRow onClick={() => setView("schedule")}>{t(e.publishAt ? "studio.episode.reschedule" : "studio.episode.schedule")}</MenuRow>
+        ) : null}
+        {e.status === "published" ? <MenuRow description={e.paid ? t("studio.episode.unpublishHint") : undefined} onClick={() => act.mutate({ action: "unpublish" })}>{t("studio.episode.unpublish")}</MenuRow> : null}
+        {e.status === "failed" ? <MenuRow description={t("studio.episode.retryHint")} onClick={() => act.mutate({ action: "retry" })}>{t("studio.episode.retry")}</MenuRow> : null}
+        <MenuRow onClick={() => setView("rename")}>{t("studio.episode.rename")}</MenuRow>
+        <MenuRow onClick={() => setView("remove")}>{t(neverWatched ? "studio.episode.discard" : "studio.episode.remove")}</MenuRow>
+        <div style={{ padding: "0 16px" }}>{errorLine}</div>
+      </Menu>
+    );
+  }
   return (
     <Sheet title={t("drama.episode", { n: e.idx })} onClose={onClose}>
       {view === "schedule" ? (
@@ -406,19 +421,7 @@ export function EpisodeActions({ e, onClose, onDone }: { e: StudioEpisode; onClo
             <Button type="submit" disabled={act.isPending || !title.trim()}>{t("common.save")}</Button>
           </div>
         </form>
-      ) : (
-        <div className="stack" style={{ gap: 0, paddingBottom: 8 }}>
-          {e.status === "ready" ? <MenuRow onClick={() => act.mutate({ action: "publish" })}>{t("studio.episode.publishNow")}</MenuRow> : null}
-          {e.status === "ready" || e.status === "processing" ? (
-            <MenuRow onClick={() => setView("schedule")}>{t(e.publishAt ? "studio.episode.reschedule" : "studio.episode.schedule")}</MenuRow>
-          ) : null}
-          {e.status === "published" ? <MenuRow description={e.paid ? t("studio.episode.unpublishHint") : undefined} onClick={() => act.mutate({ action: "unpublish" })}>{t("studio.episode.unpublish")}</MenuRow> : null}
-          {e.status === "failed" ? <MenuRow description={t("studio.episode.retryHint")} onClick={() => act.mutate({ action: "retry" })}>{t("studio.episode.retry")}</MenuRow> : null}
-          <MenuRow onClick={() => setView("rename")}>{t("studio.episode.rename")}</MenuRow>
-          <MenuRow onClick={() => setView("remove")}>{t(neverWatched ? "studio.episode.discard" : "studio.episode.remove")}</MenuRow>
-          <div style={{ padding: "0 16px" }}>{errorLine}</div>
-        </div>
-      )}
+      ) : null}
     </Sheet>
   );
 }
