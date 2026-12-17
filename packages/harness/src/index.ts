@@ -32,4 +32,4 @@ export { crisisCountry, type Whereabouts } from "./safety/crisisCountry";
 export { checkInDue, checkInStep, type CheckIn } from "./safety/checkin";
 export { HELPLINES, FALLBACK_PHONE } from "./safety/helplines";
 
-export { bubbleTimes, pacer, plan, type Pacer } from "./pacing/pacing";
+export { bubbleTimes, isLive, pacer, plan, type Pacer } from "./pacing/pacing";

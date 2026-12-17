@@ -11,6 +11,7 @@ import {
   feelingOn,
   fillLines,
   historyWindowStart,
+  isLive,
   labelTurn,
   localDay,
   localHour,
@@ -278,6 +279,14 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
       now,
     ));
   if (classify(input).mode === "crisis") input.user = { ...input.user, country: await lineCountry() };
+
+  // Human pace: read and think, then typing shows while the reply is still being written.
+  const pace = pacer(false, Math.random);
+  const lastSent = lines.findLast((l) => l.senderId === job.characterId);
+  const live = isLive(all.filter((l) => l.senderId === viewer.id).length, lastSent ? latest.createdAt - lastSent.createdAt : null);
+  const timing = plan(pace, latest.createdAt, false, live);
+  if (!(await convo.scheduleReply(job.characterId, latest.seq, [{ at: timing.typingAt, kind: "typing" }]))) return;
+
   const written = await writeReply(model, input, labels, { lineCountry });
   const read = await labels;
   const crisis = classify(written.input).mode === "crisis" || !!read?.on.has("crisis");
@@ -338,14 +347,11 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
   if (checkIn && !rel.check_in_from) await ctx.jobs.dispatch({ type: "character.checkin", characterId: job.characterId, userId: viewer.id, conversationId: job.conversationId }, { delaySeconds: config.safety.checkInQuietHours * 3600 });
   if (!bubbles.length) return;
 
-  // Human pace: read, think, the pause the plan chose (never on a crisis or a heavy turn past the cap), then typing.
-  const pace = pacer(false, Math.random);
-  const lastSent = lines.findLast((l) => l.senderId === job.characterId);
-  const live = !!lastSent && latest.createdAt - lastSent.createdAt < config.pacing.liveSeconds * 1000;
-  const timing = plan(pace, latest.createdAt, false, live);
+  // The pause the plan chose (never on a crisis or a heavy turn past the cap). Typing shown so far counts toward the first text.
   const delay = mayDelay(written.input) ? pace.delay(plannedDelay(written.draft)) : 0;
-  const typingAt = Math.max(timing.typingAt + delay, Date.now());
-  const times = bubbleTimes(pace, bubbles, typingAt);
+  const writtenAt = Date.now();
+  const typingAt = Math.max(timing.typingAt + delay, writtenAt);
+  const times = bubbleTimes(pace, bubbles, typingAt, timing.typingAt <= writtenAt ? timing.typingAt : typingAt);
   const steps = [{ at: typingAt, kind: "typing" as const }, ...bubbles.flatMap((text, i) => [{ at: times[i]!, kind: "text" as const, text }, ...(i < bubbles.length - 1 ? [{ at: times[i]! + 1, kind: "typing" as const }] : [])])];
   if (!(await convo.scheduleReply(job.characterId, latest.seq, steps))) return;
 

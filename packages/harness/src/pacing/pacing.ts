@@ -35,8 +35,15 @@ export function pacer(instant: boolean, r: Rand) {
 export type Pacer = ReturnType<typeof pacer>;
 
 /**
- * Read and typing-start times for a message delivered at `now`, capped at `config.pacing.maxWaitSeconds`. `live`: the
- * Character's last text landed within `config.pacing.liveSeconds`.
+ * Whether a message is read and answered at the live pace: among the person's first texts in the chat (`texts` counts
+ * theirs so far, this one too), or sent within `config.pacing.liveSeconds` of the Character's last one.
+ */
+export const isLive = (texts: number, sinceLastMs: number | null): boolean =>
+  texts <= config.pacing.liveFirstTexts || (sinceLastMs !== null && sinceLastMs < config.pacing.liveSeconds * 1000);
+
+/**
+ * Read and typing-start times for a message delivered at `now`, capped at `config.pacing.maxWaitSeconds`. `live`:
+ * see `isLive`.
  */
 export function plan(pace: Pacer, now: number, alreadyRead: boolean, live = false): { readAt: number; typingAt: number } {
   const readAt = now + (live ? pace.liveRead() : alreadyRead ? pace.reread() : pace.read());

@@ -32,7 +32,7 @@ sees it. Code outside it writes such characters as `\u` escapes.
 3. `labelTurn` (purpose `classify`) reads the turn while the reply is written; `writeReply` reviews the draft
    (role breaks, language, crisis line, history support; at most two extra calls) and writes again in a safety mode
    the read caught. High-risk turns are checked against the constitution.
-4. Texts go to the Conversation DO with their times (`scheduleReply`, queue in `apps/realtime/src/reply-queue.ts`); its alarm shows typing and sends each one.
+4. Texts go to the Conversation DO with their times (`scheduleReply`, queue in `apps/realtime/src/reply-queue.ts`); its alarm shows typing (booked before the reply is written, so it shows while the model works) and sends each one.
    Alarms beat delayed queue messages here: one DO wake per step, against a queue operation, a Worker invocation and
    an RPC per text. A new message from the person drops what is still waiting.
 5. After the last text, `memory.extract` runs as a delayed queue job.

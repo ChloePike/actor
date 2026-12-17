@@ -11,7 +11,7 @@ import { api, ApiError } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { useSession } from "../lib/session.tsx";
 import { probe, upload, completeUpload } from "../lib/upload.ts";
-import { PageHeader } from "../layout/AppShell.tsx";
+import { goBack, PageHeader } from "../layout/AppShell.tsx";
 
 function toggle(list: AccountSummary[], a: AccountSummary): AccountSummary[] {
   return list.some((x) => x.id === a.id) ? list.filter((x) => x.id !== a.id) : [...list, a];
@@ -41,7 +41,7 @@ export function NewChat() {
   return (
     <>
       <header className="pick-top">
-        <IconButton variant="plain" icon="back" label={t("common.back")} onClick={() => navigate(-1)} />
+        <IconButton variant="plain" icon="back" label={t("common.back")} onClick={() => goBack(navigate, "/messages")} />
         <h1>{t("messages.newChat")}</h1>
         <Button size="sm" disabled={!selected.length || start.isPending} onClick={() => start.mutate()}>
           {group ? t("chat.group.createCount", { n: selected.length }) : t("chat.start")}
@@ -93,7 +93,7 @@ export function GroupSettings() {
   });
   const head = (
     <header className="pick-top">
-      <IconButton variant="plain" icon="back" label={t("common.back")} onClick={() => navigate(-1)} />
+      <IconButton variant="plain" icon="back" label={t("common.back")} onClick={() => goBack(navigate, "/messages")} />
       <h1>{t("chat.group.settings")}</h1>
     </header>
   );

@@ -12,6 +12,7 @@ import { fromFrame, MessageList, mergeMessages, needsHistory, previewText, withR
 import { PreviouslyCard } from "../components/Previously.tsx";
 import { ErrorView } from "../components/States.tsx";
 import { api, ApiError } from "../lib/api.ts";
+import { goBack } from "../layout/AppShell.tsx";
 import { clockTime, compactNumber, relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { realtime } from "../lib/realtime.ts";
@@ -21,6 +22,8 @@ import { probe, transcoded, upload, type UploadedMedia } from "../lib/upload.ts"
 const TYPING_EVERY_MS = 3000;
 /** A typing indicator lasts this long after its last frame */
 const TYPING_SHOWN_MS = 6000;
+/** A Character sends one frame before its reply is written; the text ends it, and this bounds a reply that never comes */
+const CHARACTER_TYPING_SHOWN_MS = 25_000;
 const PRESENCE_POLL_MS = 60_000;
 const MEDIA_KIND = { image: MediaKind.IMAGE, video: MediaKind.VIDEO, audio: MediaKind.AUDIO } as const;
 
@@ -102,7 +105,7 @@ export default function Chat() {
         if (b.case === "readReceipt" && b.value.conversationId === id && b.value.readerId !== me?.id) setPeerRead((r) => Math.max(r, Number(b.value.upToSeq)));
         if (b.case === "typing" && b.value.conversationId === id) {
           const who = b.value.accountId;
-          setTyping((tp) => new Map(tp).set(who, Date.now() + TYPING_SHOWN_MS));
+          setTyping((tp) => new Map(tp).set(who, Date.now() + (members.get(who)?.kind === "character" ? CHARACTER_TYPING_SHOWN_MS : TYPING_SHOWN_MS)));
         }
         if (b.case === "reaction" && b.value.conversationId === id) {
           const r = b.value;
@@ -118,7 +121,7 @@ export default function Chat() {
         }
         if (b.case === "hello") void refetchHistory();
       }),
-    [id, me?.id, refetchHistory, refetchInfo],
+    [id, me?.id, members, refetchHistory, refetchInfo],
   );
 
   // Typing indicators fade on their own.
@@ -339,7 +342,7 @@ export default function Chat() {
   return (
     <div className="chat">
       <header className="chat__head">
-        <span className="chat__head-back"><IconButton variant="plain" icon="back" label={t("common.back")} onClick={() => navigate("/messages")} /></span>
+        <span className="chat__head-back"><IconButton variant="plain" icon="back" label={t("common.back")} onClick={() => goBack(navigate, "/messages")} /></span>
         <span className="chat__head-gap" />
         <Link to={group ? `/messages/${id}/settings` : peer ? `/u/${peer.username}` : "#"} className="chat__head-who">
           {group && !c?.avatar ? <GroupAvatar members={c?.members.map((m) => m.account) ?? []} /> : <Avatar src={group ? c?.avatar : peer?.avatar} size={36} alt={group ? c?.name : peer?.displayName} />}
@@ -365,7 +368,7 @@ export default function Chat() {
       ) : history.error || info.error ? (
         <ErrorView error={history.error ?? info.error} onRetry={() => void Promise.all([history.refetch(), info.refetch()])} />
       ) : showGate ? (
-        <PaidGate peer={c!.peer} quote={c!.price!} balance={balance.data?.balance ?? 0} onStart={() => setGateOpen(true)} onBack={() => navigate("/messages")} />
+        <PaidGate peer={c!.peer} quote={c!.price!} balance={balance.data?.balance ?? 0} onStart={() => setGateOpen(true)} onBack={() => goBack(navigate, "/messages")} />
       ) : empty ? (
         <ChatIntro peer={peer} onStarter={(text) => void send({ text, media: [], local: [] })} />
       ) : (
