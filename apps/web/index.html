@@ -15,25 +15,16 @@
     </script>
     <script>
       // A returning account whose access token ran out gets a new one while the app's code downloads; lib/api.ts finds
-      // it through the same lock and storage keys (without locks it does the refresh itself). The home feed's first page
-      // is asked for here too, with the token and headers lib/api.ts would send; it takes the answer from bootFeed.
+      // it through the same lock and storage keys (without locks it does the refresh itself).
       try {
         var left = function (k) { try { return JSON.parse(atob(k.split(".")[0].replace(/-/g, "+").replace(/_/g, "/"))).exp - Date.now() / 1000; } catch (e) { return 0; } };
         var stale = function () { return left(localStorage.getItem("accessToken") || "") <= 60; };
-        var feed = function () {
-          if (location.pathname !== "/" || Number(localStorage.getItem("pendingPostsUntil")) > Date.now()) return;
-          var token = localStorage.getItem("signedInHint") ? localStorage.getItem("accessToken") : null, headers = {}, bookmark = sessionStorage.getItem("x-d1-bookmark");
-          if (token) headers.authorization = "Bearer " + token;
-          if (bookmark) headers["x-d1-bookmark"] = bookmark;
-          window.bootFeed = { token: token, response: fetch("/api/v1/feed/for-you", { headers: headers, credentials: "same-origin" }).catch(function () { return null; }) };
-        };
-        if (!localStorage.getItem("signedInHint") || !stale()) feed();
-        else if (navigator.locks)
+        if (navigator.locks && localStorage.getItem("signedInHint") && stale())
           navigator.locks.request("auth-refresh", function () {
             if (!stale()) return;
             return fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" })
               .then(function (r) { return r.ok ? r.json() : null; })
-              .then(function (j) { if (j) { window.bootMe = j.me; localStorage.setItem("accessToken", j.accessToken); feed(); } })
+              .then(function (j) { if (j) { window.bootMe = j.me; localStorage.setItem("accessToken", j.accessToken); } })
               .catch(function () {});
           });
       } catch (e) {}
