@@ -114,7 +114,10 @@ export const CONFIG_DEFAULTS = {
   "character.interaction": INTERACTION_DEFAULTS,
   /** Messages Characters start (characters.initiateTargets) */
   "character.initiate": INITIATE_DEFAULTS,
-  /** Points the owner pays per generated picture or video; with too few points the Character goes without */
+  /**
+   * Points the owner pays per generated picture or video; with too few points the Character goes without. A fan who
+   * asks for a new one in a chat pays it instead (plus `chat.asset_points`).
+   */
   "character.generation_points": { image: 10, video: 150 },
   /** Chance that an auto-post comes with a generated picture (only for a Character with a look) */
   "character.post_image_chance": 0.25,
@@ -266,9 +269,12 @@ export const CONFIG_DEFAULTS = {
   "chat.group_max_characters": 5,
   /** Characters that answer one message in a group when several are @-mentioned */
   "chat.group_mention_replies": 3,
-  /** Points per asset a Character sends on request (photo, video); paid to the Character like a paid message. 0 = free */
+  /**
+   * Points per asset a Character sends on request (photo, video), paid like a paid message: to the Character minus the
+   * cut when its owner is in the creator program, else kept by the platform. 0 = free
+   */
   "chat.asset_points": { image: 3, video: 60 },
-  /** Nothing in the library fits a photo request: a new photo of the Character is generated (its owner pays the generation) */
+  /** Nothing in the library fits a request: a new photo or video is generated; the fan pays its generation plus the price */
   "chat.asset_generate": true,
   /** Library photos and videos cost chat.asset_points; off = reused assets are free (generated ones are still charged) */
   "chat.asset_reuse_paid": true,

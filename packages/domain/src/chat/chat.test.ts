@@ -6,11 +6,13 @@ import {
   addGeneratedAsset,
   admit,
   assertForwardableMedia,
+  assetPrices,
   assetScore,
   assets,
   blockedBetween,
   claimAssetGeneration,
   hintTags,
+  payForAsset,
   pickAsset,
   privacy,
   receiptsOff,
@@ -123,85 +125,122 @@ describe("a new photo when nothing fits", () => {
   const balance = (id: string, points: number) =>
     env.commerce.prepare("INSERT INTO points_balance (account_id, balance, updated_at) VALUES (?, ?, 0) ON CONFLICT(account_id) DO UPDATE SET balance = excluded.balance").run(id, points);
   const pointsOf = (id: string) => env.commerce.prepare("SELECT balance, earnings FROM points_balance WHERE account_id = ?").get(id) as { balance: number; earnings: number } | undefined;
-  const request = { userId: "alice", characterId: "mira", conversationId: "dm-x", kind: "image" as const, hint: "rainy pier, selfie", price: 3 };
+  const ledgerOf = (id: string) => env.commerce.prepare("SELECT delta, reason, idem_key FROM points_ledger WHERE account_id = ? ORDER BY idem_key").all(id);
+  // The fan pays the generation (10) plus the price (3)
+  const request = { userId: "alice", characterId: "mira", conversationId: "dm-x", kind: "image" as const, hint: "rainy pier, selfie", maxPricePoints: 13 };
   const look = (refs: string[], appearance = "") =>
     env.core.prepare("INSERT INTO characters (account_id, review_status, ref_images, appearance, created_at, updated_at) VALUES ('mira', 'approved', ?, ?, 0, 0)").run(JSON.stringify(refs), appearance);
+  const approve = (id: string) => env.core.prepare("INSERT INTO creator_program (account_id, status, applied_at) VALUES (?, 'approved', 0)").run(id);
   const generated = (key: string) => {
     env.content.prepare("INSERT INTO media (key, owner_id, kind, status, moderation, width, height, created_at) VALUES (?, 'mira', 'image', 'ready', 'ok', 8, 10, 0)").run(key);
     return { key, width: 8, height: 10 };
   };
 
   beforeEach(() => {
-    env.config["character.generation_points"] = { image: 10 };
-    balance("carol", 10);
-    balance("alice", 5);
+    env.config["character.generation_points"] = { image: 10, video: 150 };
+    env.config["chat.asset_points"] = { image: 3, video: 60 };
+    balance("alice", 20);
   });
 
-  it("queues a generation only with a look, generation on and the owner able to pay", async () => {
+  it("prices a new one as the generation plus the price, none when generation is off", async () => {
+    expect(await assetPrices(ctx())).toEqual({ image: 3, video: 60, generate: { image: 13, video: 210 } });
+    env.config["chat.asset_generate"] = false;
+    expect((await assetPrices(ctx())).generate).toBeNull();
+  });
+
+  it("queues a generation only with a look and generation on, and charges the fan at once, never the owner", async () => {
     expect(await startAssetGeneration(ctx(), request)).toBeNull();
     look([], "short silver hair");
     env.config["chat.asset_generate"] = false;
     expect(await startAssetGeneration(ctx(), request)).toBeNull();
     env.config["chat.asset_generate"] = true;
-    balance("carol", 9);
-    expect(await startAssetGeneration(ctx(), request)).toBeNull();
-    balance("carol", 10);
     const id = await startAssetGeneration(ctx(), request);
     expect(id).toBeTruthy();
     expect(env.jobs).toEqual([{ type: "chat.asset_generate", id }]);
-    // Asking again while it runs returns the same request; nothing is charged yet.
+    expect(pointsOf("alice")?.balance).toBe(7);
+    expect(ledgerOf("alice")).toEqual([
+      { delta: -10, reason: "generation", idem_key: `asset:gen:${id}:fee` },
+      { delta: -3, reason: "message_sent", idem_key: `asset:gen:${id}:pay` },
+    ]);
+    expect(pointsOf("carol")).toBeUndefined();
+    // Asking again while it runs returns the same request and charges nothing more.
     expect(await startAssetGeneration(ctx(), request)).toBe(id);
-    expect(pointsOf("alice")?.balance).toBe(5);
+    expect(pointsOf("alice")?.balance).toBe(7);
   });
 
-  it("refuses a fan who cannot pay the price", async () => {
+  it("refuses a fan who did not agree to the price or cannot pay it, and leaves no request behind", async () => {
     look(["u/mira/ref.jpg"]);
-    balance("alice", 2);
+    await expect(startAssetGeneration(ctx(), { ...request, maxPricePoints: 3 })).rejects.toMatchObject({ code: "payment_required", details: { price: 13 } });
+    balance("alice", 12);
     await expect(startAssetGeneration(ctx(), request)).rejects.toMatchObject({ code: "payment_required" });
-    expect(await startAssetGeneration(ctx(), { ...request, price: 0 })).toBeTruthy();
+    expect(env.core.prepare("SELECT COUNT(*) AS n FROM chat_asset_generations").get()).toEqual({ n: 0 });
+    expect(pointsOf("alice")?.balance).toBe(12);
   });
 
-  it("charges the fan only once the photo is sent, and adds it to the library", async () => {
+  it("pays the Character its share once sent when the owner is a creator, and adds the photo to the library", async () => {
     look(["u/mira/ref.jpg"]);
+    approve("carol");
     const id = (await startAssetGeneration(ctx(), request))!;
     const g = await claimAssetGeneration(ctx(), id);
     expect(g?.status).toBe("running");
     expect(await claimAssetGeneration(ctx(), id)).toBeNull();
-    expect(pointsOf("alice")?.balance).toBe(5);
     const asset = await addGeneratedAsset(ctx(), "mira", generated("u/mira/gen-1.jpg"), request.hint);
     expect(env.content.prepare("SELECT ref FROM media WHERE key = 'u/mira/gen-1.jpg'").get()).toEqual({ ref: "asset:mira" });
-    expect(await settleAssetGeneration(ctx(), id, { assetId: asset.id })).toEqual({ charged: 3 });
-    expect(pointsOf("alice")?.balance).toBe(2);
+    expect(await settleAssetGeneration(ctx(), id, { assetId: asset.id })).toEqual({ charged: 13 });
+    expect(pointsOf("alice")?.balance).toBe(7);
+    // 3 points minus the 20% cut, floored
     expect(pointsOf("mira")?.earnings).toBe(3);
-    // Settling twice charges once; the fan never gets that asset again, another fan asking the same does.
+    expect(ledgerOf("mira")).toEqual([{ delta: 3, reason: "message_received", idem_key: `asset:gen:${id}:earn` }]);
+    // Settling twice pays once; the fan never gets that asset again, another fan asking the same does.
     expect(await settleAssetGeneration(ctx(), id, { assetId: asset.id })).toEqual({ charged: 0 });
-    expect(pointsOf("alice")?.balance).toBe(2);
+    expect(pointsOf("mira")?.earnings).toBe(3);
     expect(await pickAsset(ctx(), "mira", "alice", "image", "pier")).toBeNull();
     expect((await pickAsset(ctx(), "mira", "bob", "image", "a selfie on the pier"))?.id).toBe(asset.id);
-    expect(env.core.prepare("SELECT status, charged FROM chat_asset_generations WHERE id = ?").get(id)).toEqual({ status: "sent", charged: 3 });
+    expect(env.core.prepare("SELECT status, charged FROM chat_asset_generations WHERE id = ?").get(id)).toEqual({ status: "sent", charged: 13 });
   });
 
-  it("charges nothing when the photo could not be made or sent, and tells the fan", async () => {
+  it("keeps the price for the platform when the owner is not a creator", async () => {
     look(["u/mira/ref.jpg"]);
+    const id = (await startAssetGeneration(ctx(), request))!;
+    await claimAssetGeneration(ctx(), id);
+    const asset = await addGeneratedAsset(ctx(), "mira", generated("u/mira/gen-2.jpg"), "");
+    expect(await settleAssetGeneration(ctx(), id, { assetId: asset.id })).toEqual({ charged: 13 });
+    expect(pointsOf("alice")?.balance).toBe(7);
+    expect(pointsOf("mira")).toBeUndefined();
+  });
+
+  it("gives everything back when the photo could not be made or sent, and tells the fan", async () => {
+    look(["u/mira/ref.jpg"]);
+    approve("carol");
     const id = (await startAssetGeneration(ctx(), request))!;
     await claimAssetGeneration(ctx(), id);
     expect(await settleAssetGeneration(ctx(), id, null)).toEqual({ charged: 0 });
-    expect(pointsOf("alice")?.balance).toBe(5);
+    expect(pointsOf("alice")?.balance).toBe(20);
+    // The price comes back as a reversal of the paid-message debit, so it is no platform fee
+    expect(env.commerce.prepare("SELECT SUM(delta) AS n FROM points_ledger WHERE account_id = 'alice' AND reason = 'message_sent'").get()).toEqual({ n: 0 });
     expect(pointsOf("mira")).toBeUndefined();
     expect(env.jobs).toContainEqual({ type: "notify", accountId: "alice", kind: "asset_request_failed", actorId: "mira", subjectId: "dm-x" });
-    // The request is closed: a new one can start.
+    // Settling again refunds nothing more; the request is closed, a new one can start.
+    expect(await settleAssetGeneration(ctx(), id, null)).toEqual({ charged: 0 });
+    expect(pointsOf("alice")?.balance).toBe(20);
     expect(await startAssetGeneration(ctx(), request)).not.toBe(id);
   });
 
-  it("keeps the photo sent when the fan spent the points meanwhile", async () => {
-    look(["u/mira/ref.jpg"]);
-    const id = (await startAssetGeneration(ctx(), request))!;
-    await claimAssetGeneration(ctx(), id);
-    balance("alice", 1);
-    const asset = await addGeneratedAsset(ctx(), "mira", generated("u/mira/gen-2.jpg"), "");
-    expect(await settleAssetGeneration(ctx(), id, { assetId: asset.id })).toEqual({ charged: 0 });
-    expect(pointsOf("alice")?.balance).toBe(1);
-    expect(env.core.prepare("SELECT status FROM chat_asset_generations WHERE id = ?").get(id)).toEqual({ status: "sent" });
+  it("sends a request from before fans paid ahead free, and refunds nothing for it", async () => {
+    env.core.prepare("INSERT INTO chat_asset_generations (id, user_id, character_id, conversation_id, kind, price, status, created_at) VALUES ('old', 'alice', 'mira', 'dm-x', 'image', 3, 'running', 0)").run();
+    expect(await settleAssetGeneration(ctx(), "old", null)).toEqual({ charged: 0 });
+    expect(pointsOf("alice")?.balance).toBe(20);
+  });
+
+  it("pays a library photo to the Character only when its owner is a creator", async () => {
+    const pay = (n: number) => payForAsset(ctx(), { userId: "alice", characterId: "mira", points: 3, ref: { type: "asset", id: `dm-x:a${n}` }, idemKey: `asset:dm-x:alice:a${n}` });
+    await pay(1);
+    expect(pointsOf("alice")?.balance).toBe(17);
+    expect(pointsOf("mira")).toBeUndefined();
+    approve("carol");
+    await pay(2);
+    expect(pointsOf("alice")?.balance).toBe(14);
+    expect(pointsOf("mira")?.earnings).toBe(3);
   });
 
   it("tags the photo with the words asked for", () => {
@@ -214,24 +253,23 @@ describe("a new video when nothing fits", () => {
   const balance = (id: string, points: number) =>
     env.commerce.prepare("INSERT INTO points_balance (account_id, balance, updated_at) VALUES (?, ?, 0) ON CONFLICT(account_id) DO UPDATE SET balance = excluded.balance").run(id, points);
   const pointsOf = (id: string) => env.commerce.prepare("SELECT balance, earnings FROM points_balance WHERE account_id = ?").get(id) as { balance: number; earnings: number } | undefined;
-  const request = { userId: "alice", characterId: "mira", conversationId: "dm-x", kind: "video" as const, hint: "dancing in the rain", price: 60 };
+  const request = { userId: "alice", characterId: "mira", conversationId: "dm-x", kind: "video" as const, hint: "dancing in the rain", maxPricePoints: 210 };
 
   beforeEach(() => {
     env.core.prepare("INSERT INTO characters (account_id, review_status, ref_images, appearance, created_at, updated_at) VALUES ('mira', 'approved', '[\"u/mira/ref.jpg\"]', '', 0, 0)").run();
+    env.core.prepare("INSERT INTO creator_program (account_id, status, applied_at) VALUES ('carol', 'approved', 0)").run();
     env.config["character.generation_points"] = { image: 10, video: 150 };
-    balance("alice", 100);
+    env.config["chat.asset_points"] = { image: 3, video: 60 };
+    balance("alice", 250);
   });
 
-  it("needs the owner to afford a video, not just a photo", async () => {
-    balance("carol", 149);
-    expect(await startAssetGeneration(ctx(), request)).toBeNull();
-    balance("carol", 150);
+  it("charges the fan the video's generation plus its price", async () => {
     const id = await startAssetGeneration(ctx(), request);
-    expect(env.core.prepare("SELECT kind, price FROM chat_asset_generations WHERE id = ?").get(id)).toEqual({ kind: "video", price: 60 });
+    expect(env.core.prepare("SELECT kind, price, charged FROM chat_asset_generations WHERE id = ?").get(id)).toEqual({ kind: "video", price: 60, charged: 210 });
+    expect(pointsOf("alice")?.balance).toBe(40);
   });
 
-  it("is left to its polling job once rendering, then sent into the library and charged", async () => {
-    balance("carol", 150);
+  it("is left to its polling job once rendering, then sent into the library and paid to the Character", async () => {
     const id = (await startAssetGeneration(ctx(), request))!;
     await claimAssetGeneration(ctx(), id);
     await setAssetVideo(ctx(), id, "vid-1");
@@ -240,8 +278,9 @@ describe("a new video when nothing fits", () => {
     env.content.prepare("INSERT INTO media (key, owner_id, kind, status, moderation, width, height, duration_ms, created_at) VALUES ('u/mira/gen-v.mp4', 'mira', 'video', 'ready', 'ok', 720, 1280, 5000, 0)").run();
     const asset = await addGeneratedAsset(ctx(), "mira", { key: "u/mira/gen-v.mp4", kind: "video", width: 720, height: 1280, durationMs: 5000 }, request.hint);
     expect(asset).toMatchObject({ kind: "video", durationMs: 5000 });
-    expect(await settleAssetGeneration(ctx(), id, { assetId: asset.id })).toEqual({ charged: 60 });
+    expect(await settleAssetGeneration(ctx(), id, { assetId: asset.id })).toEqual({ charged: 210 });
     expect(pointsOf("alice")?.balance).toBe(40);
+    expect(pointsOf("mira")?.earnings).toBe(48);
     expect((await pickAsset(ctx(), "mira", "bob", "video", "rain"))?.id).toBe(asset.id);
   });
 });

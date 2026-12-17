@@ -107,7 +107,9 @@ export const ChatToggle = v.object({ on: v.boolean() });
 
 /**
  * POST /chat/conversations/:id/asset-requests: ask a Character in the chat for a photo or a video. It comes from the
- * Character's asset library, matched by `hint`, never one the person already got. maxPricePoints guards a price change.
+ * Character's asset library, matched by `hint`, never one the person already got, or is made new when nothing fits.
+ * maxPricePoints is the most the person agreed to pay (the `generate` price to allow a new one); it also guards a
+ * price change.
  */
 export const AssetRequest = v.object({
   characterId: v.string(),
@@ -117,11 +119,15 @@ export const AssetRequest = v.object({
 });
 /**
  * Sent from the library: the message id and the points charged. Nothing fit and the Character can have a new photo
- * or video made (202): `generating`, no message yet and nothing charged; the price is charged once it is sent.
+ * or video made (202): `generating`, no message yet, the `generate` price charged at once and given back when it
+ * cannot be sent.
  */
 export interface AssetRequestResult { messageId: string | null; charged: number; generating?: boolean }
-/** GET /chat/asset-prices: points per asset sent on request (0 = free) */
-export interface AssetPrices { image: number; video: number }
+/**
+ * GET /chat/asset-prices: points per asset from the library (0 = free), and per new one made when nothing fits
+ * (the generation plus that price; null when the platform makes none)
+ */
+export interface AssetPrices { image: number; video: number; generate: { image: number; video: number } | null }
 
 /** GET /characters/:id/assets */
 export interface CharacterAssetView {

@@ -99,18 +99,19 @@ export async function charge(ctx: Ctx, look: Look, points: number, idemKey: stri
 
 /**
  * A picture of the Character for a post, Story or message: only within the daily cap and if the owner has the points
- * (checked before the provider is paid, charged once it passed the scan). Null means go without.
+ * (checked before the provider is paid, charged once it passed the scan). `fanPaid`: a fan's asset request paid for
+ * it, the owner is not charged. Null means go without.
  */
-export async function generateImage(env: Env, ctx: Ctx, look: Look, scene: string, opts: { idemKey: string; size?: string }): Promise<GeneratedMedia | null> {
+export async function generateImage(env: Env, ctx: Ctx, look: Look, scene: string, opts: { idemKey: string; size?: string; fanPaid?: boolean }): Promise<GeneratedMedia | null> {
   const [points, limits] = await Promise.all([generationPoints(ctx), characters.interactionLimits(ctx)]);
-  if ((await commerce.balance(ctx, look.ownerId)).balance < points.image) return null;
+  if (!opts.fanPaid && (await commerce.balance(ctx, look.ownerId)).balance < points.image) return null;
   if (!(await characters.mayAct(ctx, look.characterId, "image", limits.imagesPerDay, look.timeZone))) return null;
   const media = await mediaFor(env, ctx.config, look.characterId);
   const references = look.refImages.map((k) => ctx.media.publicUrl(k));
   const file = await media.image({ purpose: references.length ? "image_ref" : "image", prompt: lookPrompt(look, scene), references, size: opts.size, idempotencyKey: opts.idemKey });
   const bytes = await fileBytes(file);
   if (!(await imageAllowed(env, ctx, bytes, `gen:${opts.idemKey}`, look.ownerId))) return null;
-  if (!(await charge(ctx, look, points.image, opts.idemKey))) return null;
+  if (!opts.fanPaid && !(await charge(ctx, look, points.image, opts.idemKey))) return null;
   const info = await env.IMAGES.info(stream(bytes)).catch(() => null);
   const size = info && "width" in info ? { width: info.width, height: info.height } : { width: 0, height: 0 };
   return { key: await storeMedia(env, ctx, look.characterId, bytes, "image", file.contentType, size), kind: "image", ...size };

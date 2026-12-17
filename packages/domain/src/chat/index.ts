@@ -8,6 +8,7 @@ import { many, one, placeholders, run } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import * as commerce from "../commerce/index.ts";
 import { CONFIG_DEFAULTS } from "../config/index.ts";
+import * as creator from "../creator/index.ts";
 import type { Ctx } from "../context.ts";
 import * as media from "../media/index.ts";
 import * as stories from "../stories/index.ts";
@@ -298,9 +299,25 @@ export async function forgetAssetSend(ctx: Ctx, userId: string, assetId: string)
   await run(ctx.db.primary("core"), "DELETE FROM character_asset_sends WHERE user_id = ? AND asset_id = ?", userId, assetId);
 }
 
+/** Library prices, and what a new one costs when nothing fits: the generation (`character.generation_points`) plus the price */
 export async function assetPrices(ctx: Ctx): Promise<AssetPrices> {
-  const p = await ctx.config.get<Partial<AssetPrices>>("chat.asset_points", {});
-  return { image: Math.max(0, p.image ?? 0), video: Math.max(0, p.video ?? 0) };
+  const [p, gen, on] = await Promise.all([
+    ctx.config.get<Partial<Record<"image" | "video", number>>>("chat.asset_points", {}),
+    ctx.config.get<Partial<Record<"image" | "video", number>>>("character.generation_points", {}),
+    ctx.config.get<boolean>("chat.asset_generate", CONFIG_DEFAULTS["chat.asset_generate"]),
+  ]);
+  const price = { image: Math.max(0, p.image ?? 0), video: Math.max(0, p.video ?? 0) };
+  const fee = { ...CONFIG_DEFAULTS["character.generation_points"], ...gen };
+  return { ...price, generate: on ? { image: price.image + Math.max(0, fee.image), video: price.video + Math.max(0, fee.video) } : null };
+}
+
+/**
+ * A fan pays for a photo or video from a Character's library. The price goes to the Character minus the cut when its
+ * owner is in the creator program; otherwise the platform keeps it.
+ */
+export async function payForAsset(ctx: Ctx, input: { userId: string; characterId: string; points: number; ref: { type: string; id: string }; idemKey: string }): Promise<void> {
+  const keep = (await creator.status(ctx, input.characterId)) !== "approved";
+  await commerce.transfer(ctx, { payerId: input.userId, payeeId: input.characterId, points: input.points, paidReason: "message_sent", earnedReason: "message_received", ref: input.ref, idemKey: input.idemKey, keep });
 }
 
 // ---------- A new photo or video when nothing in the library fits ----------
@@ -327,40 +344,54 @@ const STALE_GENERATION_MS = 15 * 60_000;
 /**
  * A request that nothing in the library fit: queues a new photo or short video of the Character
  * (`chat.asset_generate` job) and returns its id, or null when none can be made: generation is off
- * (`chat.asset_generate`), the Character has no look (reference pictures or a described appearance), or its owner
- * cannot pay the generation (`character.generation_points` of the kind; the owner pays for every picture and video of
- * their Character). The job applies the Character's daily caps. The fan pays `price` only once the asset is sent; a
- * fan who cannot pay it now is refused (payment_required). One open request per fan and Character: asking again while
- * one runs returns it.
+ * (`chat.asset_generate`) or the Character has no look (reference pictures or a described appearance). The fan pays
+ * at once what assetPrices says (`generate`): the generation fee to the platform and the price, held for the Character
+ * (settleAssetGeneration); above `maxPricePoints` or beyond the balance it is payment_required with that price. The
+ * owner pays nothing. The job applies the Character's daily caps. One open request per fan and Character: asking
+ * again while one runs returns it without a charge.
  */
 export async function startAssetGeneration(
   ctx: Ctx,
-  input: { userId: string; characterId: string; conversationId: string; kind: "image" | "video"; hint: string; price: number },
+  input: { userId: string; characterId: string; conversationId: string; kind: "image" | "video"; hint: string; maxPricePoints: number },
 ): Promise<string | null> {
-  if (!(await ctx.config.get<boolean>("chat.asset_generate", CONFIG_DEFAULTS["chat.asset_generate"]))) return null;
-  const c = await one<{ owner_id: string; ref_images: string; appearance: string }>(
+  const prices = await assetPrices(ctx);
+  if (!prices.generate) return null;
+  const c = await one<{ ref_images: string; appearance: string }>(
     ctx.db.get("core"),
-    "SELECT a.owner_id, c.ref_images, c.appearance FROM accounts a JOIN characters c ON c.account_id = a.id WHERE a.id = ? AND a.status = 'active'",
+    "SELECT c.ref_images, c.appearance FROM accounts a JOIN characters c ON c.account_id = a.id WHERE a.id = ? AND a.status = 'active'",
     input.characterId,
   );
   if (!c || (!(JSON.parse(c.ref_images) as string[]).length && !c.appearance.trim())) return null;
-  const points = { ...CONFIG_DEFAULTS["character.generation_points"], ...(await ctx.config.get<Partial<{ image: number; video: number }>>("character.generation_points", {})) }[input.kind];
-  const [owner, fan] = await Promise.all([commerce.balance(ctx, c.owner_id), input.price > 0 ? commerce.balance(ctx, input.userId) : null]);
-  if (owner.balance < points) return null;
-  if (fan && fan.balance < input.price) throw new AppError("payment_required", "insufficient points", { price: input.price });
   const db = ctx.db.primary("core");
   const open = await one<{ id: string }>(db, "SELECT id FROM chat_asset_generations WHERE user_id = ? AND character_id = ? AND status IN ('pending', 'running')", input.userId, input.characterId);
   if (open) return open.id;
+  const price = prices[input.kind];
+  const total = prices.generate[input.kind];
+  if (total > input.maxPricePoints) throw new AppError("payment_required", undefined, { price: total });
   const id = newId(ctx.now);
+  // `charged` is what the fan paid ahead: settleAssetGeneration gives it back when nothing is sent.
   const inserted = await run(
     db,
-    "INSERT OR IGNORE INTO chat_asset_generations (id, user_id, character_id, conversation_id, kind, hint, price, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    id, input.userId, input.characterId, input.conversationId, input.kind, input.hint, input.price, ctx.now,
+    "INSERT OR IGNORE INTO chat_asset_generations (id, user_id, character_id, conversation_id, kind, hint, price, charged, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    id, input.userId, input.characterId, input.conversationId, input.kind, input.hint, price, total, ctx.now,
   );
   if (inserted.meta.changes !== 1) return (await one<{ id: string }>(db, "SELECT id FROM chat_asset_generations WHERE user_id = ? AND character_id = ? AND status IN ('pending', 'running')", input.userId, input.characterId))?.id ?? null;
+  const ref = generationRef(input.conversationId, id);
+  try {
+    await commerce.spendParts(ctx, input.userId, [
+      { points: total - price, reason: "generation", ref, idemKey: `asset:gen:${id}:fee` },
+      { points: price, reason: "message_sent", ref, idemKey: `asset:gen:${id}:pay` },
+    ]);
+  } catch (e) {
+    await run(db, "DELETE FROM chat_asset_generations WHERE id = ?", id);
+    throw e;
+  }
   await ctx.jobs.dispatch({ type: "chat.asset_generate", id });
   return id;
 }
+
+/** Ledger ref of a generated asset's payments; starts with the conversation like every chat payment */
+const generationRef = (conversationId: string, id: string) => ({ type: "asset", id: `${conversationId}:gen:${id}` });
 
 /**
  * The job takes the request: pending, or running but stale. Null: nothing to do. A request whose video is rendering
@@ -408,36 +439,27 @@ export async function addGeneratedAsset(
 }
 
 /**
- * Ends a request. Sent: the fan now has the asset and pays its price to the Character like a paid message (a fan who
- * spent the points meanwhile keeps it and pays nothing). Not sent: nothing is charged and the fan is told.
+ * Ends a request. Sent: the price the fan paid ahead goes to the Character minus the cut when its owner is in the
+ * creator program, else the platform keeps it. Not sent: the fan gets everything back and is told. Requests from
+ * before fans paid ahead have `charged` 0: they are sent free and refund nothing.
  */
 export async function settleAssetGeneration(ctx: Ctx, id: string, sent: { assetId: string } | null): Promise<{ charged: number }> {
   const g = await one<AssetGenerationRow>(ctx.db.primary("core"), "SELECT * FROM chat_asset_generations WHERE id = ? AND status = 'running'", id);
   if (!g) return { charged: 0 };
+  const ref = generationRef(g.conversation_id, g.id);
+  const price = g.charged > 0 ? g.price : 0;
   if (!sent) {
+    // The price comes back as a reversal of the paid-message debit, so it never counts as a platform fee.
+    if (g.charged - price > 0) await commerce.credit(ctx, g.user_id, g.charged - price, "refund", ref, `asset:gen:${g.id}:refund`);
+    if (price > 0) await commerce.credit(ctx, g.user_id, price, "message_sent", ref, `asset:gen:${g.id}:unpay`);
     const changed = await run(ctx.db.primary("core"), "UPDATE chat_asset_generations SET status = 'failed' WHERE id = ? AND status = 'running'", id);
     if (changed.meta.changes === 1) await ctx.jobs.dispatch({ type: "notify", accountId: g.user_id, kind: "asset_request_failed", actorId: g.character_id, subjectId: g.conversation_id });
     return { charged: 0 };
   }
   await recordAssetSend(ctx, g.user_id, sent.assetId);
-  let charged = 0;
-  if (g.price > 0) {
-    try {
-      await commerce.transfer(ctx, {
-        payerId: g.user_id,
-        payeeId: g.character_id,
-        points: g.price,
-        paidReason: "message_sent",
-        earnedReason: "message_received",
-        ref: { type: "asset", id: `${g.conversation_id}:${sent.assetId}` },
-        idemKey: `asset:gen:${g.id}`,
-      });
-      charged = g.price;
-    } catch (e) {
-      if (!(e instanceof AppError && e.code === "payment_required")) throw e;
-      ctx.log.warn("asset.unpaid", { id: g.id, userId: g.user_id });
-    }
+  if (price > 0 && (await creator.status(ctx, g.character_id)) === "approved") {
+    await commerce.earnPaid(ctx, { payeeId: g.character_id, points: price, earnedReason: "message_received", ref, idemKey: `asset:gen:${g.id}` });
   }
-  await run(ctx.db.primary("core"), "UPDATE chat_asset_generations SET status = 'sent', asset_id = ?, charged = ? WHERE id = ? AND status = 'running'", sent.assetId, charged, id);
-  return { charged };
+  await run(ctx.db.primary("core"), "UPDATE chat_asset_generations SET status = 'sent', asset_id = ? WHERE id = ? AND status = 'running'", sent.assetId, id);
+  return { charged: g.charged };
 }

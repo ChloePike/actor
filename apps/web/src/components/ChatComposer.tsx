@@ -203,8 +203,9 @@ function VoiceRecorder({ onDone }: { onDone: (r: { file: File; durationMs: numbe
 
 /**
  * Ask a Character for a photo or video: it comes from the Character's asset library, matched to what is asked,
- * never one the person already got. Charged like a paid message when the platform sets a price. When no photo fits,
- * the Character may have a new one made: it arrives in the chat later and is charged only then.
+ * never one the person already got. Charged like a paid message when the platform sets a price. When nothing fits,
+ * the Character may have a new one made for the `generate` price: charged at once, it arrives in the chat later, and
+ * the points come back if it cannot be sent.
  */
 function AskSheet({ conversationId, characters, onClose }: { conversationId: string; characters: AccountSummary[]; onClose: () => void }) {
   const t = useT();
@@ -216,11 +217,12 @@ function AskSheet({ conversationId, characters, onClose }: { conversationId: str
   const [error, setError] = useState<ApiError | null>(null);
   const [generating, setGenerating] = useState(false);
   const price = prices.data?.[kind] ?? 0;
+  const generate = prices.data?.generate?.[kind] ?? null;
   const send = async () => {
     setBusy(true);
     setError(null);
     try {
-      const r = await api<AssetRequestResult>(`/chat/conversations/${conversationId}/asset-requests`, { method: "POST", body: { characterId, kind, hint, maxPricePoints: price } });
+      const r = await api<AssetRequestResult>(`/chat/conversations/${conversationId}/asset-requests`, { method: "POST", body: { characterId, kind, hint, maxPricePoints: generate ?? price } });
       if (r.generating) setGenerating(true);
       else onClose();
     } catch (e) {
@@ -242,7 +244,9 @@ function AskSheet({ conversationId, characters, onClose }: { conversationId: str
           <Chip selected={kind === "video"} onClick={() => setKind("video")}>{t("chat.video")}</Chip>
         </div>
         <TextField label={t("chat.ask.what")} placeholder={t("chat.ask.placeholder")} value={hint} onChange={setHint} />
-        <span className="muted">{price ? t("chat.ask.price", { n: price }) : t("chat.ask.free")}</span>
+        <span className="muted">
+          {generate !== null ? t(price ? "chat.ask.priceGenerate" : "chat.ask.freeGenerate", { n: price, m: generate }) : price ? t("chat.ask.price", { n: price }) : t("chat.ask.free")}
+        </span>
         {error ? (
           <div role="alert" className="stack" style={{ gap: 4 }}>
             <span style={{ color: "var(--unread)" }}>{t(error.code === "asset_none" ? "chat.ask.none" : error.messageKey)}</span>

@@ -173,15 +173,16 @@ async function startVideo(env: Env, ctx: Ctx, look: Look, t: { userId: string; c
 
 /**
  * Starts a short video of the Character at the provider, paid by its owner: only within the daily video cap and with
- * the points (`character.generation_points.video`). Null when it cannot be made; the caller polls with character.video.
+ * the points (`character.generation_points.video`). `fanPaid`: a fan's asset request paid for it (frame included),
+ * the owner is not charged and `points` is 0. Null when it cannot be made; the caller polls with character.video.
  */
-export async function renderVideo(env: Env, ctx: Ctx, look: Look, scene: string, idem: string, cap: number): Promise<{ videoId: string; points: number; frameKey: string } | null> {
-  const points = (await generationPoints(ctx)).video;
+export async function renderVideo(env: Env, ctx: Ctx, look: Look, scene: string, idem: string, cap: number, fanPaid = false): Promise<{ videoId: string; points: number; frameKey: string } | null> {
+  const points = fanPaid ? 0 : (await generationPoints(ctx)).video;
   if ((await commerce.balance(ctx, look.ownerId)).balance < points) return null;
   if (!(await characters.mayAct(ctx, look.characterId, "video", cap, look.timeZone))) return null;
   // Providers do not all return a thumbnail to scan, so the video starts from a picture that already passed the scan:
   // the first reference picture (scanned on upload) or a generated one.
-  const frameKey = look.refImages[0] ?? (await generateImage(env, ctx, look, scene, { idemKey: `frame:${idem}`, size: "720x1280" }))?.key;
+  const frameKey = look.refImages[0] ?? (await generateImage(env, ctx, look, scene, { idemKey: `frame:${idem}`, size: "720x1280", fanPaid }))?.key;
   if (!frameKey) return null;
   const key = `video:${idem}`;
   if (!(await charge(ctx, look, points, key))) return null;
@@ -212,8 +213,8 @@ const pollDelay = (attempt: number) => Math.min(300, 20 * 2 ** attempt);
 /**
  * A video for an initiated message or a fan's asset request: polled until the provider is done, copied to R2 at once
  * (its link lasts minutes), its thumbnail scanned like any image (or, without one, its scanned first frame stands in),
- * then sent in the chat; an asked-for video joins the Character's library and the fan is charged then. Failure,
- * timeout or a blocked result refund the owner's points (and the fan pays nothing).
+ * then sent in the chat; an asked-for video joins the Character's library and its price goes to the Character then.
+ * Failure, timeout or a blocked result refund who paid: the owner's points, or the fan's for an asset request.
  */
 export async function video(env: Env, job: Extract<Job, { type: "character.video" }>): Promise<void> {
   const ctx = jobCtx(env);

@@ -141,9 +141,9 @@ async function startVideo(env: Env, ctx: Ctx, id: string): Promise<void> {
 
 /**
  * A new photo or short video for a fan's asset request (chat.startAssetGeneration): the Character's look as in its
- * initiated messages, paid by its owner (within the daily picture or video cap and the balance; a photo is charged
- * after the scan). A photo joins the Character's library and is sent as the Character at once; a video is started
- * here and delivered by the character.video job. The fan pays only once it is sent.
+ * initiated messages, within its daily picture or video cap, already paid by the fan (the owner pays nothing). A photo
+ * joins the Character's library and is sent as the Character at once; a video is started here and delivered by the
+ * character.video job. Not sent: the fan gets the points back (chat.settleAssetGeneration).
  */
 export async function assetGenerate(env: Env, job: Extract<Job, { type: "chat.asset_generate" }>): Promise<void> {
   const ctx = jobCtx(env);
@@ -157,7 +157,7 @@ export async function assetGenerate(env: Env, job: Extract<Job, { type: "chat.as
       const look = lookOf(g.character_id, p);
       if (g.kind === "video") {
         const scene = g.hint ? `A short selfie video sent in a chat because they asked for this: "${g.hint}"` : "A casual selfie video sent in a chat";
-        const v = await renderVideo(env, ctx, look, scene, `ask:${g.id}`, (await characters.interactionLimits(ctx)).videosPerDay);
+        const v = await renderVideo(env, ctx, look, scene, `ask:${g.id}`, (await characters.interactionLimits(ctx)).videosPerDay, true);
         if (v) {
           await chat.setAssetVideo(ctx, g.id, v.videoId);
           await ctx.jobs.dispatch(
@@ -168,7 +168,7 @@ export async function assetGenerate(env: Env, job: Extract<Job, { type: "chat.as
         }
       } else {
         const scene = g.hint ? `A photo sent in a chat because they asked for this: "${g.hint}"` : "A casual selfie sent in a chat";
-        const picture = await generateImage(env, ctx, look, scene, { idemKey: `ask:${g.id}` });
+        const picture = await generateImage(env, ctx, look, scene, { idemKey: `ask:${g.id}`, fanPaid: true });
         if (picture) {
           const asset = await chat.addGeneratedAsset(ctx, g.character_id, picture, g.hint);
           const r = await env.CONVERSATION.getByName(g.conversation_id).postAsCharacter(

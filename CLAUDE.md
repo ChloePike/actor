@@ -341,18 +341,19 @@ SkShorts. `packages/domain/src/posts/shorts.ts`, web `components/Shorts.tsx`, `s
   a shortfall links to top-up.
 - Character asset library (`character_assets`, `/studio/:id/assets`, `/characters/:id/assets`): owners upload tagged
   images and videos; a fan asks in chat (`POST /chat/conversations/:id/asset-requests`), the best tag match the fan has
-  not seen yet is sent as the Character (`character_asset_sends`), priced by `chat.asset_points` and paid to the
-  Character like a paid message. A blocked asset leaves the library. When no photo fits, a new one is generated
-  (`chat.startAssetGeneration`, 202 `generating`, `chat_asset_generations` in core/0022, job `chat.asset_generate`)
-  with the look and the daily picture cap of initiated messages: the owner pays the generation
-  (`character.generation_points.image`, as for every picture of their Character), the photo joins the library tagged
-  with the request, is sent as the Character, and only then is the fan charged `chat.asset_points` (none if it was
-  not sent; the fan gets `asset_request_failed`). Still `asset_none`: videos, `chat.asset_generate` off, no look, or
-  the owner's balance short. One open request per fan and Character. A video request that nothing fits is generated
-  the same way (`chat_asset_generations.kind = 'video'`, core/0023): the job starts it from a scanned frame within the
-  daily video cap, the owner pays `character.generation_points.video`, `video_id` hands the request to the
-  `character.video` poll job (`generationId`), which stores it in the library, sends it and charges the fan
-  `chat.asset_points.video`; failure or timeout refunds the owner and charges the fan nothing.
+  not seen yet is sent as the Character (`character_asset_sends`), priced by `chat.asset_points` (`chat.payForAsset`:
+  to the Character minus the message cut when its owner is an approved creator, else the platform keeps it, `transfer`
+  with `keep`). A blocked asset leaves the library. When nothing fits, a new one is made
+  (`chat.startAssetGeneration`, 202 `generating`, `chat_asset_generations` in core/0022, video since core/0023, jobs
+  `chat.asset_generate` and `character.video` with `generationId`) with the look and the daily picture or video cap of
+  initiated messages. The fan pays at request time `AssetPrices.generate` = `character.generation_points` of the kind
+  (reason `generation`, `asset:gen:<id>:fee`) plus the price (`message_sent`, `asset:gen:<id>:pay`), in one
+  `commerce.spendParts`; `maxPricePoints` must cover it; the row's `charged` records it. The owner pays nothing
+  (`fanPaid`). Sent: the asset joins the library tagged with the request and the price is earned by the Character
+  through `commerce.earnPaid` (`asset:gen:<id>:earn`, so clawbacks find it) only for an approved creator. Not sent
+  (failure, timeout, cap, block): the fee comes back as `refund`, the price as a positive `message_sent` reversal (so it
+  never counts as a platform fee), and the fan gets `asset_request_failed`. Rows from before (`charged` 0) are sent
+  free. Still `asset_none`: `chat.asset_generate` off or no look. One open request per fan and Character.
 - Reactions: one per member and message from `CHAT_REACTIONS` (contracts), stored in the Conversation DO
   (`reactions` table), set over WS (`React` frame, empty emoji removes, `as_account_id` for takeover), fanned out as
   `ReactionEvent`, returned with the history; unsend drops them.

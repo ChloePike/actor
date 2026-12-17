@@ -3,7 +3,6 @@ import { MediaKind } from "@app/contracts/realtime";
 import { AppError, newId } from "@app/core";
 import * as accounts from "@app/domain/accounts";
 import * as chat from "@app/domain/chat";
-import * as commerce from "@app/domain/commerce";
 import * as v from "valibot";
 import { router } from "../lib/app.ts";
 import { chatHistory, conversationInfo, conversationList, openDm, peerPresence, previously, refused, searchAll, sendRefused } from "../lib/dm.ts";
@@ -121,8 +120,9 @@ export const chatRoutes = router()
   .get("/asset-prices", async (c) => c.json(await chat.assetPrices(c.get("ctx"))))
   /**
    * A Character in the chat sends a photo or video from its asset library (spec: Asset reuse for Character images),
-   * charged like a paid message to the Character. When nothing fits, a new photo or video can be generated (202,
-   * `generating`; charged once it is sent); otherwise asset_none and nothing is charged.
+   * charged like a paid message to the Character (chat.payForAsset). When nothing fits, a new photo or video can be
+   * generated (202, `generating`; the fan pays at once, refunded if it is not sent); otherwise asset_none and nothing
+   * is charged.
    */
   .post("/conversations/:id/asset-requests", async (c) => {
     const me = viewerOf(c);
@@ -137,7 +137,7 @@ export const chatRoutes = router()
     if (price > input.maxPricePoints) throw new AppError("payment_required", undefined, { price });
     const asset = await chat.pickAsset(ctx, input.characterId, me.id, input.kind, input.hint);
     if (!asset) {
-      const pending = await chat.startAssetGeneration(ctx, { userId: me.id, characterId: input.characterId, conversationId, kind: input.kind, hint: input.hint, price });
+      const pending = await chat.startAssetGeneration(ctx, { userId: me.id, characterId: input.characterId, conversationId, kind: input.kind, hint: input.hint, maxPricePoints: input.maxPricePoints });
       if (pending) return c.json({ messageId: null, charged: 0, generating: true } satisfies AssetRequestResult, 202);
     }
     if (!asset || !(await chat.recordAssetSend(ctx, me.id, asset.id))) throw new AppError("asset_none");
@@ -145,15 +145,7 @@ export const chatRoutes = router()
     const charged = (await ctx.config.get<boolean>("chat.asset_reuse_paid", true)) ? price : 0;
     try {
       if (charged > 0) {
-        await commerce.transfer(ctx, {
-          payerId: me.id,
-          payeeId: input.characterId,
-          points: charged,
-          paidReason: "message_sent",
-          earnedReason: "message_received",
-          ref: { type: "asset", id: `${conversationId}:${asset.id}` },
-          idemKey: `asset:${conversationId}:${me.id}:${asset.id}`,
-        });
+        await chat.payForAsset(ctx, { userId: me.id, characterId: input.characterId, points: charged, ref: { type: "asset", id: `${conversationId}:${asset.id}` }, idemKey: `asset:${conversationId}:${me.id}:${asset.id}` });
       }
     } catch (e) {
       await chat.forgetAssetSend(ctx, me.id, asset.id);
