@@ -6,12 +6,12 @@ describe("pacing", () => {
   const half = () => 0.5;
   it("reads, thinks and types at human speed, and never waits past the cap", () => {
     const pace = pacer(false, half);
-    const p = plan(pace, 0, false);
+    const p = plan(pace, 0);
     expect(p.readAt).toBeGreaterThan(0);
     expect(p.typingAt).toBeGreaterThan(p.readAt);
-    expect(plan(pace, 0, false, true).readAt).toBeLessThan(p.readAt);
+    expect(plan(pace, 0, true).readAt).toBeLessThan(p.readAt);
     const slow = pacer(false, () => 0.999);
-    expect(plan(slow, 0, true).typingAt).toBeLessThanOrEqual(config.pacing.maxWaitSeconds * 1000);
+    expect(plan(slow, 0).typingAt).toBeLessThanOrEqual(config.pacing.maxWaitSeconds * 1000);
     expect(pace.typing("ok")).toBe(config.pacing.minTypingSeconds * 1000);
     expect(pace.typing("x".repeat(5000))).toBe(config.pacing.maxTypingSeconds * 1000);
     expect(pace.delay(10_000)).toBe(config.pacing.pauseMaxSeconds * 1000);

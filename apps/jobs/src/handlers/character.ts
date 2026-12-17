@@ -284,7 +284,7 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
   const pace = pacer(false, Math.random);
   const lastSent = lines.findLast((l) => l.senderId === job.characterId);
   const live = isLive(all.filter((l) => l.senderId === viewer.id).length, lastSent ? latest.createdAt - lastSent.createdAt : null);
-  const timing = plan(pace, latest.createdAt, false, live);
+  const timing = plan(pace, latest.createdAt, live);
   if (!(await convo.scheduleReply(job.characterId, latest.seq, [{ at: timing.typingAt, kind: "typing" }]))) return;
 
   const written = await writeReply(model, input, labels, { lineCountry });

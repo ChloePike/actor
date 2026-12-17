@@ -13,8 +13,6 @@ export function pacer(instant: boolean, r: Rand) {
   return {
     /** Delivery to "Read". */
     read: instant ? zero : () => between(p.readSeconds, r),
-    /** A follow-up text while the Character already has the chat open. */
-    reread: instant ? zero : () => between(p.rereadSeconds, r),
     /** Their answer to a text the Character sent moments ago: read, and typing started, with the phone still in hand. */
     liveRead: instant ? zero : () => between(p.liveReadSeconds, r),
     liveThink: instant ? zero : () => between(p.liveThinkSeconds, r),
@@ -45,8 +43,8 @@ export const isLive = (texts: number, sinceLastMs: number | null): boolean =>
  * Read and typing-start times for a message delivered at `now`, capped at `config.pacing.maxWaitSeconds`. `live`:
  * see `isLive`.
  */
-export function plan(pace: Pacer, now: number, alreadyRead: boolean, live = false): { readAt: number; typingAt: number } {
-  const readAt = now + (live ? pace.liveRead() : alreadyRead ? pace.reread() : pace.read());
+export function plan(pace: Pacer, now: number, live = false): { readAt: number; typingAt: number } {
+  const readAt = now + (live ? pace.liveRead() : pace.read());
   const typingAt = Math.min(readAt + (live ? pace.liveThink() : pace.think()), now + config.pacing.maxWaitSeconds * 1000);
   return { readAt: Math.min(readAt, typingAt), typingAt };
 }

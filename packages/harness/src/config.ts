@@ -182,18 +182,14 @@ export const HARNESS_DEFAULTS = {
     toHour: 5,
   },
   pacing: {
-    /** Seconds from delivery to "Read". */
-    readSeconds: [2, 20] as [number, number],
+    /** Seconds from delivery to "Read", for someone back after a while. */
+    readSeconds: [1, 5] as [number, number],
     /** Seconds from reading to starting to type. */
     thinkSeconds: [1, 4] as [number, number],
     /** The most a reply's plan may hold its answer after reading (`plan.delaySeconds`) to take in what was said. */
     pauseMaxSeconds: 6,
-    /** Already reading the chat: how soon a follow-up text is read. */
-    rereadSeconds: [1, 3] as [number, number],
-    /** A Character who texted this recently still has the chat open and reads the next message at `rereadSeconds`. */
-    inChatSeconds: 180,
-    /** Their answer came this soon after the Character's last text landed: it reads and starts typing at the live times. */
-    liveSeconds: 45,
+    /** A Character who texted this recently still has the chat open: it reads and starts typing at the live times. */
+    liveSeconds: 180,
     /** Someone's first texts in a chat (this one counted) are answered at the live pace too: a slow first reply lost new people. */
     liveFirstTexts: 5,
     liveReadSeconds: [0.3, 1] as [number, number],
@@ -201,12 +197,12 @@ export const HARNESS_DEFAULTS = {
     /** Never wait longer than this between a message and the start of typing. */
     maxWaitSeconds: 600,
     /** Thumb speed: characters per second, jittered by this fraction either way, within these bounds per bubble. */
-    charsPerSecond: 6,
+    charsPerSecond: 10,
     typingJitter: 0.25,
-    minTypingSeconds: 1.5,
-    maxTypingSeconds: 20,
+    minTypingSeconds: 1,
+    maxTypingSeconds: 8,
     /** Pause between one bubble landing and typing the next. */
-    bubbleGapSeconds: [0.5, 2] as [number, number],
+    bubbleGapSeconds: [0.3, 1] as [number, number],
   },
   safety: {
     /** After a user talks about harming themselves, the Character checks in once they have been quiet this long, then once more the next day. */
