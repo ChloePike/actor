@@ -21,6 +21,8 @@
   .shell__narrow { display: none; }
   .shell__rail { display: block; flex: 0 1 348px; min-width: 280px; position: sticky; top: 0; padding: 12px 16px 24px 28px; }
 }
+.side-logo { display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; flex: none; border-radius: 50%; }
+.side-logo:hover { background: var(--surface); }
 .side-link { position: relative; display: flex; align-items: center; gap: 16px; height: 52px; padding: 0 12px; border-radius: var(--radius-pill); font-size: 18px; line-height: 24px; font-weight: 500; white-space: nowrap; }
 .side-link[aria-current="page"] { font-weight: 700; }
 .side-link:hover { background: var(--surface); }
@@ -47,14 +49,15 @@
 .center-page { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .card { border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
 .side-link .shell__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.home-top { display: grid; grid-template-columns: 52px 1fr 52px; align-items: center; height: 48px; border-bottom: 1px solid var(--line); }
-.home-top .sui-tabs { border-bottom: 0; }
+.home-top { display: grid; grid-template-columns: 52px 1fr 52px; align-items: center; height: 48px; }
+.home-top__logo { justify-self: center; display: flex; }
 .home-top__me { display: block; padding-inline-start: 12px; }
 .home-top > .sui-iconbtn { justify-self: end; margin-inline-end: 4px; }
-.home-tabs { display: none; }
+/* The logo row scrolls away, the tabs stay */
+.page-header:has(> .home-top) { top: -48px; }
 @container (min-width: 700px) {
   .home-top { display: none; }
-  .home-tabs { display: block; }
+  .page-header:has(> .home-top) { top: 0; }
 }
 /* Messages: the inbox column and the open chat share the space of main and rail (board Messages, Chat) */
 .shell[data-split] .shell__main { flex: 1 1 auto; max-width: none; border-inline: 0; }
@@ -94,3 +97,7 @@
 ::view-transition-group(photo) { animation-duration: var(--motion-slow); animation-timing-function: var(--ease-out); }
 ::view-transition-image-pair(photo) { overflow: hidden; }
 ::view-transition-old(photo), ::view-transition-new(photo) { width: 100%; height: 100%; object-fit: cover; animation-duration: var(--motion-slow); }
+
+/* Start-up screen of index.html: the mascot, until the app has drawn something */
+#splash { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--text); }
+#root:not(:empty) ~ #splash { display: none; }

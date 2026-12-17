@@ -86,12 +86,13 @@ export default {
       `<meta property="og:description" content="${esc(meta.description)}">`,
       `<meta property="og:type" content="${meta.type}">`,
       `<meta property="og:url" content="${esc(url.origin + url.pathname)}">`,
-      `<meta name="twitter:card" content="${meta.image ? "summary_large_image" : "summary"}">`,
       meta.image ? `<meta property="og:image" content="${esc(meta.image)}">` : "",
       `<link rel="canonical" href="${esc(url.origin + url.pathname)}">`,
     ].join("");
 
     const res = new HTMLRewriter()
+      // The page's own tags go; its picture stays when the link has none
+      .on('meta[property^="og:"]', { element: (e) => void ((meta.image || e.getAttribute("property") !== "og:image") && e.remove()) })
       .on("title", { element: (e) => void e.setInnerContent(title) })
       .on('meta[name="description"]', { element: (e) => void e.setAttribute("content", meta.description) })
       .on("head", { element: (e) => void e.append(tags, { html: true }) })

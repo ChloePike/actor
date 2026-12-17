@@ -1,4 +1,5 @@
 import { useT } from "@app/i18n/react";
+import { Mascot, Wordmark } from "@app/ui";
 import { Navigate } from "react-router";
 import { SignInForm, safeNext } from "../components/SignIn.tsx";
 import { LegalLinks } from "../components/Legal.tsx";
@@ -27,11 +28,12 @@ export default function Login() {
             ))}
           </div>
           <div className="lg__brand">
-            <h1 className="lg__name">{t("login.brand")}</h1>
+            <h1 className="lg__name" aria-label={t("login.brand")}><Mascot size={64} /><Wordmark /></h1>
             <div className="lg__tagline">{t("login.tagline")}</div>
           </div>
         </div>
         <div className="lg__form">
+          <div className="lg__mark"><Mascot size={40} /></div>
           <SignInForm />
           <footer className="lg__legal"><LegalLinks /></footer>
         </div>

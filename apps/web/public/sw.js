@@ -76,8 +76,8 @@ self.addEventListener("push", (e) => {
       return self.registration.showNotification(data.title || "", {
         body: data.body || "",
         tag: data.tag,
-        icon: "/icon.svg",
-        badge: "/icon.svg",
+        icon: "/icon-192.png",
+        badge: "/badge.png",
         data: { url: data.url || "/notifications" },
       });
     }),

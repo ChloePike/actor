@@ -61,11 +61,13 @@
 .lg__tilecol { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .lg__tile { display: block; flex: none; border-radius: 16px; background: var(--placeholder); }
 .lg__brand { position: absolute; left: 0; right: 0; bottom: 0; padding: 140px 24px 24px; background: linear-gradient(to top, var(--bg) 48%, transparent); }
-.lg__name { margin: 16px 0 0; font-size: 34px; line-height: 40px; font-weight: 700; }
+.lg__name { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; margin: 16px 0 0; }
+.lg__mark { display: flex; justify-content: center; margin-bottom: 24px; }
 .lg__tagline { margin-top: 8px; font-size: 17px; line-height: 26px; color: var(--text-muted); white-space: pre-line; }
 @container (min-width: 700px) {
   .lg__row { flex-direction: row; height: 100dvh; min-height: 0; }
   .lg__art { display: block; flex: 1.25; }
+  .lg__mark { display: none; }
   .lg__form { flex: 0 0 440px; border-inline-start: 1px solid var(--line); }
 }
 
@@ -91,6 +93,8 @@
 .signin { position: relative; padding: 4px 24px 24px; }
 .signin__body, .lg__form > .signin__body, .lg__form > form { width: 100%; max-width: 364px; margin: 0 auto; }
 .signin > .sui-iconbtn { margin-inline-start: -12px; }
+.signin__mark { position: absolute; top: 4px; left: 0; right: 0; display: flex; align-items: center; justify-content: center; height: 44px; pointer-events: none; }
+.signin > .signin__body { margin-top: 20px; }
 .signin__body { display: flex; flex-direction: column; gap: 16px; }
 @media (max-width: 699px) {
   .sui-overlay:has(.signin) { align-items: stretch; }

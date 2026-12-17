@@ -1,6 +1,6 @@
 import type { PublicConfig, TokenResponse } from "@app/contracts";
 import { useT } from "@app/i18n/react";
-import { Icon, IconButton, Sheet } from "@app/ui";
+import { Icon, IconButton, Mascot, Sheet } from "@app/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
@@ -179,6 +179,7 @@ export function SignInDialog() {
     <Sheet label={t("login.title")} onClose={() => setOpen(false)}>
       <div className="signin">
         <IconButton variant="plain" icon="close" label={t("common.close")} onClick={() => setOpen(false)} />
+        <div className="signin__mark"><Mascot size={32} /></div>
         <SignInForm />
       </div>
     </Sheet>

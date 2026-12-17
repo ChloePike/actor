@@ -2,6 +2,9 @@ import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 import { cloudflareDev, DEV_PORTS } from "../../infra/dev.ts";
+import { HOST } from "../../infra/resources.ts";
+import en from "../../packages/i18n/src/locales/en.json" with { type: "json" };
+import { MASCOT_PATH } from "../../packages/ui/src/brand.ts";
 
 const api = `http://localhost:${DEV_PORTS.api}`;
 
@@ -11,6 +14,10 @@ export default defineConfig(({ command }) => ({
   // MEDIA_ORIGIN (a build variable) lets the app ask for resized pictures (sizedImage in @app/ui)
   define: {
     "import.meta.env.VITE_MEDIA_ORIGIN": JSON.stringify(process.env.MEDIA_ORIGIN ?? ""),
+    // For index.html
+    "import.meta.env.VITE_SITE_ORIGIN": JSON.stringify(`https://${HOST}`),
+    "import.meta.env.VITE_DESCRIPTION": JSON.stringify(en["login.tagline"].replace("\n", " ")),
+    "import.meta.env.VITE_MASCOT": JSON.stringify(MASCOT_PATH),
     ...(command === "serve" ? { "import.meta.env.VITE_REALTIME_ORIGIN": JSON.stringify(`ws://localhost:${DEV_PORTS.realtime}`) } : {}),
   },
   server: {

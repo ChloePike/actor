@@ -2,6 +2,7 @@ export { ICON_PATHS, type IconName } from "./icons.ts";
 export { Icon, type IconProps } from "./components/Icon.tsx";
 export { Button, IconButton, Chip, type ButtonProps, type IconButtonProps } from "./components/Button.tsx";
 export { AiTag, VerifiedBadge, NameLine, CreatorLine, UnreadBadge, type VerifiedKind, type NameLineProps } from "./components/Identity.tsx";
+export { Mascot, Wordmark } from "./components/Brand.tsx";
 export { Avatar, type AvatarProps } from "./components/Avatar.tsx";
 export { setImageOrigin, sizedImage } from "./image.ts";
 export { SearchField, TextField, Switch, type TextFieldProps } from "./components/Inputs.tsx";

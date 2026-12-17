@@ -153,6 +153,11 @@ transcoding and no direct uploads (they need real R2). The jobs build needs Dock
 - Drama is NOT generated here: an external studio signs in via our OIDC provider (`drama:write`) and delivers episodes
   through `/api/v1/partner/*`. Pricing modes: free / first N free then per episode / whole series only.
 - Live streaming and voice calls are out of scope. Admin config changes must apply without a deploy (`ConfigCache`).
+- Brand: the name is Shele in text, lowercase `shele` only as the wordmark. The interface stays black and white: `Mascot` and
+  `Wordmark` (`@app/ui`, outlines in `brand.ts`) take the text colour. The light-blue mark is for icons and share images
+  (`apps/web/public`). Placement follows x.com (user decision): top of the side navigation, centre of the phone home bar
+  (avatar, logo, search, with the tabs below; this replaces board HomeMobile), sign-in dialog, login page, start-up screen
+  (`#splash` in `index.html`). Never flip, tilt, outline or shade the mascot; left eye solid, right eye outlined.
 - Design: like = pink `#f91880`; light-blue accent only for unseen Story ring segments and the "created by @x" link; red only for unread.
 
 ## Status / next work

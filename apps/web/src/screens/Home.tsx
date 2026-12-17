@@ -1,5 +1,5 @@
 import { useT } from "@app/i18n/react";
-import { Avatar, IconButton, Tabs } from "@app/ui";
+import { Avatar, IconButton, Mascot, Tabs } from "@app/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
@@ -38,15 +38,15 @@ export default function Home() {
   return (
     <>
       <PageHeader>
-        {/* Mobile (board HomeMobile): own avatar, the tabs and search in one 48px bar */}
+        {/* Phones, like x.com: own avatar, the logo and search above the tabs */}
         <div className="home-top">
           <Link to={me?.username ? `/u/${me.username}` : "/me"} aria-label={t("nav.profile")} className="home-top__me">
             <Avatar src={me?.avatar} size={32} alt={me?.displayName} />
           </Link>
-          {tabs}
+          <Link to="/" className="home-top__logo" aria-label={t("login.brand")}><Mascot /></Link>
           <IconButton variant="plain" icon="search" label={t("explore.search")} onClick={() => navigate("/explore")} />
         </div>
-        <div className="home-tabs">{tabs}</div>
+        {tabs}
       </PageHeader>
       {/* Like x.com: a full-width row at the top of the timeline */}
       {fresh ? (

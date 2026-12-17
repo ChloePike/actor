@@ -36,7 +36,7 @@ export const worker = defineWorker({
     PUBLIC_CACHE: bindings.kv({ id: process.env.PUBLIC_CACHE_KV_ID }),
     COUNTERS: bindings.durableObject({ worker: realtime, exportName: "CounterShard" }),
     MEDIA_ORIGIN: bindings.text(process.env.MEDIA_ORIGIN ?? "https://media.example.com"),
-    SITE_NAME: bindings.text(process.env.SITE_NAME ?? "Social"),
+    SITE_NAME: bindings.text(process.env.SITE_NAME ?? "Shele"),
     PLAYBACK_SECRET: bindings.secret(),
   },
 });

@@ -6,9 +6,18 @@
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <title>Social</title>
-    <meta name="description" content="" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>Shele</title>
+    <meta name="description" content="%VITE_DESCRIPTION%" />
+    <!-- Share links (/u, /p, /s) replace these at the edge -->
+    <meta property="og:title" content="Shele" />
+    <meta property="og:description" content="%VITE_DESCRIPTION%" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="%VITE_SITE_ORIGIN%/" />
+    <meta property="og:image" content="%VITE_SITE_ORIGIN%/og-en.png" />
+    <meta name="twitter:card" content="summary_large_image" />
     <script>
       // Apply the saved theme before first paint to avoid a flash.
       try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
@@ -32,6 +41,7 @@
   </head>
   <body>
     <div id="root"></div>
+    <div id="splash" aria-hidden="true"><svg width="64" height="64" viewBox="15 12 70 76" fill="currentColor" fill-rule="evenodd"><path d="%VITE_MASCOT%" /></svg></div>
     <div id="seo"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

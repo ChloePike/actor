@@ -1,5 +1,5 @@
 import { useT } from "@app/i18n/react";
-import { Avatar, BottomNav, Button, Icon, IconButton, UnreadBadge, type BottomNavKey } from "@app/ui";
+import { Avatar, BottomNav, type BottomNavKey, Button, Icon, IconButton, Mascot, UnreadBadge } from "@app/ui";
 import { useState } from "react";
 import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useNavigate } from "react-router";
 import { InstallPrompt } from "../components/Onboard.tsx";
@@ -62,6 +62,7 @@ function Sidebar() {
   const who = acting ? acting.account : me ? { displayName: me.displayName, username: me.username ?? "", avatar: me.avatar } : null;
   return (
     <nav className="shell__side" aria-label={t("nav.home")}>
+      <Link to="/" className="side-logo" aria-label={t("login.brand")}><Mascot /></Link>
       {nav.map((item) => (
         <SideLink key={item.to} item={item} count={item.badge ? unread[item.badge] : undefined} />
       ))}
