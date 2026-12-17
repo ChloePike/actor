@@ -219,7 +219,7 @@ export const CONFIG_DEFAULTS = {
   /** Recent posts from this many random creator-program members join the "For you" candidates (creator pool) */
   "recommend.creator_authors": 30,
   /** Minimum ages for sign-up and for NSFW */
-  "age.min_signup": 13,
+  "age.min_signup": 18,
   "age.min_nsfw": 18,
   /** Days between username changes (the first one, at sign-up, is free) */
   "account.username_change_days": 30,

@@ -7,7 +7,7 @@ import { AppError, ageOn, decodeCursor, encodeCursor, newId, numericCode, random
 import { batch, many, one, run, stmt } from "@app/db";
 import * as accounts from "../accounts/index.ts";
 import { recordActive, utcDay } from "../analytics/index.ts";
-import { effectiveTier } from "../config/index.ts";
+import { CONFIG_DEFAULTS, effectiveTier } from "../config/index.ts";
 import type { Ctx } from "../context.ts";
 
 export * from "./twofactor.ts";
@@ -201,7 +201,7 @@ export async function completeSignup(
   accountId: string,
   input: { username: string; displayName: string; birthday: string; locale: string; inviteCode?: string; termsVersion?: string | null },
 ): Promise<boolean> {
-  const minAge = await ctx.config.get<number>("age.min_signup", 13);
+  const minAge = await ctx.config.get<number>("age.min_signup", CONFIG_DEFAULTS["age.min_signup"]);
   if (ageOn(input.birthday, new Date(ctx.now)) < minAge) throw new AppError("age_restricted", "below minimum sign-up age");
   const db = ctx.db.get("core");
   await accounts.assertUsernameFree(ctx, input.username, { exceptId: accountId });

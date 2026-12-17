@@ -43,7 +43,7 @@ export default function Signup() {
       if (e instanceof ApiError && e.code === "age_restricted") setStep("blocked");
     },
   });
-  const minAge = cfg.data?.minSignupAge ?? 13;
+  const minAge = cfg.data?.minSignupAge ?? 18;
   const err = submit.error instanceof ApiError ? submit.error : null;
 
   if (step === "blocked") {
