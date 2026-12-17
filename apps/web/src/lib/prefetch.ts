@@ -5,6 +5,8 @@ const REST_MS = 80;
 /** The screens one tap away from anywhere; their code comes once the first screen is done */
 const MAIN = ["/", "/explore", "/messages", "/messages/x", "/notifications", "/shorts", "/drama", "/u/x", "/p/x"];
 
+const MAIN_AFTER_MS = 5000;
+
 let loading = 0;
 /** Whether screen code is being fetched for a screen nobody opened yet */
 export const prefetching = (): boolean => loading > 0;
@@ -45,7 +47,6 @@ export function prefetchScreens(routes: RouteObject[]): void {
     const a = linkAt(e);
     if (a?.matches(":focus-visible")) start(a);
   });
-  // Safari has no requestIdleCallback
-  const idle = window.requestIdleCallback ?? ((run: () => void) => setTimeout(run, 2000));
-  window.addEventListener("load", () => idle(() => MAIN.forEach((path) => loadCode(routes, path))), { once: true });
+  // Well after the first screen's own requests, which would share the connection with it
+  window.addEventListener("load", () => setTimeout(() => MAIN.forEach((path) => loadCode(routes, path)), MAIN_AFTER_MS), { once: true });
 }

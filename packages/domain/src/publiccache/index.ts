@@ -58,12 +58,15 @@ export const explorePosts = (ctx: Ctx, cursor: string | undefined, limit: number
 export const exploreDrama = (ctx: Ctx, cursor: string | undefined, limit: number): Promise<Page<SeriesCard>> =>
   through(ctx, key("list", "drama"), { cursor, limit }, PAGE, async () => featured.curate(ctx, "drama", await drama.ranking(ctx, cursor, limit), !cursor, (ids) => drama.viewsByIds(ctx, ids)));
 
-/** Signed-out suggestions have no topic seeds: the pinned onboarding slots, then the top accounts */
-export const suggestedSignedOut = (ctx: Ctx, limit: number): Promise<AccountCard[]> =>
-  through(ctx, key("list", "suggested"), { limit }, SUGGESTED, async () => {
+/** Signed-out suggestions have no topic seeds: the pinned onboarding slots, then the top accounts. Fewer are the first of the snapshot */
+export const suggestedSignedOut = async (ctx: Ctx, limit: number): Promise<AccountCard[]> => {
+  const n = Math.max(limit, SUGGESTED);
+  const all = await through(ctx, key("list", "suggested"), { limit: n }, SUGGESTED, async () => {
     const pinned = (await featured.liveIds(ctx, "onboarding")).filter((i) => i.subject === "account").map((i) => i.id);
-    return accounts.suggestions(ctx, [], limit, pinned);
+    return accounts.suggestions(ctx, [], n, pinned);
   });
+  return all.slice(0, limit);
+};
 
 export const dramaShelf = (ctx: Ctx, genre: Parameters<typeof drama.shelf>[3], cursor: string | undefined, limit: number): Promise<Page<SeriesView>> =>
   through(ctx, key("list", "shelf", genre ?? "all"), { cursor, limit }, PAGE, () => drama.shelf(ctx, cursor, limit, genre));

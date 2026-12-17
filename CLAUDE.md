@@ -51,7 +51,10 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
   through the "new posts" row. A gone chunk drops the shell and reloads. `lib/content-cache.ts` keeps the content opened
   lately (posts, replies, profiles, topics, explore, notifications, bookmarks; never chats, drama or Nearby) in IndexedDB
   under the same rules: shown at once, refreshed behind it. A failed refresh keeps what is on screen; a 403/404 removes it.
-  `lib/prefetch.ts` runs a link's route loader and code on hover, touch or focus, and loads the main screens' code when idle.
+  `lib/prefetch.ts` runs a link's route loader and code on hover, touch or focus, and loads the main screens' code 5 s after the start.
+- First open: round trips are the cost, not the API. `index.html` asks for a visitor's first answer (feed, post or profile)
+  while the code downloads (`window.early`, taken by `request` in `lib/api.ts`), and the `preload-first-screen` Vite plugin
+  has the landing screen and the catalog download with the entry.
 - Realtime frames are binary protobuf (`packages/contracts/proto`); run `pnpm gen` after editing the proto. Heartbeats are text `ping`.
 - `ConfigCache` is one per request over the isolate's `ConfigStore`: never share a pending load between requests.
 - No ORM, no zod (valibot). Keep `limits.cpuMs` as is unless there is a measured reason.
@@ -157,7 +160,7 @@ transcoding and no direct uploads (they need real R2). The jobs build needs Dock
 ## Product decisions already made (do not re-litigate)
 
 - Never call them "bots": accounts are humans or Characters. AI disclosure mark is mandatory and cannot be hidden.
-- Age verification = birthday only. NSFW allowed; the publisher flags it. Don't add compliance features unless asked.
+- Adults only: sign-up needs 18 (`age.min_signup`). Age verification = birthday only. NSFW allowed; the publisher flags it. Don't add compliance features unless asked.
 - Login: Google + email OTP, no passwords. Web + PWA only. Google is Google Identity Services (popup, `renderButton`, ID token + nonce posted to the API): the OAuth client needs Authorized JavaScript origins (`https://<app host>`, `https://<admin host>`) and no redirect URI.
 - Gold check is admin-only. Creator program gates wallet, payouts, tips, paid messages and paid drama.
 - Drama is NOT generated here: an external studio signs in via our OIDC provider (`drama:write`) and delivers episodes

@@ -217,6 +217,15 @@ export function api<T>(path: string, opts: RequestOptions = {}): Promise<T> {
 const VISITOR_WRITES = /^\/(api\/v1\/(auth\/|announcements\/[^/]+\/seen$)|oauth\/)/;
 
 /** Call any same-origin endpoint (e.g. /oauth/*) with auth, bookmarks and error handling. */
+/** The answer index.html asked for while the code downloaded, once, and only for a visitor */
+async function early(url: string): Promise<Response | undefined> {
+  const boot = window as { early?: { url: string; res: Promise<Response | undefined> } };
+  if (accessToken || boot.early?.url !== url) return undefined;
+  const { res } = boot.early;
+  delete boot.early;
+  return res;
+}
+
 export async function request<T>(url: string, opts: RequestOptions = {}, retried = false): Promise<T> {
   // Until the start-up refresh settles, a signed-in browser's calls would go out as a visitor's (wrong lists, wrong
   // "is this me"); for a visitor it resolves at once
@@ -233,7 +242,7 @@ export async function request<T>(url: string, opts: RequestOptions = {}, retried
   if (pendingPostsOn()) headers["x-pending-posts"] = "1";
   if (opts.body !== undefined) headers["content-type"] = "application/json";
   if (opts.idempotencyKey) headers["idempotency-key"] = opts.idempotencyKey;
-  const res = await fetch(url, {
+  const res = (await early(url)) ?? await fetch(url, {
     method: opts.method ?? "GET",
     headers,
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),

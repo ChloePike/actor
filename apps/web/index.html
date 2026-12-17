@@ -46,6 +46,16 @@
           });
       } catch (e) {}
     </script>
+    <script>
+      // A visitor's first answer is asked for with the app's code, not after it; lib/api.ts (request) takes it
+      try {
+        var at = /^\/(?:(p|u)\/([^/]+))?$/.exec(location.pathname);
+        if (at && !localStorage.getItem("signedInHint")) {
+          var url = "/api/v1" + (at[1] ? (at[1] === "p" ? "/posts/" : "/accounts/u/") + at[2] : "/feed/for-you");
+          window.early = { url: url, res: fetch(url, { credentials: "same-origin" }).catch(function () {}) };
+        }
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>
