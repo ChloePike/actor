@@ -1,4 +1,4 @@
-import type { ConversationFilter, ConversationList, Page } from "@app/contracts";
+import type { ChatHistory, ConversationFilter, ConversationInfo, ConversationList, Page } from "@app/contracts";
 import { api } from "./api.ts";
 
 /** Query definitions shared by the screens and the route loaders, so a loader warms exactly what the screen reads. */
@@ -21,6 +21,8 @@ export const DRAMA_FEED_PAGE = 6;
 export const dramaFeed = () => pagedQuery(["drama", "feed"], `/drama/feed?limit=${DRAMA_FEED_PAGE}`);
 export const SHORTS_PAGE = 6;
 export const shortsFeed = (feed: "for-you" | "following") => pagedQuery(["shorts", feed], `/shorts?feed=${feed}&limit=${SHORTS_PAGE}`);
+export const chatInfoQuery = (id: string) => apiQuery<ConversationInfo>(["chat", id, "info"], `/chat/conversations/${id}`);
+export const chatHistoryQuery = (id: string) => apiQuery<ChatHistory>(["chat", id], `/chat/conversations/${id}/messages`);
 export const INBOX_PAGE = 30;
 export const inboxQuery = (filter: ConversationFilter | null) => ({
   queryKey: ["conversations", filter],

@@ -12,9 +12,10 @@ import { useSession } from "../lib/session.tsx";
 import { useViewRef } from "../lib/views.ts";
 import { VISIBILITY_ICON } from "./ComposeExtras.tsx";
 import { FollowButton } from "./AccountRow.tsx";
-import { ImageViewer } from "./ImageViewer.tsx";
+import { ImageViewer, morphPhoto } from "./ImageViewer.tsx";
 import { Linkify } from "./Linkify.tsx";
 import { LikeButton, useLikeState } from "./Like.tsx";
+import { VideoPlayer } from "./Player.tsx";
 import { SharePost } from "./SharePost.tsx";
 import { PostSound } from "./SoundCard.tsx";
 import { PostMenu, type PostGone } from "./PostMenu.tsx";
@@ -48,42 +49,46 @@ function Media({ post, onDoubleTap }: { post: PostView; onDoubleTap?: () => void
   const { me } = useSession();
   const [viewing, setViewing] = useState<number | null>(null);
   const [burst, setBurst] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
   const tap = useRef<{ at: number; timer: number } | null>(null);
   const m = post.media[0];
   if (!m) return null;
   // Signed-out viewers see NSFW uncovered; a signed-in viewer by their setting
   const masked = post.nsfw && !!me && me.nsfwDisplay !== "show";
   const images = post.media.filter((x) => x.kind === "image");
+  const likeBurst = () => {
+    if (!onDoubleTap) return;
+    onDoubleTap();
+    setBurst((n) => n + 1);
+  };
+  const photo = (i: number) => box.current?.querySelectorAll("img")[i];
   // A single tap waits for a possible second one before it opens the viewer
   const onTap = (index: number) => {
     const prev = tap.current;
     if (prev && Date.now() - prev.at < 300) {
       window.clearTimeout(prev.timer);
       tap.current = null;
-      if (onDoubleTap) {
-        onDoubleTap();
-        setBurst((n) => n + 1);
-      }
+      likeBurst();
       return;
     }
-    tap.current = { at: Date.now(), timer: window.setTimeout(() => ((tap.current = null), setViewing(index)), 300) };
+    tap.current = { at: Date.now(), timer: window.setTimeout(() => ((tap.current = null), morphPhoto(photo(index), () => setViewing(index))), 300) };
   };
   const overlay = (
     <>
       {burst ? <span key={burst} className="post__burst" aria-hidden><Icon name="heart" size={88} filled /></span> : null}
-      {viewing !== null ? <ImageViewer urls={images.map((x) => x.url)} start={viewing} onClose={() => setViewing(null)} /> : null}
+      {viewing !== null ? <ImageViewer images={images} thumb={photo} start={viewing} onClose={(i) => morphPhoto(photo(i), () => setViewing(null), true)} /> : null}
     </>
   );
   if (post.media.length === 1) {
     const body =
       m.kind === "video" ? (
-        <video src={m.hls && hlsNative() ? m.hls : m.url} poster={m.poster} controls playsInline preload="none" />
+        <VideoPlayer {...(m.hls && hlsNative() ? { hls: m.hls } : { src: m.url })} poster={m.poster} onDoubleTap={onDoubleTap ? likeBurst : undefined} />
       ) : (
         <img src={sizedImage(m.url, 1080)} srcSet={`${sizedImage(m.url, 640)} 640w, ${sizedImage(m.url, 1080)} 1080w`} sizes="(max-width: 600px) 100vw, 568px" alt="" loading="lazy" decoding="async" width={m.width} height={m.height} onClick={() => onTap(0)} style={{ cursor: "zoom-in" }} />
       );
     return (
       // Full column width, like x.com: a portrait picture is cropped to 4:5 at most, never narrowed
-      <div className="post__media" style={{ aspectRatio: Math.max((m.width || 4) / (m.height || 3), 4 / 5) }}>
+      <div ref={box} className="post__media" style={{ aspectRatio: Math.max((m.width || 4) / (m.height || 3), 4 / 5) }}>
         {masked ? <NsfwMask>{body}</NsfwMask> : body}
         {overlay}
       </div>
@@ -96,7 +101,7 @@ function Media({ post, onDoubleTap }: { post: PostView; onDoubleTap?: () => void
       ))}
     </div>
   );
-  return <div className="post__media" style={{ aspectRatio: "16 / 10" }}>{masked ? <NsfwMask>{grid}</NsfwMask> : grid}{overlay}</div>;
+  return <div ref={box} className="post__media" style={{ aspectRatio: "16 / 10" }}>{masked ? <NsfwMask>{grid}</NsfwMask> : grid}{overlay}</div>;
 }
 
 const TOKEN = /(^|[^\p{L}\p{N}_@.&])([@#])([\p{L}\p{M}\p{N}_]{1,50})/gu;

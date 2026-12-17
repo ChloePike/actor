@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 /** Where the running stack is. Defaults match `infra/dev.ts` (DEV_PORTS). */
@@ -21,3 +22,6 @@ export const SESSION_FILE = fileURLToPath(new URL("../.auth/sessions.json", impo
 
 /** Unique suffix for names created by this run. */
 export const RUN = Date.now().toString(36);
+
+/** A client address of its own: the suite signs in more accounts than one address may ask codes for in an hour */
+export const clientIp = () => ({ "cf-connecting-ip": `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}` });

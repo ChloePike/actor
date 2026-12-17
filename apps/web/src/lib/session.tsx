@@ -2,7 +2,8 @@ import type { MeView } from "@app/contracts";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "./query.ts";
-import { api, initialRefresh, onAuthChange, openSignIn } from "./api.ts";
+import { api, initialRefresh, isSignedIn, onAuthChange, openSignIn, setAccessToken } from "./api.ts";
+import { followInbox } from "./inbox.ts";
 import { realtime } from "./realtime.ts";
 
 export type Me = MeView;
@@ -20,7 +21,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [signedIn, setSignedIn] = useState(false);
   useEffect(() => {
     const off = onAuthChange(setSignedIn);
-    void initialRefresh().finally(() => setReady(true));
+    void initialRefresh().finally(() => {
+      // The route loaders start this before React mounts, so a token found at once was announced to no one
+      setSignedIn(isSignedIn());
+      setReady(true);
+    });
     return () => void off();
   }, []);
   // Signing in or out after start-up changes what every answer says about the viewer (visitor lists, liked marks):
@@ -38,7 +43,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (live) realtime.start();
     else realtime.stop();
   }, [live]);
+  const meId = me.data?.id;
+  useEffect(() => (live && meId ? followInbox(meId) : undefined), [live, meId]);
   return <SessionContext.Provider value={{ ready: ready && (!signedIn || !me.isPending), signedIn, me: me.data ?? null }}>{children}</SessionContext.Provider>;
+}
+
+/** Ends the session on the server and forgets everything cached about the account */
+export async function signOut(): Promise<void> {
+  await api("/auth/logout", { method: "POST" }).catch(() => {});
+  setAccessToken(null);
+  queryClient.clear();
 }
 
 /** Returns a check for actions that need an account: signed out, it sends the visitor to sign-in and answers false */

@@ -29,9 +29,9 @@ test.describe("post actions", () => {
     await expect(post.getByRole("button", { name: exact("post.bookmark") })).toHaveAttribute("aria-pressed", "true");
     await expect(post.getByRole("button", { name: exact("post.undoRepost") })).toHaveAttribute("aria-pressed", "true");
 
-    // The repost shows in the reader's profile grid, the bookmark under the Bookmarks tab
+    // The repost shows on the reader's profile, the bookmark under the Bookmarks tab
     await page.goto(`/u/${me.username}`);
-    await expect(page.getByRole("main").getByRole("link", { name: text })).toBeVisible();
+    await expect(page.locator("article.post").filter({ hasText: text })).toBeVisible();
     await page.getByRole("tab", { name: t("profile.tabs.bookmarks") }).click();
     await expect(page.locator("article.post").filter({ hasText: text })).toBeVisible();
 
@@ -112,18 +112,21 @@ test.describe("post actions", () => {
 
     const more = page.getByRole("main").getByRole("button", { name: exact("common.more") }).first();
     await more.click();
-    await sheet(page, t("post.menu")).getByRole("button", { name: t("post.pin") }).click();
-    // The profile grid marks the pinned post and puts it first
+    // Leaving the page at once would cancel the request
+    const pinSaved = () => page.waitForResponse((r) => r.url().includes("/pin"));
+    await Promise.all([pinSaved(), sheet(page, t("post.menu")).getByRole("button", { name: t("post.pin") }).click()]);
+    // The profile marks the pinned post and puts it first
     await page.goto(`/u/${me.username}`);
-    const tile = page.getByRole("main").getByRole("link", { name: text });
-    await expect(tile.getByRole("img", { name: t("post.pinned") })).toBeVisible();
-    await expect(page.locator(".post-grid a").first()).toHaveAccessibleName(text);
-    await tile.click();
+    const card = page.locator("article.post").filter({ hasText: text });
+    await expect(card.getByText(t("post.pinned"))).toBeVisible();
+    await expect(page.locator("article.post").first()).toContainText(text);
+    await card.getByText(text).click();
+    await expect(page).toHaveURL(/\/p\//);
     await more.click();
-    await sheet(page, t("post.menu")).getByRole("button", { name: t("post.unpin") }).click();
+    await Promise.all([pinSaved(), sheet(page, t("post.menu")).getByRole("button", { name: t("post.unpin") }).click()]);
     await page.goto(`/u/${me.username}`);
-    await expect(tile).toBeVisible();
-    await expect(tile.getByRole("img", { name: t("post.pinned") })).toHaveCount(0);
+    await expect(card).toBeVisible();
+    await expect(card.getByText(t("post.pinned"))).toHaveCount(0);
 
     await page.goto(`/p/${id}`);
     await more.click();

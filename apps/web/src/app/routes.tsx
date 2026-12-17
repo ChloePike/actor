@@ -1,5 +1,6 @@
 import { createBrowserRouter, type RouteObject } from "react-router";
 import { AppShell } from "../layout/AppShell.tsx";
+import { withPageMotion } from "../layout/page-motion.ts";
 import { RequireAuth } from "./guards.tsx";
 import * as loaders from "./loaders.ts";
 import { RouteError } from "./RouteError.tsx";
@@ -57,7 +58,7 @@ const routes: RouteObject[] = [
             lazy: screen(() => import("../screens/Messages.tsx")),
             children: [
               { index: true, lazy: named(() => import("../screens/Messages.tsx"), "NoChatOpen") },
-              { path: ":id", lazy: screen(() => import("../screens/Chat.tsx")) },
+              { path: ":id", loader: loaders.chatLoader, lazy: screen(() => import("../screens/Chat.tsx")) },
             ],
           },
           { path: "/messages/new", lazy: named(() => import("../screens/NewChat.tsx"), "NewChat") },
@@ -133,4 +134,4 @@ const routes: RouteObject[] = [
   },
 ];
 
-export const router = createBrowserRouter(routes);
+export const router = withPageMotion(createBrowserRouter(routes));

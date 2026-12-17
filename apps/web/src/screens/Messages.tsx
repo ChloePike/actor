@@ -1,4 +1,4 @@
-import type { ChatSearchHit, ConversationFilter, ConversationList, ConversationSummary } from "@app/contracts";
+import type { ChatSearchHit, ConversationFilter, ConversationSummary } from "@app/contracts";
 import { useT } from "@app/i18n/react";
 import { Button, Chip, Dialog, Icon, IconButton, MenuRow, SearchField, Sheet, UnreadBadge } from "@app/ui";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -135,12 +135,12 @@ export default function Messages() {
   const [tab, setTab] = useState(0);
   const [q, setQ] = useState("");
   const [term, setTerm] = useState("");
-  const head = useApi<ConversationList>(["conversations", "head"], "/chat/conversations?limit=1");
+  const inbox = useInbox(null);
   useEffect(() => {
     const timer = setTimeout(() => setTerm(q.trim()), 300);
     return () => clearTimeout(timer);
   }, [q]);
-  const requests = head.data?.requests ?? 0;
+  const requests = inbox.data?.pages[0]?.requests ?? 0;
   return (
     <div className="msgs" data-open={id ? "" : undefined}>
       <section className="msgs__list" aria-label={t("messages.title")}>

@@ -1,4 +1,4 @@
-import type { AccountSummary, ChatHistory, ChatPlace, ChatSearchMessage, ConversationInfo, PlaceRef, PointsBalance, Presence, PreviouslyView, ProfileView, SoundView } from "@app/contracts";
+import type { AccountSummary, ChatPlace, ChatSearchMessage, PlaceRef, PointsBalance, Presence, PreviouslyView, ProfileView, SoundView } from "@app/contracts";
 import { ErrorCode, MediaKind } from "@app/contracts/realtime";
 import { useT } from "@app/i18n/react";
 import { AiTag, Avatar, Button, Chip, CreatorLine, Icon, IconButton, MenuRow, NameLine, SearchField, Sheet, Skeleton } from "@app/ui";
@@ -15,6 +15,8 @@ import { api, ApiError } from "../lib/api.ts";
 import { goBack } from "../layout/AppShell.tsx";
 import { clockTime, compactNumber, relativeTime } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
+import { inboxRead } from "../lib/inbox.ts";
+import { chatHistoryQuery, chatInfoQuery } from "../lib/queries.ts";
 import { realtime } from "../lib/realtime.ts";
 import { useSession } from "../lib/session.tsx";
 import { probe, transcoded, upload, type UploadedMedia } from "../lib/upload.ts";
@@ -44,8 +46,8 @@ export default function Chat() {
   const { me } = useSession();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const info = useApi<ConversationInfo>(["chat", id, "info"], `/chat/conversations/${id}`);
-  const history = useApi<ChatHistory>(["chat", id], `/chat/conversations/${id}/messages`);
+  const info = useQuery(chatInfoQuery(id));
+  const history = useQuery(chatHistoryQuery(id));
   const c = info.data;
   const group = c?.kind === "group";
   const priced = !!c?.price;
@@ -101,6 +103,7 @@ export default function Chat() {
           });
           setTyping((tp) => (tp.has(m.senderId) ? new Map([...tp].filter(([k]) => k !== m.senderId)) : tp));
           realtime.send({ case: "markRead", value: { conversationId: id, upToSeq: m.seq } });
+          inboxRead(id);
         }
         if (b.case === "readReceipt" && b.value.conversationId === id && b.value.readerId !== me?.id) setPeerRead((r) => Math.max(r, Number(b.value.upToSeq)));
         if (b.case === "typing" && b.value.conversationId === id) {
@@ -141,7 +144,9 @@ export default function Chat() {
   );
   const lastSeq = messages.reduce((n, m) => Math.max(n, m.seq), 0);
   useEffect(() => {
-    if (lastSeq && history.data) realtime.send({ case: "markRead", value: { conversationId: id, upToSeq: BigInt(lastSeq) } });
+    if (!lastSeq || !history.data) return;
+    realtime.send({ case: "markRead", value: { conversationId: id, upToSeq: BigInt(lastSeq) } });
+    inboxRead(id);
   }, [lastSeq, id, history.data]);
 
   const typingNow = [...typing.keys()].filter((k) => k !== me?.id);

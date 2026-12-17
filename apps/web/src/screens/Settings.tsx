@@ -10,13 +10,13 @@ import { SessionsSection } from "./Sessions.tsx";
 import { ImagePicker, SaveError } from "../components/Studio.tsx";
 import { ErrorView, ListSkeleton, QueryView } from "../components/States.tsx";
 import { isValidUsername, UsernameField } from "../components/UsernameField.tsx";
-import { api, ApiError, setAccessToken } from "../lib/api.ts";
+import { api, ApiError } from "../lib/api.ts";
 import { queueDay, shortDate } from "../lib/format.ts";
 import { GoogleButton } from "../components/GoogleButton.tsx";
 import { useApi, useEscape } from "../lib/hooks.ts";
 import { saveLocale } from "../lib/locale.ts";
 import { TimeZonePicker } from "../components/TimeZonePicker.tsx";
-import { useSession } from "../lib/session.tsx";
+import { signOut, useSession } from "../lib/session.tsx";
 import { getTheme, setTheme, type Theme } from "../lib/theme.ts";
 import { useLocaleSwitch } from "../app/LocaleSwitch.tsx";
 import { goBack, PageHeader } from "../layout/AppShell.tsx";
@@ -26,7 +26,6 @@ export function SettingsIndex() {
   const t = useT();
   const locale = useLocale();
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const { me } = useSession();
   const points = useApi<PointsBalance>(["points"], "/me/points");
   const creator = useApi<{ status: CreatorStatus }>(["creator"], "/me/creator");
@@ -35,9 +34,7 @@ export function SettingsIndex() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   useEscape(confirmLogout, () => setConfirmLogout(false));
   const logout = async () => {
-    await api("/auth/logout", { method: "POST" }).catch(() => {});
-    setAccessToken(null);
-    qc.clear();
+    await signOut();
     navigate("/login");
   };
   const loc = LOCALE_META[locale];

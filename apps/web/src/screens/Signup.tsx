@@ -9,6 +9,7 @@ import { api, ApiError, refresh } from "../lib/api.ts";
 import { useApi } from "../lib/hooks.ts";
 import { clearInvite, pendingInvite } from "../lib/invite.ts";
 import { queryClient } from "../lib/query.ts";
+import { signOut } from "../lib/session.tsx";
 import { SignupTermsNotice } from "../components/Legal.tsx";
 import { DateWheel, StepScreen } from "../components/Onboard.tsx";
 import { isValidUsername } from "../components/UsernameField.tsx";
@@ -59,7 +60,7 @@ export default function Signup() {
   if (step === "birthday") {
     const next = () => setStep(ageOn(form.birthday, new Date()) < minAge ? "blocked" : "name");
     return (
-      <StepScreen step={1} onBack={() => navigate("/login", { replace: true })} title={t("signup.birthdayTitle")} text={t("signup.birthdayText", { n: minAge })} footer={<Button block disabled={cfg.isPending} onClick={next}>{t("onboarding.next")}</Button>}>
+      <StepScreen step={1} onBack={() => void signOut().then(() => navigate("/login", { replace: true }))} title={t("signup.birthdayTitle")} text={t("signup.birthdayText", { n: minAge })} footer={<Button block disabled={cfg.isPending} onClick={next}>{t("onboarding.next")}</Button>}>
         <DateWheel value={form.birthday} onChange={(birthday) => setForm((f) => ({ ...f, birthday }))} />
       </StepScreen>
     );

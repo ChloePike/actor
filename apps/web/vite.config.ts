@@ -24,13 +24,17 @@ export default defineConfig(({ command }) => ({
     },
   },
   build: {
-    // Split vendor code so app deploys don't invalidate the cached framework chunk.
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes("node_modules/react") || id.includes("node_modules/scheduler")) return "react";
-          if (id.includes("@bufbuild/protobuf")) return "protobuf";
-          if (id.includes("@tanstack")) return "query";
+        codeSplitting: {
+          groups: [
+            // Vendor code apart, so an app deploy does not invalidate the cached framework chunk
+            { name: "react", test: /node_modules[\\/](react|scheduler)/, priority: 3 },
+            { name: "protobuf", test: /@bufbuild[\\/]protobuf/, priority: 3 },
+            { name: "query", test: /@tanstack/, priority: 3 },
+            // What several screens share is one file, not a request per component
+            { name: "shared", test: /(apps[\\/]web[\\/]src|packages[\\/]ui)[\\/]/, minShareCount: 4, priority: 1 },
+          ],
         },
       },
     },

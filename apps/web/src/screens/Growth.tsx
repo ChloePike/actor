@@ -8,10 +8,10 @@ import { canAppeal, reasonKey, useDecisionLine, useDecisionTitle } from "../comp
 import { DailyBars, fillDays, Stat, StatsSkeleton } from "../components/Growth.tsx";
 import { SetCaption, SetGroup } from "../components/SettingsRows.tsx";
 import { Empty, ListSkeleton, QueryView } from "../components/States.tsx";
-import { api, ApiError, setAccessToken } from "../lib/api.ts";
+import { api, ApiError } from "../lib/api.ts";
 import { compactNumber, relativeTime, shortDate } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
-import { useSession } from "../lib/session.tsx";
+import { signOut, useSession } from "../lib/session.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
 
 const DAY = 86_400_000;
@@ -155,18 +155,12 @@ export function Invite() {
 export function Standing() {
   const t = useT();
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const { me } = useSession();
   const q = useApi<AccountStanding>(["standing"], "/me/standing");
   const title = useDecisionTitle();
   const line = useDecisionLine();
   const suspended = me?.status === "suspended";
-  const signOut = async () => {
-    await api("/auth/logout", { method: "POST" }).catch(() => {});
-    setAccessToken(null);
-    qc.clear();
-    navigate("/login");
-  };
+  const leave = () => void signOut().then(() => navigate("/login"));
   return (
     <>
       <PageHeader back={!suspended} title={t("standing.title")} />
@@ -177,7 +171,7 @@ export function Standing() {
               <div className="card stack" style={{ gap: 4 }}>
                 <b>{suspended ? t("standing.suspended") : s.restrictedUntil ? t("standing.restricted", { date: shortDate(s.restrictedUntil) }) : t("standing.ok")}</b>
                 {suspended ? <span className="muted">{t("standing.suspendedText")}</span> : s.restrictedUntil ? <span className="muted">{t("standing.restrictedText")}</span> : null}
-                {suspended ? <div><Button variant="secondary" size="sm" onClick={() => void signOut()}>{t("standing.signOut")}</Button></div> : null}
+                {suspended ? <div><Button variant="secondary" size="sm" onClick={leave}>{t("standing.signOut")}</Button></div> : null}
               </div>
             </section>
             <div className="page-section muted" style={{ fontSize: 12 }}>{t("standing.history")}</div>

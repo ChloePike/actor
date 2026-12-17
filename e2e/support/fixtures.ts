@@ -1,12 +1,12 @@
 import { test as base, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { account, type AccountSpec, type Session, staffSession } from "./auth.ts";
-import { PREFIX, RUN } from "./env.ts";
+import { clientIp, PREFIX, RUN } from "./env.ts";
 
 /** Turnstile is not reachable offline; the dev keys always pass, so a stub that hands out a token is equivalent. */
-const TURNSTILE_STUB = "window.turnstile={render:(el,o)=>setTimeout(()=>o.callback('XXXX.DUMMY.TOKEN.XXXX'),50)};";
+const TURNSTILE_STUB = "window.turnstile={render:(el,o)=>{window.turnstile.reset=()=>setTimeout(()=>o.callback('XXXX.DUMMY.TOKEN.XXXX'),50);window.turnstile.reset();return 'w'},remove(){}};";
 
 export async function newContext(browser: Browser, opts: { locale?: string; viewport?: { width: number; height: number } } = {}): Promise<BrowserContext> {
-  const context = await browser.newContext({ locale: opts.locale ?? "en-US", viewport: opts.viewport ?? { width: 1280, height: 860 } });
+  const context = await browser.newContext({ locale: opts.locale ?? "en-US", viewport: opts.viewport ?? { width: 1280, height: 860 }, extraHTTPHeaders: clientIp() });
   await context.route("https://challenges.cloudflare.com/**", (r) => r.fulfill({ contentType: "text/javascript", body: TURNSTILE_STUB }));
   // Media URLs point at a host nothing serves locally; answer at once instead of waiting for DNS.
   await context.route(/^https?:\/\/media\.example\.com\//, (r) => r.fulfill({ status: 404, body: "" }));

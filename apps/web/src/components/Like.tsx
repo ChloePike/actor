@@ -19,6 +19,8 @@ export function useLikeState(path: string, initialLiked: boolean, initialCount: 
   // Board Motion: the heart pops only when the viewer likes it, not for posts that arrive liked
   const [played, setPlayed] = useState(false);
   const like = useMutation({
+    // In order, so an unlike tapped while the like is still on its way counts
+    scope: { id: `like:${path}` },
     mutationFn: (on: boolean) => api(path, { method: on ? "PUT" : "DELETE" }),
     onMutate: (on) => {
       setLiked(on);
@@ -30,7 +32,7 @@ export function useLikeState(path: string, initialLiked: boolean, initialCount: 
     },
   });
   const set = (on: boolean) => {
-    if (on === liked || like.isPending) return;
+    if (on === liked) return;
     setPlayed(true);
     like.mutate(on);
   };

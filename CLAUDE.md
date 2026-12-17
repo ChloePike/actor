@@ -18,6 +18,11 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 - **Componentized UI in three layers**: `packages/ui` (presentational, no router, no copy defaults beyond i18n),
   `apps/web/src/components` (app components), `apps/web/src/screens` (composition only). Screens always handle
   loading (skeleton), empty and error states (`components/States.tsx`).
+- **Motion follows the Motion board.** Page pushes and back run as view transitions (`layout/page-motion.ts` wraps the
+  router, CSS in `shell.css`; swipe-back is left to the browser); `QueryView` fades content in after its skeleton;
+  `morphPhoto` grows a picture from its thumbnail. Durations and curves come from the `--motion-*` / `--ease-*` tokens.
+- **Video uses the app's own controls**, never the native ones: `VideoPlayer` (posts, chat; requests nothing until
+  played) or `PlayerControls` beside an existing `<video>` (`components/Player.tsx`). Shorts and the drama feed have theirs.
 - **API types live in `packages/contracts`**: request schemas (valibot) and response types. The API and domain return
   them (`satisfies X` or a declared return type), the web and admin apps import them. Never redeclare an API shape locally.
 - **Module boundaries**: domain modules (`packages/domain/src/<module>`) import each other only via `index.ts`.
@@ -35,6 +40,8 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
   Use `ctx.db.primary(name)` only for money and auth-critical reads. Cursor pagination only, never OFFSET. Multi-write = `batch()`.
 - Per-user hot state belongs in the `UserHub` DO; chat messages only in `Conversation` DOs; counters go through `CounterShard`.
 - Side effects go through `ctx.jobs.dispatch()` (Queues behind the `JobBus` interface), never inline.
+- The chat list is patched from socket frames (`apps/web/src/lib/inbox.ts`), not refetched per message. A stale access
+  token is refreshed from `index.html` while the code downloads; only a 401 signs out, and tabs share one refresh.
 - Realtime frames are binary protobuf (`packages/contracts/proto`); run `pnpm gen` after editing the proto. Heartbeats are text `ping`.
 - No ORM, no zod (valibot). Keep `limits.cpuMs` as is unless there is a measured reason.
 

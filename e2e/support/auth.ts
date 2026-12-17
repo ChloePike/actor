@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { BrowserContext } from "@playwright/test";
-import { ADMIN, ADMIN_EMAIL, JOBS_LOG, PREFIX, SESSION_FILE, WEB } from "./env.ts";
+import { ADMIN, ADMIN_EMAIL, clientIp, JOBS_LOG, PREFIX, SESSION_FILE, WEB } from "./env.ts";
 
 const APP_COOKIE = "sp_rt";
 const ADMIN_COOKIE = "sp_admin_rt";
@@ -62,7 +62,7 @@ function cookieValue(res: Response, name: string): string | undefined {
 }
 
 async function http(method: string, path: string, opts: { token?: string; body?: unknown; cookie?: string; headers?: Record<string, string> } = {}) {
-  const headers: Record<string, string> = { "accept-language": "en", ...opts.headers };
+  const headers: Record<string, string> = { "accept-language": "en", ...clientIp(), ...opts.headers };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
   if (opts.body !== undefined) headers["content-type"] = "application/json";
   if (opts.cookie) headers.cookie = opts.cookie;
@@ -226,6 +226,14 @@ export class Session {
         sameSite: this.admin ? "Strict" : "Lax",
       },
     ]);
+    // The app asks for a session only where someone signed in before (lib/api.ts); set once, so a sign-out in a test holds
+    if (!this.admin) {
+      await context.addInitScript(() => {
+        if (localStorage.getItem("e2eAttached")) return;
+        localStorage.setItem("e2eAttached", "1");
+        localStorage.setItem("signedInHint", "1");
+      });
+    }
   }
 
   /** Keep the browser's latest refresh token for the next test (a replayed rotated token revokes the session). */

@@ -67,12 +67,16 @@
 .chat__dots i:nth-child(2) { animation-delay: .15s; }
 .chat__dots i:nth-child(3) { animation-delay: .3s; }
 @keyframes chat-dot { 0%, 60%, 100% { opacity: .3; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-3px); } }
-/* Board Motion "send": the own new message rises in 200ms */
-.chat__line[data-sending] { animation: chat-rise var(--motion-base) var(--ease-out); }
-@keyframes chat-rise { from { opacity: 0; transform: translateY(12px); } }
+/* Board Motion "send": a new message rises from the composer in 200ms, grown from its own side */
+.chat__line[data-new] { transform-origin: 0 100%; animation: sui-rise var(--motion-base) var(--ease-out); }
+.chat__line[data-new][data-mine] { transform-origin: 100% 100%; }
+/* Board Motion "long press": the held bubble gives a little */
+.chat__msg { transition: transform var(--motion-fast) var(--ease-out); }
+.chat__msg:active:not(:has(button:active)) { transform: scale(.97); }
 @media (prefers-reduced-motion: reduce) {
   .chat__dots i { animation-name: chat-dot-fade; }
-  .chat__line[data-sending] { animation: sui-fade var(--motion-fast) linear; }
+  .chat__line[data-new] { animation: sui-fade var(--motion-fast) linear; }
+  .chat__msg:active { transform: none; }
 }
 @keyframes chat-dot-fade { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
 .chat__muted { color: var(--text-muted); }
@@ -98,6 +102,7 @@
 .chat__forwarded { display: flex; align-items: center; gap: 4px; margin-bottom: 2px; font-size: 12px; line-height: 16px; opacity: 0.7; }
 .chat__image { display: block; max-width: min(100%, 270px); height: auto; border-radius: 12px; background: var(--placeholder); }
 .sui-bubble .chat__image { margin-bottom: 4px; }
+.player.chat__image { width: 270px; }
 /* Photos and videos sent alone: no bubble, the time on a scrim label over the corner */
 .chat__media { position: relative; display: flex; flex-direction: column; gap: 4px; }
 .chat__media .chat__image { width: 220px; max-width: 70vw; min-height: 120px; max-height: 320px; object-fit: cover; border-radius: var(--radius-bubble); }

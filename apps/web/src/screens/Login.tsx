@@ -1,6 +1,8 @@
 import { useT } from "@app/i18n/react";
-import { SignInForm } from "../components/SignIn.tsx";
+import { Navigate } from "react-router";
+import { SignInForm, safeNext } from "../components/SignIn.tsx";
 import { LegalLinks } from "../components/Legal.tsx";
+import { useSession } from "../lib/session.tsx";
 
 /** Tile heights of the decorative wall behind the brand (board Login), per column. */
 const WALL = [
@@ -11,6 +13,8 @@ const WALL = [
 
 export default function Login() {
   const t = useT();
+  const { ready, signedIn, me } = useSession();
+  if (ready && signedIn) return <Navigate to={me?.status === "pending" ? "/signup" : safeNext()} replace />;
   return (
     <div className="lg">
       <div className="lg__row">

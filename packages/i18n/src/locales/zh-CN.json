@@ -2898,6 +2898,8 @@
   "shorts.next": "下一个",
   "shorts.mute": "静音",
   "shorts.unmute": "打开声音",
+  "player.fullscreen": "全屏",
+  "player.exitFullscreen": "退出全屏",
   "shorts.originalSound": "原声 · {name}",
   "shorts.nsfw": "NSFW 内容，点击查看",
   "shorts.failed.title": "视频加载失败",

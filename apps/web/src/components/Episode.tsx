@@ -8,6 +8,7 @@ import { useNavigate } from "react-router";
 import { api, ApiError, isSignedIn } from "../lib/api.ts";
 import { plannedTime } from "../lib/format.ts";
 import { useHls } from "../lib/hls.ts";
+import { PlayerControls } from "./Player.tsx";
 import { useApi } from "../lib/hooks.ts";
 
 /**
@@ -34,7 +35,7 @@ export function EpisodePlayer({ episodeId, src, poster, controls, autoPlay, paus
   poster: string | null;
   controls?: boolean;
   autoPlay?: boolean;
-  /** Controlled pause state, for players without native controls */
+  /** Controlled pause state, for players with their own pause */
   paused?: boolean;
   onEnded?: () => void;
   onError: () => void;
@@ -59,11 +60,11 @@ export function EpisodePlayer({ episodeId, src, poster, controls, autoPlay, paus
     else if (el.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) resume();
   }, [paused]);
   return (
+    <>
     <video
       ref={ref}
       className="episode__video"
       poster={poster ?? undefined}
-      controls={controls}
       autoPlay={autoPlay}
       playsInline
       onCanPlay={resume}
@@ -75,6 +76,8 @@ export function EpisodePlayer({ episodeId, src, poster, controls, autoPlay, paus
       onEnded={onEnded}
       onTimeUpdate={(e) => onProgress?.(e.currentTarget.duration ? e.currentTarget.currentTime / e.currentTarget.duration : 0)}
     />
+    {controls ? <PlayerControls video={ref} /> : null}
+    </>
   );
 }
 

@@ -66,3 +66,31 @@
 .visitor-nav { grid-template-columns: repeat(4, minmax(0, 1fr)) auto; align-items: center; gap: 4px; padding-inline-end: 12px; }
 /* .sui-nav styles every button in the bar as a tab icon; the sign-in pill keeps the button look */
 .visitor-nav .sui-btn { height: 32px; padding: 0 16px; border-radius: 999px; background: var(--primary); color: var(--on-primary); font-size: 14px; }
+
+/* Board Motion "page" (page-motion.ts sets data-nav): phones push and pop whole pages, anything else fades in 120ms */
+::view-transition { background: var(--bg); pointer-events: none; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--motion-fast); animation-timing-function: linear; }
+:root[data-nav="none"]::view-transition-old(root) { display: none; }
+:root[data-nav="none"]::view-transition-new(root) { animation: none; }
+@keyframes page-in { from { transform: translateX(100%); } }
+@keyframes page-out { to { transform: translateX(100%); } }
+@keyframes page-under { to { transform: translateX(-24%); opacity: .5; } }
+@keyframes page-over { from { transform: translateX(-24%); opacity: .5; } }
+@media (max-width: 699px) {
+  :root[data-nav-bar="stays"] .shell__bottom { view-transition-name: shell-bottom; }
+  ::view-transition-old(shell-bottom) { display: none; }
+  ::view-transition-new(shell-bottom) { animation: none; }
+}
+@media (max-width: 699px) and (prefers-reduced-motion: no-preference) {
+  :root:is([data-nav="push"], [data-nav="back"])::view-transition-old(root),
+  :root:is([data-nav="push"], [data-nav="back"])::view-transition-new(root) { mix-blend-mode: normal; animation: var(--motion-slow) var(--ease-out) both; }
+  :root[data-nav="push"]::view-transition-old(root) { animation-name: page-under; }
+  :root[data-nav="push"]::view-transition-new(root) { animation-name: page-in; }
+  :root[data-nav="back"]::view-transition-old(root) { z-index: 1; animation-name: page-out; }
+  :root[data-nav="back"]::view-transition-new(root) { animation-name: page-over; }
+}
+
+/* Board Motion "picture": grows from the thumbnail and shrinks back into it (ImageViewer.tsx) */
+::view-transition-group(photo) { animation-duration: var(--motion-slow); animation-timing-function: var(--ease-out); }
+::view-transition-image-pair(photo) { overflow: hidden; }
+::view-transition-old(photo), ::view-transition-new(photo) { width: 100%; height: 100%; object-fit: cover; animation-duration: var(--motion-slow); }

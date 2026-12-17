@@ -57,18 +57,16 @@ export function useTurnstile(siteKey: string | undefined) {
 }
 
 /** Only same-origin relative paths are accepted as a post-login destination. */
-function safeNext(): string {
-  const next = new URLSearchParams(location.search).get("next") ?? sessionStorage.getItem("login_next") ?? "/";
-  sessionStorage.removeItem("login_next");
+export function safeNext(): string {
+  const next = new URLSearchParams(location.search).get("next") ?? "/";
   return next.startsWith("/") && !next.startsWith("//") ? next : "/";
 }
 
-/** `stay`: signed in from the dialog, so a finished sign-in leaves the page where it is. */
-export function finishSignIn(res: TokenResponse, navigate: (to: string) => void, stay = false) {
+/** The page stays where it is (the dialog closes itself, /login moves on once the session exists), except to finish sign-up. */
+function finishSignIn(res: TokenResponse, navigate: (to: string) => void) {
   setAccessToken(res.accessToken);
   void queryClient.invalidateQueries({ queryKey: ["me"] });
   if (res.account.needsSignup) navigate("/signup");
-  else if (!stay) navigate(safeNext());
 }
 
 /** Seconds the server waits before it sends another code (OTP_RESEND_MS in domain/auth). */
@@ -83,7 +81,7 @@ export function EmailField({ value, onChange }: { value: string; onChange: (v: s
 }
 
 /** State and calls of the sign-in flow, shared by the /login page and the dialog. */
-export function useSignIn(stay = false) {
+export function useSignIn() {
   const navigate = useNavigate();
   const cfg = useApi<PublicConfig>(["config"], "/config");
   const turnstile = useTurnstile(cfg.data?.turnstileSiteKey);
@@ -100,14 +98,14 @@ export function useSignIn(stay = false) {
       setWait(RESEND_SECONDS);
     },
   });
-  const verify = useMutation({ mutationFn: (c: string) => api<TokenResponse>("/auth/email/verify", { method: "POST", body: { email, code: c, timeZone: deviceTimeZone() } }), onSuccess: (r) => finishSignIn(r, navigate, stay) });
+  const verify = useMutation({ mutationFn: (c: string) => api<TokenResponse>("/auth/email/verify", { method: "POST", body: { email, code: c, timeZone: deviceTimeZone() } }), onSuccess: (r) => finishSignIn(r, navigate) });
   useEffect(() => {
     if (wait <= 0) return;
     const id = window.setTimeout(() => setWait((w) => w - 1), 1000);
     return () => window.clearTimeout(id);
   }, [wait]);
   const google = (idToken: string, nonce: string) =>
-    api<TokenResponse>("/auth/google", { method: "POST", body: { idToken, nonce, timeZone: deviceTimeZone() } }).then((r) => finishSignIn(r, navigate, stay));
+    api<TokenResponse>("/auth/google", { method: "POST", body: { idToken, nonce, timeZone: deviceTimeZone() } }).then((r) => finishSignIn(r, navigate));
   // Next works before the invisible check has its token: the send waits for it
   const [queued, setQueued] = useState(false);
   const canSend = /^\S+@\S+\.\S+$/.test(email) && !start.isPending && !queued;
@@ -134,7 +132,7 @@ export function useSignIn(stay = false) {
 /** The sign-in column of the dialog and the /login page: Google, "or", email, Next; then the code step. */
 export function SignInForm() {
   const t = useT();
-  const s = useSignIn(true);
+  const s = useSignIn();
   const alert = s.err ? <div role="alert" className="onb__error">{t(s.err.messageKey)}</div> : null;
   // The Turnstile slot stays mounted across both steps (it sits after them), so a resend gets a fresh token
   const step =

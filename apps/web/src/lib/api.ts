@@ -117,7 +117,7 @@ let initial: Promise<boolean> | null = null;
 export function initialRefresh(): Promise<boolean> {
   if (!initial) {
     const kept = storedToken();
-    if (kept) setAccessToken(kept);
+    if (kept) adopt(kept);
     initial = kept ? Promise.resolve(true) : refresh();
   }
   return initial;
@@ -135,22 +135,51 @@ export async function refresh(): Promise<boolean> {
   } catch {
     return false;
   }
-  refreshing ??= (async () => {
-    try {
-      const r = await fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" });
-      if (!r.ok) {
-        setAccessToken(null);
-        return false;
-      }
-      const j = (await r.json()) as { accessToken: string; me?: unknown };
-      if (j.me) seedMe(j.me);
-      setAccessToken(j.accessToken);
-      return true;
-    } finally {
-      refreshing = null;
-    }
-  })();
+  refreshing ??= oneTabAtATime(exchange).finally(() => {
+    refreshing = null;
+  });
   return refreshing;
+}
+
+/**
+ * Tabs share the refresh cookie and the server takes each token once (a second use revokes the session), so they take
+ * turns; one that waited uses the token the other just stored.
+ */
+async function oneTabAtATime(run: () => Promise<boolean>): Promise<boolean> {
+  if (!navigator.locks) return run();
+  const before = storedToken();
+  return navigator.locks.request("auth-refresh", () => {
+    const now = storedToken();
+    if (!now || now === before) return run();
+    adopt(now);
+    return true;
+  });
+}
+
+/** A token already in storage: kept from before, from another tab, or from the early refresh in index.html */
+function adopt(token: string): void {
+  const boot = window as { bootMe?: unknown };
+  if (boot.bootMe) seedMe(boot.bootMe);
+  delete boot.bootMe;
+  setAccessToken(token);
+}
+
+async function exchange(): Promise<boolean> {
+  const ask = () => fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" });
+  let r = await ask();
+  // Only 401 means the session is over; anything else is the server having a bad moment
+  if (!r.ok && r.status !== 401) {
+    await new Promise((done) => setTimeout(done, 1000));
+    r = await ask();
+  }
+  if (!r.ok) {
+    if (r.status === 401) setAccessToken(null);
+    return false;
+  }
+  const j = (await r.json()) as { accessToken: string; me?: unknown };
+  if (j.me) seedMe(j.me);
+  setAccessToken(j.accessToken);
+  return true;
 }
 
 export interface RequestOptions {

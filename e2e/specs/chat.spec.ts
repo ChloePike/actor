@@ -63,6 +63,58 @@ test.describe("chat", () => {
     await expect(forwarded.getByText(t("chat.forwarded"))).toBeVisible();
   });
 
+  test("a chat started from a profile shows in the list without a reload, and back returns to the profile", async ({ as, user, uniq }) => {
+    const maker = await user("maker");
+    const character = await ensureCharacter(maker, "free", "Chatty");
+    // A new person each run, so the list starts empty
+    const me = await user(`fresh${RUN}`);
+    const page = await as(me);
+    const listReads: string[] = [];
+    page.on("request", (r) => {
+      if (/\/chat\/conversations\?/.test(r.url())) listReads.push(r.url());
+    });
+    await page.goto(`/u/${character.username}`);
+    await page.getByRole("button", { name: t("profile.chat") }).click();
+    await expect(page).toHaveURL(/\/messages\/dm-/);
+    const row = page.getByRole("region", { name: t("messages.title") }).getByRole("link").filter({ hasText: character.displayName });
+    const input = page.getByRole("textbox", { name: t("chat.placeholder") });
+    await expect(input).toBeVisible();
+    await expect(row).toHaveCount(0);
+    const text = `first words ${uniq("f")}`;
+    await input.fill(text);
+    await input.press("Enter");
+    await expect(row).toContainText(text);
+    const readsBefore = listReads.length;
+    // Typing shows while the reply is written, then the reply lands in the chat and in the list's preview
+    await expect(page.locator(".chat__typing")).toBeVisible({ timeout: 10_000 });
+    const answer = page.locator(".chat__line:not([data-mine])").last();
+    await expect(answer).toBeVisible({ timeout: 60_000 });
+    await expect(row).not.toContainText(text);
+    // Once the list knows the chat, its messages come over the socket without reading the list again
+    expect(listReads.length).toBe(readsBefore);
+
+    // On a phone the chat fills the screen and carries the back button
+    await page.setViewportSize({ width: 440, height: 900 });
+    await page.getByRole("main").getByRole("button", { name: exact("common.back") }).first().click();
+    await expect(page).toHaveURL(new RegExp(`/u/${character.username}$`));
+  });
+
+  test("a message written before the connection is up is sent once it is", async ({ as, user }) => {
+    const character = await ensureCharacter(await user("maker"), "free", "Chatty");
+    const me = await user("early");
+    const id = await openDm(me, character.id);
+    const page = await as(me);
+    // The first connection attempt fails, so the message is written during the reconnect wait
+    let tickets = 0;
+    await page.route("**/auth/realtime-ticket", (r) => (tickets++ ? r.continue() : r.fulfill({ status: 503, body: "" })));
+    await page.goto(`/messages/${id}`);
+    const input = page.getByRole("textbox", { name: t("chat.placeholder") });
+    const text = `early ${RUN}`;
+    await input.fill(text);
+    await input.press("Enter");
+    await expect(page.locator(".chat__line[data-mine]").filter({ hasText: text }).getByRole("img", { name: /^(Delivered|Read)$/ })).toBeVisible();
+  });
+
   test("paid chat: gate with shortfall, top-up link, pay and start", async ({ as, user, staff }) => {
     const maker = await user("maker");
     await ensureCreator(maker, await staff());

@@ -1,6 +1,6 @@
 import type { Page } from "@app/contracts";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { apiQuery, pagedQuery } from "./queries.ts";
 
 /** Cursor-paginated list with an intersection-observer sentinel. */
@@ -29,6 +29,16 @@ export function usePaged<T>(key: unknown[], path: string, enabled = true) {
 
 export function useApi<T>(key: unknown[], path: string, enabled = true) {
   return useQuery({ ...apiQuery<T>(key, path), enabled });
+}
+
+/** Whether a media query matches now */
+export function useMedia(query: string): boolean {
+  const subscribe = useCallback((l: () => void) => {
+    const m = window.matchMedia(query);
+    m.addEventListener("change", l);
+    return () => m.removeEventListener("change", l);
+  }, [query]);
+  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches);
 }
 
 /** `value` once it has stopped changing for `ms` */

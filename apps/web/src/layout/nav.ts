@@ -1,4 +1,4 @@
-import type { IconName } from "@app/ui";
+import type { BottomNavKey, IconName } from "@app/ui";
 import type { MessageKey } from "@app/i18n";
 
 export interface NavItem {
@@ -24,3 +24,11 @@ export const SECONDARY_NAV: NavItem[] = [
   { to: "/points", icon: "points", label: "nav.points" },
   { to: "/creator", icon: "sparkle", label: "nav.creator" },
 ];
+
+export const BOTTOM: Record<BottomNavKey, string> = { home: "/", drama: "/drama", compose: "/compose", messages: "/messages", profile: "/me" };
+
+/**
+ * An open chat, a new chat, group settings, the Character wizard, the AI tool, the composer, edit profile and boost
+ * setup fill the phone screen, without the bottom nav (they carry their own actions)
+ */
+export const FULL = /^\/messages\/(?!requests$).+|^\/studio\/new$|^\/ai\/images|^\/compose(\/story)?$|^\/shorts\/make|^\/settings\/profile$|^\/p\/[^/]+\/boost$|^\/boosts\/[^/]+$/;

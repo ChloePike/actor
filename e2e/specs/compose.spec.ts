@@ -47,8 +47,9 @@ test.describe("composer", () => {
     await expect(page).toHaveURL(/\/$/);
 
     await page.goto(`/u/${me.username}`);
-    // The grid shows it before the queue has written it; open it by its link (the grid re-renders as the list refetches)
-    await page.goto((await page.getByRole("main").getByRole("link", { name: text }).getAttribute("href"))!);
+    // The list shows it before the queue has written it
+    await page.getByRole("main").getByText(text).click();
+    await expect(page).toHaveURL(/\/p\//);
     // Once the job has written it, a reload shows it without the label
     const card = page.locator("article.post").filter({ hasText: text });
     await expect(async () => {
@@ -87,8 +88,9 @@ test.describe("composer", () => {
 
     // The profile lists it; its page shows the mention and the audience
     await page.goto(`/u/${me.username}`);
-    // The grid shows it before the queue has written it; open it by its link (the grid re-renders as the list refetches)
-    await page.goto((await page.getByRole("main").getByRole("link", { name: text }).getAttribute("href"))!);
+    // The list shows it before the queue has written it
+    await page.getByRole("main").getByText(text).click();
+    await expect(page).toHaveURL(/\/p\//);
     const post = page.locator("article.post").filter({ hasText: text }).first();
     await expect(post).toBeVisible();
     await expect(post.getByRole("link", { name: `@${peer.username}` }).or(post.getByText(`@${peer.username}`))).toBeVisible();
@@ -155,7 +157,8 @@ test.describe("composer", () => {
     await expect(page).toHaveURL(/\/$/);
 
     await page.goto(`/u/${me.username}`);
-    await page.getByRole("main").getByRole("link", { name: comment }).click();
+    await page.getByRole("main").getByText(comment).click();
+    await expect(page).toHaveURL(/\/p\//);
     const quote = page.locator("article.post").filter({ hasText: comment }).first();
     await expect(quote.getByRole("link", { name: t("post.quoteLabel", { name: peer.username }) })).toContainText(original);
   });

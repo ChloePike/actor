@@ -13,6 +13,22 @@
       // Apply the saved theme before first paint to avoid a flash.
       try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
     </script>
+    <script>
+      // A returning account whose access token ran out gets a new one while the app's code downloads; lib/api.ts finds
+      // it through the same lock and storage keys (without locks it does the refresh itself).
+      try {
+        var left = function (k) { try { return JSON.parse(atob(k.split(".")[0].replace(/-/g, "+").replace(/_/g, "/"))).exp - Date.now() / 1000; } catch (e) { return 0; } };
+        var stale = function () { return left(localStorage.getItem("accessToken") || "") <= 60; };
+        if (navigator.locks && localStorage.getItem("signedInHint") && stale())
+          navigator.locks.request("auth-refresh", function () {
+            if (!stale()) return;
+            return fetch("/api/v1/auth/refresh", { method: "POST", credentials: "same-origin" })
+              .then(function (r) { return r.ok ? r.json() : null; })
+              .then(function (j) { if (j) { window.bootMe = j.me; localStorage.setItem("accessToken", j.accessToken); } })
+              .catch(function () {});
+          });
+      } catch (e) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

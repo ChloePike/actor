@@ -48,7 +48,7 @@ export async function uiSignIn(page: Page, email: string, loginUrl = "/login") {
   const app = loginUrl === "/login";
   await page.goto(loginUrl);
   await page.getByLabel(t("login.email")).fill(email);
-  const send = page.getByRole("button", { name: t("login.sendCode") });
+  const send = page.getByRole("button", { name: t(app ? "login.next" : "login.sendCode"), exact: true });
   await expect(send).toBeEnabled();
   // The app's code step is six boxes over one input that verifies on the sixth digit; the console has a plain field
   const code = app ? page.getByRole("textbox", { name: t("login.codeLabel") }) : page.getByLabel(t("login.code"));
@@ -73,8 +73,8 @@ export async function uiSignIn(page: Page, email: string, loginUrl = "/login") {
   }
 }
 
-/** The open bottom sheet or dialog with this accessible name. */
-export const sheet = (page: Page, name: string) => page.getByRole("dialog", { name });
+/** The open bottom sheet, dialog or (a menu on wide screens) popover with this accessible name. */
+export const sheet = (page: Page, name: string) => page.getByRole("dialog", { name }).or(page.getByRole("menu", { name }));
 
 /** Checkout returns to the site origin the API is configured with; carry on at the origin under test if it differs. */
 export async function backFromCheckout(page: Page, url: RegExp) {

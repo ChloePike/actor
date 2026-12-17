@@ -4,7 +4,7 @@ import { Avatar, Button, EmptyState, Icon, IconButton, NameLine, NsfwMask, Skele
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { api, ApiError } from "../lib/api.ts";
+import { api, ApiError, holdPendingPosts } from "../lib/api.ts";
 import { compactNumber, relativeTime } from "../lib/format.ts";
 import { useEscape, usePaged } from "../lib/hooks.ts";
 import { useHls } from "../lib/hls.ts";
@@ -124,12 +124,14 @@ function ShortCard({ s, active, muted, onMuted }: { s: ShortView; active: boolea
     onError: (_e, on) => (setLiked(!on), setLikes((n) => n - (on ? 1 : -1))),
   });
   // One tap pauses, a second within the window likes instead (double-tap never unlikes)
+  const [burst, setBurst] = useState(0);
   const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tap = () => {
     if (tapTimer.current) {
       clearTimeout(tapTimer.current);
       tapTimer.current = null;
       if (!liked) like.mutate(true);
+      setBurst((n) => n + 1);
       return;
     }
     tapTimer.current = setTimeout(() => {
@@ -153,6 +155,7 @@ function ShortCard({ s, active, muted, onMuted }: { s: ShortView; active: boolea
         <>
           <ShortPlayer s={s} paused={paused} muted={muted} onMuted={onMuted} onProgress={setProgress} onFailed={() => setFailed(true)} onWatched={() => me && !own(s, me.id) && markViewed(s.id)} />
           <button type="button" className="scard__tap" aria-label={t(paused ? "drama.play" : "drama.pause")} onClick={tap} />
+          {burst ? <span key={burst} className="post__burst scard__burst" aria-hidden><Icon name="heart" size={88} filled /></span> : null}
           {paused ? (
             <div className="scard__paused" aria-hidden>
               <span><Icon name="play" size={30} filled /></span>
@@ -350,6 +353,7 @@ function ShortComments({ s, count, onCount, onClose }: { s: ShortView; count: nu
   const send = useMutation({
     mutationFn: (body: string) => api<{ id: string }>("/posts", { method: "POST", body: { text: body, replyTo: s.id } }),
     onSuccess: () => {
+      holdPendingPosts();
       setText("");
       onCount(1);
       void qc.invalidateQueries({ queryKey: key });

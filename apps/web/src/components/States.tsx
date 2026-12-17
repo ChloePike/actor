@@ -1,6 +1,7 @@
 import { useT } from "@app/i18n/react";
 import { Button, EmptyState, Skeleton, type IconName } from "@app/ui";
 import type { MessageKey } from "@app/i18n";
+import { Fragment, useRef, type FragmentInstance } from "react";
 import { ApiError } from "../lib/api.ts";
 
 /** Standard error view: localized from the API error code. A missing item gets no "check your network" retry. */
@@ -54,13 +55,27 @@ export function ListSkeleton({ rows = 6, lines, avatar, button, rank }: { rows?:
   );
 }
 
+/** Board Motion "skeleton": what replaces a skeleton fades in over 200ms. Observing is how a fragment hands out its elements. */
+const fader = { observe: (el: Element) => void el.animate([{ opacity: 0 }, { opacity: 1 }], 200), unobserve() {} } as unknown as IntersectionObserver;
+const fadeIn = (f: FragmentInstance | null) => {
+  f?.observeUsing(fader);
+  f?.unobserveUsing(fader);
+};
+/** The ref of the fragment holding what a skeleton gives way to; content that was there at once does not fade */
+export function useFadeIn(pending: boolean) {
+  const waited = useRef(false);
+  if (pending) waited.current = true;
+  return waited.current ? fadeIn : undefined;
+}
+
 /** Wraps a query result into loading / error / empty / content states. */
 /** notFound: shown instead of the generic error when the thing is gone (404) */
 export function QueryView<T>({ query, skeleton, empty, notFound, children }: { query: { data?: T; isPending: boolean; error: unknown; refetch: () => unknown }; skeleton: React.ReactNode; empty?: (data: T) => React.ReactNode | null; notFound?: React.ReactNode; children: (data: T) => React.ReactNode }) {
+  const fade = useFadeIn(query.isPending);
   if (query.isPending) return <>{skeleton}</>;
   if (notFound && query.error instanceof ApiError && query.error.status === 404) return <div className="state-fill">{notFound}</div>;
   if (query.error || query.data === undefined) return <ErrorView error={query.error} onRetry={() => void query.refetch()} />;
-  return <>{empty?.(query.data) ?? children(query.data)}</>;
+  return <Fragment ref={fade}>{empty?.(query.data) ?? children(query.data)}</Fragment>;
 }
 
 /** Board SkNotif: avatar, a line and a time, a thumbnail on every other row */

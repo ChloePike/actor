@@ -87,10 +87,35 @@ test("sign up with birthday and username rules, then pick interests and follows"
 
 test("sign-in screen: sending a code needs an email address", async ({ page }) => {
   await page.goto("/login");
-  const send = page.getByRole("button", { name: t("login.sendCode") });
+  const send = page.getByRole("button", { name: t("login.next"), exact: true });
   await expect(send).toBeDisabled();
   await page.getByLabel(t("login.email")).fill("not-an-email");
   await expect(send).toBeDisabled();
   await page.getByLabel(t("login.email")).fill(emailOf("peer"));
   await expect(send).toBeEnabled();
+});
+
+test("a reload keeps the session, and /login sends a signed-in person on", async ({ as, user }) => {
+  const me = await user("peer");
+  const page = await as(me);
+  const account = page.getByRole("button", { name: t("switch.title") });
+  await page.goto("/");
+  await expect(account).toBeVisible();
+  // Within the access token's life the page starts from the stored token, with no refresh call
+  let refreshes = 0;
+  page.on("request", (r) => void (r.url().endsWith("/auth/refresh") && refreshes++));
+  await page.reload();
+  await expect(account).toBeVisible();
+  expect(refreshes).toBe(0);
+  await page.goto("/login?next=%2Fsettings");
+  await expect(page).toHaveURL(/\/settings$/);
+});
+
+test("a server error on refresh does not sign the person out", async ({ as, user }) => {
+  const me = await user("peer");
+  const page = await as(me);
+  let failed = 0;
+  await page.route("**/api/v1/auth/refresh", (r) => (failed++ < 1 ? r.fulfill({ status: 503, body: "" }) : r.continue()));
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: t("switch.title") })).toBeVisible();
 });

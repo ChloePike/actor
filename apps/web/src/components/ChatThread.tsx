@@ -6,9 +6,9 @@ import { Avatar, Icon, MenuRow, MessageBubble, MessageMeta, MessageReactions, Na
 import { Fragment, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { clockTime, formatDuration } from "../lib/format.ts";
-import { useHls } from "../lib/hls.ts";
 import { useSession } from "../lib/session.tsx";
 import { StoryQuote, type StoryRef } from "./StoryQuote.tsx";
+import { VideoPlayer } from "./Player.tsx";
 import { ReportSheet } from "./Report.tsx";
 import { SoundCardBody } from "./SoundCard.tsx";
 import "./chat.css";
@@ -329,9 +329,13 @@ export function MessageList({
   const [reporting, setReporting] = useState<string | null>(null);
 
   // Braces matter: newer browsers return a Promise from scrollIntoView, and an effect may only return a cleanup.
+  const settled = useRef(false);
   useEffect(() => {
-    bottom.current?.scrollIntoView({ block: "end" });
+    bottom.current?.scrollIntoView({ block: "end", behavior: settled.current && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" });
+    settled.current = !loading;
   }, [messages.length, typing, loading]);
+  // Messages from before the chat opened stand still; later ones rise in
+  const openedAt = useRef(Date.now());
 
   const firstPaid = messages.find((m) => m.senderId === selfId && (m.charged ?? 0) > 0);
   const nameOf = (id: string) => members?.get(id)?.displayName ?? t("chat.someone");
@@ -385,7 +389,7 @@ export function MessageList({
           <Fragment key={m.key}>
             {day}
             {m === firstPaid ? <div className="chat__system">{t("chat.paidStart", { n: m.charged ?? 0 })}</div> : null}
-            <div id={m.id ? `msg-${m.id}` : undefined} className="chat__line" data-mine={mine || undefined} data-sending={m.status === "sending" || undefined} data-group={(group && !mine) || undefined}>
+            <div id={m.id ? `msg-${m.id}` : undefined} className="chat__line" data-mine={mine || undefined} data-new={m.createdAt >= openedAt.current || undefined} data-group={(group && !mine) || undefined}>
               {group && !mine ? (
                 <span className="chat__avatar">{lastOfRun ? <Avatar src={sender?.avatar} size={28} alt={sender?.displayName} /> : null}</span>
               ) : null}
@@ -413,7 +417,7 @@ export function MessageList({
           </Fragment>
         );
       })}
-      {typing ? <div className="chat__typing" aria-live="polite">{typing}<span className="chat__dots" aria-hidden><i /><i /><i /></span></div> : null}
+      {typing ? <div className="chat__typing sui-enter-fade" aria-live="polite">{typing}<span className="chat__dots" aria-hidden><i /><i /><i /></span></div> : null}
       <div ref={bottom} />
       {menu ? (
         <Sheet label={t("chat.menu")} onClose={() => setMenu(null)}>
@@ -584,13 +588,11 @@ function VoiceClip({ url, durationMs }: { url: string; durationMs: number }) {
 
 function ChatVideo({ url, poster, width, height }: { url: string; poster?: string; width: number; height: number }) {
   const t = useT();
-  const ref = useRef<HTMLVideoElement>(null);
   const [failed, setFailed] = useState(false);
-  // A local preview (blob:) plays directly; a sent video plays from its HLS playlist.
-  const hls = url.startsWith("blob:") ? null : url;
-  useHls(ref, hls, () => setFailed(true));
   if (failed) return <span className="chat__muted">{t("chat.videoUnavailable")} </span>;
-  return <video ref={ref} className="chat__image" src={hls ? undefined : url} poster={poster} width={width || undefined} height={height || undefined} controls playsInline preload="none" aria-label={t("chat.video")} />;
+  // A local preview (blob:) plays directly; a sent video plays from its HLS playlist.
+  const source = url.startsWith("blob:") ? { src: url } : { hls: url };
+  return <VideoPlayer {...source} className="chat__image" poster={poster} style={{ aspectRatio: width && height ? `${width} / ${height}` : "9 / 16" }} label={t("chat.video")} onFailed={() => setFailed(true)} />;
 }
 
 /** A post shared into the chat, as a small card; gone when the reader cannot see it */

@@ -2898,6 +2898,8 @@
   "shorts.next": "Next",
   "shorts.mute": "Mute",
   "shorts.unmute": "Turn sound on",
+  "player.fullscreen": "Full screen",
+  "player.exitFullscreen": "Exit full screen",
   "shorts.originalSound": "Original sound · {name}",
   "shorts.nsfw": "NSFW content, tap to view",
   "shorts.failed.title": "The video didn't load",

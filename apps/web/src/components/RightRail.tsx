@@ -58,15 +58,17 @@ export function RightRail() {
   const items = topics.data?.items ?? [];
   const username = useMatch("/u/:username/*")?.params.username;
   const similar = useApi<{ items: AccountCard[] }>(["profile", username, "similar"], `/accounts/u/${username}/similar?limit=3`, !!username);
-  const suggested = useApi<{ items: AccountCard[] }>(["explore", "suggested", "rail"], "/explore/suggested?limit=3");
   const alike = similar.data?.items ?? [];
+  const needSuggested = !username || (!similar.isPending && !alike.length);
+  const suggested = useApi<{ items: AccountCard[] }>(["explore", "suggested", "rail"], "/explore/suggested?limit=3", needSuggested);
+  const pending = topics.isPending || (needSuggested ? suggested.isPending : similar.isPending);
   const people = alike.length ? alike : (suggested.data?.items ?? []);
   return (
     <div>
       <form onSubmit={(e) => { e.preventDefault(); if (q.trim()) navigate(`/explore?q=${encodeURIComponent(q.trim())}`); }}>
         <SearchField placeholder={t("explore.search")} value={q} onChange={setQ} />
       </form>
-      {suggested.isPending || topics.isPending ? <RailSkeleton /> : null}
+      {pending ? <RailSkeleton /> : null}
       {people.length ? (
         <section>
           <h2 className="rail-title">{t(alike.length ? "rail.similar" : "rail.suggested")}</h2>
@@ -74,7 +76,7 @@ export function RightRail() {
           <div className="rail-sep" aria-hidden />
         </section>
       ) : null}
-      {suggested.isPending || topics.isPending ? null : <section>
+      {pending ? null : <section>
         <h2 className="rail-title" style={people.length ? { marginTop: 12 } : undefined}>{t("rail.trending")}</h2>
         {items.length ? (
           items.map((topic) => (
