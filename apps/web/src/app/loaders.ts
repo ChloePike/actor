@@ -22,4 +22,5 @@ export const postLoader = ({ params }: LoaderFunctionArgs) => warm(() => Promise
 export const dramaLoader = () => warm(() => qc.prefetchInfiniteQuery(q.dramaFeed()));
 export const shortsLoader = () => warm(() => qc.prefetchInfiniteQuery(q.shortsFeed("for-you")));
 export const chatLoader = ({ params }: LoaderFunctionArgs) => warm(() => Promise.all([qc.prefetchQuery(q.chatInfoQuery(params.id!)), qc.prefetchQuery(q.chatHistoryQuery(params.id!))]), true);
+export const notificationsLoader = () => warm(() => qc.prefetchQuery(q.notificationsQuery()), true);
 export const inboxLoader = () => warm(() => qc.prefetchInfiniteQuery(q.inboxQuery(null)), true);

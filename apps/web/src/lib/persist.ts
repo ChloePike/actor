@@ -7,8 +7,8 @@ import { api, onAuthChange, storedAccount } from "./api.ts";
 // to one account and one build (another build may expect other shapes). Chats are not kept, only the list with its previews.
 
 const STORE = "lastScreen";
-const BUILD = import.meta.url;
-const MAX_AGE_MS = 7 * 86_400_000;
+export const BUILD = import.meta.url;
+export const MAX_AGE_MS = 7 * 86_400_000;
 const FEED = ["feed", "for-you"];
 const PUBLIC = [["config"], FEED];
 const PERSONAL = [["me"], ["stories", "rings"], ["conversations", null]];
@@ -21,7 +21,7 @@ interface Saved {
 }
 
 /** Infinite lists keep their first page: that is what a refresh reads again */
-const firstPage = (data: unknown) => {
+export const firstPage = (data: unknown) => {
   const d = data as InfiniteData<unknown>;
   return d && typeof d === "object" && Array.isArray(d.pages) ? { pages: d.pages.slice(0, 1), pageParams: d.pageParams.slice(0, 1) } : data;
 };

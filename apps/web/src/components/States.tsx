@@ -2,7 +2,7 @@ import { useT } from "@app/i18n/react";
 import { Button, EmptyState, Skeleton, type IconName } from "@app/ui";
 import type { MessageKey } from "@app/i18n";
 import { Fragment, useRef, type FragmentInstance } from "react";
-import { ApiError } from "../lib/api.ts";
+import { ApiError, refused } from "../lib/api.ts";
 
 /** Standard error view: localized from the API error code. A missing item gets no "check your network" retry. */
 export function ErrorView({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
@@ -74,7 +74,8 @@ export function QueryView<T>({ query, skeleton, empty, notFound, children }: { q
   const fade = useFadeIn(query.isPending);
   if (query.isPending) return <>{skeleton}</>;
   if (notFound && query.error instanceof ApiError && query.error.status === 404) return <div className="state-fill">{notFound}</div>;
-  if (query.error || query.data === undefined) return <ErrorView error={query.error} onRetry={() => void query.refetch()} />;
+  // A refresh that failed keeps what is on screen, unless the server now refuses it
+  if (query.data === undefined || refused(query.error)) return <ErrorView error={query.error} onRetry={() => void query.refetch()} />;
   return <Fragment ref={fade}>{empty?.(query.data) ?? children(query.data)}</Fragment>;
 }
 

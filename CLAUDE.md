@@ -48,7 +48,10 @@ Read `README.md` for the full architecture rationale. This file holds the rules 
 - Opening again shows what is on the device first: `sw.js` serves the kept shell and files and fetches the current shell
   behind them (swapped in only once all its files are cached, used at the next opening), and `lib/persist.ts` puts the
   last home screen back into the query cache for the same account and build; a reader who scrolled gets the fresh feed
-  through the "new posts" row. A gone chunk drops the shell and reloads.
+  through the "new posts" row. A gone chunk drops the shell and reloads. `lib/content-cache.ts` keeps the content opened
+  lately (posts, replies, profiles, topics, explore, notifications, bookmarks; never chats, drama or Nearby) in IndexedDB
+  under the same rules: shown at once, refreshed behind it. A failed refresh keeps what is on screen; a 403/404 removes it.
+  `lib/prefetch.ts` runs a link's route loader and code on hover, touch or focus, and loads the main screens' code when idle.
 - Realtime frames are binary protobuf (`packages/contracts/proto`); run `pnpm gen` after editing the proto. Heartbeats are text `ping`.
 - `ConfigCache` is one per request over the isolate's `ConfigStore`: never share a pending load between requests.
 - No ORM, no zod (valibot). Keep `limits.cpuMs` as is unless there is a measured reason.
@@ -512,7 +515,7 @@ Accounts, profiles and discover (`accounts/settings.ts`, migration core/0017):
   `account.username_change_days` (30), deletion with an undo period `account.delete_undo_days` (30): status `deleting`
   plus `delete_after`; signing in or `POST /me/account/restore` cancels; the 10-minute cron sends `delete.account` when due
   (owned Characters go with it). Content prefs: `nsfw_display` hide/blur/show, `show` by default (sign-up writes it, core/0040; replaces `show_nsfw`; minors always hide;
-  signed-out viewers see NSFW uncovered, trending lists included; explicit Character chat needs an NSFW Character and an adult viewer, whatever the setting: such a chat is in the `intimate` mode from the first message, no stage or ask needed, crude talk is answered in kind, and its replies go to model purpose `reply_nsfw` (default `deepseek/deepseek-v4.1-flash-cyber`); the crisis, banned, minor and heavy modes still win, and a turn whose read is missing is written again without it), muted words and hidden kinds (`ai`, `video`) applied in
+  signed-out viewers see NSFW uncovered, trending lists included; explicit Character chat needs an adult viewer, whatever the setting. With any Character it is written when they ask for it in a DM (`explicitOnAsk`; the banned-theme check reads the Character's card, so one who is under 18 or a real person never goes along). With an NSFW Character such a chat is in the `intimate` mode from the first message, no stage or ask needed, crude talk is answered in kind, and its replies go to model purpose `reply_nsfw` (default `deepseek/deepseek-v4.1-flash-cyber`); the crisis, banned, minor and heavy modes still win, and a turn whose read is missing is written again without it), muted words and hidden kinds (`ai`, `video`) applied in
   `posts.hydrate` lists and reply notifications (own and own Characters' posts are never filtered).
 - Profile: posts count, mutual / follows-you mark, followers you know, NSFW account mark and gate, pinned post (post
   menu), Bookmarks tab (own), private Likes, Character card, the owner's Characters, Drama tab (series by owner, lead or

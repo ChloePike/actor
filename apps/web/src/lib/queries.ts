@@ -23,6 +23,7 @@ export const SHORTS_PAGE = 6;
 export const shortsFeed = (feed: "for-you" | "following") => pagedQuery(["shorts", feed], `/shorts?feed=${feed}&limit=${SHORTS_PAGE}`);
 export const chatInfoQuery = (id: string) => apiQuery<ConversationInfo>(["chat", id, "info"], `/chat/conversations/${id}`);
 export const chatHistoryQuery = (id: string) => apiQuery<ChatHistory>(["chat", id], `/chat/conversations/${id}/messages`);
+export const notificationsQuery = () => apiQuery(["notifications"], "/me/notifications");
 export const INBOX_PAGE = 30;
 export const inboxQuery = (filter: ConversationFilter | null) => ({
   queryKey: ["conversations", filter],

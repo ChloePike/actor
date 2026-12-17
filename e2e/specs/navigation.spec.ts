@@ -20,3 +20,35 @@ test("a pushed page starts at the top, and back returns to where the list was", 
   await expect(page).toHaveURL(new RegExp(`/u/${me.username}$`));
   await expect.poll(scrolled).toBe(before);
 });
+
+test("content seen before shows without the network; resting on a link fetches it; signing out forgets it", async ({ as, user, uniq }) => {
+  const me = await user("reader");
+  const text = uniq("kept");
+  const { id } = await publish(me, { text });
+  const page = await as(me);
+  const asked: string[] = [];
+  page.on("request", (r) => asked.push(new URL(r.url()).pathname));
+  await page.goto(`/u/${me.username}`);
+  const entries = () =>
+    page.evaluate(async () => (await indexedDB.databases()).length === 0 ? [] : new Promise<string[]>((resolve) => {
+      const r = indexedDB.open("content", 1);
+      r.onsuccess = () => {
+        const all = r.result.transaction("entries").objectStore("entries").getAllKeys();
+        all.onsuccess = () => (r.result.close(), resolve(all.result as string[]));
+      };
+    }));
+  await page.getByRole("main").locator(`a[href="/p/${id}"]`).first().hover();
+  await expect.poll(() => asked.includes(`/api/v1/posts/${id}`)).toBe(true);
+  await page.getByText(text).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${id}$`));
+  await expect.poll(entries).toContain(JSON.stringify(["post", id]));
+
+  await page.route(`**/api/v1/posts/${id}*`, (r) => r.abort());
+  await page.reload();
+  await expect(page.getByRole("main").getByText(text)).toBeVisible();
+
+  await page.goto("/settings");
+  await page.getByText(exact("settings.logout")).first().click();
+  await page.getByRole("button", { name: exact("settings.logoutConfirm") }).last().click();
+  await expect.poll(entries).not.toContain(JSON.stringify(["post", id]));
+});

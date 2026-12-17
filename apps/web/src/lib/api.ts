@@ -47,6 +47,9 @@ export class ApiError extends Error {
   }
 }
 
+/** The server answered that the viewer cannot have this (gone, taken down, private), unlike a failed connection or an ended session */
+export const refused = (err: unknown): boolean => err instanceof ApiError && [403, 404, 410].includes(err.status);
+
 /** Non-secret hint that a refresh cookie may exist (httpOnly, so JS cannot see it); visitors never call /auth/refresh */
 const SIGNED_IN_HINT = "signedInHint";
 

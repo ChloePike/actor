@@ -17,7 +17,7 @@ import { ActingIn, CharacterCardView, KnownFollowers, NsfwGate, OwnedCharacters,
 import { Empty, ErrorView, ListSkeleton } from "../components/States.tsx";
 import { TipSheet } from "../components/TipSheet.tsx";
 import { useSession } from "../lib/session.tsx";
-import { api } from "../lib/api.ts";
+import { api, refused } from "../lib/api.ts";
 import { compactNumber } from "../lib/format.ts";
 import { useApi } from "../lib/hooks.ts";
 import { PageHeader } from "../layout/AppShell.tsx";
@@ -64,7 +64,7 @@ export default function Profile() {
   const reload = () => void qc.invalidateQueries({ queryKey: ["profile", username] });
   const unblock = useBlockToggle(q.data?.id ?? "", reload);
   if (q.isPending) return <><PageHeader back title={`@${username}`} /><ProfileSkeleton /></>;
-  if (q.error || !q.data) return <><PageHeader back title={`@${username}`} /><ErrorView error={q.error} onRetry={() => void q.refetch()} /></>;
+  if (!q.data || refused(q.error)) return <><PageHeader back title={`@${username}`} /><ErrorView error={q.error} onRetry={() => void q.refetch()} /></>;
   const p = q.data;
   const v = p.viewer;
   const gated = p.nsfw && !v.manages && !nsfwOk && !!me && me.nsfwDisplay !== "show";

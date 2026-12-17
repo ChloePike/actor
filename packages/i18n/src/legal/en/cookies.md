@@ -29,6 +29,7 @@ The app also keeps a few small values in your browser's local storage and sessio
 - an invite code from an invite link, until you sign up;
 - temporary values during sign-in (a security check for Google sign-in and the page to return to), deleted when sign-in finishes;
 - the last home screen you saw (posts, your account summary, Stories row and chat list with message previews), so the app opens at once; deleted when you sign out, and not used after 7 days;
+- posts, replies, profiles, topics, lists, notifications and bookmarks you opened lately (up to 150 entries, in your browser's IndexedDB), so they show at once when you open them again; deleted when you sign out, and not used after 7 days. Chat messages are not kept;
 - a technical marker that makes sure you see your own latest changes right after you make them.
 
 ## 4. Offline use and push notifications

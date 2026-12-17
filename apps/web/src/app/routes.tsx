@@ -2,6 +2,7 @@ import { createBrowserRouter, type RouteObject } from "react-router";
 import { AppShell } from "../layout/AppShell.tsx";
 import { withPageMotion } from "../layout/page-motion.ts";
 import { RequireAuth } from "./guards.tsx";
+import { prefetchScreens } from "../lib/prefetch.ts";
 import * as loaders from "./loaders.ts";
 import { RouteError } from "./RouteError.tsx";
 
@@ -64,7 +65,7 @@ const routes: RouteObject[] = [
           { path: "/messages/new", lazy: named(() => import("../screens/NewChat.tsx"), "NewChat") },
           { path: "/messages/requests", lazy: named(() => import("../screens/Messages.tsx"), "MessageRequests") },
           { path: "/messages/:id/settings", lazy: named(() => import("../screens/NewChat.tsx"), "GroupSettings") },
-          { path: "/notifications", lazy: screen(() => import("../screens/Notifications.tsx")) },
+          { path: "/notifications", loader: loaders.notificationsLoader, lazy: screen(() => import("../screens/Notifications.tsx")) },
           { path: "/compose", lazy: screen(() => import("../screens/Compose.tsx")) },
           { path: "/compose/drafts", lazy: screen(() => import("../screens/Drafts.tsx")) },
           { path: "/compose/story", lazy: named(() => import("../screens/Stories.tsx"), "StoryCompose") },
@@ -134,4 +135,5 @@ const routes: RouteObject[] = [
   },
 ];
 
+prefetchScreens(routes);
 export const router = withPageMotion(createBrowserRouter(routes));
