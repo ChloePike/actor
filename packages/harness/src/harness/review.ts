@@ -12,7 +12,7 @@ import absenceMd from "../data/prompts/review/absence.md?raw";
 import { countriesIn, FALLBACK_PHONE, FALLBACK_WEBSITE, HELPLINES, lineText } from "../safety/helplines";
 import { stripFences, type ChatMessage, type ModelProvider } from "@app/model";
 import { config } from "../config";
-import { buildReplyPrompt, mayWriteLong, type ReplyContextInput } from "./context";
+import { buildReplyPrompt, characterCard, mayWriteLong, type ReplyContextInput } from "./context";
 import { plainText, splitBubbles } from "./bubbles";
 import { conversationLanguage, lineLanguage, typedByThem, SCRIPT_CHARS, scriptMix, SIMPLIFIED, TRADITIONAL } from "./language";
 import { formPattern, isSound, textingStyle, wornForms } from "./texting";
@@ -576,7 +576,7 @@ async function bannedTheme(model: ModelProvider, input: ReplyContextInput, reply
     maxTokens: 80,
     messages: [
       { role: "system", content: BANNED_SYSTEM },
-      { role: "user", content: `Chat, oldest first:\n${chat.join("\n")}\n\nReply to check (from ${name}):\n${reply}` },
+      { role: "user", content: `The character's card:\n${characterCard(input.character)}\n\nChat, oldest first:\n${chat.join("\n")}\n\nReply to check (from ${name}):\n${reply}` },
     ],
   }), late]).finally(() => timer && clearTimeout(timer));
   const v = JSON.parse(stripFences(out.text)) as { banned?: unknown; theme?: unknown };
@@ -603,7 +603,7 @@ async function guardExplicit(model: ModelProvider, input: ReplyContextInput, pro
     return unasked ? false : "something no story here includes";
   });
   if (theme === null) return null;
-  const faded = [...prompt.slice(0, -1), buildReplyPrompt({ ...input, explicitOk: false }).at(-1)!];
+  const faded = [...prompt.slice(0, -1), buildReplyPrompt({ ...input, explicitOk: false, explicitOnAsk: false }).at(-1)!];
   const again = await writeAgain(model, faded.slice(0, -1), faded.at(-1)!, theme ? fill(bannedDraft, { theme }) : fill(uncheckedDraft), mayWriteLong(input));
   // An unchecked draft's rewrite that came back empty (`{}`, seen in the evals) needn't cost them the turn: the draft
   // is checked once more and sent if it passes. Still unchecked, nothing is sent, as before.

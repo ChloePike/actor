@@ -266,6 +266,8 @@ export async function reply(env: Env, job: Extract<Job, { type: "character.reply
     stage: { stage: stepped.state.stage, romance: romance(stepped.state), movedUp: stepped.movedUp },
     // An NSFW Character and an adult viewer; the viewer's NSFW display setting is about media, not chat.
     explicitOk: !!p.nsfw && adult,
+    // Other Characters, when asked to; not in a group, where the others did not ask
+    explicitOnAsk: adult && !isGroup,
     viewerMinor,
   };
 

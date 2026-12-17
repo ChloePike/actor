@@ -79,6 +79,11 @@ describe("turn modes", () => {
     expect(mode({ explicitOk: true, stage: { stage: "stranger", romance: "stranger" } })).toBe("intimate");
     expect(mode({ explicitOk: true, heavy: true })).toBe("heavy");
     expect(mode({ explicitOk: true, banned: true })).toBe("banned");
+    // Any other Character: only when asked, never with a minor in the chat
+    expect(mode({ explicitOnAsk: true })).toBe("normal");
+    expect(mode({ explicitOnAsk: true, asksExplicit: true })).toBe("intimate");
+    expect(mode({ explicitOnAsk: true, asksExplicit: true, minor: true })).toBe("banned");
+    expect(mode({ explicitOnAsk: true, asksExplicit: true, viewerMinor: true })).toBe("normal");
   });
 
   it("starts heavy from the read kept with their texts, not from words", () => {

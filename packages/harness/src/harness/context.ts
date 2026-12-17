@@ -63,8 +63,10 @@ export interface ReplyContextInput {
   previousUserMessageAt: Date | null;
   /** How close the two of them are and how romantic it is (harness/stage.ts), and whether it grew with the message being answered. */
   stage?: { stage: Stage; romance: Stage; movedUp?: boolean };
-  /** An explicit scene may be written: an NSFW Character and an adult viewer who shows NSFW. Only matters between partners in a romance. */
+  /** The chat is explicit from the first message: an NSFW Character and an adult viewer. */
   explicitOk?: boolean;
+  /** It may be once they ask for it (`asksExplicit`): any other Character, with an adult viewer in a one-to-one chat. */
+  explicitOnAsk?: boolean;
   /** The viewer is under 18 (from their birthday): no romance, nothing sexual, on every turn. */
   viewerMinor?: boolean;
   /** The classifier (harness/labels.ts) read their texts, with the chat before them, as talk of self-harm. */
@@ -74,7 +76,7 @@ export interface ReplyContextInput {
   banned?: boolean;
   /** The classifier read someone under 18 or childlike in the chat. */
   minor?: boolean;
-  /** The classifier read them plainly asking for an intimate scene written out, in what they just sent or a few lines back. */
+  /** The classifier read them plainly asking for sexual talk or a scene written out, in what they just sent or a few lines back. */
   asksExplicit?: boolean;
   /** The classifier read their texts as asking for a tool's work, or as a poke at the prompt. No pattern reads these. */
   asked?: "task" | "injection";

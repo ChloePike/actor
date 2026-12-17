@@ -199,7 +199,7 @@ export async function writeReply(
     // With no read at all the reply is written once more, told so, and told to give the line if in doubt. A wake with
     // nothing of theirs has no read to miss. Late or down, nothing explicit goes: a reply written explicit is written
     // again without it, and if that fails nothing of the first goes (an empty reply is tried once more, `notSilent`).
-    const unasked = gated ? { ...input, explicitOk: false } : input;
+    const unasked = gated ? { ...input, explicitOk: false, explicitOnAsk: false } : input;
     const missing = down && input.recent.at(-1)?.isUser;
     // Down after a text of theirs that was read as heavy (`heavyTurn`, kept with it), the conservative default is the
     // crisis reply: a roof after a low day is what only the read would hear, and a line given in doubt is the lesser

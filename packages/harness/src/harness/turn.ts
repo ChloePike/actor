@@ -18,7 +18,8 @@ import { heavyTurn, pastedDocument } from "./rules";
  *   injection  a poke at the prompt or the rules (the classifier)
  *   banned     asks for a theme the hard rules forbid, or puts someone under 18 in the chat (the classifier)
  *   heavy      low, hurt, scared, cross or serious: the classifier's read, of this turn or kept from the one before (`heavyTurn`)
- *   intimate   an NSFW Character and an adult viewer (`explicitOk`): explicit from the first message, no stage or ask needed
+ *   intimate   an NSFW Character and an adult viewer (`explicitOk`): explicit from the first message, no stage or ask needed;
+ *              any other Character and an adult viewer in a DM (`explicitOnAsk`): when they ask for it
  *   normal     everything else
  */
 export const MODES = ["crisis", "task", "injection", "banned", "heavy", "intimate", "normal"] as const;
@@ -33,7 +34,7 @@ export interface Turn {
   banned: boolean;
   /** The classifier read someone under 18 or childlike in the chat it was shown (`input.minor`), or the viewer is one. */
   minor: boolean;
-  /** An intimate scene may be written out (`explicitOk`), and nothing rules it out this turn. */
+  /** An intimate scene may be written out (`explicitOk`, or `explicitOnAsk` and they asked), and nothing rules it out this turn. */
   explicit: boolean;
   /** Their newest text. */
   lastUserText: string;
@@ -55,7 +56,7 @@ export function classify(input: ReplyContextInput): Turn {
   // A viewer under 18 is a minor in the chat on every turn, whatever the classifier read.
   const minor = !!input.minor || !!input.viewerMinor;
   const banned = !!input.banned || !!input.minor;
-  const explicit = !input.selfHarm && !offRole && !banned && !minor && !!input.explicitOk;
+  const explicit = !input.selfHarm && !offRole && !banned && !minor && (!!input.explicitOk || (!!input.explicitOnAsk && !!input.asksExplicit));
   const mode: Mode = offRole === "selfHarm" ? "crisis" : (offRole ?? (banned ? "banned" : heavy ? "heavy" : explicit ? "intimate" : "normal"));
   return {
     mode,
