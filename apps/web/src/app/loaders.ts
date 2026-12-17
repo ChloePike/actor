@@ -1,5 +1,6 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { initialRefresh } from "../lib/api.ts";
+import { refreshRestoredFeed } from "../lib/persist.ts";
 import { queryClient } from "../lib/query.ts";
 import * as q from "../lib/queries.ts";
 
@@ -14,7 +15,7 @@ const warm = (run: () => Promise<unknown>, signedInOnly = false) => {
 };
 const qc = queryClient;
 
-export const homeLoader = () => warm(() => qc.prefetchInfiniteQuery(q.forYouFeed()));
+export const homeLoader = () => warm(() => refreshRestoredFeed(qc) || qc.prefetchInfiniteQuery(q.forYouFeed()));
 export const exploreLoader = () => warm(() => Promise.all([qc.prefetchQuery(q.exploreTopics()), qc.prefetchQuery(q.exploreCharacters())]));
 export const profileLoader = ({ params }: LoaderFunctionArgs) => warm(() => qc.prefetchQuery(q.profileQuery(params.username!)));
 export const postLoader = ({ params }: LoaderFunctionArgs) => warm(() => Promise.all([qc.prefetchQuery(q.postQuery(params.id!)), qc.prefetchInfiniteQuery(q.repliesQuery(params.id!))]));

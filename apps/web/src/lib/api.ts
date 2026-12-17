@@ -56,13 +56,27 @@ const SIGNED_IN_HINT = "signedInHint";
  */
 const STORED_TOKEN = "accessToken";
 
-/** Seconds until the token's `exp` (0 when unreadable); tokens are `<base64url claims>.<signature>` (core signToken) */
-function secondsLeft(token: string): number {
+/** Tokens are `<base64url claims>.<signature>` (core signToken); nothing when unreadable */
+function claims(token: string): { exp?: number; sub?: string } {
   try {
-    const exp = (JSON.parse(atob(token.split(".")[0]!.replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number }).exp;
-    return exp ? exp - Date.now() / 1000 : 0;
+    return JSON.parse(atob(token.split(".")[0]!.replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: number; sub?: string };
   } catch {
-    return 0;
+    return {};
+  }
+}
+
+function secondsLeft(token: string): number {
+  const { exp } = claims(token);
+  return exp ? exp - Date.now() / 1000 : 0;
+}
+
+/** Whose browser this is before any request, from the last token even when it ran out: null for a visitor, undefined when not known */
+export function storedAccount(): string | null | undefined {
+  try {
+    if (!localStorage.getItem(SIGNED_IN_HINT)) return null;
+    return claims(localStorage.getItem(STORED_TOKEN) ?? "").sub;
+  } catch {
+    return undefined;
   }
 }
 

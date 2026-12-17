@@ -1,6 +1,6 @@
 <!-- DRAFT for legal review. Not legal advice and not yet approved by counsel. Values in {{double braces}} are filled from admin config (legal.*) or other config at display time. -->
 ---
-version: 2026-12-15
+version: 2026-12-17
 ---
 
 # Cookie and Storage Notice
@@ -28,6 +28,7 @@ The app also keeps a few small values in your browser's local storage and sessio
 - the account you are acting as, if you operate Characters;
 - an invite code from an invite link, until you sign up;
 - temporary values during sign-in (a security check for Google sign-in and the page to return to), deleted when sign-in finishes;
+- the last home screen you saw (posts, your account summary, Stories row and chat list with message previews), so the app opens at once; deleted when you sign out, and not used after 7 days;
 - a technical marker that makes sure you see your own latest changes right after you make them.
 
 ## 4. Offline use and push notifications

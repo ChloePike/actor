@@ -2,7 +2,7 @@ import type { MeView } from "@app/contracts";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "./query.ts";
-import { api, initialRefresh, isSignedIn, onAuthChange, openSignIn, setAccessToken } from "./api.ts";
+import { api, initialRefresh, isSignedIn, onAuthChange, openSignIn, setAccessToken, storedAccount } from "./api.ts";
 import { followInbox } from "./inbox.ts";
 import { realtime } from "./realtime.ts";
 
@@ -24,6 +24,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     void initialRefresh().finally(() => {
       // The route loaders start this before React mounts, so a token found at once was announced to no one
       setSignedIn(isSignedIn());
+      // The session turned out to be over: what was put back from the device (persist.ts) was that account's
+      if (storedAccount() === null && queryClient.getQueryData(["me"])) void queryClient.resetQueries();
       setReady(true);
     });
     return () => void off();
@@ -45,7 +47,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [live]);
   const meId = me.data?.id;
   useEffect(() => (live && meId ? followInbox(meId) : undefined), [live, meId]);
-  return <SessionContext.Provider value={{ ready: ready && (!signedIn || !me.isPending), signedIn, me: me.data ?? null }}>{children}</SessionContext.Provider>;
+  return <SessionContext.Provider value={{ ready: ready && (!signedIn || !me.isPending), signedIn, me: ready && !signedIn ? null : me.data ?? null }}>{children}</SessionContext.Provider>;
 }
 
 /** Ends the session on the server and forgets everything cached about the account */

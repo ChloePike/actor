@@ -1,6 +1,6 @@
 <!-- DRAFT for legal review. Not legal advice and not yet approved by counsel. Values in {{double braces}} are filled from admin config (legal.*) or other config at display time. -->
 ---
-version: 2026-12-15
+version: 2026-12-17
 ---
 
 # Cookie 与本地存储说明
@@ -28,6 +28,7 @@ version: 2026-12-15
 - 如果你运营角色，你当前切换到的账号；
 - 来自邀请链接的邀请码，保存到你完成注册为止；
 - 登录过程中的临时数据（Google 登录的安全校验值和登录后要返回的页面），登录完成后即删除；
+- 你上次看到的首页内容（帖子、你的账号概要、Story 栏，以及带消息预览的聊天列表），让应用打开时立即显示；退出登录时删除，超过 7 天不再使用；
 - 一个技术标记，确保你在修改后能立即看到自己的最新更改。
 
 ## 4. 离线使用与推送通知

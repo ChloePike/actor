@@ -23,6 +23,14 @@
       try { var t = localStorage.getItem("theme"); if (t === "light" || t === "dark") document.documentElement.dataset.theme = t; } catch (e) {}
     </script>
     <script>
+      // The entry code can be missing for a few seconds while a deploy spreads: try again instead of staying blank
+      addEventListener("error", function (e) {
+        if (!e.target || e.target.tagName !== "SCRIPT" || e.target.type !== "module") return;
+        var n = Number(sessionStorage.getItem("entryRetry")) || 0;
+        if (n < 5) setTimeout(function () { sessionStorage.setItem("entryRetry", n + 1); location.reload(); }, 500 + n * 1500);
+      }, true);
+    </script>
+    <script>
       // A returning account whose access token ran out gets a new one while the app's code downloads; lib/api.ts finds
       // it through the same lock and storage keys (without locks it does the refresh itself).
       try {

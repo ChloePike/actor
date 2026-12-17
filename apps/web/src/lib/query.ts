@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { ApiError, onMeFromRefresh } from "./api.ts";
+import { keepLastScreen } from "./persist.ts";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -11,4 +12,5 @@ export const queryClient = new QueryClient({
   },
 });
 
+keepLastScreen(queryClient);
 onMeFromRefresh((me) => queryClient.setQueryData(["me"], me));

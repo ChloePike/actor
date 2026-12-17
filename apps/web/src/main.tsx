@@ -16,6 +16,11 @@ import { SessionProvider } from "./lib/session.tsx";
 
 // Crawler text injected by the edge Worker is not needed once the app runs.
 document.getElementById("seo")?.remove();
+try {
+  sessionStorage.removeItem("entryRetry");
+} catch {
+  /* storage unavailable */
+}
 captureInvite();
 
 // After a deploy the static assets hold only the new build, so a chunk of the old one 404s: load the new build once, on

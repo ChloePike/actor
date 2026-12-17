@@ -1,10 +1,11 @@
-// Service worker: installable app, cached hashed assets, an offline shell for navigations, and Web Push.
-// v3: v2 could hold index.html stored under a missing chunk's name and served a stale shell on slow networks
+// Service worker: installable app, the app's own files from the device first, and Web Push.
+// A navigation gets the kept shell (index.html) at once and the current one is fetched behind it for the next opening. The
+// kept shell only changes once every file it needs is cached, so a half-finished deploy never reaches it.
 const ASSETS = "assets-v3";
-const SHELL = "shell-v3";
+const SHELL = "shell-v4";
 const MAX_ASSETS = 150;
-// Never cached: API, realtime, signed media, downloads, quarantine previews and link redirects
-const BYPASS = /^\/(api|rt|play|dl|q|l)(\/|$)/;
+// Not the app: API, sign-in provider, realtime, signed media, downloads, quarantine previews, link redirects and files
+const BYPASS = /^\/(api|oauth|rt|play|dl|q|l)(\/|$)|^\/(?!assets\/).*\./;
 
 // Keep the newest entries only; every deploy adds new hashed files and old ones are never asked for again
 async function trim(cache) {
@@ -12,8 +13,44 @@ async function trim(cache) {
   await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_ASSETS)).map((k) => cache.delete(k)));
 }
 
+const isPage = (res) => res.headers.get("content-type")?.includes("text/html");
+class Missing extends Error {}
+/** Static Assets answer for a file that is gone with the SPA's index.html (200) */
+async function asset(url) {
+  const c = await caches.open(ASSETS);
+  const hit = await c.match(url);
+  if (hit) return hit;
+  const res = await fetch(url);
+  if (res.status === 404 || isPage(res)) throw new Missing(url);
+  if (!res.ok) throw new Error(`${res.status} ${url}`);
+  await c.put(url, res.clone());
+  return res;
+}
+
+// Built files are <name>-<8 character hash>.<js|css>
+const FILE = /[\w.$-]+-[\w-]{8}\.(?:js|css)/g;
+const nameOf = (file) => file.replace(/-[\w-]{8}(\.\w+)$/, "$1");
+
+async function updateShell() {
+  const res = await fetch("/", { cache: "no-cache" });
+  if (!res.ok || !isPage(res)) return;
+  const shells = await caches.open(SHELL);
+  const html = await res.clone().text();
+  const kept = await shells.match("/");
+  if (kept && (await kept.text()) === html) return;
+  const used = new Set((await (await caches.open(ASSETS)).keys()).map((r) => nameOf(new URL(r.url).pathname.split("/").pop())));
+  const files = html.match(FILE) ?? [];
+  await Promise.all(files.map((f) => asset(`/assets/${f}`)));
+  // The screens used before, under their new names (the entry chunk names every lazy one)
+  const code = await Promise.all(files.filter((f) => f.endsWith(".js")).map((f) => asset(`/assets/${f}`).then((r) => r.text())));
+  const lazy = new Set(code.flatMap((c) => c.match(FILE) ?? []).filter((f) => used.has(nameOf(f))));
+  await Promise.all([...lazy].map((f) => asset(`/assets/${f}`).catch(() => {})));
+  await shells.put("/", res);
+  await trim(await caches.open(ASSETS));
+}
+
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.add("/")).then(() => self.skipWaiting()));
+  e.waitUntil(updateShell().then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(
@@ -31,32 +68,19 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
   if (BYPASS.test(url.pathname)) return;
   if (req.mode === "navigate") {
-    // Network first, the last shell seen only when offline: an older shell names chunks the current deploy no
-    // longer serves, so it is never used while the network answers, however slowly
-    e.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok && res.headers.get("content-type")?.includes("text/html") && url.pathname === "/") {
-            const copy = res.clone();
-            e.waitUntil(caches.open(SHELL).then((c) => c.put("/", copy)));
-          }
-          return res;
-        })
-        .catch(async () => (await caches.match("/", { cacheName: SHELL })) ?? Response.error()),
-    );
+    const update = updateShell().catch(() => {});
+    e.waitUntil(update);
+    e.respondWith(caches.match("/", { cacheName: SHELL }).then((hit) => hit ?? fetch(req)));
     return;
   }
   if (!url.pathname.startsWith("/assets/")) return;
   e.respondWith(
-    caches.open(ASSETS).then(async (c) => {
-      const hit = await c.match(req);
-      if (hit) return hit;
-      const res = await fetch(req);
-      // A chunk from an earlier deploy is gone and Static Assets answer with the SPA's index.html (200). Never store
-      // it, and answer 404 so the import fails cleanly and vite:preloadError reloads onto the current shell
-      if (res.headers.get("content-type")?.includes("text/html")) return new Response(null, { status: 404 });
-      if (res.ok) e.waitUntil(c.put(req, res.clone()).then(() => trim(c)));
-      return res;
+    asset(url.pathname).catch(async (err) => {
+      if (!(err instanceof Missing)) return Response.error();
+      // A chunk of an earlier deploy that is gone: forget that shell and answer 404, so the import fails cleanly and
+      // the page reloads (vite:preloadError, or index.html for the entry) onto the current one
+      await (await caches.open(SHELL)).delete("/");
+      return new Response(null, { status: 404 });
     }),
   );
 });

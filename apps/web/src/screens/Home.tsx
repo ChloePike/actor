@@ -7,6 +7,7 @@ import { PostList } from "../components/PostList.tsx";
 import { PullToRefresh } from "../components/PullToRefresh.tsx";
 import { StoryBar } from "../components/StoryBar.tsx";
 import { PageHeader } from "../layout/AppShell.tsx";
+import { onFeedHeld, showHeldFeed } from "../lib/persist.ts";
 import { realtime } from "../lib/realtime.ts";
 import { useRequireAccount, useSession } from "../lib/session.tsx";
 
@@ -25,9 +26,11 @@ export default function Home() {
       setFresh((x) => x + n);
     }
   }), []);
+  useEffect(() => onFeedHeld((n) => setFresh((x) => x + n)), []);
   const showFresh = () => {
     setFresh(0);
     window.scrollTo({ top: 0, behavior: "smooth" });
+    if (tab === 0 && showHeldFeed()) return;
     void qc.resetQueries({ queryKey: ["feed", tab === 0 ? "for-you" : "following"] });
   };
   const refresh = () => {
